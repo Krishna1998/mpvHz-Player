@@ -436,16 +436,17 @@ fun PlaylistSheet(
         if (isListMode) {
           // Vertical list mode (original implementation)
           // Keep a stable drag preview while queue metadata updates in the background.
-          var displayPlaylist by remember { mutableStateOf(playlist) }
+          var displayPlaylist by remember { mutableStateOf(playlist.distinctBy { it.queueEntryId }) }
           var dragInProgress by remember { mutableStateOf(false) }
           var pendingOrder by remember { mutableStateOf<List<Long>?>(null) }
           LaunchedEffect(playlist, dragInProgress, pendingOrder) {
             if (!dragInProgress) {
+              val uniquePlaylist = playlist.distinctBy { it.queueEntryId }
               val expected = pendingOrder
-              val incomingOrder = playlist.map { it.queueEntryId }
+              val incomingOrder = uniquePlaylist.map { it.queueEntryId }
               if (expected == null || incomingOrder == expected || incomingOrder.toSet() != expected.toSet()) {
                 pendingOrder = null
-                displayPlaylist = playlist
+                displayPlaylist = uniquePlaylist
               }
             }
           }

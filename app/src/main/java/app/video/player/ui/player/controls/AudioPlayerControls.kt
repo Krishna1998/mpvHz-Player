@@ -3777,9 +3777,9 @@ private fun UpNextPlaylistContent(
     return
   }
 
-  var displayPlaylist by remember(playlist) { mutableStateOf(playlist) }
+  var displayPlaylist by remember(playlist) { mutableStateOf(playlist.distinctBy { it.queueEntryId }) }
   LaunchedEffect(playlist) {
-    displayPlaylist = playlist
+    displayPlaylist = playlist.distinctBy { it.queueEntryId }
   }
 
   val showDragHandle = !isM3U && playbackState.currentItem?.audiobook == null && displayPlaylist.size > 1

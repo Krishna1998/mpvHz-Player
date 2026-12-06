@@ -1063,17 +1063,23 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     }
   }
 
-  /** Updates a single queue item in place while keeping queue order, repeat, and shuffle intact. */
+  /** Updates a single queue item while guarding against index shifts after insertions or removals. */
   fun updateQueueItemAt(
     index: Int,
     updatedItem: PlaybackItem,
   ) {
     nativeLock.withLock {
       val queueState = _queue.value
-      if (index !in queueState.items.indices) return@withLock
-      val updatedItems = queueState.items.toMutableList().apply { set(index, updatedItem) }
+      val byEntry = queueState.items.indexOfFirst { it.queueEntryId == updatedItem.queueEntryId }
+      val targetIndex =
+        when {
+          byEntry >= 0 -> byEntry
+          index in queueState.items.indices && queueState.items[index].stableId == updatedItem.stableId -> index
+          else -> return@withLock
+        }
+      val updatedItems = queueState.items.toMutableList().apply { set(targetIndex, updatedItem) }
       _queue.value = queueState.copy(items = updatedItems)
-      if (index == queueState.currentIndex) {
+      if (targetIndex == queueState.currentIndex) {
         if (loadedPlaybackItem?.queueEntryId == updatedItem.queueEntryId ||
           loadedPlaybackItem?.stableId == updatedItem.stableId
         ) {

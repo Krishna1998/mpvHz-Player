@@ -2016,6 +2016,13 @@ class PlayerActivity :
                 playlist.indices.any { position -> playlist[position].toString() != queueState.items[position].originalUri }
             if (queueChanged) {
               syncPlaylistFromSession(queueState)
+              if (item != null &&
+                index >= 0 &&
+                item.stableId == mediaIdentifier &&
+                playlist.getOrNull(index)?.toString() == item.originalUri
+              ) {
+                playlistIndex = index
+              }
               viewModel.refreshPlaylistItems()
             }
             if (item == null || index < 0 || index == playlistIndex) return@collect
