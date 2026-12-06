@@ -255,6 +255,15 @@ internal object PlayerSheetTransitions {
 
   /** The expanded player as it last looked at rest, so expansion grows into real content. */
   private var cachedFull: PlayerSheetAnchor? = null
+  private val memoryTrimListener = app.video.player.utils.memory.MemoryTrimListener { evict ->
+    if (evict) {
+      cachedFull = null
+    }
+  }
+
+  init {
+    app.video.player.utils.memory.BitmapMemoryCaches.registerListener(memoryTrimListener)
+  }
   private val pendingReleases = mutableSetOf<PlayerSheetCapture>()
   private val handler = Handler(Looper.getMainLooper())
   private var timeout: Runnable? = null

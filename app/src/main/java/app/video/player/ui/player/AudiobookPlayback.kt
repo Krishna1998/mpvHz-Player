@@ -166,39 +166,61 @@ internal object AudiobookPlayback {
           }
       }
     }
-    scope.launch {
+    scope.launch(Dispatchers.Default) {
       var lastSaved: Triple<AudiobookPlaybackInfo, Long, Boolean>? = null
-      var ticks = 0
-      while (isActive) {
-        val progress = PlaybackSession.audiobookProgress()
-        if (progress != null && ++ticks % 4 == 0) {
-          val key = Triple(progress.item, progress.positionMs / 1000, progress.reachedEnd)
-          if (key != lastSaved) {
-            saves.trySend(SaveWork(progress))
-            lastSaved = key
+      combine(
+        PlaybackSession.state
+          .map { Triple(it.currentItem?.audiobook?.bookId, it.paused, it.phase) }
+          .distinctUntilChanged(),
+        _timer.map { it?.deadline != null }.distinctUntilChanged(),
+      ) { (bookId, paused, phase), hasDeadlineTimer ->
+        Triple(bookId, paused, phase) to hasDeadlineTimer
+      }.collectLatest { (sessionState, hasDeadlineTimer) ->
+        val (bookId, paused, phase) = sessionState
+        if (bookId == null) return@collectLatest
+        val activePlayback = !paused && phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+        if (!activePlayback && !hasDeadlineTimer) {
+          PlaybackSession.audiobookProgress()?.let { progress ->
+            val key = Triple(progress.item, progress.positionMs / 1000, progress.reachedEnd)
+            if (key != lastSaved) {
+              saves.trySend(SaveWork(progress))
+              lastSaved = key
+            }
           }
+          return@collectLatest
         }
-        val timer = _timer.value
-        if (timer != null) {
-          val currentBook = PlaybackSession.state.value.currentItem?.audiobook?.bookId
-          if (currentBook != timer.bookId || PlaybackSession.state.value.phase in setOf(PlaybackPhase.STOPPING, PlaybackPhase.ERROR)) {
-            _timer.value = null
-          } else if (timer.deadline != null) {
-            val remaining = ((timer.deadline - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt()
-            if (remaining == 0) {
-              sleepStoppedTrack = progress?.item?.trackId
+        var ticks = 0
+        while (isActive) {
+          val progress = PlaybackSession.audiobookProgress()
+          if (progress != null && activePlayback && ticks++ % 2 == 0) {
+            val key = Triple(progress.item, progress.positionMs / 1000, progress.reachedEnd)
+            if (key != lastSaved) {
+              saves.trySend(SaveWork(progress))
+              lastSaved = key
+            }
+          }
+          val timer = _timer.value
+          if (timer != null) {
+            val currentBook = PlaybackSession.state.value.currentItem?.audiobook?.bookId
+            if (currentBook != timer.bookId || PlaybackSession.state.value.phase in setOf(PlaybackPhase.STOPPING, PlaybackPhase.ERROR)) {
+              _timer.value = null
+            } else if (timer.deadline != null) {
+              val remaining = ((timer.deadline - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt()
+              if (remaining == 0) {
+                sleepStoppedTrack = progress?.item?.trackId
+                _timer.value = null
+                PlaybackSession.setPropertyBoolean("pause", true)
+              } else if (remaining != timer.remainingSeconds) {
+                _timer.value = timer.copy(remainingSeconds = remaining)
+              }
+            } else if (progress != null && progress.item.trackId == timer.trackId && progress.positionMs >= (timer.chapterEndMs ?: Long.MAX_VALUE)) {
+              sleepStoppedTrack = progress.item.trackId
               _timer.value = null
               PlaybackSession.setPropertyBoolean("pause", true)
-            } else if (remaining != timer.remainingSeconds) {
-              _timer.value = timer.copy(remainingSeconds = remaining)
             }
-          } else if (progress != null && progress.item.trackId == timer.trackId && progress.positionMs >= (timer.chapterEndMs ?: Long.MAX_VALUE)) {
-            sleepStoppedTrack = progress.item.trackId
-            _timer.value = null
-            PlaybackSession.setPropertyBoolean("pause", true)
           }
+          delay(if (activePlayback) 500L else 1000L)
         }
-        delay(250)
       }
     }
   }

@@ -205,15 +205,20 @@ open class MainActivity : AppCompatActivity() {
       val enableVideoMiniPlayer by playerPreferences.enableVideoMiniPlayer.collectAsState()
       val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
       val trackListNode by PlaybackSession.propNode["track-list"].collectAsState()
+      var showRendererBuildNotice by remember { mutableStateOf(false) }
+      var deviceSupportsVulkan by remember { mutableStateOf(false) }
       val rendererNoticePreferences =
         remember { getSharedPreferences(RENDERER_NOTICE_PREFERENCES, MODE_PRIVATE) }
-      var showRendererBuildNotice by remember {
-        mutableStateOf(
-          !BuildConfig.MPV_SUPPORTS_VULKAN &&
-            !rendererNoticePreferences.getBoolean(NON_VULKAN_NOTICE_SHOWN, false),
-        )
+      if (!BuildConfig.MPV_SUPPORTS_VULKAN) {
+        LaunchedEffect(Unit) {
+          val (shouldShow, vulkanSupported) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val shown = rendererNoticePreferences.getBoolean(NON_VULKAN_NOTICE_SHOWN, false)
+            (!shown) to VulkanCapabilities.isDeviceSupported(this@MainActivity)
+          }
+          deviceSupportsVulkan = vulkanSupported
+          showRendererBuildNotice = shouldShow
+        }
       }
-      val deviceSupportsVulkan = remember { VulkanCapabilities.isDeviceSupported(this@MainActivity) }
 
       LaunchedEffect(
         sessionState,

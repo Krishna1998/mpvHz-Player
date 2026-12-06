@@ -62,6 +62,8 @@ internal class YouTubeMusicApi(
   }
 
   @Volatile private var musicVisitorData: String? = null
+  @Volatile private var preferredLikedBrowseId: String? = null
+  @Volatile private var preferredPlaylistsBrowseId: String? = null
 
   fun resetSessionState() {
     musicVisitorData = null
@@ -149,14 +151,16 @@ internal class YouTubeMusicApi(
   ): YouTubeMusicHomeData =
     coroutineScope {
       val hasAuth = YouTubeAuthHelper.hasAuthenticatedSession()
-      val homeRoot =
-        postMusicInnerTube(
-          endpoint = "browse",
-          bodyFieldsJson =
-            """"browseId":"FEmusic_home"""" +
-              (chipParams?.takeIf { it.isNotBlank() }?.let { ""","params":${jsonEscape(it)}""" }.orEmpty()),
-          useAuthCookies = hasAuth,
-        )
+      val homeJob =
+        async {
+          postMusicInnerTube(
+            endpoint = "browse",
+            bodyFieldsJson =
+              """"browseId":"FEmusic_home"""" +
+                (chipParams?.takeIf { it.isNotBlank() }?.let { ""","params":${jsonEscape(it)}""" }.orEmpty()),
+            useAuthCookies = hasAuth,
+          )
+        }
 
       val chartsJob =
         if (chipParams.isNullOrBlank()) {
@@ -195,10 +199,14 @@ internal class YouTubeMusicApi(
           null
         }
 
-      // Auto-load 2 home continuation pages using captured visitorData so Home displays rich shelves immediately.
+      val homeRoot = homeJob.await()
+      val baseHomeShelves = homeRoot?.let { parseBrowseShelves(it, idPrefix = "home") }.orEmpty()
+
+      // Load continuation page 1, and only fetch page 2 when initial + page 1 stays sparse (< 8 shelves).
       val homeExtraShelves = mutableListOf<YouTubeMusicShelf>()
       var homeContToken = homeRoot?.let(::extractPrimarySectionList)?.let(::extractNextContinuation)
       for (pageIdx in 1..2) {
+        if (pageIdx == 2 && baseHomeShelves.size + homeExtraShelves.size >= 8) break
         val tok = homeContToken ?: break
         val (pageShelves, nextTok) = fetchHomeContinuationInternal(tok, hasAuth, idPrefix = "home_p$pageIdx")
         homeExtraShelves.addAll(pageShelves)
@@ -211,7 +219,7 @@ internal class YouTubeMusicApi(
       val musicPlaylists = accountPlaylistsJob?.await().orEmpty()
 
       val chips = homeRoot?.let(::parseChips).orEmpty()
-      val homeShelves = homeRoot?.let { parseBrowseShelves(it, idPrefix = "home") }.orEmpty()
+      val homeShelves = baseHomeShelves
       val exploreShelves =
         exploreRoot
           ?.let { parseBrowseShelves(it, idPrefix = "explore") }
@@ -433,40 +441,76 @@ internal class YouTubeMusicApi(
   }
 
   private suspend fun fetchLikedSongsInternal(): List<YouTubeVideoItem> {
-    for (browseId in listOf("FEmusic_liked_videos", "VLLM")) {
-      val root =
-        runCatching {
-          postMusicInnerTube(
-            endpoint = "browse",
-            bodyFieldsJson = """"browseId":"$browseId"""",
-            useAuthCookies = true,
-          )
-        }.getOrNull() ?: continue
-      val tracks = parseBrowseShelves(root, idPrefix = "liked")
-        .flatMap { shelf -> shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video } }
-        .ifEmpty { extractTracksAnywhere(root) }
-      if (tracks.isNotEmpty()) return tracks.distinctBy { it.videoId }
+    val candidates = preferredLikedBrowseId?.let { listOf(it) } ?: listOf("FEmusic_liked_videos", "VLLM")
+    val parsedById =
+      coroutineScope {
+        candidates.map { browseId ->
+          browseId to
+            async {
+              val root =
+                runCatching {
+                  postMusicInnerTube(
+                    endpoint = "browse",
+                    bodyFieldsJson = """"browseId":"$browseId"""",
+                    useAuthCookies = true,
+                  )
+                }.getOrNull() ?: return@async emptyList()
+              parseBrowseShelves(root, idPrefix = "liked")
+                .flatMap { shelf -> shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video } }
+                .ifEmpty { extractTracksAnywhere(root) }
+                .distinctBy { it.videoId }
+            }
+        }
+      }
+    for ((browseId, job) in parsedById) {
+      val tracks = job.await()
+      if (tracks.isNotEmpty()) {
+        preferredLikedBrowseId = browseId
+        return tracks
+      }
+    }
+    if (preferredLikedBrowseId != null) {
+      preferredLikedBrowseId = null
+      return fetchLikedSongsInternal()
     }
     return emptyList()
   }
 
   private suspend fun fetchAccountMusicPlaylistsInternal(): List<YouTubeMusicCollection> {
-    for (browseId in listOf("FEmusic_liked_playlists", "FEmusic_library_landing")) {
-      val root =
-        runCatching {
-          postMusicInnerTube(
-            endpoint = "browse",
-            bodyFieldsJson = """"browseId":"$browseId"""",
-            useAuthCookies = true,
-          )
-        }.getOrNull() ?: continue
-      val parsed =
-        parseBrowseShelves(root, idPrefix = "lib")
-          .flatMap { it.items }
-          .mapNotNull { (it as? YouTubeMusicShelfItem.Collection)?.collection }
-          .map { it.copy(isFromAccount = true) }
-          .filterNot { it.browseId.equals("FEmusic_liked_videos", ignoreCase = true) || it.playlistId == "LM" }
-      if (parsed.isNotEmpty()) return parsed.distinctBy { it.browseId }
+    val candidates =
+      preferredPlaylistsBrowseId?.let { listOf(it) } ?: listOf("FEmusic_liked_playlists", "FEmusic_library_landing")
+    val parsedById =
+      coroutineScope {
+        candidates.map { browseId ->
+          browseId to
+            async {
+              val root =
+                runCatching {
+                  postMusicInnerTube(
+                    endpoint = "browse",
+                    bodyFieldsJson = """"browseId":"$browseId"""",
+                    useAuthCookies = true,
+                  )
+                }.getOrNull() ?: return@async emptyList()
+              parseBrowseShelves(root, idPrefix = "lib")
+                .flatMap { it.items }
+                .mapNotNull { (it as? YouTubeMusicShelfItem.Collection)?.collection }
+                .map { it.copy(isFromAccount = true) }
+                .filterNot { it.browseId.equals("FEmusic_liked_videos", ignoreCase = true) || it.playlistId == "LM" }
+                .distinctBy { it.browseId }
+            }
+        }
+      }
+    for ((browseId, job) in parsedById) {
+      val playlists = job.await()
+      if (playlists.isNotEmpty()) {
+        preferredPlaylistsBrowseId = browseId
+        return playlists
+      }
+    }
+    if (preferredPlaylistsBrowseId != null) {
+      preferredPlaylistsBrowseId = null
+      return fetchAccountMusicPlaylistsInternal()
     }
     return emptyList()
   }

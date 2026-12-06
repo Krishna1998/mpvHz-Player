@@ -28,6 +28,8 @@ import java.io.StringReader
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -67,6 +69,7 @@ class YouTubeStreamProxy(
     val useAuthCookies: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
     @Volatile var cachedTextBytes: ByteArray? = null,
+    @Volatile var firstProbeBytes: ByteArray? = null,
   )
 
   private class HeadResponse(
@@ -123,6 +126,45 @@ class YouTubeStreamProxy(
         return false
       }
     }
+
+  private val socketExecutor =
+    Executors.newCachedThreadPool { runnable ->
+      Thread(runnable, "yt-proxy-worker").apply { isDaemon = true }
+    }
+
+  private val prefetchExecutor =
+    Executors.newFixedThreadPool(2) { runnable ->
+      Thread(runnable, "yt-proxy-prefetch").apply { isDaemon = true }
+    }
+
+  init {
+    setAsyncRunner(
+      object : AsyncRunner {
+        private val active = ConcurrentHashMap.newKeySet<ClientHandler>()
+
+        override fun closeAll() {
+          active.toList().forEach { runCatching { it.close() } }
+          active.clear()
+        }
+
+        override fun closed(clientHandler: ClientHandler?) {
+          if (clientHandler != null) active.remove(clientHandler)
+        }
+
+        override fun exec(code: ClientHandler?) {
+          if (code == null) return
+          active.add(code)
+          socketExecutor.execute {
+            try {
+              code.run()
+            } finally {
+              active.remove(code)
+            }
+          }
+        }
+      },
+    )
+  }
 
   @Volatile
   private var started = false
@@ -573,8 +615,20 @@ class YouTubeStreamProxy(
             Log.w(TAG, "Probe request returned HTTP ${resp.code}")
             return@use -1L
           }
-          val fromContentRange = parseTotalFromContentRange(resp.header("Content-Range"))
+          val cr = resp.header("Content-Range")
+          val fromContentRange = parseTotalFromContentRange(cr)
           if (fromContentRange > 0L) {
+            if (resp.code == 206 && cr?.startsWith("bytes 0-") == true && entry.firstProbeBytes == null) {
+              runCatching {
+                val lenHeader = resp.header("Content-Length")?.toLongOrNull() ?: (PROBE_END_BYTE + 1L)
+                if (lenHeader in 1L..(PROBE_END_BYTE + 1L)) {
+                  val bytes = resp.body.bytes()
+                  if (bytes.isNotEmpty() && bytes.size <= (PROBE_END_BYTE + 1L).toInt()) {
+                    entry.firstProbeBytes = bytes
+                  }
+                }
+              }
+            }
             fromContentRange
           } else if (resp.code == 200) {
             resp.header("Content-Length")?.toLongOrNull() ?: -1L
@@ -777,9 +831,23 @@ class YouTubeStreamProxy(
       newFixedLengthResponse(status, MIME_PLAINTEXT, message)
     }
 
+  private data class OpenedChunk(
+    val call: okhttp3.Call,
+    val response: OkHttpResponse,
+    val stream: InputStream,
+    val chunkEnd: Long,
+  ) {
+    fun closeQuietly() {
+      runCatching { call.cancel() }
+      runCatching { stream.close() }
+      runCatching { response.close() }
+    }
+  }
+
   /**
-   * Streams `[startOffset, endInclusive]` from upstream by issuing bounded `2 MiB`
-   * (`Range: bytes=s-e`) requests sequentially. Closing aborts only the active chunk immediately.
+   * Streams `[startOffset, endInclusive]` from upstream by issuing bounded `6 MiB`
+   * (`Range: bytes=s-e`) requests sequentially, while speculatively opening chunk `N+1` in
+   * parallel so chunk boundaries do not stall. Closing aborts active and prefetched chunks.
    */
   private inner class BoundedChunkInputStream(
     private val entry: RegisteredStream,
@@ -787,10 +855,9 @@ class YouTubeStreamProxy(
     private val endInclusive: Long,
   ) : InputStream() {
     private var cursor: Long = startOffset
-    @Volatile private var currentCall: okhttp3.Call? = null
-    private var currentResponse: OkHttpResponse? = null
-    private var currentStream: InputStream? = null
-    private var currentChunkEnd: Long = -1L
+    private var currentChunk: OpenedChunk? = null
+    private var nextChunkStart: Long = -1L
+    private var nextChunkFuture: Future<OpenedChunk?>? = null
     @Volatile private var closed = false
     private val singleByte = ByteArray(1)
 
@@ -810,20 +877,38 @@ class YouTubeStreamProxy(
       if (len == 0) return 0
       if (closed || cursor > endInclusive) return -1
 
+      val probeBytes = entry.firstProbeBytes
+      if (probeBytes != null && cursor in 0L until probeBytes.size.toLong()) {
+        val offsetInProbe = cursor.toInt()
+        val availableProbe = minOf(len.toLong(), probeBytes.size - cursor, endInclusive - cursor + 1L).toInt()
+        if (availableProbe > 0) {
+          System.arraycopy(probeBytes, offsetInProbe, b, off, availableProbe)
+          cursor += availableProbe
+          if (cursor == probeBytes.size.toLong() && cursor <= endInclusive) {
+            scheduleReadAhead(cursor)
+          }
+          return availableProbe
+        }
+      }
+
       var attempts = 0
       while (cursor <= endInclusive && !closed) {
-        val stream =
-          currentStream ?: openChunkWithRetry().also {
-            currentStream = it
+        val chunk =
+          currentChunk ?: acquireChunkForCursor().also {
+            currentChunk = it
+            val followingStart = it.chunkEnd + 1L
+            if (followingStart <= endInclusive) {
+              scheduleReadAhead(followingStart)
+            }
           }
 
         val remainingInRequest = endInclusive - cursor + 1L
-        val remainingInChunk = (currentChunkEnd - cursor + 1L).coerceAtLeast(1L)
+        val remainingInChunk = (chunk.chunkEnd - cursor + 1L).coerceAtLeast(1L)
         val maxRead = minOf(len.toLong(), remainingInRequest, remainingInChunk).toInt()
 
         val n =
           try {
-            stream.read(b, off, maxRead)
+            chunk.stream.read(b, off, maxRead)
           } catch (ioe: IOException) {
             closeCurrentChunk()
             if (closed || attempts >= MAX_CHUNK_RETRIES) throw ioe
@@ -833,18 +918,18 @@ class YouTubeStreamProxy(
 
         if (n > 0) {
           cursor += n
-          if (cursor > currentChunkEnd) {
+          if (cursor > chunk.chunkEnd) {
             closeCurrentChunk()
           }
           return n
         }
 
-        // Upstream reached EOF before currentChunkEnd or finished cleanly for this chunk.
-        val finishedChunk = cursor > currentChunkEnd
+        // Upstream reached EOF before chunkEnd or finished cleanly for this chunk.
+        val finishedChunk = cursor > chunk.chunkEnd
         closeCurrentChunk()
         if (!finishedChunk) {
           if (attempts >= MAX_CHUNK_RETRIES) {
-            throw IOException("Upstream ended early at offset $cursor (expected up to $currentChunkEnd)")
+            throw IOException("Upstream ended early at offset $cursor (expected up to ${chunk.chunkEnd})")
           }
           attempts++
         } else {
@@ -854,12 +939,41 @@ class YouTubeStreamProxy(
       return -1
     }
 
-    private fun openChunkWithRetry(): InputStream {
+    private fun scheduleReadAhead(targetStart: Long) {
+      if (closed || targetStart > endInclusive || nextChunkStart == targetStart) return
+      cancelReadAhead()
+      val targetEnd = minOf(targetStart + CHUNK_SIZE_BYTES - 1L, endInclusive)
+      nextChunkStart = targetStart
+      nextChunkFuture =
+        runCatching {
+          prefetchExecutor.submit<OpenedChunk?> {
+            if (closed) return@submit null
+            runCatching { openChunkWithRetry(targetStart, targetEnd) }.getOrNull()
+          }
+        }.getOrNull()
+    }
+
+    private fun acquireChunkForCursor(): OpenedChunk {
+      val prefetched = nextChunkFuture?.takeIf { nextChunkStart == cursor }
+      if (prefetched != null) {
+        nextChunkFuture = null
+        nextChunkStart = -1L
+        val ready = runCatching { prefetched.get() }.getOrNull()
+        if (ready != null && !closed) {
+          return ready
+        }
+        ready?.closeQuietly()
+      } else {
+        cancelReadAhead()
+      }
+      val chunkEnd = minOf(cursor + CHUNK_SIZE_BYTES - 1L, endInclusive)
+      return openChunkWithRetry(cursor, chunkEnd)
+    }
+
+    private fun openChunkWithRetry(chunkStart: Long, chunkEnd: Long): OpenedChunk {
       var lastError: IOException? = null
       for (attempt in 0..MAX_CHUNK_RETRIES) {
         if (closed) throw IOException("Stream closed")
-        val chunkStart = cursor
-        val chunkEnd = minOf(chunkStart + CHUNK_SIZE_BYTES - 1L, endInclusive)
         val req =
           newUpstreamRequestBuilder(entry)
             .header("Range", "bytes=$chunkStart-$chunkEnd")
@@ -867,12 +981,10 @@ class YouTubeStreamProxy(
             .build()
         try {
           val call = httpClientFor(entry.useAuthCookies).newCall(req)
-          currentCall = call
           val resp = call.execute()
           if (!resp.isSuccessful) {
             val code = resp.code
             resp.close()
-            currentCall = null
             val err = IOException("Upstream chunk HTTP $code for bytes=$chunkStart-$chunkEnd")
             // Do not spin retries on terminal 403/404/410 auth/expiry failures beyond one retry.
             if (code == 403 || code == 404 || code == 410 || attempt >= MAX_CHUNK_RETRIES) {
@@ -881,30 +993,40 @@ class YouTubeStreamProxy(
             lastError = err
             continue
           }
-          currentResponse = resp
-          currentChunkEnd = chunkEnd
-          return resp.body.byteStream()
+          return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = chunkEnd)
         } catch (ioe: IOException) {
-          closeCurrentChunk()
           lastError = ioe
           if (attempt >= MAX_CHUNK_RETRIES) throw ioe
         }
       }
-      throw lastError ?: IOException("Failed to open upstream chunk at $cursor")
+      throw lastError ?: IOException("Failed to open upstream chunk at $chunkStart")
     }
 
     private fun closeCurrentChunk() {
-      currentCall?.let { runCatching { it.cancel() } }
-      currentCall = null
-      currentStream?.let { runCatching { it.close() } }
-      currentStream = null
-      currentResponse?.let { runCatching { it.close() } }
-      currentResponse = null
+      currentChunk?.closeQuietly()
+      currentChunk = null
+    }
+
+    private fun cancelReadAhead() {
+      val future = nextChunkFuture
+      nextChunkFuture = null
+      nextChunkStart = -1L
+      if (future != null) {
+        if (!future.cancel(true) && future.isDone) {
+          runCatching { future.get()?.closeQuietly() }
+        } else {
+          // If the task completed just before cancel(true), clean it up if available.
+          runCatching {
+            if (future.isDone && !future.isCancelled) future.get()?.closeQuietly()
+          }
+        }
+      }
     }
 
     override fun close() {
       closed = true
       closeCurrentChunk()
+      cancelReadAhead()
     }
   }
 }

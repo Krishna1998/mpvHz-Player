@@ -14,6 +14,8 @@ import app.video.player.data.youtube.YouTubeStreamProxy
 import app.video.player.data.youtube.YouTubeTabStore
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.utils.media.HttpUtils
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
 import java.util.Locale
@@ -251,9 +253,13 @@ internal object YouTubePlaybackResolver {
       }
     }
 
-    candidateIds.forEach { videoId ->
-      if (PlaybackSession.queue.value.currentItem?.queueEntryId != expectedCurrentId) return
-      runCatching { repository.resolveStream(videoId, forceRefresh = false) }
+    coroutineScope {
+      candidateIds.map { videoId ->
+        async {
+          if (PlaybackSession.queue.value.currentItem?.queueEntryId != expectedCurrentId) return@async
+          runCatching { repository.resolveStream(videoId, forceRefresh = false, includeMetadata = false) }
+        }
+      }.forEach { it.await() }
     }
   }
 

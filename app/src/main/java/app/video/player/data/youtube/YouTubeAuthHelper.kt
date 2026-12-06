@@ -26,6 +26,13 @@ object YouTubeAuthHelper {
   private const val YT_ORIGIN = "https://www.youtube.com"
   private const val YT_MOBILE_URL = "https://m.youtube.com"
   const val YT_MUSIC_ORIGIN = "https://music.youtube.com"
+  private const val COOKIE_CACHE_TTL_MS = 2_000L
+
+  @Volatile private var cachedCookieSnapshot: Pair<Long, Map<String, String>>? = null
+
+  fun invalidateCookieCache() {
+    cachedCookieSnapshot = null
+  }
 
   private fun cookieManagerOrNull(): CookieManager? =
     try {
@@ -35,6 +42,10 @@ object YouTubeAuthHelper {
     }
 
   fun readCookiesMap(): Map<String, String> {
+    val now = android.os.SystemClock.elapsedRealtime()
+    cachedCookieSnapshot?.let { (capturedAt, cookies) ->
+      if (now - capturedAt < COOKIE_CACHE_TTL_MS) return cookies
+    }
     val cm = cookieManagerOrNull() ?: return emptyMap()
     val raw =
       listOfNotNull(
@@ -43,7 +54,10 @@ object YouTubeAuthHelper {
         cm.getCookie(YT_MUSIC_ORIGIN),
       ).filter { it.isNotBlank() }
         .joinToString("; ")
-    if (raw.isBlank()) return emptyMap()
+    if (raw.isBlank()) {
+      cachedCookieSnapshot = now to emptyMap()
+      return emptyMap()
+    }
     val result = linkedMapOf<String, String>()
     raw.split(';').forEach { part ->
       val idx = part.indexOf('=')
@@ -55,6 +69,7 @@ object YouTubeAuthHelper {
         }
       }
     }
+    cachedCookieSnapshot = now to result
     return result
   }
 
@@ -92,6 +107,7 @@ object YouTubeAuthHelper {
   }
 
   fun flushCookies() {
+    invalidateCookieCache()
     runCatching { cookieManagerOrNull()?.flush() }
   }
 
@@ -131,6 +147,7 @@ object YouTubeAuthHelper {
     )
 
   fun clearYouTubeCookies() {
+    invalidateCookieCache()
     val cm = cookieManagerOrNull() ?: return
     runCatching {
       buildCookieDeletionOps(cm).forEach { (url, header) ->
@@ -142,6 +159,7 @@ object YouTubeAuthHelper {
   }
 
   suspend fun clearYouTubeCookiesAsync() {
+    invalidateCookieCache()
     val cm = cookieManagerOrNull() ?: return
     withContext(Dispatchers.Main) {
       runCatching {

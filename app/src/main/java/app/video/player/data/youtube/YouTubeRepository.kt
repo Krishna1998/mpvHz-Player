@@ -16,6 +16,7 @@ import android.util.Xml
 import app.video.player.network.awaitResponse
 import app.video.player.utils.media.HttpUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -183,6 +184,7 @@ class YouTubeRepository(
   private val channelAvatarCache = ConcurrentHashMap<String, String>()
   private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
   private val inFlightStreamResolutions = ConcurrentHashMap<String, Deferred<Result<YouTubeStreamResult>>>()
+  private val mirrorCooldownUntilMs = ConcurrentHashMap<String, Long>()
   private val streamResolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private fun normalizeAvatarUrl(rawUrl: String): String {
@@ -1144,13 +1146,23 @@ class YouTubeRepository(
               runCatching { fetchVideoDetailsAndRelated(videoId) }.getOrDefault(YouTubeNextMetadata())
             }
         }
-        val visitorData = fetchVisitorData(videoId)
+        val warmVisitorData =
+          cachedVisitorData?.takeIf {
+            (System.currentTimeMillis() - cachedVisitorFetchedAtMs) < 25 * 60_000L
+          }
+        val visitorDeferred =
+          if (warmVisitorData != null) {
+            CompletableDeferred(warmVisitorData)
+          } else {
+            async { fetchVisitorData(videoId) }
+          }
 
         suspend fun tryClient(
           clientName: String,
           clientVersion: String,
           userAgent: String,
           clientId: String?,
+          vData: String? = warmVisitorData,
           poToken: String? = null,
           sendSessionAuth: Boolean = false,
         ): YouTubeStreamResult? =
@@ -1160,7 +1172,7 @@ class YouTubeRepository(
               clientName = clientName,
               clientVersion = clientVersion,
               userAgent = userAgent,
-              visitorData = visitorData,
+              visitorData = vData,
               clientId = clientId,
               poToken = poToken,
               sendSessionAuth = sendSessionAuth,
@@ -1170,30 +1182,35 @@ class YouTubeRepository(
 
         // 1. Fast tokenless VISIONOS 1.02 (un-gated adaptive streams up to 4K 2160p60 + HLS + Audio)
         var playerResult =
-          tryClient("VISIONOS", "1.02", VISIONOS_UA, "101")
+          tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", vData = warmVisitorData)
+
+        var mintedPoToken: String? = null
+        val visitorData by lazy { warmVisitorData }
 
         // 2. If signed in / verified via Chromium WebView, try authenticated cookie-backed clients
         if (playerResult == null && hasAuthSession) {
-          val authPoToken = botGuardHelper.getOrMintPoToken(visitorData ?: videoId)
+          val resolvedVisitor = visitorDeferred.await()
+          mintedPoToken = botGuardHelper.getOrMintPoToken(resolvedVisitor ?: videoId)
           playerResult =
-            tryClient("TVHTML5", "7.20250312.16.00", TV_UA, "7", poToken = authPoToken, sendSessionAuth = true)
-              ?: tryClient("MWEB", "2.20250312.04.00", MWEB_UA, "2", poToken = authPoToken, sendSessionAuth = true)
-              ?: tryClient("WEB", "2.20250312.04.00", WEB_UA, "1", poToken = authPoToken, sendSessionAuth = true)
+            tryClient("TVHTML5", "7.20250312.16.00", TV_UA, "7", vData = resolvedVisitor, poToken = mintedPoToken, sendSessionAuth = true)
+              ?: tryClient("MWEB", "2.20250312.04.00", MWEB_UA, "2", vData = resolvedVisitor, poToken = mintedPoToken, sendSessionAuth = true)
+              ?: tryClient("WEB", "2.20250312.04.00", WEB_UA, "1", vData = resolvedVisitor, poToken = mintedPoToken, sendSessionAuth = true)
         }
 
-        // 3. Mint an anonymous WebView BotGuard PoToken and try PoToken-compatible InnerTube clients
+        // 3. Mint/reuse WebView BotGuard PoToken and try PoToken-compatible InnerTube clients
         if (playerResult == null) {
-          val poToken = botGuardHelper.getOrMintPoToken(visitorData ?: videoId)
+          val resolvedVisitor = visitorDeferred.await()
+          val poToken = mintedPoToken ?: botGuardHelper.getOrMintPoToken(resolvedVisitor ?: videoId)
           if (!poToken.isNullOrBlank()) {
             playerResult =
-              tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", poToken = poToken)
-                ?: tryClient("MWEB", "2.20250312.04.00", MWEB_UA, "2", poToken = poToken)
+              tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", vData = resolvedVisitor, poToken = poToken)
+                ?: tryClient("MWEB", "2.20250312.04.00", MWEB_UA, "2", vData = resolvedVisitor, poToken = poToken)
           }
           if (playerResult == null) {
             playerResult =
-              tryClient("ANDROID", "20.10.38", ANDROID_UA, "3", poToken = poToken)
-                ?: tryClient("IOS", "20.10.4", IOS_UA, "5", poToken = poToken)
-                ?: tryClient("ANDROID_VR", "1.60.19", ANDROID_VR_UA, "28", poToken = poToken)
+              tryClient("ANDROID", "20.10.38", ANDROID_UA, "3", vData = resolvedVisitor, poToken = poToken)
+                ?: tryClient("IOS", "20.10.4", IOS_UA, "5", vData = resolvedVisitor, poToken = poToken)
+                ?: tryClient("ANDROID_VR", "1.60.19", ANDROID_VR_UA, "28", vData = resolvedVisitor, poToken = poToken)
           }
         }
 
@@ -1210,6 +1227,7 @@ class YouTubeRepository(
         val resolved =
           playerResult
             ?: run {
+              visitorDeferred.cancel()
               metaDeferred?.cancel()
               val botReason = botCheckReason.get()
               if (!botReason.isNullOrBlank()) {
@@ -1219,6 +1237,7 @@ class YouTubeRepository(
             }
 
         if (!includeMetadata) {
+          visitorDeferred.cancel()
           return@coroutineScope Result.success(
             mergeStreamMetadata(resolved = resolved, meta = YouTubeNextMetadata()),
           )
@@ -1227,8 +1246,10 @@ class YouTubeRepository(
         val meta = metaDeferred?.await() ?: YouTubeNextMetadata()
         val fallbackCaptions =
           if (resolved.captions.isEmpty()) {
-            runCatching { fetchCaptionsFallback(videoId, visitorData) }.getOrDefault(emptyList())
+            val resolvedVisitor = runCatching { visitorDeferred.await() }.getOrNull() ?: visitorData
+            runCatching { fetchCaptionsFallback(videoId, resolvedVisitor) }.getOrDefault(emptyList())
           } else {
+            visitorDeferred.cancel()
             emptyList()
           }
         Result.success(mergeStreamMetadata(resolved = resolved, meta = meta, fallbackCaptions = fallbackCaptions))
@@ -1699,10 +1720,12 @@ class YouTubeRepository(
     // Probe tail byte ranges in parallel: YouTube PoToken-gates adaptive streams past ~10s (HTTP 403)
     // while ANDROID progressive muxed formats (itag=18) allow full-file seeking to the last byte.
     // For live streams or HLS-only responses, verify the HLS manifest/variant is actually reachable.
-    val (adaptiveAudioOk, adaptiveVideoOk, muxedOk, hlsProbe) =
+    val (adaptiveAudioOk, adaptiveVideoOk, muxedOk, eagerHlsProbe) =
       coroutineScope {
         val topAdaptiveVideo = adaptiveVideoFormats.firstOrNull()
         val topMuxed = muxedFormats.firstOrNull()
+        val shouldProbeHlsEagerly =
+          !hlsUrl.isNullOrBlank() && (isLive || topAdaptiveVideo == null || bestAudioUrl == null)
         val audioCheck =
           async {
             if (bestAudioUrl != null) {
@@ -1733,13 +1756,19 @@ class YouTubeRepository(
           }
         val hlsCheck =
           async {
-            if (!hlsUrl.isNullOrBlank()) {
-              probeHlsManifest(hlsUrl, userAgent, useAuthCookies = sendSessionAuth)
+            if (shouldProbeHlsEagerly) {
+              probeHlsManifest(hlsUrl!!, userAgent, useAuthCookies = sendSessionAuth)
             } else {
               HlsProbeResult.UNPLAYABLE
             }
           }
         HlsCheckedTuple(audioCheck.await(), videoCheck.await(), muxCheck.await(), hlsCheck.await())
+      }
+    val hlsProbe =
+      if (!eagerHlsProbe.playable && !(adaptiveAudioOk && adaptiveVideoOk) && !hlsUrl.isNullOrBlank() && !isLive && adaptiveVideoFormats.isNotEmpty()) {
+        probeHlsManifest(hlsUrl, userAgent, useAuthCookies = sendSessionAuth)
+      } else {
+        eagerHlsProbe
       }
 
     val options = mutableListOf<YouTubeQualityOption>()
@@ -1961,7 +1990,7 @@ class YouTubeRepository(
             .get()
             .build()
         totalLen =
-          client.newCall(probeReq).awaitResponse().use { resp ->
+          fastClient.newCall(probeReq).awaitResponse().use { resp ->
             if (!resp.isSuccessful) return@use -1L
             val cr = resp.header("Content-Range")
             val fromCr =
@@ -1990,7 +2019,7 @@ class YouTubeRepository(
           .header("Range", "bytes=$tailStart-${totalLen - 1L}")
           .get()
           .build()
-      client.newCall(tailReq).awaitResponse().use { resp ->
+      fastClient.newCall(tailReq).awaitResponse().use { resp ->
         resp.isSuccessful
       }
     } catch (cancel: CancellationException) {
@@ -3069,7 +3098,9 @@ class YouTubeRepository(
   }
 
   private suspend fun fetchInvidiousStream(videoId: String): YouTubeStreamResult? {
+    val now = System.currentTimeMillis()
     for (base in getHealthyInvidiousMirrors()) {
+      if ((mirrorCooldownUntilMs[base] ?: 0L) > now) continue
       val result =
         runCatching {
           val req =
@@ -3283,13 +3314,19 @@ class YouTubeRepository(
             )
           }
         }.getOrNull()
-      if (result != null) return result
+      if (result != null) {
+        mirrorCooldownUntilMs.remove(base)
+        return result
+      }
+      mirrorCooldownUntilMs[base] = now + 180_000L
     }
     return null
   }
 
   private suspend fun fetchPipedStream(videoId: String): YouTubeStreamResult? {
+    val now = System.currentTimeMillis()
     for (base in PIPED_MIRRORS) {
+      if ((mirrorCooldownUntilMs[base] ?: 0L) > now) continue
       val res =
         runCatching {
           val req = Request.Builder().url("$base/streams/$videoId").get().build()
@@ -3384,7 +3421,11 @@ class YouTubeRepository(
             )
           }
         }.getOrNull()
-      if (res != null) return res
+      if (res != null) {
+        mirrorCooldownUntilMs.remove(base)
+        return res
+      }
+      mirrorCooldownUntilMs[base] = now + 180_000L
     }
     return null
   }

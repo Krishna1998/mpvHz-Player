@@ -106,6 +106,7 @@ class MediaPlaybackService :
     private const val MEDIA_SESSION_DRIFT_TOLERANCE_SECONDS = 2.0
     private const val MAX_MEDIA_SESSION_QUEUE_ITEMS = 200
     private const val MAX_SKIPPED_YOUTUBE_TRACKS = 3
+    private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
     private const val VIDEO_CONTENT_INTENT_REQUEST_CODE = 1100
     private const val AUDIO_CONTENT_INTENT_REQUEST_CODE = 1101
     private val DEFAULT_ACCENT_COLOR = Color.rgb(214, 220, 228)
@@ -455,7 +456,10 @@ class MediaPlaybackService :
         externalDisplayWakeLock =
           (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:external-display")
-            .apply { acquire() }
+            .apply {
+              setReferenceCounted(false)
+              acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
       }
     } else {
       externalDisplayWakeLock?.let { if (it.isHeld) it.release() }
@@ -477,8 +481,7 @@ class MediaPlaybackService :
           .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:background-playback")
           .apply { setReferenceCounted(false) }
           .also { playbackWakeLock = it }
-        // A movie can outlive any fixed timeout; pause/stop/handoff/shutdown release this lock.
-        if (!wakeLock.isHeld) wakeLock.acquire()
+        wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
       } else {
         playbackWakeLock?.let { if (it.isHeld) it.release() }
       }

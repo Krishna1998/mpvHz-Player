@@ -3,7 +3,6 @@ package app.video.player.ui.icons
 import androidx.annotation.DrawableRes
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.roundedfilled.*
-import com.composables.icons.materialsymbols.roundedfilled.R as MaterialSymbolsR
 
 @Suppress("MemberVisibilityCanBePrivate")
 object Icons {
@@ -525,34 +524,34 @@ object Icons {
 
   /** Material Symbols for Android platform APIs that require drawable resource IDs. */
   object Platform {
-    @DrawableRes val FastRewind = MaterialSymbolsR.drawable.materialsymbols_ic_fast_rewind_rounded_filled
+    @DrawableRes val FastRewind = app.video.player.R.drawable.materialsymbols_ic_fast_rewind_rounded_filled
 
-    @DrawableRes val FastForward = MaterialSymbolsR.drawable.materialsymbols_ic_fast_forward_rounded_filled
+    @DrawableRes val FastForward = app.video.player.R.drawable.materialsymbols_ic_fast_forward_rounded_filled
 
-    @DrawableRes val Replay10 = MaterialSymbolsR.drawable.materialsymbols_ic_replay_10_rounded_filled
+    @DrawableRes val Replay10 = app.video.player.R.drawable.materialsymbols_ic_replay_10_rounded_filled
 
-    @DrawableRes val Forward10 = MaterialSymbolsR.drawable.materialsymbols_ic_forward_10_rounded_filled
+    @DrawableRes val Forward10 = app.video.player.R.drawable.materialsymbols_ic_forward_10_rounded_filled
 
-    @DrawableRes val Previous = MaterialSymbolsR.drawable.materialsymbols_ic_skip_previous_rounded_filled
+    @DrawableRes val Previous = app.video.player.R.drawable.materialsymbols_ic_skip_previous_rounded_filled
 
-    @DrawableRes val Play = MaterialSymbolsR.drawable.materialsymbols_ic_play_arrow_rounded_filled
+    @DrawableRes val Play = app.video.player.R.drawable.materialsymbols_ic_play_arrow_rounded_filled
 
-    @DrawableRes val Pause = MaterialSymbolsR.drawable.materialsymbols_ic_pause_rounded_filled
+    @DrawableRes val Pause = app.video.player.R.drawable.materialsymbols_ic_pause_rounded_filled
 
-    @DrawableRes val Next = MaterialSymbolsR.drawable.materialsymbols_ic_skip_next_rounded_filled
+    @DrawableRes val Next = app.video.player.R.drawable.materialsymbols_ic_skip_next_rounded_filled
 
     @DrawableRes val FavoriteBorder = app.video.player.R.drawable.materialsymbols_ic_favorite_rounded
 
-    @DrawableRes val Favorite = MaterialSymbolsR.drawable.materialsymbols_ic_favorite_rounded_filled
+    @DrawableRes val Favorite = app.video.player.R.drawable.materialsymbols_ic_favorite_rounded_filled
 
     @DrawableRes val Repeat = app.video.player.R.drawable.materialsymbols_ic_repeat_rounded
 
-    @DrawableRes val RepeatOn = MaterialSymbolsR.drawable.materialsymbols_ic_repeat_on_rounded_filled
+    @DrawableRes val RepeatOn = app.video.player.R.drawable.materialsymbols_ic_repeat_on_rounded_filled
 
-    @DrawableRes val RepeatOne = MaterialSymbolsR.drawable.materialsymbols_ic_repeat_one_rounded_filled
+    @DrawableRes val RepeatOne = app.video.player.R.drawable.materialsymbols_ic_repeat_one_rounded_filled
 
-    @DrawableRes val Stop = MaterialSymbolsR.drawable.materialsymbols_ic_stop_rounded_filled
+    @DrawableRes val Stop = app.video.player.R.drawable.materialsymbols_ic_stop_rounded_filled
 
-    @DrawableRes val Close = MaterialSymbolsR.drawable.materialsymbols_ic_close_rounded_filled
+    @DrawableRes val Close = app.video.player.R.drawable.materialsymbols_ic_close_rounded_filled
   }
 }

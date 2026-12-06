@@ -118,33 +118,39 @@ internal object EmbeddedArtworkResolver {
             decodeSampledStream { context.contentResolver.openInputStream(uri) }
           "http", "https" -> {
             val token = uri.getQueryParameter("token")
-            val connection = (java.net.URL(artworkUri).openConnection() as java.net.HttpURLConnection).apply {
-              connectTimeout = 8000
-              readTimeout = 8000
-              instanceFollowRedirects = true
-              setRequestProperty("User-Agent", "Mozilla/5.0 (Android) HorizonPlayer")
-              if (!token.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer $token")
+            val request = okhttp3.Request.Builder()
+              .url(artworkUri)
+              .header("User-Agent", "Mozilla/5.0 (Android) HorizonPlayer")
+              .apply {
+                if (!token.isNullOrBlank()) {
+                  header("Authorization", "Bearer $token")
+                }
+              }
+              .build()
+            app.video.player.network.SharedHttpClient.base.newCall(request).execute().use { response ->
+              if (!response.isSuccessful) {
+                null
+              } else {
+                val bytes = response.body.bytes()
+                if (bytes.isNotEmpty()) {
+                  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                  val sampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, maxSize)
+                  BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size,
+                    BitmapFactory.Options().apply {
+                      inSampleSize = sampleSize
+                      inPreferredConfig = Bitmap.Config.ARGB_8888
+                    },
+                  )
+                } else null
               }
             }
-            val bytes = connection.inputStream.use { it.readBytes() }
-            if (bytes.isNotEmpty()) {
-              val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-              val sampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, maxSize)
-              BitmapFactory.decodeByteArray(
-                bytes, 0, bytes.size,
-                BitmapFactory.Options().apply {
-                  inSampleSize = sampleSize
-                  inPreferredConfig = Bitmap.Config.ARGB_8888
-                },
-              )
-            } else null
           }
           else -> null
         }
       decoded?.also {
-        app.video.player.presentation.components.RemoteImageLoader.putInMemory(artworkUri, it)
+        app.video.player.presentation.components.RemoteImageLoader.putInMemory(artworkUri, it, maxSize)
       }
     }.getOrNull()
   }

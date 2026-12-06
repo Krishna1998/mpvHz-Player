@@ -57,11 +57,11 @@ object MpvDocumentationRepository {
   private val json = Json { ignoreUnknownKeys = true }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val busy = AtomicBoolean(false)
-  private val client = OkHttpClient.Builder().withMeasureTelemetry()
-    .connectTimeout(10, TimeUnit.SECONDS)
-    .readTimeout(30, TimeUnit.SECONDS)
-    .callTimeout(55, TimeUnit.SECONDS)
-    .build()
+  private val client = app.video.player.network.SharedHttpClient.derive {
+    connectTimeout(10, TimeUnit.SECONDS)
+    readTimeout(30, TimeUnit.SECONDS)
+    callTimeout(55, TimeUnit.SECONDS)
+  }
 
   private val _state = MutableStateFlow(MpvDocumentationState())
   val state = _state.asStateFlow()

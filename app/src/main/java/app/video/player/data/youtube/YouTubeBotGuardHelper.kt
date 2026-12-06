@@ -63,6 +63,7 @@ class YouTubeBotGuardHelper(
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val CACHE_TTL_MS = 15 * 60_000L
     private val TRUSTED_HOSTS = setOf("www.google.com", "www.gstatic.com")
+    private val interpreterCache = android.util.LruCache<String, String>(4)
 
     private val BOOTSTRAP_HTML =
       """
@@ -253,12 +254,14 @@ class YouTubeBotGuardHelper(
     }
 
     val interpreterJs =
-      withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(normalizedInterpUrl).header("User-Agent", WEB_UA).get().build()
-        okHttpClient.newCall(req).awaitResponse().use { resp ->
-          if (!resp.isSuccessful) null else resp.body.string()
-        }
-      } ?: return null
+      interpreterCache.get(normalizedInterpUrl)
+        ?: withContext(Dispatchers.IO) {
+          val req = Request.Builder().url(normalizedInterpUrl).header("User-Agent", WEB_UA).get().build()
+          okHttpClient.newCall(req).awaitResponse().use { resp ->
+            if (!resp.isSuccessful) null else resp.body.string()
+          }
+        }?.also { interpreterCache.put(normalizedInterpUrl, it) }
+        ?: return null
 
     val challengePayload =
       JsonObject(

@@ -111,8 +111,8 @@ class App :
     private const val THUMBNAIL_WARMUP_DELAY_MS = 1_500L
     // Was 3 minutes, shorter than a normal folder browse-through. Every open inside that window
     // paid a full core rebuild: initOptions() plus MPVLib.init() (mpv.conf + Lua scripts).
-    private const val IDLE_MPV_CORE_GRACE_MS = 20L * 60L * 1000L
-    private const val WATCH_STATS_INTERVAL_MS = 15_000L
+    private const val IDLE_MPV_CORE_GRACE_MS = 5L * 60L * 1000L
+    private const val WATCH_STATS_INTERVAL_MS = 30_000L
     private val activeActivities = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<Activity, Boolean>()))
 
     fun closeAppCompletely(context: android.content.Context? = null) {
@@ -278,6 +278,19 @@ class App :
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     BitmapMemoryCaches.trimMemory(level)
+    @Suppress("DEPRECATION")
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    ) {
+      val state = PlaybackSession.state.value
+      if (state.phase == PlaybackPhase.IDLE &&
+        state.currentItem == null &&
+        !state.surfaceAttached &&
+        PlaybackSession.isInitialized
+      ) {
+        PlaybackSession.destroy()
+      }
+    }
   }
 
   @Suppress("DEPRECATION")

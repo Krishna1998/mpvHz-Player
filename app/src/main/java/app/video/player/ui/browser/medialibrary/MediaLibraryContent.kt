@@ -520,9 +520,10 @@ fun MediaLibraryContent(
       }
     }
 
+  val selectionVideos = remember(currentVideosWithInfo) { currentVideosWithInfo.map { it.video } }
   val selectionManager =
     rememberSelectionManager(
-      items = currentVideosWithInfo.map { it.video },
+      items = selectionVideos,
       getId = { it.path.hashCode().toLong() },
       onDeleteItems = { items, _ -> viewModel.deleteVideos(items) },
       onRenameItem = { video, newName ->
@@ -1211,14 +1212,30 @@ fun MediaLibraryContent(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
+              val tabCounts = remember(sortedVideosWithInfo, movieMetadataRevision, libraryShowMoviesTab) {
+                var moviesCount = 0
+                var videoCount = 0
+                var audioCount = 0
+                for (item in sortedVideosWithInfo) {
+                  val video = item.video
+                  if (video.isAudio) {
+                    audioCount++
+                  } else {
+                    val isMovie = isActualMovie(video)
+                    if (isMovie) moviesCount++
+                    if (!libraryShowMoviesTab || !isMovie) videoCount++
+                  }
+                }
+                mapOf(
+                  MediaLibraryTabItem.All to sortedVideosWithInfo.size,
+                  MediaLibraryTabItem.Movies to moviesCount,
+                  MediaLibraryTabItem.Video to videoCount,
+                  MediaLibraryTabItem.Audio to audioCount,
+                )
+              }
               mediaLibraryTabs.forEachIndexed { index, type ->
                 val isSelected = currentTab == type
-                val count = when (type) {
-                  MediaLibraryTabItem.All -> sortedVideosWithInfo.size
-                  MediaLibraryTabItem.Movies -> sortedVideosWithInfo.count { isActualMovie(it.video) }
-                  MediaLibraryTabItem.Video -> sortedVideosWithInfo.count { !it.video.isAudio && (!libraryShowMoviesTab || !isActualMovie(it.video)) }
-                  MediaLibraryTabItem.Audio -> sortedVideosWithInfo.count { it.video.isAudio }
-                }
+                val count = tabCounts[type] ?: 0
                 val label = when (type) {
                   MediaLibraryTabItem.All -> stringResource(R.string.ui_all_media)
                   MediaLibraryTabItem.Movies -> stringResource(R.string.ui_movies)

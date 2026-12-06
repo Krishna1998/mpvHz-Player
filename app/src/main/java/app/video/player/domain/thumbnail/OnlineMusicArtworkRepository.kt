@@ -310,7 +310,10 @@ class OnlineMusicArtworkRepository(
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val artworkDir = File(context.filesDir, "online_music_artwork").apply { mkdirs() }
-  private val memoryCache = LruCache<String, Bitmap>(100)
+  private val memoryCache = app.video.player.utils.memory.BitmapMemoryCache<String>(
+    heapDivisor = if (app.video.player.utils.device.DevicePerformance.isLowEnd) 32 else 16,
+    maxSizeMiB = if (app.video.player.utils.device.DevicePerformance.isLowEnd) 12 else 24,
+  )
   private val negativeCache = LruCache<String, Long>(500)
   private val ongoingFetches = ConcurrentHashMap<String, Job>()
   private val renamedPathAliases = ConcurrentHashMap<String, String>()
@@ -531,7 +534,7 @@ class OnlineMusicArtworkRepository(
     val fetchedBitmap = withTimeoutOrNull(timeoutMs) {
       fetchSemaphore.acquire()
       try {
-        downloadArtworkForTrack(cleanTitle, parsed.artist, video)
+        downloadArtworkForTrack(cleanTitle, parsed.artist, video, widthPx, heightPx)
       } finally {
         fetchSemaphore.release()
       }
@@ -660,9 +663,11 @@ class OnlineMusicArtworkRepository(
     title: String,
     artist: String,
     video: Video,
+    widthPx: Int = 0,
+    heightPx: Int = 0,
   ): Bitmap? {
     val artworkUrl = resolveArtworkUrl(title, artist) ?: return null
-    return downloadAndSaveArtwork(artworkUrl, video, title, artist)
+    return downloadAndSaveArtwork(artworkUrl, video, title, artist, widthPx, heightPx)
   }
 
   private suspend fun resolveArtworkUrl(
@@ -942,6 +947,8 @@ class OnlineMusicArtworkRepository(
     video: Video,
     title: String,
     artist: String,
+    widthPx: Int = 0,
+    heightPx: Int = 0,
   ): Bitmap? = runCatching {
     val req = Request.Builder()
       .url(artworkUrl)
@@ -978,9 +985,30 @@ class OnlineMusicArtworkRepository(
         FileOutputStream(titleFile).use { it.write(bytes) }
       }
 
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      decodeBoundedByteArray(bytes, widthPx, heightPx)
     }
   }.getOrNull()
+
+  private fun decodeBoundedByteArray(
+    bytes: ByteArray,
+    widthPx: Int,
+    heightPx: Int,
+  ): Bitmap? {
+    val targetW = maxOf(widthPx, 512)
+    val targetH = maxOf(heightPx, 512)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val sampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, 1024, targetW, targetH)
+    return BitmapFactory.decodeByteArray(
+      bytes,
+      0,
+      bytes.size,
+      BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      },
+    )
+  }
 
   private fun decodeBitmapFromFile(
     file: File,

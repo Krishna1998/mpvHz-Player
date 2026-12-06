@@ -313,7 +313,9 @@ internal fun AudioPlayerScreen(
     }
   }
 
-  // Only sheets and panels sample this layer; the controls would otherwise sample themselves.
+  // Only record the backdrop while a sheet or panel actually samples it, so resting audio
+  // playback does not re-record a full-screen offscreen layer on every seekbar/visualizer tick.
+  val hasBackdropConsumer = sheetShown != Sheets.None || panel != Panels.None
   val audioBackdrop = rememberLayerBackdrop()
   Box(modifier = modifier.fillMaxSize()) {
     AudioPlayerControls(
@@ -322,8 +324,8 @@ internal fun AudioPlayerScreen(
       onBackPress = onBackPress,
       onOpenSheet = onOpenSheet,
       onOpenPanel = onOpenPanel,
-      modifier = if (enableLiquidGlass) Modifier.layerBackdrop(audioBackdrop) else Modifier,
-      sheetBackdrop = audioBackdrop.takeIf { enableLiquidGlass },
+      modifier = if (enableLiquidGlass && hasBackdropConsumer) Modifier.layerBackdrop(audioBackdrop) else Modifier,
+      sheetBackdrop = audioBackdrop.takeIf { enableLiquidGlass && hasBackdropConsumer },
       inAppSheet = inAppSheet,
     )
 
@@ -1161,19 +1163,22 @@ fun PlayerControls(
       if (playerKyantBackdrop != null) {
         VideoGlassBackdropSource(glassSource, videoBackdrop)
       }
+      val backdropGradient = remember {
+        Brush.verticalGradient(
+          listOf(
+            Color.Black,
+            Color.Transparent,
+            Color.Transparent,
+            Color.Black,
+          ),
+        )
+      }
       Box(
         modifier =
           Modifier
             .fillMaxSize()
             .background(
-              Brush.verticalGradient(
-                listOf(
-                  Color.Black,
-                  Color.Transparent,
-                  Color.Transparent,
-                  Color.Black,
-                ),
-              ),
+              backdropGradient,
               alpha = transparentOverlay,
             ),
       )

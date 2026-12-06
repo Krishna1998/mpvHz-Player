@@ -369,7 +369,7 @@ class ThumbnailRepository(
         }
         if (decoded == null) return@withPermit null
 
-        val scaled = scaleBitmap(decoded, widthPx, heightPx)
+        val scaled = scaleBitmap(decoded, widthPx, heightPx, recycleSource = true)
         currentCoroutineContext().ensureActive()
         if (!scaled.isRecycled) {
           runCatching { scaled.prepareToDraw() }
@@ -897,9 +897,6 @@ class ThumbnailRepository(
     fun fitRequest(bitmap: Bitmap): Bitmap =
       if (artworkTier > 0) {
         bitmap.scaleToThumbnailMax(artworkTier)
-      } else if (isAudio && (widthPx in 1..383 || heightPx in 1..383)) {
-        val highDef = maxOf(widthPx, heightPx, 384)
-        scaleBitmap(bitmap, highDef, highDef)
       } else {
         scaleBitmap(bitmap, widthPx, heightPx)
       }
@@ -987,12 +984,7 @@ class ThumbnailRepository(
               val diskKey = diskCacheKey(video, generator, artworkTier)
               val revision = diskCacheLock.read { cacheRevision.value }
               writeBitmapToDisk(diskKey, artworkBitmap, false, revision)
-              val scaled = if (video.isAudio && (widthPx in 1..383 || heightPx in 1..383)) {
-                val highDef = maxOf(widthPx, heightPx, 384)
-                scaleBitmap(artworkBitmap, highDef, highDef)
-              } else {
-                scaleBitmap(artworkBitmap, widthPx, heightPx)
-              }
+              val scaled = scaleBitmap(artworkBitmap, widthPx, heightPx)
               if (!scaled.isRecycled) {
                 runCatching { scaled.prepareToDraw() }
               }
@@ -1215,23 +1207,28 @@ class ThumbnailRepository(
     revision: Long,
   ) {
     val file = File(if (network) networkDiskDir else localDiskDir, keyToFileName(key))
-    val encoded =
+    val tempFile = File(file.parentFile, "${file.name}.tmp.${Thread.currentThread().id}")
+    val compressed =
       runCatching {
-        ByteArrayOutputStream().use { buffer ->
-          if (bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_JPEG_QUALITY, buffer)) {
-            buffer.toByteArray()
-          } else {
-            null
-          }
+        java.io.BufferedOutputStream(FileOutputStream(tempFile), 16 * 1024).use { output ->
+          bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_JPEG_QUALITY, output)
         }
-      }.getOrNull() ?: return
+      }.getOrDefault(false)
+    if (!compressed) {
+      tempFile.delete()
+      return
+    }
 
     diskCacheLock.write {
-      if (revision != cacheRevision.value) return@write
-      runCatching {
-        FileOutputStream(file).use { output ->
-          output.write(encoded)
+      if (revision != cacheRevision.value) {
+        tempFile.delete()
+        return@write
+      }
+      if (!tempFile.renameTo(file)) {
+        runCatching {
+          tempFile.copyTo(file, overwrite = true)
         }
+        tempFile.delete()
       }
     }
     checkDiskCacheSizePeriodically()
@@ -1277,6 +1274,7 @@ class ThumbnailRepository(
     bitmap: Bitmap,
     widthPx: Int,
     heightPx: Int,
+    recycleSource: Boolean = false,
   ): Bitmap {
     if (widthPx <= 0 || heightPx <= 0 || bitmap.isRecycled) {
       return bitmap
@@ -1295,6 +1293,9 @@ class ThumbnailRepository(
       } catch (_: Throwable) {
         return bitmap
       }
+    if (recycleSource && scaled !== bitmap && !bitmap.isRecycled) {
+      bitmap.recycle()
+    }
     return scaled
   }
 
@@ -1318,9 +1319,9 @@ class ThumbnailRepository(
   ): Bitmap? {
     val jellyfinImageUrls = extractJellyfinImageUrls(video.path, maxOf(widthPx, heightPx, 400))
     for (url in jellyfinImageUrls) {
-      val jellyfinBitmap = fetchHttpImage(url)
+      val jellyfinBitmap = fetchHttpImage(url, widthPx, heightPx)
       if (jellyfinBitmap != null) {
-        return scaleBitmap(jellyfinBitmap, widthPx, heightPx)
+        return scaleBitmap(jellyfinBitmap, widthPx, heightPx, recycleSource = true)
       }
     }
 
@@ -1365,22 +1366,41 @@ class ThumbnailRepository(
       )
     }.getOrDefault(emptyList())
 
-  private suspend fun fetchHttpImage(url: String): Bitmap? =
+  private suspend fun fetchHttpImage(
+    url: String,
+    widthPx: Int = 0,
+    heightPx: Int = 0,
+  ): Bitmap? =
     withContext(Dispatchers.IO) {
       runCatching {
-        val connection =
-          (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 4000
-            readTimeout = 6000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "HorizonPlayer/1.0")
-          }
-        if (connection.responseCode in 200..299) {
-          connection.inputStream.use { stream ->
-            BitmapFactory.decodeStream(stream)
-          }
-        } else {
-          null
+        val request = okhttp3.Request.Builder()
+          .url(url)
+          .header("User-Agent", "HorizonPlayer/1.0")
+          .build()
+        app.video.player.network.SharedHttpClient.base.newCall(request).execute().use { response ->
+          if (!response.isSuccessful) return@use null
+          val bytes = response.body.bytes()
+          if (bytes.isEmpty()) return@use null
+          val targetW = widthPx.takeIf { it > 0 } ?: MAX_THUMBNAIL_SIZE
+          val targetH = heightPx.takeIf { it > 0 } ?: MAX_THUMBNAIL_SIZE
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+          val sampleSize = calculateThumbnailSampleSize(
+            bounds.outWidth,
+            bounds.outHeight,
+            maxOf(MAX_THUMBNAIL_SIZE, targetW, targetH),
+            targetW,
+            targetH,
+          )
+          BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply {
+              inSampleSize = sampleSize
+              inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+          )
         }
       }.getOrNull()
     }
@@ -1588,7 +1608,7 @@ class ThumbnailRepository(
 
     // Disk cache hit
     readBitmapFromDisk(diskKey, network = true)?.let { bitmap ->
-      val scaled = scaleBitmap(bitmap, widthPx, heightPx)
+      val scaled = scaleBitmap(bitmap, widthPx, heightPx, recycleSource = true)
       diskCacheLock.read {
         if (revision != cacheRevision.value) return null
         synchronized(memoryCache) { memoryCache.put(memKey, scaled) }

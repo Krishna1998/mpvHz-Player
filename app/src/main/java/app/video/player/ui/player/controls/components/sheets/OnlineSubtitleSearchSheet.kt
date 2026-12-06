@@ -608,6 +608,7 @@ fun TmdbMediaCard(
         RemoteImage(
           url = posterUrl,
           contentDescription = result.title,
+          maxDimensionPx = 256,
           modifier =
             Modifier
               .matchParentSize()

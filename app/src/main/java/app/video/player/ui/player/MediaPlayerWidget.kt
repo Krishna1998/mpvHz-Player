@@ -139,6 +139,20 @@ class MediaPlayerWidget : AppWidgetProvider() {
         value.body.byteCount + value.disc.byteCount
     }
 
+    private val memoryTrimListener = app.video.player.utils.memory.MemoryTrimListener { evict ->
+      if (evict) {
+        artworkCache.evictAll()
+        pillArtworkCache.evictAll()
+      } else {
+        artworkCache.trimToSize(artworkCache.size() / 2)
+        pillArtworkCache.trimToSize(pillArtworkCache.size() / 2)
+      }
+    }
+
+    init {
+      app.video.player.utils.memory.BitmapMemoryCaches.registerListener(memoryTrimListener)
+    }
+
     private val pillUpdates = java.util.concurrent.atomic.AtomicLong()
 
     fun requestUpdate(context: Context) {

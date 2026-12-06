@@ -9,7 +9,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertTrue
 
-internal const val TARGET_PACKAGE = "app.video.player"
+internal const val TARGET_PACKAGE = "video.music.player"
 private const val FIXTURE_FOLDER = "HorizonPlayerBenchmark"
 private const val FIXTURE_PATH = "Movies/$FIXTURE_FOLDER/"
 private const val FIXTURE_COUNT = 32

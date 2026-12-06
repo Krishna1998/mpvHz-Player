@@ -208,6 +208,16 @@ internal fun rememberAudioVisualizerFeatures(
             }
           } else if (!isPlaying) {
             features.decay(0.90f, beatFactor = 0.75f)
+            if (
+              features.energy < 0.001f &&
+              features.bass < 0.001f &&
+              features.mid < 0.001f &&
+              features.treble < 0.001f &&
+              features.beat < 0.001f
+            ) {
+              features.reset()
+              break
+            }
           }
           delay(33)
         }

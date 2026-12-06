@@ -645,8 +645,6 @@ private fun CinematicHorizonContent(
 ) {
   val context = LocalContext.current
   val inAppMusicSheet = app.video.player.ui.player.LocalInAppMusicSheet.current
-  val isPaused by PlaybackSession.propBoolean["pause"].collectAsState()
-  val livePos = PlaybackSession.propInt["time-pos"].collectAsState().value?.toDouble()
 
   val spotlightItem = heroVideo ?: videoItems.firstOrNull() ?: heroAudio ?: sortedAudioByTitle.firstOrNull()
   val heroToDisplay = heroAudio ?: (if (videoItems.isEmpty()) heroVideo else null)
@@ -676,10 +674,10 @@ private fun CinematicHorizonContent(
       (((heroToDisplay.progressPercentage!! * heroToDisplay.video.duration) / 1000L).toLong()).toDouble()
     } else 0.0
 
-    val audioResumePos = if (isCurrentlyInSession && livePos != null && livePos > 0.0) {
-      livePos
-    } else {
-      savedPos
+    val audioResumePos = savedPos
+    fun resolveAudioResumePos(): Double {
+      val live = if (isCurrentlyInSession) PlaybackSession.propInt["time-pos"].value?.toDouble() else null
+      return if (live != null && live > 0.0) live else audioResumePos
     }
 
     val nextTrackTitle = remember(sortedAudioByTitle, currentSessionItem, heroToDisplay.video) {
@@ -767,10 +765,10 @@ private fun CinematicHorizonContent(
       },
       onPlayPause = {
         if (isCurrentlyInSession) {
-          val currentPaused = isPaused ?: false
+          val currentPaused = PlaybackSession.propBoolean["pause"].value ?: false
           PlaybackSession.setPropertyBoolean("pause", !currentPaused)
         } else {
-          playAudioInBackground(heroToDisplay.video, audioResumePos.takeIf { it > 0.0 })
+          playAudioInBackground(heroToDisplay.video, resolveAudioResumePos().takeIf { it > 0.0 })
         }
       },
       onNext = {
@@ -801,18 +799,12 @@ private fun CinematicHorizonContent(
     // 0. Panoramic Spotlight Hero Box / Landscape Dual Hero Single Row
     if (hasDualHeroLandscape) {
       val video = spotlightItem.video
-      val isSessionPlaying = remember(currentSessionItem, video) {
-        matchesPlaybackItem(video, currentSessionItem)
-      }
-      val resumePos = if (isSessionPlaying && livePos != null && livePos > 0.0) {
-        livePos
-      } else {
+      val resumePos =
         spotlightItem.timeRemaining?.let { rem ->
           ((video.duration / 1000L) - rem).coerceAtLeast(0L).toDouble()
         } ?: if ((spotlightItem.progressPercentage ?: 0f) > 0f && video.duration > 0L) {
           (((spotlightItem.progressPercentage!! * video.duration) / 1000L).toLong()).toDouble()
         } else 0.0
-      }
 
       Row(
         modifier = Modifier
@@ -842,18 +834,12 @@ private fun CinematicHorizonContent(
       }
     } else if (showSpotlight && spotlightItem != null) {
       val video = spotlightItem.video
-      val isSessionPlaying = remember(currentSessionItem, video) {
-        matchesPlaybackItem(video, currentSessionItem)
-      }
-      val resumePos = if (isSessionPlaying && livePos != null && livePos > 0.0) {
-        livePos
-      } else {
+      val resumePos =
         spotlightItem.timeRemaining?.let { rem ->
           ((video.duration / 1000L) - rem).coerceAtLeast(0L).toDouble()
         } ?: if ((spotlightItem.progressPercentage ?: 0f) > 0f && video.duration > 0L) {
           (((spotlightItem.progressPercentage!! * video.duration) / 1000L).toLong()).toDouble()
         } else 0.0
-      }
 
       Box(
         modifier = Modifier.fillMaxWidth(),
@@ -897,7 +883,7 @@ private fun CinematicHorizonContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                items(items = videoItems, key = { it.video.path }) { item ->
+                items(items = videoItems, key = { it.video.path }, contentType = { "bento_video" }) { item ->
                   BentoHorizonVideoCard(
                     item = item,
                     scale = videoRailScale,
@@ -931,7 +917,7 @@ private fun CinematicHorizonContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                items(items = sortedAudioByTitle, key = { it.video.path }) { item ->
+                items(items = sortedAudioByTitle, key = { it.video.path }, contentType = { "bento_audio" }) { item ->
                   BentoHorizonAudioCard(
                     item = item,
                     scale = musicRailScale,
@@ -1006,6 +992,7 @@ fun DualHorizonRails(
           items(
             items = videoItems,
             key = { it.video.path },
+            contentType = { "bento_video" },
           ) { item ->
             BentoHorizonVideoCard(
               item = item,
@@ -1033,6 +1020,7 @@ fun DualHorizonRails(
           items(
             items = sortedAudioByTitle,
             key = { it.video.path },
+            contentType = { "bento_audio" },
           ) { item ->
             BentoHorizonAudioCard(
               item = item,

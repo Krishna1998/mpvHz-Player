@@ -7,9 +7,13 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import app.video.player.preferences.AudioPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Monitors USB DAC connections via [AudioManager.registerAudioDeviceCallback]
@@ -21,6 +25,7 @@ class UsbDacMonitor(
   private val audioPreferences: AudioPreferences,
 ) {
   private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val _isUsbDacConnected = MutableStateFlow(false)
   val isUsbDacConnected: StateFlow<Boolean> = _isUsbDacConnected.asStateFlow()
 
@@ -43,12 +48,14 @@ class UsbDacMonitor(
 
   fun start() {
     val manager = audioManager ?: return
-    val connected = hasConnectedUsbDac()
-    _isUsbDacConnected.value = connected
-    if (connected) {
-      audioPreferences.bitPerfectAudio.set(true)
-    }
     manager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+    scope.launch {
+      val connected = hasConnectedUsbDac()
+      _isUsbDacConnected.value = connected
+      if (connected) {
+        audioPreferences.bitPerfectAudio.set(true)
+      }
+    }
   }
 
   fun stop() {

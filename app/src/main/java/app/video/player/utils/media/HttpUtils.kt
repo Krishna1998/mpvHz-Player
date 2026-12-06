@@ -176,7 +176,6 @@ object HttpUtils {
 
   suspend fun fetchYouTubeMetadata(url: String): YouTubeMetadata? =
     withContext(Dispatchers.IO) {
-      var connection: HttpURLConnection? = null
       try {
         val videoId = extractYouTubeVideoId(Uri.parse(url))
         val canonicalUrl = videoId?.let {
@@ -184,54 +183,48 @@ object HttpUtils {
             .appendQueryParameter("v", it).build().toString()
         } ?: url
         val oEmbedUrl = "https://www.youtube.com/oembed?url=" + java.net.URLEncoder.encode(canonicalUrl, "UTF-8") + "&format=json"
-        connection = URL(oEmbedUrl).openConnection() as HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.connectTimeout = CONNECTION_TIMEOUT
-        connection.readTimeout = READ_TIMEOUT
-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-        connection.connect()
-
-        if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-          val response = connection.inputStream.bufferedReader().use { it.readText() }
-          val json = org.json.JSONObject(response)
-          val title = json.optString("title").takeIf { it.isNotBlank() }
-          val author = json.optString("author_name").takeIf { it.isNotBlank() }
-          val thumbnail = json.optString("thumbnail_url").takeIf { it.isNotBlank() }
-          if (title != null) {
-            return@withContext YouTubeMetadata(
-              title = title,
-              author = author,
-              thumbnailUrl = highQualityYouTubeArtwork(videoId, thumbnail),
-            )
+        val request = okhttp3.Request.Builder()
+          .url(oEmbedUrl)
+          .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+          .get()
+          .build()
+        val client = app.video.player.network.SharedHttpClient.noCookies
+        client.newCall(request).execute().use { response ->
+          if (response.isSuccessful) {
+            val body = response.body.string()
+            val json = org.json.JSONObject(body)
+            val title = json.optString("title").takeIf { it.isNotBlank() }
+            val author = json.optString("author_name").takeIf { it.isNotBlank() }
+            val thumbnail = json.optString("thumbnail_url").takeIf { it.isNotBlank() }
+            if (title != null) {
+              return@withContext YouTubeMetadata(
+                title = title,
+                author = author,
+                thumbnailUrl = highQualityYouTubeArtwork(videoId, thumbnail),
+              )
+            }
           }
         }
         null
       } catch (e: Exception) {
         Log.w(TAG, "Failed to fetch YouTube oEmbed metadata for $url: ${e.message}")
         null
-      } finally {
-        connection?.disconnect()
       }
     }
 
   private fun highQualityYouTubeArtwork(videoId: String?, fallback: String?): String? {
     if (videoId == null) return fallback
+    val fastClient =
+      app.video.player.network.SharedHttpClient.noCookies.newBuilder()
+        .connectTimeout(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .build()
     for (quality in listOf("maxresdefault.jpg", "sddefault.jpg")) {
       val candidate = Uri.Builder().scheme("https").authority("i.ytimg.com")
         .appendPath("vi").appendPath(videoId).appendPath(quality).build().toString()
-      var connection: HttpURLConnection? = null
-      try {
-        connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
-          requestMethod = "HEAD"
-          connectTimeout = 1_500
-          readTimeout = 1_500
-          instanceFollowRedirects = true
-        }
-        if (connection.responseCode == HttpURLConnection.HTTP_OK) return candidate
-      } catch (_: IOException) {
-      } finally {
-        connection?.disconnect()
-      }
+      val request = okhttp3.Request.Builder().url(candidate).head().build()
+      val hit = runCatching { fastClient.newCall(request).execute().use { it.isSuccessful } }.getOrDefault(false)
+      if (hit) return candidate
     }
     return fallback
   }

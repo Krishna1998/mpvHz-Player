@@ -36,11 +36,21 @@ private fun budgetKiB(heapDivisor: Int, maxSizeMiB: Int): Int {
     .coerceIn(1L, capKiB.toLong()).toInt()
 }
 
+internal fun interface MemoryTrimListener {
+  fun onTrimMemory(evict: Boolean)
+}
+
 internal object BitmapMemoryCaches {
   private val caches = CopyOnWriteArrayList<WeakReference<BitmapMemoryCache<*>>>()
+  private val listeners = CopyOnWriteArrayList<WeakReference<MemoryTrimListener>>()
 
   fun register(cache: BitmapMemoryCache<*>) {
     caches.add(WeakReference(cache))
+  }
+
+  /** Registers an auxiliary bitmap holder/cache (caller must retain a strong reference). */
+  fun registerListener(listener: MemoryTrimListener) {
+    listeners.add(WeakReference(listener))
   }
 
   @Suppress("DEPRECATION")
@@ -56,6 +66,14 @@ internal object BitmapMemoryCaches {
         caches.remove(reference)
       } else {
         cache.trimMemory(evict)
+      }
+    }
+    for (reference in listeners) {
+      val listener = reference.get()
+      if (listener == null) {
+        listeners.remove(reference)
+      } else {
+        listener.onTrimMemory(evict)
       }
     }
     // Bitmaps still displayed by Compose, PiP or a widget remain valid. Never recycle them here,

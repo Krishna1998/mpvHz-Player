@@ -2501,9 +2501,16 @@ fun restartFromBeginning() {
             Log.w(TAG, "Playback position polling failed", error)
           }
         }
+        if (paused == true) {
+          // Seeks while paused are published immediately from startMpvStateCollectors(); suspend
+          // instead of waking periodically until playback resumes or ends.
+          PlaybackSession.state.first {
+            !it.paused || (it.phase != PlaybackPhase.READY && it.phase != PlaybackPhase.BACKGROUND)
+          }
+          continue
+        }
         val intervalMs =
           when {
-            paused == true -> 1000L // Reduce polling frequency when paused to conserve CPU/battery
             // 100 ms is below the threshold where seek-bar motion reads as stepped, while halving
             // the JNI reads and state emissions a 50 ms loop caused while controls are visible.
             seekBarVisibleForPolling || controlsVisibleForPolling -> 100L
@@ -3601,6 +3608,13 @@ fun restartFromBeginning() {
             }
 
             val isPaused = paused == true || (PlaybackSession.getPropertyBoolean("pause") ?: false)
+            if (isPaused) {
+              val dur = duration?.toDouble() ?: PlaybackSession.getPropertyDouble("duration") ?: 0.0
+              val pos = PlaybackSession.getPropertyDouble("time-pos") ?: (this@PlayerViewModel.pos?.toDouble() ?: 0.0)
+              _remainingTime.value = (dur - pos).coerceAtLeast(0.0).roundToInt()
+              delay(1000L)
+              continue
+            }
             val isEof = PlaybackSession.getPropertyBoolean("eof-reached") ?: false
             val dur = duration?.toDouble() ?: PlaybackSession.getPropertyDouble("duration") ?: 0.0
             val pos = PlaybackSession.getPropertyDouble("time-pos") ?: (this@PlayerViewModel.pos?.toDouble() ?: 0.0)
@@ -3613,15 +3627,13 @@ fun restartFromBeginning() {
               break
             }
 
-            if (!isPaused && dur > 0.0) {
-              if (fadeOut && remainingExact <= fadeDuration) {
-                val fadeRatio = (remainingExact.toFloat() / fadeDuration).coerceIn(0f, 1f)
-                val fadedVolume = (initialVolume * fadeRatio).roundToInt().coerceIn(0, initialVolume)
-                changeMPVVolumeTo(fadedVolume)
-              }
+            if (dur > 0.0 && fadeOut && remainingExact <= fadeDuration) {
+              val fadeRatio = (remainingExact.toFloat() / fadeDuration).coerceIn(0f, 1f)
+              val fadedVolume = (initialVolume * fadeRatio).roundToInt().coerceIn(0, initialVolume)
+              changeMPVVolumeTo(fadedVolume)
             }
 
-            delay(100)
+            delay(if (dur > 0.0 && remainingExact <= fadeDuration + 2.0) 150L else 500L)
           }
         } else {
           var currentLeft = seconds

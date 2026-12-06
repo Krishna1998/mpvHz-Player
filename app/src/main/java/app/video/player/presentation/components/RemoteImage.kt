@@ -38,6 +38,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -69,21 +70,24 @@ fun RemoteImage(
   colorFilter: ColorFilter? = null,
 ) {
   val context = LocalContext.current
-  val client = koinInject<OkHttpClient>()
+  val client = remember { app.video.player.network.SharedHttpClient.noCookies }
   var bitmap by remember(url, maxDimensionPx) {
     mutableStateOf(RemoteImageLoader.getFromMemory(url, maxDimensionPx))
   }
+  var skipFadeAnimation by remember(url, maxDimensionPx) { mutableStateOf(bitmap != null) }
 
   LaunchedEffect(url, maxDimensionPx, cacheTtlMs) {
     if (bitmap == null) {
-      bitmap = RemoteImageLoader.load(context, client, url, cacheTtlMs, maxDimensionPx)
+      val startedAt = SystemClock.elapsedRealtime()
+      val loaded = RemoteImageLoader.load(context, client, url, cacheTtlMs, maxDimensionPx)
+      skipFadeAnimation = SystemClock.elapsedRealtime() - startedAt <= 60L
+      bitmap = loaded
     }
   }
 
   val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
-  val wasInitiallyInMemory = remember(url, maxDimensionPx) { imageBitmap != null }
   val animatedAlpha =
-    if (wasInitiallyInMemory) {
+    if (skipFadeAnimation) {
       if (imageBitmap != null) alpha else 0f
     } else {
       androidx.compose.animation.core.animateFloatAsState(
@@ -112,9 +116,14 @@ internal object RemoteImageLoader {
   private const val MAX_DISK_CACHE_BYTES = 128L * 1024L * 1024L
   private val dimensionTiers = intArrayOf(128, 256, 512, 1024, MAX_IMAGE_DIMENSION)
   private data class ImageKey(val url: String, val dimension: Int)
+  private class InFlightEntry<T>(
+    val deferred: Deferred<T>,
+    val waiters: AtomicInteger = AtomicInteger(0),
+  )
   private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val inFlight = ConcurrentHashMap<ImageKey, Deferred<Bitmap?>>()
-  private val inFlightDownloads = ConcurrentHashMap<String, Deferred<File?>>()
+  private val inFlight = ConcurrentHashMap<ImageKey, InFlightEntry<Bitmap?>>()
+  private val inFlightDownloads = ConcurrentHashMap<String, InFlightEntry<File?>>()
+  @Volatile private var cacheDirInitialized = false
   private val failedAt = LruCache<String, Long>(256)
   private val memoryCache =
     BitmapMemoryCache<ImageKey>(
@@ -135,8 +144,8 @@ internal object RemoteImageLoader {
     return null
   }
 
-  fun putInMemory(url: String, bitmap: Bitmap) {
-    memoryCache.put(ImageKey(url, MAX_IMAGE_DIMENSION), bitmap)
+  fun putInMemory(url: String, bitmap: Bitmap, maxDimensionPx: Int = MAX_IMAGE_DIMENSION) {
+    memoryCache.put(ImageKey(url, dimensionTier(maxDimensionPx)), bitmap)
   }
 
   suspend fun load(
@@ -155,22 +164,44 @@ internal object RemoteImageLoader {
       failedAt.remove(url)
     }
 
+    val effectiveClient =
+      if (client.cookieJar === okhttp3.CookieJar.NO_COOKIES) client
+      else app.video.player.network.SharedHttpClient.noCookies
+
     val candidate =
       loaderScope.async(start = CoroutineStart.LAZY) {
-        loadUncoalesced(context.applicationContext, client, key, cacheTtlMs).also { result ->
+        loadUncoalesced(context.applicationContext, effectiveClient, key, cacheTtlMs).also { result ->
           if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
             if (result == null) failedAt.put(url, SystemClock.elapsedRealtime()) else failedAt.remove(url)
           }
         }
       }
-    val operation =
-      inFlight.putIfAbsent(key, candidate)?.also {
+    val newEntry = InFlightEntry(candidate)
+    val entry =
+      inFlight.putIfAbsent(key, newEntry)?.also {
         candidate.cancel()
-      } ?: candidate.also { owned ->
-        owned.invokeOnCompletion { inFlight.remove(key, owned) }
-        owned.start()
+      } ?: newEntry.also { owned ->
+        owned.deferred.invokeOnCompletion { inFlight.remove(key, owned) }
+        owned.deferred.start()
       }
-    return operation.await()
+    entry.waiters.incrementAndGet()
+    return try {
+      entry.deferred.await()
+    } finally {
+      if (entry.waiters.decrementAndGet() <= 0 && entry.deferred.isActive) {
+        inFlight.remove(key, entry)
+        entry.deferred.cancel()
+      }
+    }
+  }
+
+  private fun cacheDirectory(context: Context): File {
+    val dir = File(context.cacheDir, CACHE_DIRECTORY)
+    if (!cacheDirInitialized) {
+      dir.mkdirs()
+      cacheDirInitialized = true
+    }
+    return dir
   }
 
   private suspend fun loadUncoalesced(
@@ -195,6 +226,21 @@ internal object RemoteImageLoader {
       }
     }
 
+    // Fast path: decode a fresh disk cache entry directly with a single bounds check.
+    val cacheFile = File(cacheDirectory(context), hash(url))
+    val cacheIsFresh =
+      cacheFile.isFile &&
+        cacheFile.length() > 0L &&
+        (cacheTtlMs == null || System.currentTimeMillis() - cacheFile.lastModified() < cacheTtlMs)
+    if (cacheIsFresh) {
+      val fromDisk =
+        decodeSemaphore.withPermit {
+          getFromMemory(url, key.dimension)
+            ?: decodeSampled(cacheFile, key.dimension)?.also { memoryCache.put(key, it) }
+        }
+      if (fromDisk != null) return fromDisk
+    }
+
     val cached = remoteFile(context, client, url, cacheTtlMs) ?: return null
     return decodeSemaphore.withPermit {
       getFromMemory(url, key.dimension)
@@ -211,13 +257,23 @@ internal object RemoteImageLoader {
     val candidate = loaderScope.async(start = CoroutineStart.LAZY) {
       transferSemaphore.withPermit { downloadOrCachedFile(context, client, url, cacheTtlMs) }
     }
+    val newEntry = InFlightEntry(candidate)
     // Different decode tiers share the same original and never race writes to the disk cache.
-    val operation = inFlightDownloads.putIfAbsent(url, candidate)?.also { candidate.cancel() }
-      ?: candidate.also { owned ->
-        owned.invokeOnCompletion { inFlightDownloads.remove(url, owned) }
-        owned.start()
+    val entry =
+      inFlightDownloads.putIfAbsent(url, newEntry)?.also { candidate.cancel() }
+        ?: newEntry.also { owned ->
+          owned.deferred.invokeOnCompletion { inFlightDownloads.remove(url, owned) }
+          owned.deferred.start()
+        }
+    entry.waiters.incrementAndGet()
+    return try {
+      entry.deferred.await()
+    } finally {
+      if (entry.waiters.decrementAndGet() <= 0 && entry.deferred.isActive) {
+        inFlightDownloads.remove(url, entry)
+        entry.deferred.cancel()
       }
-    return operation.await()
+    }
   }
 
   private suspend fun downloadOrCachedFile(
@@ -228,7 +284,7 @@ internal object RemoteImageLoader {
   ): File? {
     val httpUrl = url.toHttpUrlOrNull() ?: return null
 
-    val cacheDirectory = File(context.cacheDir, CACHE_DIRECTORY).apply { mkdirs() }
+    val cacheDirectory = cacheDirectory(context)
     val cacheFile = File(cacheDirectory, hash(url))
     val cacheIsFresh =
       cacheTtlMs == null || System.currentTimeMillis() - cacheFile.lastModified() < cacheTtlMs
@@ -262,7 +318,9 @@ internal object RemoteImageLoader {
             }
             if (!isDecodable(tempFile)) return@use null
             if (!tempFile.renameTo(cacheFile)) return@use null
-            if (downloadsSinceMaintenance.incrementAndGet() % 32 == 0) trimDiskCache(context)
+            if (downloadsSinceMaintenance.incrementAndGet() % 32 == 0) {
+              loaderScope.launch { trimDiskCache(context) }
+            }
             cacheFile
           } finally {
             tempFile.delete()

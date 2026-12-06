@@ -1921,6 +1921,8 @@ class PlayerActivity :
       }
       cleanupReceivers()
       releaseMediaSession()
+      lastBackgroundThumbnailKey = null
+      lastBackgroundThumbnail = null
     }.onFailure { e ->
       Log.e(TAG, "Error during onDestroy", e)
     }
@@ -5648,16 +5650,39 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob =
       lifecycleScope.launch {
+        var reportedPausedState = false
         while (isActive) {
-          delay(10000) // Report progress every 10 seconds
-          val reporter = jellyfinSessionReporter ?: continue
-          val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+          val reporter = jellyfinSessionReporter
+          if (reporter == null) {
+            delay(10_000)
+            continue
+          }
           val isPaused = viewModel.paused ?: false
-          reporter.reportPlaybackProgress(
+          if (isPaused) {
+            if (!reportedPausedState) {
+              val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+              reporter.reportPlaybackProgress(
+                positionMs = currentPosMs,
+                isPaused = true,
+                eventName = "TimeUpdate",
+              )
+              reportedPausedState = true
+            }
+            PlaybackSession.state.first { !it.paused }
+            reportedPausedState = false
+            continue
+          }
+          reportedPausedState = false
+          delay(10_000)
+          val activeReporter = jellyfinSessionReporter ?: continue
+          val stillPaused = viewModel.paused ?: false
+          val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+          activeReporter.reportPlaybackProgress(
             positionMs = currentPosMs,
-            isPaused = isPaused,
+            isPaused = stillPaused,
             eventName = "TimeUpdate",
           )
+          if (stillPaused) reportedPausedState = true
         }
       }
   }

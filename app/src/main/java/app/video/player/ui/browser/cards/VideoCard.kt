@@ -454,10 +454,12 @@ fun VideoCard(
             contentAlignment = Alignment.Center,
           ) {
             if (showThumbnails) {
+              val isLowEnd = remember { app.video.player.utils.device.DevicePerformance.isLowEnd }
               if (!video.artworkUrl.isNullOrBlank() && !app.video.player.domain.thumbnail.isLocalArtworkSource(video.path)) {
                 RemoteImage(
                   url = video.artworkUrl,
                   contentDescription = stringResource(R.string.ui_thumbnail),
+                  maxDimensionPx = 512,
                   modifier = Modifier.matchParentSize(),
                   contentScale = ContentScale.Crop,
                   colorFilter = thumbnailColorFilter,
@@ -467,19 +469,21 @@ fun VideoCard(
                 val bmpAspect = it.width.toFloat() / it.height.toFloat()
                 val aspectMismatch = kotlin.math.abs(bmpAspect - targetAspect) > 0.18f || (!video.isAudio && it.height > it.width * 1.05f)
                 if (aspectMismatch) {
-                  Image(
-                    bitmap = it,
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize().blur(16.dp).alpha(0.55f),
-                    contentScale = ContentScale.Crop,
-                    colorFilter = thumbnailColorFilter,
-                  )
+                  if (!isLowEnd) {
+                    Image(
+                      bitmap = it,
+                      contentDescription = null,
+                      modifier = Modifier.matchParentSize().blur(16.dp).alpha(0.55f),
+                      contentScale = ContentScale.Crop,
+                      colorFilter = thumbnailColorFilter,
+                    )
+                  }
                   Image(
                     bitmap = it,
                     contentDescription =
                       androidx.compose.ui.res
                         .stringResource(app.video.player.R.string.ui_thumbnail),
-                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier),
+                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview && !isLowEnd) Modifier.blur(2.dp) else Modifier),
                     contentScale = ContentScale.Fit,
                     colorFilter = thumbnailColorFilter,
                   )
@@ -489,7 +493,7 @@ fun VideoCard(
                     contentDescription =
                       androidx.compose.ui.res
                         .stringResource(app.video.player.R.string.ui_thumbnail),
-                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier),
+                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview && !isLowEnd) Modifier.blur(2.dp) else Modifier),
                     contentScale = ContentScale.Crop,
                     colorFilter = thumbnailColorFilter,
                   )
@@ -900,10 +904,12 @@ fun VideoCard(
             contentAlignment = Alignment.Center,
           ) {
             if (showThumbnails) {
+              val isLowEnd = remember { app.video.player.utils.device.DevicePerformance.isLowEnd }
               if (!video.artworkUrl.isNullOrBlank() && !app.video.player.domain.thumbnail.isLocalArtworkSource(video.path)) {
                 RemoteImage(
                   url = video.artworkUrl,
                   contentDescription = stringResource(R.string.ui_thumbnail),
+                  maxDimensionPx = 320,
                   modifier = Modifier.matchParentSize(),
                   contentScale = ContentScale.Crop,
                   colorFilter = thumbnailColorFilter,
@@ -913,19 +919,21 @@ fun VideoCard(
                 val bmpAspect = it.width.toFloat() / it.height.toFloat()
                 val aspectMismatch = kotlin.math.abs(bmpAspect - targetAspect) > 0.18f || (!video.isAudio && it.height > it.width * 1.05f)
                 if (aspectMismatch) {
-                  Image(
-                    bitmap = it,
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize().blur(16.dp).alpha(0.55f),
-                    contentScale = ContentScale.Crop,
-                    colorFilter = thumbnailColorFilter,
-                  )
+                  if (!isLowEnd) {
+                    Image(
+                      bitmap = it,
+                      contentDescription = null,
+                      modifier = Modifier.matchParentSize().blur(16.dp).alpha(0.55f),
+                      contentScale = ContentScale.Crop,
+                      colorFilter = thumbnailColorFilter,
+                    )
+                  }
                   Image(
                     bitmap = it,
                     contentDescription =
                       androidx.compose.ui.res
                         .stringResource(app.video.player.R.string.ui_thumbnail),
-                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier),
+                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview && !isLowEnd) Modifier.blur(2.dp) else Modifier),
                     contentScale = ContentScale.Fit,
                     colorFilter = thumbnailColorFilter,
                   )
@@ -935,7 +943,7 @@ fun VideoCard(
                     contentDescription =
                       androidx.compose.ui.res
                         .stringResource(app.video.player.R.string.ui_thumbnail),
-                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier),
+                    modifier = Modifier.matchParentSize().then(if (showingSoftPreview && !isLowEnd) Modifier.blur(2.dp) else Modifier),
                     contentScale = ContentScale.Crop,
                     colorFilter = thumbnailColorFilter,
                   )

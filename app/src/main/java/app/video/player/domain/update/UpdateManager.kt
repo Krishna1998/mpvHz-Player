@@ -38,7 +38,7 @@ private object RetryWithoutRangeSignal : IOException("Stored partial is not resu
 class UpdateManager(
   private val context: Context,
 ) {
-  private val client = OkHttpClient.Builder().withMeasureTelemetry().build()
+  private val client = app.video.player.network.SharedHttpClient.base
   private val json = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true

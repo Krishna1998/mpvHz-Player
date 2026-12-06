@@ -12,10 +12,17 @@ package app.video.player.data.youtube
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -380,34 +387,68 @@ data class YouTubeTabConfig(
  * Isolated state store for the YouTube tab (watch history, saved videos, subscriptions,
  * and SponsorBlock options). Stored in its own SharedPreferences file so existing settings stay untouched.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class YouTubeTabStore(
   context: Context,
 ) {
   private val prefs = context.getSharedPreferences("horizon_youtube_tab_prefs", Context.MODE_PRIVATE)
-  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+  private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+  private val touchedKeys = ConcurrentHashMap.newKeySet<String>()
+  private val clearedKeys = ConcurrentHashMap.newKeySet<String>()
 
   private val _config = MutableStateFlow(loadConfig())
   val config: StateFlow<YouTubeTabConfig> = _config.asStateFlow()
 
-  private val _history = MutableStateFlow(loadList<YouTubeVideoItem>(KEY_HISTORY))
+  private val _history = MutableStateFlow<List<YouTubeVideoItem>>(emptyList())
   val history: StateFlow<List<YouTubeVideoItem>> = _history.asStateFlow()
 
-  private val _saved = MutableStateFlow(loadList<YouTubeVideoItem>(KEY_SAVED))
+  private val _saved = MutableStateFlow<List<YouTubeVideoItem>>(emptyList())
   val saved: StateFlow<List<YouTubeVideoItem>> = _saved.asStateFlow()
 
-  private val _subscriptions = MutableStateFlow(loadList<YouTubeChannelSubscription>(KEY_SUBSCRIPTIONS))
+  private val _subscriptions = MutableStateFlow<List<YouTubeChannelSubscription>>(emptyList())
   val subscriptions: StateFlow<List<YouTubeChannelSubscription>> = _subscriptions.asStateFlow()
 
-  private val _customPlaylists = MutableStateFlow(loadList<YouTubePlaylist>(KEY_CUSTOM_PLAYLISTS))
+  private val _customPlaylists = MutableStateFlow<List<YouTubePlaylist>>(emptyList())
   val customPlaylists: StateFlow<List<YouTubePlaylist>> = _customPlaylists.asStateFlow()
 
-  private val _accountPlaylists = MutableStateFlow(loadList<YouTubePlaylist>(KEY_ACCOUNT_PLAYLISTS))
+  private val _accountPlaylists = MutableStateFlow<List<YouTubePlaylist>>(emptyList())
   val accountPlaylists: StateFlow<List<YouTubePlaylist>> = _accountPlaylists.asStateFlow()
 
-  private val _musicFeedback = MutableStateFlow(loadList<YouTubeMusicFeedbackEntry>(KEY_MUSIC_FEEDBACK))
+  private val _musicFeedback = MutableStateFlow<List<YouTubeMusicFeedbackEntry>>(emptyList())
   val musicFeedback: StateFlow<List<YouTubeMusicFeedbackEntry>> = _musicFeedback.asStateFlow()
 
+  init {
+    storeScope.launch {
+      hydrateList(KEY_HISTORY, _history) { a, b -> (a + b).distinctBy { it.videoId }.take(60) }
+      hydrateList(KEY_SAVED, _saved) { a, b -> (a + b).distinctBy { it.videoId }.take(100) }
+      hydrateList(KEY_SUBSCRIPTIONS, _subscriptions) { a, b -> (a + b).distinctBy { it.channelId }.sortedBy { it.name.lowercase() } }
+      hydrateList(KEY_CUSTOM_PLAYLISTS, _customPlaylists) { a, b -> (a + b).distinctBy { it.playlistId } }
+      hydrateList(KEY_ACCOUNT_PLAYLISTS, _accountPlaylists) { a, b -> (a + b).distinctBy { it.playlistId } }
+      hydrateList(KEY_MUSIC_FEEDBACK, _musicFeedback) { a, b -> (a + b).distinctBy { it.videoId }.take(300) }
+    }
+  }
+
+  private inline fun <reified T> hydrateList(
+    key: String,
+    target: MutableStateFlow<List<T>>,
+    crossinline merge: (inMemory: List<T>, disk: List<T>) -> List<T>,
+  ) {
+    val loaded = loadList<T>(key)
+    if (loaded.isEmpty()) return
+    target.update { current ->
+      when {
+        key in clearedKeys -> current
+        key !in touchedKeys -> loaded
+        else -> merge(current, loaded)
+      }
+    }
+  }
+
   fun loadCachedSubscriptionsFeed(): List<YouTubeVideoItem> = loadList(KEY_CACHED_SUB_FEED)
+
+  suspend fun loadCachedSubscriptionsFeedAsync(): List<YouTubeVideoItem> =
+    withContext(Dispatchers.IO) { loadList(KEY_CACHED_SUB_FEED) }
 
   fun getMusicRating(videoId: String): YouTubeMusicFeedbackRating? =
     _musicFeedback.value.firstOrNull { it.videoId == videoId }?.rating
@@ -602,8 +643,10 @@ class YouTubeTabStore(
   }
 
   fun clearHistory() {
+    clearedKeys.add(KEY_HISTORY)
+    touchedKeys.add(KEY_HISTORY)
     _history.value = emptyList()
-    prefs.edit().remove(KEY_HISTORY).apply()
+    storeScope.launch { prefs.edit().remove(KEY_HISTORY).apply() }
   }
 
   fun toggleSaved(video: YouTubeVideoItem): Boolean {
@@ -768,8 +811,10 @@ class YouTubeTabStore(
   }
 
   fun clearAccountPlaylists() {
+    clearedKeys.add(KEY_ACCOUNT_PLAYLISTS)
+    touchedKeys.add(KEY_ACCOUNT_PLAYLISTS)
     _accountPlaylists.value = emptyList()
-    prefs.edit().remove(KEY_ACCOUNT_PLAYLISTS).apply()
+    storeScope.launch { prefs.edit().remove(KEY_ACCOUNT_PLAYLISTS).apply() }
   }
 
   fun toggleSubscription(
@@ -955,24 +1000,24 @@ class YouTubeTabStore(
   }
 
   private fun loadConfig(): YouTubeTabConfig {
-    if (!prefs.getBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, false)) {
-      prefs
-        .edit()
-        .putBoolean(KEY_SHOW_SHORTS, false)
-        .putBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, true)
-        .apply()
-    }
-    if (!prefs.getBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, false)) {
-      prefs
-        .edit()
-        .putString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name)
-        .putBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, true)
-        .apply()
-    }
-    if (!prefs.getBoolean(KEY_QUALITY_720_MIGRATED_V1, false)) {
-      val editor = prefs.edit().putBoolean(KEY_QUALITY_720_MIGRATED_V1, true)
-      if (!prefs.contains(KEY_PREFERRED_QUALITY) || prefs.getInt(KEY_PREFERRED_QUALITY, -1) == -1) {
-        editor.putInt(KEY_PREFERRED_QUALITY, 720)
+    val migrateShorts = !prefs.getBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, false)
+    val migrateViewMode = !prefs.getBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, false)
+    val migrateQuality = !prefs.getBoolean(KEY_QUALITY_720_MIGRATED_V1, false)
+    if (migrateShorts || migrateViewMode || migrateQuality) {
+      val editor = prefs.edit()
+      if (migrateShorts) {
+        editor.putBoolean(KEY_SHOW_SHORTS, false)
+        editor.putBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, true)
+      }
+      if (migrateViewMode) {
+        editor.putString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name)
+        editor.putBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, true)
+      }
+      if (migrateQuality) {
+        editor.putBoolean(KEY_QUALITY_720_MIGRATED_V1, true)
+        if (!prefs.contains(KEY_PREFERRED_QUALITY) || prefs.getInt(KEY_PREFERRED_QUALITY, -1) == -1) {
+          editor.putInt(KEY_PREFERRED_QUALITY, 720)
+        }
       }
       editor.apply()
     }
@@ -1015,8 +1060,12 @@ class YouTubeTabStore(
     key: String,
     items: List<T>,
   ) {
-    runCatching {
-      prefs.edit().putString(key, json.encodeToString(items)).apply()
+    clearedKeys.remove(key)
+    touchedKeys.add(key)
+    storeScope.launch {
+      runCatching {
+        prefs.edit().putString(key, json.encodeToString(items)).apply()
+      }
     }
   }
 

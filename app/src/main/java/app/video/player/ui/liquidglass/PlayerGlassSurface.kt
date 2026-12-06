@@ -57,16 +57,19 @@ fun Modifier.playerGlassSurface(
   // Compose scene. Keep HDR untouched and show it through the same translucent backing; do not
   // sample stale frames or fake a blur.
   if (backdrop == null) {
+    val borderBrush = remember(settings.highlightStrength) {
+      Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = (0.18f * settings.highlightStrength).coerceIn(0f, 1f)),
+          Color.White.copy(alpha = (0.04f * settings.highlightStrength).coerceIn(0f, 1f)),
+        ),
+      )
+    }
     return background(tint, safeShape).then(
       if (settings.highlightWidth > 0f && settings.highlightStrength > 0f) {
         Modifier.border(
           1.dp * settings.highlightWidth,
-          Brush.verticalGradient(
-            listOf(
-              Color.White.copy(alpha = (0.18f * settings.highlightStrength).coerceIn(0f, 1f)),
-              Color.White.copy(alpha = (0.04f * settings.highlightStrength).coerceIn(0f, 1f)),
-            ),
-          ),
+          borderBrush,
           safeShape,
         )
       } else Modifier,

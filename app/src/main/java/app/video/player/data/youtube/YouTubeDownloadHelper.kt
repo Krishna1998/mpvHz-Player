@@ -128,6 +128,7 @@ class YouTubeDownloadHelper(
         val audioLen = AtomicLong(if (isSingleStream) 0L else quality.audioContentLength.coerceAtLeast(0L))
         val downloadedBytes = AtomicLong(0L)
         var lastReportedPct = -1
+        var lastReportAtMs = 0L
 
         suspend fun updateRow(transform: (DownloadItemEntity) -> DownloadItemEntity) {
           dbMutex.withLock {
@@ -145,8 +146,11 @@ class YouTubeDownloadHelper(
           val done = downloadedBytes.get()
           val cap = if (isSingleStream) 99 else 95
           val pct = if (total > 0L) ((done * cap.toLong()) / total).toInt().coerceIn(0, cap) else 0
-          if (pct != lastReportedPct) {
+          val now = android.os.SystemClock.elapsedRealtime()
+          val significantChange = pct >= lastReportedPct + 5 || (pct == cap && pct != lastReportedPct)
+          if (pct != lastReportedPct && (significantChange || now - lastReportAtMs >= 500L)) {
             lastReportedPct = pct
+            lastReportAtMs = now
             updateProgressNotification(notifId, video.title, pct, ongoing = true)
             scope.launch {
               updateRow { cur ->

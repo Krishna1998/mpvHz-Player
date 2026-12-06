@@ -267,6 +267,9 @@ class BrowserPageViewPreferences internal constructor(
   inheritGlobalLayout: Boolean = true,
   thumbnailsByDefault: Boolean = !folderDefaults,
 ) {
+  private val legacyMigrated = preferenceStore.getBoolean("${prefix}_legacy_migrated", false)
+  private val shouldMigrateLegacy = !legacyMigrated.get()
+
   val layoutMode =
     if (inheritGlobalLayout) {
       preferenceStore
@@ -309,6 +312,12 @@ class BrowserPageViewPreferences internal constructor(
   val showStreamDetails = boolean("show_stream_details", true, "show_playlist_stream_details")
   val audioCoverArtSize = integer("audio_cover_art_size", 48, "music_cover_art_size")
 
+  init {
+    if (shouldMigrateLegacy) {
+      legacyMigrated.set(true)
+    }
+  }
+
   private fun boolean(key: String, defaultValue: Boolean, legacyKey: String = key): Preference<Boolean> =
     preferenceStore.getBoolean("${prefix}_$key", defaultValue)
       .initializeFrom(preferenceStore.getBoolean(legacyKey, defaultValue))
@@ -319,7 +328,7 @@ class BrowserPageViewPreferences internal constructor(
 
   private fun <T> Preference<T>.initializeFrom(legacy: Preference<T>): Preference<T> =
     apply {
-      if (!isSet()) set(legacy.get())
+      if (shouldMigrateLegacy && !isSet()) set(legacy.get())
     }
 }
 

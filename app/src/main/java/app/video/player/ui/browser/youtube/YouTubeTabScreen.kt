@@ -522,7 +522,11 @@ fun YouTubeTabScreen(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  items(categories.size, key = { idx -> categories[idx].name }) { idx ->
+                  items(
+                    count = categories.size,
+                    key = { idx -> categories[idx].name },
+                    contentType = { "youtube_category_chip" },
+                  ) { idx ->
                     val category = categories[idx]
                     val selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category
                     val label =
@@ -2127,6 +2131,7 @@ private fun YouTubePlaylistRowCard(
             url = cover,
             contentDescription = playlist.title,
             contentScale = ContentScale.Crop,
+            maxDimensionPx = 320,
             modifier = Modifier.fillMaxSize(),
           )
         } else {
@@ -2294,7 +2299,11 @@ private fun YouTubePlaylistDetailContent(
         )
       }
     } else {
-      items(playlist.videos.size, key = { idx -> "${playlist.playlistId}_${playlist.videos[idx].videoId}_$idx" }) { idx ->
+      items(
+        count = playlist.videos.size,
+        key = { idx -> "${playlist.playlistId}_${playlist.videos[idx].videoId}_$idx" },
+        contentType = { "playlist_video_row" },
+      ) { idx ->
         val video = playlist.videos[idx]
         val isSaved = savedVideos.any { it.videoId == video.videoId }
         Row(

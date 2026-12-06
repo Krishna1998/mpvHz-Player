@@ -554,8 +554,9 @@ private fun MiniPlayerContent(
         ) { bitmap ->
           Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (bitmap != null) {
+              val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
               androidx.compose.foundation.Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -1217,7 +1218,12 @@ private fun rememberMiniPlayerArtwork(
 
   LaunchedEffect(pathOrUri, artworkUri, isAudio, title, artist) {
     if (!pathOrUri.isNullOrBlank()) {
-      repository.thumbnailReadyKeys.collect {
+      repository.thumbnailReadyKeys.collect { readyKey ->
+        val matchesCurrent =
+          readyKey == pathOrUri ||
+            (!artworkUri.isNullOrBlank() && readyKey == artworkUri) ||
+            readyKey.contains(pathOrUri)
+        if (!matchesCurrent) return@collect
         val cached = withContext(Dispatchers.IO) {
           val online = if (isAudio) {
             repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 480, 480)

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
 import app.video.player.ui.browser.profile.rememberProfileAvatar
 import app.video.player.presentation.components.AppDropdownMenu as DropdownMenu
@@ -456,51 +457,60 @@ internal fun Modifier.fullDockedTopBarSurface(
         else -> Modifier.background(frostedTint, shape)
       },
     )
-    .drawWithContent {
-      drawContent()
-      if (size.width > 0f && size.height > 0f) {
-        val r = bottomCornerRadius.toPx().coerceIn(0f, minOf(size.width / 2f, size.height))
-        val strokeHalf = 0.4.dp.toPx()
-        val hairlineColor = if (isDark || wallpaperActive) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.09f)
-        val bottomEdgePath = Path().apply {
-          if (r > strokeHalf) {
-            moveTo(strokeHalf, size.height - r)
-            arcTo(
-              rect = Rect(strokeHalf, size.height - 2f * r + strokeHalf, 2f * r - strokeHalf, size.height - strokeHalf),
-              startAngleDegrees = 180f,
-              sweepAngleDegrees = -90f,
-              forceMoveTo = false,
-            )
-            lineTo(size.width - r, size.height - strokeHalf)
-            arcTo(
-              rect = Rect(size.width - 2f * r + strokeHalf, size.height - 2f * r + strokeHalf, size.width - strokeHalf, size.height - strokeHalf),
-              startAngleDegrees = 90f,
-              sweepAngleDegrees = -90f,
-              forceMoveTo = false,
-            )
-          } else {
-            moveTo(0f, size.height - strokeHalf)
-            lineTo(size.width, size.height - strokeHalf)
-          }
+    .drawWithCache {
+      if (size.width <= 0f || size.height <= 0f) {
+        return@drawWithCache onDrawWithContent { drawContent() }
+      }
+      val r = bottomCornerRadius.toPx().coerceIn(0f, minOf(size.width / 2f, size.height))
+      val strokeHalf = 0.4.dp.toPx()
+      val hairlineColor = if (isDark || wallpaperActive) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.09f)
+      val bottomEdgePath = Path().apply {
+        if (r > strokeHalf) {
+          moveTo(strokeHalf, size.height - r)
+          arcTo(
+            rect = Rect(strokeHalf, size.height - 2f * r + strokeHalf, 2f * r - strokeHalf, size.height - strokeHalf),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = -90f,
+            forceMoveTo = false,
+          )
+          lineTo(size.width - r, size.height - strokeHalf)
+          arcTo(
+            rect = Rect(size.width - 2f * r + strokeHalf, size.height - 2f * r + strokeHalf, size.width - strokeHalf, size.height - strokeHalf),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = -90f,
+            forceMoveTo = false,
+          )
+        } else {
+          moveTo(0f, size.height - strokeHalf)
+          lineTo(size.width, size.height - strokeHalf)
         }
-        drawPath(
-          path = bottomEdgePath,
-          color = hairlineColor,
-          style = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round),
-        )
-
+      }
+      val hairlineStroke = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round)
+      val glowStroke = if (navGlowPref) Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round) else null
+      val glowBrush =
         if (navGlowPref) {
-          val glowBrush = Brush.horizontalGradient(
+          Brush.horizontalGradient(
             0.0f to Color.Transparent,
             0.15f to primaryColor.copy(alpha = 0.10f),
             0.5f to primaryColor.copy(alpha = 0.24f),
             0.85f to primaryColor.copy(alpha = 0.10f),
             1.0f to Color.Transparent,
           )
+        } else {
+          null
+        }
+      onDrawWithContent {
+        drawContent()
+        drawPath(
+          path = bottomEdgePath,
+          color = hairlineColor,
+          style = hairlineStroke,
+        )
+        if (glowBrush != null && glowStroke != null) {
           drawPath(
             path = bottomEdgePath,
             brush = glowBrush,
-            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+            style = glowStroke,
           )
         }
       }

@@ -230,19 +230,19 @@ internal fun YouTubeMusicHubContent(
           verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 14.dp else 18.dp),
         ) {
           uiState.statusBanner?.let { banner ->
-            item(key = "music_status_banner") {
+            item(key = "music_status_banner", contentType = "music_status_banner") {
               YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
             }
           }
 
           val chips = home?.chips.orEmpty()
           if (chips.isNotEmpty()) {
-            item(key = "music_mood_chips") {
+            item(key = "music_mood_chips", contentType = "music_mood_chips") {
               LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp),
               ) {
-                items(chips, key = { it.params }) { chip ->
+                items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
                   val selected = chip.params == uiState.selectedMusicChipParams
                   FilterChip(
                     selected = selected,
@@ -254,7 +254,7 @@ internal fun YouTubeMusicHubContent(
             }
           }
 
-          item(key = "music_inline_loading") {
+          item(key = "music_inline_loading", contentType = "music_inline_loading") {
             AnimatedVisibility(
               visible = uiState.isLoading && home != null,
               enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
@@ -279,7 +279,7 @@ internal fun YouTubeMusicHubContent(
     // Account Quick Access: Liked Music
     val likedSongs = home?.likedSongs.orEmpty()
     if (likedSongs.isNotEmpty() && uiState.selectedMusicChipParams == null) {
-      item(key = "music_liked_songs_shelf") {
+      item(key = "music_liked_songs_shelf", contentType = "music_quick_picks") {
         val previewTracks = remember(likedSongs) { likedSongs.take(12) }
         MusicQuickPicksShelfBlock(
           title = "Liked music",
@@ -296,7 +296,7 @@ internal fun YouTubeMusicHubContent(
     }
 
     val shelves = home?.shelves.orEmpty()
-    items(shelves, key = { it.id }) { shelf ->
+    items(shelves, key = { it.id }, contentType = { it.style.name }) { shelf ->
       when (shelf.style) {
         YouTubeMusicShelfStyle.QUICK_PICKS -> {
           val tracks =
@@ -573,6 +573,7 @@ private fun MusicCollectionSquareCard(
           url = thumbnailUrl,
           contentDescription = title,
           contentScale = ContentScale.Crop,
+          maxDimensionPx = 384,
           modifier = Modifier.fillMaxSize(),
         )
       } else {
@@ -673,6 +674,7 @@ private fun MusicTrackRow(
             url = track.thumbnailUrl,
             contentDescription = track.title,
             contentScale = ContentScale.Crop,
+            maxDimensionPx = 160,
             modifier = Modifier.fillMaxSize(),
           )
         } else {
@@ -758,6 +760,7 @@ private fun MusicCollectionRow(
             url = collection.thumbnailUrl,
             contentDescription = collection.title,
             contentScale = ContentScale.Crop,
+            maxDimensionPx = 160,
             modifier = Modifier.fillMaxSize(),
           )
         } else {
@@ -1014,6 +1017,7 @@ private fun MusicCollectionDetailView(
                 url = cover,
                 contentDescription = collection.title,
                 contentScale = ContentScale.Crop,
+                maxDimensionPx = 384,
                 modifier = Modifier.fillMaxSize(),
               )
             } else {

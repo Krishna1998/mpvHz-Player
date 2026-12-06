@@ -42,7 +42,6 @@ plugins {
 
 android {
   namespace = "app.video.player"
-  ndkVersion = "29.0.13113456"
   compileSdk = 37
   ndkVersion = "28.0.13004108"
 
@@ -172,26 +171,27 @@ android {
 
   packaging {
     jniLibs {
+      useLegacyPackaging = true
       pickFirsts += "**/libc++_shared.so"
     }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
       excludes += "META-INF/DEPENDENCIES"
       excludes += "META-INF/LICENSE*"
+      excludes += "META-INF/**/LICENSE*"
       excludes += "META-INF/NOTICE*"
+      excludes += "META-INF/jsoup/**"
+      excludes += "META-INF/**/verification.properties"
       excludes += "META-INF/*.kotlin_module"
       excludes += "META-INF/*.version"
       excludes += "META-INF/INDEX.LIST"
       excludes += "META-INF/io.netty.versions.properties"
       excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+      excludes += "kotlin/**/*.kotlin_builtins"
       excludes += "DebugProbesKt.bin"
       excludes += "**/*.proto"
       excludes += "META-INF/*.txt"
       excludes += "META-INF/*.md"
-    }
-    jniLibs {
-      useLegacyPackaging = true
-      pickFirsts += "**/libc++_shared.so"
     }
   }
 
@@ -281,7 +281,7 @@ dependencies {
   implementation(libs.mediainfo.lib)
   implementation(libs.androidx.material3.android)
   implementation(libs.google.material)
-  implementation(libs.androidx.ui.tooling.preview)
+  debugImplementation(libs.androidx.ui.tooling.preview)
   debugImplementation(libs.androidx.ui.tooling)
   debugImplementation(libs.leakcanary.android)
   implementation(libs.bundles.compose.navigation3)
@@ -292,7 +292,6 @@ dependencies {
   implementation(libs.kmp.vibrate)
   implementation(libs.androidx.compose.constraintlayout)
   implementation(libs.androidx.constraintlayout)
-  implementation(libs.composables.material.symbols.rounded.filled.android)
   implementation(libs.composables.material.symbols.rounded.filled.cmp)
   implementation(libs.mediasession)
   implementation(libs.androidx.documentfile)

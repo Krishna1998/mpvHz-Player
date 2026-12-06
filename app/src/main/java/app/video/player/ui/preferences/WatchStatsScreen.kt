@@ -742,6 +742,7 @@ private fun WatchMediaArtwork(media: WatchMediaStats) {
         RemoteImage(
           url = media.artworkUri,
           contentDescription = null,
+          maxDimensionPx = 200,
           modifier = Modifier.fillMaxSize(),
           contentScale = ContentScale.Crop,
         )

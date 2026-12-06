@@ -1672,8 +1672,8 @@ private fun GridContent(
           isGridMode = true,
           gridRowMinHeight = with(density) { tallestContentInRow.toDp() },
           onGridContentHeightChanged = { contentHeight ->
-            // Keep each row height stable; other cards cannot shrink or remeasure it per fling.
-            if (contentHeight > (measuredRowHeights[rowIndex] ?: 0)) {
+            // Keep each row height stable; single-column mode needs no sibling synchronization.
+            if (computedColumns > 1 && contentHeight > (measuredRowHeights[rowIndex] ?: 0)) {
               measuredRowHeights[rowIndex] = contentHeight
             }
           },

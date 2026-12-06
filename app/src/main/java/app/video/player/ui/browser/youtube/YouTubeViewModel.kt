@@ -332,16 +332,23 @@ class YouTubeViewModel(
     avatarJob?.cancel()
     avatarJob =
       viewModelScope.launch {
-        repository.fetchChannelAvatars(
-          channelIds = distinct,
-          existingAvatars = _uiState.value.channelAvatars,
-          onBatchResolved = { batch ->
-            store.updateSubscriptionAvatars(batch)
-            _uiState.update { state ->
-              state.copy(channelAvatars = state.channelAvatars + batch)
-            }
-          },
-        )
+        val accumulatedAvatars = mutableMapOf<String, String>()
+        try {
+          repository.fetchChannelAvatars(
+            channelIds = distinct,
+            existingAvatars = _uiState.value.channelAvatars,
+            onBatchResolved = { batch ->
+              accumulatedAvatars.putAll(batch)
+              _uiState.update { state ->
+                state.copy(channelAvatars = state.channelAvatars + batch)
+              }
+            },
+          )
+        } finally {
+          if (accumulatedAvatars.isNotEmpty()) {
+            store.updateSubscriptionAvatars(accumulatedAvatars)
+          }
+        }
       }
   }
 
@@ -763,8 +770,10 @@ class YouTubeViewModel(
         chip.params
       }
     _uiState.update { it.copy(selectedMusicChipParams = nextParams) }
-    loadMusicFeed(chipParams = nextParams, forceRefresh = true)
+    loadMusicFeed(chipParams = nextParams, forceRefresh = false)
   }
+
+  private val musicChipCache = java.util.concurrent.ConcurrentHashMap<String, YouTubeMusicHomeData>()
 
   private fun loadMusicFeed(
     chipParams: String? = _uiState.value.selectedMusicChipParams,
@@ -772,14 +781,26 @@ class YouTubeViewModel(
   ) {
     val existing = _uiState.value.musicHome
     val hasSession = YouTubeAuthHelper.hasAuthenticatedSession()
-    if (!forceRefresh && existing != null && chipParams == null && existing.isAuthenticated == hasSession) {
-      val cachedTracks =
-        existing.shelves.flatMap { shelf ->
-          shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
-        }
+    val chipCacheKey = "${chipParams ?: "__ALL__"}:$hasSession"
+    if (forceRefresh && chipParams == null) {
+      musicChipCache.clear()
+    } else if (forceRefresh) {
+      musicChipCache.remove(chipCacheKey)
+    }
+    val cachedChipHome =
+      if (!forceRefresh) {
+        musicChipCache[chipCacheKey]
+          ?: existing?.takeIf { chipParams == null && it.isAuthenticated == hasSession }
+      } else {
+        null
+      }
+    if (cachedChipHome != null) {
+      val cachedData = applyMusicFeedbackToHome(cachedChipHome)
+      val cachedTracks = extractMusicHomeTracks(cachedData)
       rawFeedVideos = cachedTracks
       _uiState.update {
         it.copy(
+          musicHome = cachedData,
           isLoading = false,
           videos = cachedTracks,
           errorMessage = null,
@@ -826,6 +847,7 @@ class YouTubeViewModel(
                     },
                 ),
               )
+            musicChipCache[chipCacheKey] = mergedData
             val allTracks = extractMusicHomeTracks(mergedData)
             rawFeedVideos = allTracks
             _uiState.update {
@@ -1208,19 +1230,14 @@ class YouTubeViewModel(
         null
       }
 
-    val cachedAllSubsFeed =
-      if (singleSub == null) {
-        cachedSubscriptionVideos.ifEmpty { store.loadCachedSubscriptionsFeed() }
-      } else {
-        emptyList()
-      }
+    val inMemoryCachedSubsFeed =
+      if (singleSub == null) cachedSubscriptionVideos else emptyList()
 
-    if (singleSub == null && cachedAllSubsFeed.isNotEmpty()) {
-      cachedSubscriptionVideos = cachedAllSubsFeed
-      rawFeedVideos = cachedAllSubsFeed
+    if (singleSub == null && inMemoryCachedSubsFeed.isNotEmpty()) {
+      rawFeedVideos = inMemoryCachedSubsFeed
       _uiState.update {
         it.copy(
-          videos = filterShorts(cachedAllSubsFeed),
+          videos = filterShorts(inMemoryCachedSubsFeed),
           isLoading = false,
           errorMessage = null,
           channelContinuationToken = null,
@@ -1270,6 +1287,22 @@ class YouTubeViewModel(
               }
             }
         } else {
+          if (inMemoryCachedSubsFeed.isEmpty()) {
+            val diskCached = store.loadCachedSubscriptionsFeedAsync()
+            if (diskCached.isNotEmpty()) {
+              cachedSubscriptionVideos = diskCached
+              rawFeedVideos = diskCached
+              _uiState.update {
+                it.copy(
+                  videos = filterShorts(diskCached),
+                  isLoading = false,
+                  errorMessage = null,
+                  channelContinuationToken = null,
+                  isLoadingMore = false,
+                )
+              }
+            }
+          }
           repository
             .fetchSubscriptionsFeed(allSubs)
             .onSuccess { items ->

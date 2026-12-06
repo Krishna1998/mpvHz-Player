@@ -407,6 +407,7 @@ fun SharedMusicGridCard(
               url = artworkUrl,
               contentDescription = title,
               contentScale = ContentScale.Crop,
+              maxDimensionPx = 384,
               modifier = Modifier.fillMaxSize(),
             )
           }

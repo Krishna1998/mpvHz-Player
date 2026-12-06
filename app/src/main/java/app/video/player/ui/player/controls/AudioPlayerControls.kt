@@ -948,19 +948,15 @@ fun AudioPlayerControls(
      } else {
        currentItem?.durationSeconds?.takeIf { it > 0 }?.toFloat() ?: 0f
      }
-   val currentVolumePercent by viewModel.currentVolumePercent.collectAsState()
-   val volumeScale = currentVolumePercent / 100f
-   val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, volumeScale)
+   val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, 1f)
 
-  // Hardware buttons, Bluetooth devices and system panels can change STREAM_MUSIC without
-  // going through the player's volume callbacks. Keep the visualizer's gain synchronized.
-  LaunchedEffect(viewModel, isPlaying) {
-    viewModel.syncCurrentVolumeState()
-    while (isPlaying && isActive) {
-      kotlinx.coroutines.delay(200L)
-      viewModel.syncCurrentVolumeState()
-    }
-  }
+  // Isolate high-frequency volume polling to a leaf composable so outer AudioPlayerControls
+  // does not recompose every 200 ms while playing.
+  AudioVisualizerVolumeSync(
+    viewModel = viewModel,
+    isPlaying = isPlaying,
+    features = visualizerFeatures,
+  )
 
   val repeatMode by viewModel.repeatMode.collectAsState()
   val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
@@ -2035,13 +2031,14 @@ fun AudioPlayerControls(
                     .padding(end = 16.dp)
                 },
             ) {
+              val sliderVolumePercent by viewModel.currentVolumePercent.collectAsState()
               val currentBoost = (currentMPVVolume ?: 100) - 100
               val showBoost = boostCap > 0 || currentBoost > 0
               val effBoostCap = maxOf(boostCap, currentBoost)
 
               VolumeSlider(
-                volume = (currentVolumePercent * viewModel.maxVolume / 100f).roundToInt(),
-                volumePercentage = currentVolumePercent,
+                volume = (sliderVolumePercent * viewModel.maxVolume / 100f).roundToInt(),
+                volumePercentage = sliderVolumePercent,
                 mpvVolume = currentMPVVolume ?: 100,
                 range = 0..viewModel.maxVolume,
                 boostRange = if (showBoost) 0..effBoostCap else null,
@@ -2432,14 +2429,16 @@ fun AudioPlayerControls(
       val activeLyrics = lyricsState.lyrics
       val syncedLines = activeLyrics?.synced
       val activeIndex = lyricsState.activeLineIndex
-      val precisePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
+      val precisePositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
       val paused by PlaybackSession.propBoolean["pause"].collectAsState()
       val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
 
-      val currentPosMs = remember(precisePosition, lyricsState.syncOffsetMs) {
-        (precisePosition * 1000).toLong() + lyricsState.syncOffsetMs
+      val currentPosMsState = remember(lyricsState.syncOffsetMs) {
+        derivedStateOf {
+          (precisePositionState.value * 1000).toLong() + lyricsState.syncOffsetMs
+        }
       }
-      val smoothPositionMs = rememberSmoothedPositionMs(currentPosMs, paused == false, playbackSpeed ?: 1f)
+      val smoothPositionMs = rememberSmoothedPositionMs(currentPosMsState, paused == false, playbackSpeed ?: 1f)
 
       val currentLine = syncedLines?.getOrNull(activeIndex)
       val hasSyncedLyrics = !syncedLines.isNullOrEmpty()
@@ -3704,14 +3703,15 @@ private fun UpNextPlaylistContent(
 
   if (playbackState.currentItem?.audiobook != null) {
     val chapters by viewModel.playbackChapters.collectAsStateWithLifecycle()
-    val filePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
+    val filePositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
     val activeBook by app.video.player.ui.player.AudiobookPlayback.book.collectAsStateWithLifecycle()
     val currentItem = playbackState.currentItem
     val audiobook = activeBook?.takeIf { it.book.id == currentItem?.audiobook?.bookId }
-    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks, filePosition) {
+    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks) {
       derivedStateOf {
-        val seconds = currentItem?.audiobook?.let { info -> audiobook?.positionInBook(info.trackId, (filePosition * 1000).toLong())?.div(1000f) }
-          ?: filePosition
+        val posSec = filePositionState.value
+        val seconds = currentItem?.audiobook?.let { info -> audiobook?.positionInBook(info.trackId, (posSec * 1000).toLong())?.div(1000f) }
+          ?: posSec
         chapters.indexOfLast { it.start <= seconds }
       }
     }
@@ -4014,6 +4014,7 @@ private fun UpNextPlaylistItemRow(
               url = item.tvgLogo,
               contentDescription = null,
               contentScale = ContentScale.Crop,
+              maxDimensionPx = 128,
               modifier = Modifier.fillMaxSize(),
             )
           }
@@ -4206,6 +4207,27 @@ private fun ReactiveSurfaceButton(
 }
 
 @Composable
+private fun AudioVisualizerVolumeSync(
+  viewModel: PlayerViewModel,
+  isPlaying: Boolean,
+  features: app.video.player.ui.player.visualizer.AudioFeatures,
+) {
+  val currentVolumePercent by viewModel.currentVolumePercent.collectAsState()
+  LaunchedEffect(features, currentVolumePercent) {
+    features.volumeScale = (currentVolumePercent / 100f).coerceIn(0f, 1f)
+  }
+  // Hardware buttons, Bluetooth devices and system panels can change STREAM_MUSIC without
+  // going through the player's volume callbacks. Keep the visualizer's gain synchronized.
+  LaunchedEffect(viewModel, isPlaying) {
+    viewModel.syncCurrentVolumeState()
+    while (isPlaying && isActive) {
+      kotlinx.coroutines.delay(200L)
+      viewModel.syncCurrentVolumeState()
+    }
+  }
+}
+
+@Composable
 private fun Modifier.audioGlassSurface(
   shape: Shape,
   containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
@@ -4214,36 +4236,50 @@ private fun Modifier.audioGlassSurface(
   elevation: Dp = 4.dp,
 ): Modifier {
   val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-  val adjustedContainerColor = if (isDark) {
-    containerColor
-  } else {
-    MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-      alpha = (containerColor.alpha * 1.35f).coerceIn(0.55f, 0.90f),
+  val baseFallbackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+  val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+  val outlineColor = MaterialTheme.colorScheme.outline
+  val fill = remember(isDark, containerColor, baseFallbackColor) {
+    val adjustedContainerColor = if (isDark) {
+      containerColor
+    } else {
+      baseFallbackColor.copy(
+        alpha = (containerColor.alpha * 1.35f).coerceIn(0.55f, 0.90f),
+      )
+    }
+    Brush.verticalGradient(
+      0f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.15f).coerceIn(0f, 1f)),
+      0.4f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 0.85f).coerceIn(0f, 1f)),
+      1f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.05f).coerceIn(0f, 1f)),
     )
   }
-  val fill = Brush.verticalGradient(
-    0f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.15f).coerceIn(0f, 1f)),
-    0.4f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 0.85f).coerceIn(0f, 1f)),
-    1f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.05f).coerceIn(0f, 1f)),
-  )
-  val specularBorder = if (isDark) {
-    Brush.verticalGradient(
-      listOf(
-        Color.White.copy(alpha = highlightAlpha),
-        Color.White.copy(alpha = highlightAlpha * 0.25f),
-        Color.White.copy(alpha = highlightAlpha * 0.05f),
-        adjustedContainerColor.copy(alpha = 0.20f),
-      ),
-    )
-  } else {
-    Brush.verticalGradient(
-      listOf(
-        Color.White.copy(alpha = (highlightAlpha * 1.5f).coerceIn(0f, 1f)),
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
-      ),
-    )
+  val specularBorder = remember(isDark, containerColor, highlightAlpha, baseFallbackColor, outlineVariantColor, outlineColor) {
+    val adjustedContainerColor = if (isDark) {
+      containerColor
+    } else {
+      baseFallbackColor.copy(
+        alpha = (containerColor.alpha * 1.35f).coerceIn(0.55f, 0.90f),
+      )
+    }
+    if (isDark) {
+      Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = highlightAlpha),
+          Color.White.copy(alpha = highlightAlpha * 0.25f),
+          Color.White.copy(alpha = highlightAlpha * 0.05f),
+          adjustedContainerColor.copy(alpha = 0.20f),
+        ),
+      )
+    } else {
+      Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = (highlightAlpha * 1.5f).coerceIn(0f, 1f)),
+          outlineVariantColor.copy(alpha = 0.40f),
+          outlineVariantColor.copy(alpha = 0.25f),
+          outlineColor.copy(alpha = 0.15f),
+        ),
+      )
+    }
   }
   return this
     .outsideShadow(shape, radius = elevation)

@@ -26,6 +26,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -131,19 +132,21 @@ fun LyricsView(
   val state by viewModel.lyricsUiState.collectAsState()
   val playbackState by PlaybackSession.state.collectAsState()
   val isAudiobook = playbackState.currentItem?.audiobook != null
-  val precisePosition by viewModel.precisePosition.collectAsState()
+  val precisePositionState = viewModel.precisePosition.collectAsState()
   val listState = rememberLazyListState()
   val density = LocalDensity.current
   var lyricsViewportPx by remember { mutableIntStateOf(0) }
   var showTranslateDialog by remember { mutableStateOf(false) }
 
-  val currentPosMs = remember(precisePosition, state.syncOffsetMs) {
-    (precisePosition * 1000).toLong() + state.syncOffsetMs
+  val currentPosMsState = remember(state.syncOffsetMs) {
+    derivedStateOf {
+      (precisePositionState.value * 1000).toLong() + state.syncOffsetMs
+    }
   }
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
   val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
   // Position polls arrive every 50-500ms; per-letter animation needs a per-frame clock.
-  val smoothPositionMs = rememberSmoothedPositionMs(currentPosMs, paused == false, playbackSpeed ?: 1f)
+  val smoothPositionMs = rememberSmoothedPositionMs(currentPosMsState, paused == false, playbackSpeed ?: 1f)
 
   // Keep the active lyric centered without snapping as playback advances.
   LaunchedEffect(state.activeLineIndex, isLyricsFullscreen, lyricsViewportPx, state.lyrics) {
@@ -321,6 +324,13 @@ fun LyricsView(
             val centerPadding = with(density) { (lyricsViewportPx / 2f).toDp() }
             // A duet puts the answering singer on the opposite edge; a solo song stays centred.
             val hasDuet = remember(activeLyrics) { activeLyrics.synced.any { it.alignEnd } }
+            val lyricsFadeBrush = remember {
+              Brush.verticalGradient(
+                0.0f to Color.Black,
+                0.50f to Color.Black,
+                1.0f to Color.Transparent,
+              )
+            }
             LazyColumn(
               state = listState,
               modifier = Modifier
@@ -329,11 +339,7 @@ fun LyricsView(
                 .drawWithContent {
                   drawContent()
                   drawRect(
-                    brush = Brush.verticalGradient(
-                      0.0f to Color.Black,
-                      0.50f to Color.Black,
-                      1.0f to Color.Transparent,
-                    ),
+                    brush = lyricsFadeBrush,
                     blendMode = BlendMode.DstIn,
                   )
                 },
@@ -462,11 +468,13 @@ fun LyricsView(
                   label = "LineColor",
                 )
 
+                val isLowEnd = remember { app.video.player.utils.device.DevicePerformance.isLowEnd }
+                val applyLineBlur = !isLowEnd && !listState.isScrollInProgress && lineBlur > 0.dp
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                      if (lineBlur > 0.dp) {
+                      if (applyLineBlur) {
                         Modifier.blur(
                           lineBlur,
                           edgeTreatment = BlurredEdgeTreatment(RoundedCornerShape(8.dp)),
@@ -605,6 +613,13 @@ fun LyricsView(
           }
 
           activeLyrics != null && !activeLyrics.plain.isNullOrEmpty() -> {
+            val plainFadeBrush = remember {
+              Brush.verticalGradient(
+                0.0f to Color.Black,
+                0.50f to Color.Black,
+                1.0f to Color.Transparent,
+              )
+            }
             LazyColumn(
               modifier = Modifier
                 .fillMaxSize()
@@ -612,11 +627,7 @@ fun LyricsView(
                 .drawWithContent {
                   drawContent()
                   drawRect(
-                    brush = Brush.verticalGradient(
-                      0.0f to Color.Black,
-                      0.50f to Color.Black,
-                      1.0f to Color.Transparent,
-                    ),
+                    brush = plainFadeBrush,
                     blendMode = BlendMode.DstIn,
                   )
                 },
@@ -940,25 +951,26 @@ private fun SyncOffsetButton(
  */
 @Composable
 internal fun rememberSmoothedPositionMs(
-  rawPositionMs: Long,
+  rawPositionState: State<Long>,
   isPlaying: Boolean,
   speed: Float,
 ): State<Long> {
-  val smoothed = remember { mutableLongStateOf(rawPositionMs) }
-  val latestRawPositionMs by rememberUpdatedState(rawPositionMs)
+  val smoothed = remember { mutableLongStateOf(rawPositionState.value) }
 
-  LaunchedEffect(rawPositionMs, isPlaying) {
-    if (!isPlaying) smoothed.longValue = rawPositionMs
+  LaunchedEffect(rawPositionState, isPlaying) {
+    if (!isPlaying) {
+      snapshotFlow { rawPositionState.value }.collect { smoothed.longValue = it }
+    }
   }
 
-  LaunchedEffect(isPlaying, speed) {
+  LaunchedEffect(rawPositionState, isPlaying, speed) {
     val playbackRate = speed.coerceIn(0.1f, 8f).toDouble()
     if (!isPlaying) {
-      smoothed.longValue = latestRawPositionMs
+      smoothed.longValue = rawPositionState.value
       return@LaunchedEffect
     }
 
-    var observedRawMs = latestRawPositionMs
+    var observedRawMs = rawPositionState.value
     var anchorRawMs = observedRawMs.toDouble()
     var renderedMs =
       if (abs(smoothed.longValue - observedRawMs) > 400L) {
@@ -978,7 +990,7 @@ internal fun rememberSmoothedPositionMs(
           return@withFrameNanos
         }
 
-        val rawMs = latestRawPositionMs
+        val rawMs = rawPositionState.value
         var snappedToPoll = false
         if (rawMs != observedRawMs) {
           val anchorElapsedMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
