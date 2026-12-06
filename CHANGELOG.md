@@ -2,6 +2,20 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.4.3
+
+### 🐛 Playback, Call & Queue Fixes
+- **Reliable Auto-Pause on Calls (Foreground, PiP & Background):** Fixed Picture-in-Picture sessions ignoring `AUDIOFOCUS_LOSS_TRANSIENT` as a detached-service handoff, attached `PlaybackCallMonitor` immediately on cold player launch, and expanded zero-permission call detection (`AudioPlaybackCallback` voice/ringtone streams and communication-device updates alongside `OnModeChangedListener`) so YouTube Music, YouTube Video, and local media pause cleanly when making or receiving calls.
+- **Queue Advance & Unique List Keys:** Preserved background/detached queue auto-advance cleanly and matched playlist queue updates by `queueEntryId` to prevent duplicate `LazyColumn` key crashes.
+- **Cleaner Portrait Transport Controls:** Placed YouTube Like/Dislike controls beside Previous/Next skip controls and expanded portrait button sizes with tighter horizontal spacing for easier one-handed control.
+
+### 🎵 YouTube Music, Search & Library
+- **Like/Dislike Controls & Disliked Section:** Added YouTube Music like/dislike recommendation actions directly inside `InAppMusicPlayer`, routed YouTube likes/playlists cleanly into the YouTube tab, and added a **Disliked** filter next to **Saved** so disliked tracks can be viewed and restored anytime.
+- **Live Search Suggestions:** Added real-time search suggestions in the YouTube search bar.
+
+### ⚡ Memory, Battery & Network Optimization
+- **Efficiency & Scroll Pass:** Reduced bitmap/image memory usage and background battery wakeups, optimized options-sheet and feed scrolling, streamlined YouTube network & stream proxy paths, and trimmed unused bundled shader/icon assets for a smaller APK.
+
 ## 1.4.2
 
 ### 📺 YouTube Watch Sheet Polish
