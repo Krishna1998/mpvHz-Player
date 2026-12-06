@@ -2796,6 +2796,7 @@ fun AudioPlayerControls(
       val nextEnabled = if (isAudiobook) bookChapterIndex >= 0 && bookChapterIndex < chapters.lastIndex else playlistModeEnabled
       val ytFeedbackVideo = currentYouTubeVideo?.takeIf { !isAudiobook }
       val showYtFeedback = ytFeedbackVideo != null
+      val useWeightedPortraitControls = isPortrait && !isAudiobook && showYtFeedback
       Row(
         modifier =
           Modifier
@@ -2804,7 +2805,7 @@ fun AudioPlayerControls(
         horizontalArrangement =
           Arrangement.spacedBy(
             when {
-              showYtFeedback && isPortrait -> 8.dp
+              useWeightedPortraitControls -> 8.dp
               showYtFeedback -> 14.dp
               else -> 18.dp
             },
@@ -2813,24 +2814,28 @@ fun AudioPlayerControls(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
-        val feedbackButtonSize = (if (isPortrait) 40.dp else 48.dp) * audioButtonScale
-        val feedbackIconSize = (if (isPortrait) 20.dp else 22.dp) * audioButtonScale
+        val feedbackButtonSize = (if (isPortrait) 42.dp else 48.dp) * audioButtonScale
+        val feedbackIconSize = (if (isPortrait) 21.dp else 22.dp) * audioButtonScale
         val skipShape = if (!isAudiobook) RoundedCornerShape(18.dp) else CircleShape
         val skipModifier =
-          if (!isAudiobook) {
-            val skipW =
-              when {
-                isPortrait && showYtFeedback -> 52.dp
-                isPortrait -> 76.dp
-                showYtFeedback -> 84.dp
-                else -> 96.dp
-              }
-            val skipH = if (isPortrait) (if (showYtFeedback) 54.dp else 58.dp) else 56.dp
-            Modifier
-              .width(skipW * audioButtonScale)
-              .height(skipH * audioButtonScale)
-          } else {
-            Modifier.size(48.dp * audioButtonScale)
+          when {
+            useWeightedPortraitControls ->
+              Modifier
+                .weight(1f)
+                .height(58.dp * audioButtonScale)
+            !isAudiobook -> {
+              val skipW =
+                when {
+                  isPortrait -> 76.dp
+                  showYtFeedback -> 88.dp
+                  else -> 96.dp
+                }
+              val skipH = if (isPortrait) 58.dp else 56.dp
+              Modifier
+                .width(skipW * audioButtonScale)
+                .height(skipH * audioButtonScale)
+            }
+            else -> Modifier.size(48.dp * audioButtonScale)
           }
 
         if (ytFeedbackVideo != null) {
@@ -2935,15 +2940,20 @@ fun AudioPlayerControls(
                 ),
                 playPillShape,
               )
-              .width(
-                when {
-                  isPortrait && showYtFeedback -> 104.dp
-                  isPortrait -> 140.dp
-                  showYtFeedback -> 164.dp
-                  else -> 180.dp
-                } * audioButtonScale,
+              .then(
+                if (useWeightedPortraitControls) {
+                  Modifier.weight(1.85f)
+                } else {
+                  Modifier.width(
+                    when {
+                      isPortrait -> 140.dp
+                      showYtFeedback -> 170.dp
+                      else -> 180.dp
+                    } * audioButtonScale,
+                  )
+                },
               )
-              .height((if (isPortrait) (if (showYtFeedback) 58.dp else 64.dp) else 56.dp) * audioButtonScale),
+              .height((if (isPortrait) 64.dp else 56.dp) * audioButtonScale),
           shadowElevation = 0.dp,
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
