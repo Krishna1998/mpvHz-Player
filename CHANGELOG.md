@@ -2,6 +2,12 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.4.4
+
+### 🐛 UI & Accidental-Touch Fixes
+- **Dislike Confirmation Prompt:** Added a **Dislike track?** confirmation dialog in `InAppMusicPlayer` when disliking a track so accidental taps next to the **Next** button won't immediately dislike and skip the song (tapping an already-disliked track still undoes the dislike directly).
+- **Tighter YouTube Music Mood-Chip Spacing:** Removed the extra blank gap between the YouTube Music mood filter chips and the **Liked music** / home shelves and tightened chip vertical spacing.
+
 ## 1.4.3
 
 ### 🐛 Playback, Call & Queue Fixes
