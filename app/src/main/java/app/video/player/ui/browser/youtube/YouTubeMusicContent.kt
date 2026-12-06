@@ -40,12 +40,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -224,10 +226,10 @@ internal fun YouTubeMusicHubContent(
             PaddingValues(
               start = horizontalPad,
               end = horizontalPad,
-              top = contentTopClearance + 8.dp,
+              top = contentTopClearance + 2.dp,
               bottom = bottomClearance,
             ),
-          verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 14.dp else 18.dp),
+          verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 12.dp else 16.dp),
         ) {
           uiState.statusBanner?.let { banner ->
             item(key = "music_status_banner", contentType = "music_status_banner") {
@@ -236,42 +238,45 @@ internal fun YouTubeMusicHubContent(
           }
 
           val chips = home?.chips.orEmpty()
-          if (chips.isNotEmpty()) {
+          val showInlineLoading = uiState.isLoading && home != null
+          if (chips.isNotEmpty() || showInlineLoading) {
             item(key = "music_mood_chips", contentType = "music_mood_chips") {
-              LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp),
-              ) {
-                items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
-                  val selected = chip.params == uiState.selectedMusicChipParams
-                  FilterChip(
-                    selected = selected,
-                    onClick = { onSelectChip(if (selected) null else chip) },
-                    label = { Text(chip.title, maxLines = 1) },
-                  )
+              Column {
+                if (chips.isNotEmpty()) {
+                  CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
+                    LazyRow(
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
+                        val selected = chip.params == uiState.selectedMusicChipParams
+                        FilterChip(
+                          selected = selected,
+                          onClick = { onSelectChip(if (selected) null else chip) },
+                          label = { Text(chip.title, maxLines = 1) },
+                        )
+                      }
+                    }
+                  }
                 }
-              }
-            }
-          }
-
-          item(key = "music_inline_loading", contentType = "music_inline_loading") {
-            AnimatedVisibility(
-              visible = uiState.isLoading && home != null,
-              enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
-              exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(140)),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                  text = "Updating YouTube Music...",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                AnimatedVisibility(
+                  visible = showInlineLoading,
+                  enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
+                  exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(140)),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                      text = "Updating YouTube Music...",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
               }
             }
           }

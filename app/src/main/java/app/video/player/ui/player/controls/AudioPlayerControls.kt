@@ -128,6 +128,8 @@ import app.video.player.database.repository.PlaylistRepository
 import app.video.player.data.youtube.YouTubeMusicFeedbackRating
 import app.video.player.data.youtube.YouTubeRepository
 import app.video.player.data.youtube.YouTubeTabStore
+import app.video.player.data.youtube.YouTubeVideoItem
+import app.video.player.presentation.components.ConfirmDialog
 import app.video.player.repository.JellyfinRepository
 import app.video.player.repository.NavidromeRepository
 import app.video.player.domain.media.model.Video
@@ -962,9 +964,13 @@ fun AudioPlayerControls(
   val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
   val playlistModeEnabled = viewModel.hasPlaylistSupport()
   var addToPlaylistDialogOpen by rememberSaveable { mutableStateOf(false) }
+  var pendingDislikeVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
   val sheetShown by viewModel.sheetShown.collectAsState()
   val hasYouTubeActiveItem = currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
-  val isSheetOpen = sheetShown != Sheets.None || (addToPlaylistDialogOpen && (hasYouTubeActiveItem || !mediaPath.isNullOrBlank()))
+  val isSheetOpen =
+    sheetShown != Sheets.None ||
+      pendingDislikeVideo != null ||
+      (addToPlaylistDialogOpen && (hasYouTubeActiveItem || !mediaPath.isNullOrBlank()))
   val tvPlayFocusRequester = rememberTvInitialFocusRequester(enabled = !isSheetOpen, requestKey = isSheetOpen)
 
   AudioSpectrumCaptureEffect(
@@ -1136,6 +1142,51 @@ fun AudioPlayerControls(
         youtubeMusicFeedback.firstOrNull { it.videoId == vid }?.rating
       }
     }
+  LaunchedEffect(currentYouTubeVideo?.videoId) {
+    pendingDislikeVideo = null
+  }
+  val toggleYouTubeMusicDislike: (YouTubeVideoItem) -> Unit = { targetVideo ->
+    val newRating = youTubeTabStore.toggleMusicDislike(targetVideo)
+    actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.DISLIKE)
+    coroutineScope.launch {
+      youTubeRepository.sendYouTubeMusicRating(targetVideo.videoId, newRating)
+    }
+    if (newRating == YouTubeMusicFeedbackRating.DISLIKE) {
+      val dislikedEntryId = currentItem?.queueEntryId
+      PlaybackSession.removeUpcomingQueueItemsWhere { queued ->
+        val vid = YouTubePlaybackResolver.extractVideoId(queued)
+        youTubeTabStore.isDislikedPlaybackItem(vid, queued.artist)
+      }
+      val skipped =
+        if (PlaybackSession.hasNext()) {
+          viewModel.playNext()
+          if (dislikedEntryId != null) {
+            PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+          }
+          true
+        } else {
+          val hasRemaining =
+            PlaybackSession.queue.value.items.any { it.queueEntryId != dislikedEntryId }
+          if (!hasRemaining) {
+            MediaPlaybackService.stopForTerminalDismissal()
+          } else if (dislikedEntryId != null) {
+            PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+          }
+          false
+        }
+      android.widget.Toast.makeText(
+        context,
+        if (skipped) "Not recommended next time • Skipped" else "Not recommended next time",
+        android.widget.Toast.LENGTH_SHORT,
+      ).show()
+    } else {
+      android.widget.Toast.makeText(
+        context,
+        "Dislike removed",
+        android.widget.Toast.LENGTH_SHORT,
+      ).show()
+    }
+  }
   val isYouTubeSaved =
     remember(currentYouTubeVideo?.videoId, youtubeSavedVideos) {
       val vid = currentYouTubeVideo?.videoId
@@ -3009,45 +3060,10 @@ fun AudioPlayerControls(
           val isDisliked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.DISLIKE
           ReactiveIconButton(
             onClick = {
-              val newRating = youTubeTabStore.toggleMusicDislike(ytFeedbackVideo)
-              actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.DISLIKE)
-              coroutineScope.launch {
-                youTubeRepository.sendYouTubeMusicRating(ytFeedbackVideo.videoId, newRating)
-              }
-              if (newRating == YouTubeMusicFeedbackRating.DISLIKE) {
-                val dislikedEntryId = currentItem?.queueEntryId
-                PlaybackSession.removeUpcomingQueueItemsWhere { queued ->
-                  val vid = YouTubePlaybackResolver.extractVideoId(queued)
-                  youTubeTabStore.isDislikedPlaybackItem(vid, queued.artist)
-                }
-                val skipped =
-                  if (PlaybackSession.hasNext()) {
-                    viewModel.playNext()
-                    if (dislikedEntryId != null) {
-                      PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
-                    }
-                    true
-                  } else {
-                    val hasRemaining =
-                      PlaybackSession.queue.value.items.any { it.queueEntryId != dislikedEntryId }
-                    if (!hasRemaining) {
-                      MediaPlaybackService.stopForTerminalDismissal()
-                    } else if (dislikedEntryId != null) {
-                      PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
-                    }
-                    false
-                  }
-                android.widget.Toast.makeText(
-                  context,
-                  if (skipped) "Not recommended next time • Skipped" else "Not recommended next time",
-                  android.widget.Toast.LENGTH_SHORT,
-                ).show()
+              if (isDisliked) {
+                toggleYouTubeMusicDislike(ytFeedbackVideo)
               } else {
-                android.widget.Toast.makeText(
-                  context,
-                  "Dislike removed",
-                  android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                pendingDislikeVideo = ytFeedbackVideo
               }
             },
             modifier =
@@ -3548,6 +3564,21 @@ fun AudioPlayerControls(
   }
 
   // A sibling of the captured controls: the sheet must never sample its own glass surface.
+  val confirmDislikeTarget = pendingDislikeVideo
+  if (confirmDislikeTarget != null) {
+    CompositionLocalProvider(LocalKyantPlayerBackdrop provides sheetBackdrop) {
+      ConfirmDialog(
+        title = "Dislike track?",
+        subtitle = "\"${confirmDislikeTarget.title}\" won't be recommended next time and will be skipped.",
+        confirmText = "Dislike",
+        onConfirm = {
+          pendingDislikeVideo = null
+          toggleYouTubeMusicDislike(confirmDislikeTarget)
+        },
+        onCancel = { pendingDislikeVideo = null },
+      )
+    }
+  }
   if (addToPlaylistDialogOpen && currentYouTubeVideo != null) {
     CompositionLocalProvider(LocalKyantPlayerBackdrop provides sheetBackdrop) {
       YouTubePlaylistPickerSheet(
