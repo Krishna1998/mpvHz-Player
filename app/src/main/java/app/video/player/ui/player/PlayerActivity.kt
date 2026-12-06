@@ -664,8 +664,8 @@ class PlayerActivity :
             restoreDuckedAudioVolume()
             // Ignore the loss caused by handing off playback to the detached
             // MediaPlaybackService so minimizing into the Mini Player does not pause.
-            val handoff = isFinishing || isDestroyed || isBackgroundPlaybackSessionActive ||
-              MediaPlaybackService.isActivityHandoffInProgress()
+            val handoff =
+              isFinishing || isDestroyed || isBackgroundPlaybackSessionActive || pendingBackgroundTransition
             if (!handoff) {
               // Focus callbacks must not use the ordinary pause action: it abandons focus and can
               // erase the resume intent while Android is still dispatching a transient focus cycle.
@@ -675,8 +675,8 @@ class PlayerActivity :
 
           AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
             holdsAudioFocus = false
-            val handoff = isFinishing || isDestroyed || isBackgroundPlaybackSessionActive ||
-              MediaPlaybackService.isActivityHandoffInProgress()
+            val handoff =
+              isFinishing || isDestroyed || isBackgroundPlaybackSessionActive || pendingBackgroundTransition
             if (!handoff) {
               val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
               // Android can dispatch the same transient loss more than once during a call. Once a
@@ -688,7 +688,14 @@ class PlayerActivity :
           }
 
           AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-            if (volumeBeforeAudioFocusDuck == null) {
+            val handoff =
+              isFinishing || isDestroyed || isBackgroundPlaybackSessionActive || pendingBackgroundTransition
+            if (!handoff && PlaybackCallMonitor.isCallActive(audioManager)) {
+              holdsAudioFocus = false
+              val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
+              resumeOnAudioFocusGain = resumeOnAudioFocusGain || wasPlaying
+              PlaybackSession.setPropertyBoolean("pause", true)
+            } else if (volumeBeforeAudioFocusDuck == null) {
               PlaybackSession.getPropertyDouble("volume")?.let { volume ->
                 volumeBeforeAudioFocusDuck = volume
                 PlaybackSession.setPropertyDouble("volume", volume * 0.5)
@@ -1858,6 +1865,7 @@ class PlayerActivity :
   }
 
   override fun onDestroy() {
+    PlaybackCallMonitor.detach("activity")
     PlaybackSession.isPipMode = false
     releaseRendererRecoveryWakeLock()
     Log.d(TAG, "PlayerActivity onDestroy")
@@ -2557,6 +2565,14 @@ class PlayerActivity :
     if (finishStoppedBackgroundPlaybackIfNeeded()) return
     MediaPlaybackService.activityForeground = !isDeviceScreenOffOrLocked()
 
+    PlaybackCallMonitor.attach(applicationContext, "activity") {
+      !isFinishing &&
+        !isDestroyed &&
+        !isBackgroundPlaybackSessionActive &&
+        ownsPlaybackSession() &&
+        requestAudioFocus()
+    }
+
     runCatching {
       setupWindowFlags()
       setupSystemUI()
@@ -2568,6 +2584,14 @@ class PlayerActivity :
         // The detached service released focus during the handoff; take it back over so a
         // future focus loss (e.g. a phone call) pauses the now-foreground playback.
         if (viewModel.paused != true) requestAudioFocus()
+      } else if (!isBackgroundPlaybackSessionActive && viewModel.paused != true && !holdsAudioFocus) {
+        requestAudioFocus()
+      }
+      if (!isBackgroundPlaybackSessionActive &&
+        viewModel.paused != true &&
+        PlaybackCallMonitor.isCallActive(audioManager)
+      ) {
+        PlaybackSession.setPropertyBoolean("pause", true)
       }
 
       if (!noisyReceiverRegistered) {

@@ -4776,6 +4776,7 @@ fun restartFromBeginning() {
   // ==================== Playback Control ====================
 
   fun pauseUnpause() {
+    PlaybackCallMonitor.clearPausedByCall()
     viewModelScope.launch(playbackStateDispatcher) {
       val wasPaused = PlaybackSession.getPropertyBoolean("pause") ?: PlaybackSession.state.value.paused
       if (wasPaused) {
@@ -4796,6 +4797,7 @@ fun restartFromBeginning() {
   }
 
   fun pause() {
+    PlaybackCallMonitor.clearPausedByCall()
     viewModelScope.launch(playbackStateDispatcher) {
       PlaybackSession.setPropertyBoolean("pause", true)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
@@ -4804,6 +4806,7 @@ fun restartFromBeginning() {
   }
 
   fun unpause() {
+    PlaybackCallMonitor.clearPausedByCall()
     viewModelScope.launch(playbackStateDispatcher) {
       val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
       if (!focusGranted) return@launch

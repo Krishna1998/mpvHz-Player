@@ -346,6 +346,8 @@ class MediaPlaybackService :
   // Activity's main thread; stale reads here strand focus and permanently duck other apps.
   @Volatile private var audioFocusRequest: AudioFocusRequest? = null
 
+  @Volatile private var audioFocusRequestContentType: Int = AudioAttributes.CONTENT_TYPE_MOVIE
+
   @Volatile private var ownsAudioFocus = false
 
   @Volatile private var hasAudioFocus = false
@@ -390,7 +392,12 @@ class MediaPlaybackService :
           PlaybackSession.setPropertyBoolean("pause", true)
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-          if (volumeBeforeDuck == null) {
+          if (PlaybackCallMonitor.isCallActive(audioManager)) {
+            hasAudioFocus = false
+            resumeAfterFocusGain =
+              resumeAfterFocusGain || PlaybackSession.getPropertyBoolean("pause") == false
+            PlaybackSession.setPropertyBoolean("pause", true)
+          } else if (volumeBeforeDuck == null) {
             PlaybackSession.getPropertyDouble("volume")?.let { volume ->
               volumeBeforeDuck = volume
               PlaybackSession.setPropertyDouble("volume", volume * 0.5)
@@ -494,6 +501,9 @@ class MediaPlaybackService :
 
     // Ensure notification channel exists before starting foreground service
     createNotificationChannel(this)
+    PlaybackCallMonitor.attach(applicationContext, "service") {
+      !mpvAccessReleased && !activityForeground && !handingBackToActivity && takeAudioOwnership()
+    }
 
     // A bind can arrive before onStartCommand. Promote before session setup or any
     // playback work so that cold starts also meet Android's foreground deadline.
@@ -872,18 +882,34 @@ class MediaPlaybackService :
       if (!hasAudioFocus) resumeAfterFocusGain = true
       return hasAudioFocus
     }
+    val contentType =
+      if (notificationIsAudio || usesAudioBackgroundPlayback) {
+        AudioAttributes.CONTENT_TYPE_MUSIC
+      } else {
+        AudioAttributes.CONTENT_TYPE_MOVIE
+      }
+    val existing = audioFocusRequest
     val request =
-      audioFocusRequest ?: AudioFocusRequest
-        .Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(
-          AudioAttributes
-            .Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-            .build(),
-        ).setOnAudioFocusChangeListener(audioFocusChangeListener)
-        .build()
-        .also { audioFocusRequest = it }
+      if (existing != null && audioFocusRequestContentType == contentType) {
+        existing
+      } else {
+        AudioFocusRequest
+          .Builder(AudioManager.AUDIOFOCUS_GAIN)
+          .setAudioAttributes(
+            AudioAttributes
+              .Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(contentType)
+              .build(),
+          ).setOnAudioFocusChangeListener(audioFocusChangeListener)
+          .setAcceptsDelayedFocusGain(true)
+          .setWillPauseWhenDucked(true)
+          .build()
+          .also {
+            audioFocusRequest = it
+            audioFocusRequestContentType = contentType
+          }
+      }
     hasAudioFocus = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     ownsAudioFocus = hasAudioFocus
     return hasAudioFocus
@@ -1014,6 +1040,7 @@ class MediaPlaybackService :
   }
 
   private fun handleMediaPlayAction(shouldPlay: Boolean) {
+    PlaybackCallMonitor.clearPausedByCall()
     when (gesturePreferences.mediaPlayGesture.get()) {
       SingleActionGesture.PlayPause -> {
         if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
@@ -1304,6 +1331,7 @@ class MediaPlaybackService :
 
   private fun togglePlaybackFromNotification() {
     if (!canHandleTransportAction()) return
+    PlaybackCallMonitor.clearPausedByCall()
     val shouldPlay = PlaybackSession.getPropertyBoolean("pause") != false
     if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
     paused = !shouldPlay
@@ -2377,6 +2405,7 @@ class MediaPlaybackService :
       releaseMpvAccessBeforeShutdown()
       lastForegroundNotification = null
       foregroundReady = false
+      PlaybackCallMonitor.detach("service")
       abandonAudioOwnership()
       if (noisyReceiverRegistered) {
         runCatching { unregisterReceiver(noisyReceiver) }

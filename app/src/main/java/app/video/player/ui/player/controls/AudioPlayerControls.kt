@@ -2333,119 +2333,6 @@ fun AudioPlayerControls(
               }
             }
 
-            currentYouTubeVideo?.takeIf { currentItem?.isYouTubeMusic == true }?.let { ytVideo ->
-              val isLiked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.LIKE
-              val isDisliked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.DISLIKE
-
-              // Like (Recommend next time)
-              ReactiveIconButton(
-                onClick = {
-                  val newRating = youTubeTabStore.toggleMusicLike(ytVideo)
-                  actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.LIKE)
-                  coroutineScope.launch {
-                    youTubeRepository.sendYouTubeMusicRating(ytVideo.videoId, newRating)
-                  }
-                  android.widget.Toast.makeText(
-                    context,
-                    if (newRating == YouTubeMusicFeedbackRating.LIKE) {
-                      "Liked • Recommended next time"
-                    } else {
-                      "Recommendation preference cleared"
-                    },
-                    android.widget.Toast.LENGTH_SHORT,
-                  ).show()
-                },
-                modifier =
-                  Modifier
-                    .audioGlassSurface(
-                      shape = CircleShape,
-                      containerColor =
-                        if (isLiked) {
-                          Color(0xFF4CAF50).copy(alpha = 0.32f)
-                        } else {
-                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                        },
-                      highlightAlpha = if (isLiked) 0.38f else 0.28f,
-                      elevation = 3.dp,
-                    )
-                    .size(38.dp * audioButtonScale),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.ThumbUp,
-                  contentDescription = "Recommend next time",
-                  tint = if (isLiked) Color(0xFF69F0AE) else MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(20.dp * audioButtonScale),
-                )
-              }
-
-              // Dislike (Not recommended next time): skip & remove from queue + suppress in feeds
-              ReactiveIconButton(
-                onClick = {
-                  val newRating = youTubeTabStore.toggleMusicDislike(ytVideo)
-                  actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.DISLIKE)
-                  coroutineScope.launch {
-                    youTubeRepository.sendYouTubeMusicRating(ytVideo.videoId, newRating)
-                  }
-                  if (newRating == YouTubeMusicFeedbackRating.DISLIKE) {
-                    val dislikedEntryId = currentItem?.queueEntryId
-                    PlaybackSession.removeUpcomingQueueItemsWhere { queued ->
-                      val vid = YouTubePlaybackResolver.extractVideoId(queued)
-                      youTubeTabStore.isDislikedPlaybackItem(vid, queued.artist)
-                    }
-                    val skipped =
-                      if (PlaybackSession.hasNext()) {
-                        viewModel.playNext()
-                        if (dislikedEntryId != null) {
-                          PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
-                        }
-                        true
-                      } else {
-                        val hasRemaining =
-                          PlaybackSession.queue.value.items.any { it.queueEntryId != dislikedEntryId }
-                        if (!hasRemaining) {
-                          MediaPlaybackService.stopForTerminalDismissal()
-                        } else if (dislikedEntryId != null) {
-                          PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
-                        }
-                        false
-                      }
-                    android.widget.Toast.makeText(
-                      context,
-                      if (skipped) "Not recommended next time • Skipped" else "Not recommended next time",
-                      android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                  } else {
-                    android.widget.Toast.makeText(
-                      context,
-                      "Dislike removed",
-                      android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                  }
-                },
-                modifier =
-                  Modifier
-                    .audioGlassSurface(
-                      shape = CircleShape,
-                      containerColor =
-                        if (isDisliked) {
-                          Color(0xFFEF5350).copy(alpha = 0.35f)
-                        } else {
-                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                        },
-                      highlightAlpha = if (isDisliked) 0.38f else 0.28f,
-                      elevation = 3.dp,
-                    )
-                    .size(38.dp * audioButtonScale),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.ThumbDown,
-                  contentDescription = "Not recommended next time",
-                  tint = if (isDisliked) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(20.dp * audioButtonScale),
-                )
-              }
-            }
-
             // Favorite Button (right before Add to Playlist)
             ReactiveIconButton(
               onClick = {
@@ -2907,24 +2794,88 @@ fun AudioPlayerControls(
       val canSeek = seekable == true && playbackState.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
       val prevEnabled = if (isAudiobook) bookChapterIndex >= 0 else playlistModeEnabled
       val nextEnabled = if (isAudiobook) bookChapterIndex >= 0 && bookChapterIndex < chapters.lastIndex else playlistModeEnabled
+      val ytFeedbackVideo = currentYouTubeVideo?.takeIf { !isAudiobook }
+      val showYtFeedback = ytFeedbackVideo != null
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
             .then(if (isAudiobook) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+        horizontalArrangement =
+          Arrangement.spacedBy(
+            when {
+              showYtFeedback && isPortrait -> 8.dp
+              showYtFeedback -> 14.dp
+              else -> 18.dp
+            },
+            Alignment.CenterHorizontally,
+          ),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
+        val feedbackButtonSize = (if (isPortrait) 40.dp else 48.dp) * audioButtonScale
+        val feedbackIconSize = (if (isPortrait) 20.dp else 22.dp) * audioButtonScale
         val skipShape = if (!isAudiobook) RoundedCornerShape(18.dp) else CircleShape
         val skipModifier =
           if (!isAudiobook) {
+            val skipW =
+              when {
+                isPortrait && showYtFeedback -> 52.dp
+                isPortrait -> 76.dp
+                showYtFeedback -> 84.dp
+                else -> 96.dp
+              }
+            val skipH = if (isPortrait) (if (showYtFeedback) 54.dp else 58.dp) else 56.dp
             Modifier
-              .width((if (isPortrait) 76.dp else 96.dp) * audioButtonScale)
-              .height((if (isPortrait) 58.dp else 56.dp) * audioButtonScale)
+              .width(skipW * audioButtonScale)
+              .height(skipH * audioButtonScale)
           } else {
             Modifier.size(48.dp * audioButtonScale)
           }
+
+        if (ytFeedbackVideo != null) {
+          val isLiked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.LIKE
+          ReactiveIconButton(
+            onClick = {
+              val newRating = youTubeTabStore.toggleMusicLike(ytFeedbackVideo)
+              actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.LIKE)
+              coroutineScope.launch {
+                youTubeRepository.sendYouTubeMusicRating(ytFeedbackVideo.videoId, newRating)
+              }
+              android.widget.Toast.makeText(
+                context,
+                if (newRating == YouTubeMusicFeedbackRating.LIKE) {
+                  "Liked • Recommended next time"
+                } else {
+                  "Recommendation preference cleared"
+                },
+                android.widget.Toast.LENGTH_SHORT,
+              ).show()
+            },
+            modifier =
+              Modifier
+                .audioGlassSurface(
+                  shape = CircleShape,
+                  containerColor =
+                    if (isLiked) {
+                      Color(0xFF4CAF50).copy(alpha = 0.32f)
+                    } else {
+                      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
+                    },
+                  highlightAlpha = if (isLiked) 0.38f else 0.22f,
+                  elevation = 2.dp,
+                )
+                .size(feedbackButtonSize),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.ThumbUp,
+              contentDescription = "Recommend next time",
+              tint = if (isLiked) Color(0xFF69F0AE) else MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(feedbackIconSize),
+            )
+          }
+        }
+
         ReactiveIconButton(
           onClick = {
             skipDirection = -1
@@ -2984,8 +2935,15 @@ fun AudioPlayerControls(
                 ),
                 playPillShape,
               )
-              .width((if (isPortrait) 140.dp else 180.dp) * audioButtonScale)
-              .height((if (isPortrait) 64.dp else 56.dp) * audioButtonScale),
+              .width(
+                when {
+                  isPortrait && showYtFeedback -> 104.dp
+                  isPortrait -> 140.dp
+                  showYtFeedback -> 164.dp
+                  else -> 180.dp
+                } * audioButtonScale,
+              )
+              .height((if (isPortrait) (if (showYtFeedback) 58.dp else 64.dp) else 56.dp) * audioButtonScale),
           shadowElevation = 0.dp,
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -3036,6 +2994,75 @@ fun AudioPlayerControls(
               },
             modifier = Modifier.size((if (isAudiobook) 28.dp else 38.dp) * audioButtonScale),
           )
+        }
+
+        if (ytFeedbackVideo != null) {
+          val isDisliked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.DISLIKE
+          ReactiveIconButton(
+            onClick = {
+              val newRating = youTubeTabStore.toggleMusicDislike(ytFeedbackVideo)
+              actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.DISLIKE)
+              coroutineScope.launch {
+                youTubeRepository.sendYouTubeMusicRating(ytFeedbackVideo.videoId, newRating)
+              }
+              if (newRating == YouTubeMusicFeedbackRating.DISLIKE) {
+                val dislikedEntryId = currentItem?.queueEntryId
+                PlaybackSession.removeUpcomingQueueItemsWhere { queued ->
+                  val vid = YouTubePlaybackResolver.extractVideoId(queued)
+                  youTubeTabStore.isDislikedPlaybackItem(vid, queued.artist)
+                }
+                val skipped =
+                  if (PlaybackSession.hasNext()) {
+                    viewModel.playNext()
+                    if (dislikedEntryId != null) {
+                      PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+                    }
+                    true
+                  } else {
+                    val hasRemaining =
+                      PlaybackSession.queue.value.items.any { it.queueEntryId != dislikedEntryId }
+                    if (!hasRemaining) {
+                      MediaPlaybackService.stopForTerminalDismissal()
+                    } else if (dislikedEntryId != null) {
+                      PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+                    }
+                    false
+                  }
+                android.widget.Toast.makeText(
+                  context,
+                  if (skipped) "Not recommended next time • Skipped" else "Not recommended next time",
+                  android.widget.Toast.LENGTH_SHORT,
+                ).show()
+              } else {
+                android.widget.Toast.makeText(
+                  context,
+                  "Dislike removed",
+                  android.widget.Toast.LENGTH_SHORT,
+                ).show()
+              }
+            },
+            modifier =
+              Modifier
+                .audioGlassSurface(
+                  shape = CircleShape,
+                  containerColor =
+                    if (isDisliked) {
+                      Color(0xFFEF5350).copy(alpha = 0.35f)
+                    } else {
+                      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
+                    },
+                  highlightAlpha = if (isDisliked) 0.38f else 0.22f,
+                  elevation = 2.dp,
+                )
+                .size(feedbackButtonSize),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.ThumbDown,
+              contentDescription = "Not recommended next time",
+              tint = if (isDisliked) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(feedbackIconSize),
+            )
+          }
         }
       }
     }
