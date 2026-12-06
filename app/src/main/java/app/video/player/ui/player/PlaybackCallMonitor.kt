@@ -10,24 +10,32 @@
 package app.video.player.ui.player
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
 /**
- * Monitors OS audio mode transitions (phone calls, ringtone, VoIP calls) without needing
- * runtime phone-state permissions so YouTube Music, YouTube Video, and local media pause
- * cleanly when a call arrives—even on silent/vibrate or devices that delay transient focus loss.
+ * Monitors OS audio mode transitions and active voice/ringtone playback streams without
+ * requiring runtime phone-state permissions so YouTube Music, YouTube Video, and local media
+ * pause cleanly when a call starts or arrives—even in PiP, on silent/vibrate, with "Ignore Audio
+ * Focus" enabled, or on devices that delay transient focus loss.
  */
 internal object PlaybackCallMonitor {
   private const val TAG = "PlaybackCallMonitor"
 
+  private val mainHandler = Handler(Looper.getMainLooper())
   private val lock = Any()
   private val owners = LinkedHashMap<String, () -> Boolean>()
   private var appContext: Context? = null
-  private var registeredListener: Any? = null
+  private var registeredModeListener: Any? = null
+  private var registeredCommDeviceListener: Any? = null
+  private var registeredPlaybackCallback: AudioManager.AudioPlaybackCallback? = null
 
   @Volatile
   private var pausedByCall = false
@@ -42,8 +50,22 @@ internal object PlaybackCallMonitor {
           (mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT)
       )
 
-  fun isCallActive(audioManager: AudioManager?): Boolean =
-    audioManager != null && runCatching { isCallAudioMode(audioManager.mode) }.getOrDefault(false)
+  private fun isCallAudioUsage(usage: Int): Boolean =
+    usage == AudioAttributes.USAGE_VOICE_COMMUNICATION ||
+      usage == AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING ||
+      usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+
+  fun isCallActive(
+    audioManager: AudioManager?,
+    playbackConfigsOverride: List<AudioPlaybackConfiguration>? = null,
+  ): Boolean {
+    if (audioManager == null) return false
+    if (runCatching { isCallAudioMode(audioManager.mode) }.getOrDefault(false)) return true
+    val configs =
+      playbackConfigsOverride
+        ?: runCatching { audioManager.activePlaybackConfigurations }.getOrNull().orEmpty()
+    return configs.any { config -> isCallAudioUsage(config.audioAttributes.usage) }
+  }
 
   fun clearPausedByCall() {
     pausedByCall = false
@@ -55,11 +77,27 @@ internal object PlaybackCallMonitor {
     canResumeAfterCall: () -> Boolean,
   ) {
     val application = context.applicationContext
+    val audioManager = application.getSystemService(AudioManager::class.java)
     synchronized(lock) {
       appContext = application
       owners[ownerKey] = canResumeAfterCall
-      if (registeredListener == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        registerApi31ListenerLocked(application)
+      if (registeredPlaybackCallback == null && audioManager != null) {
+        registerPlaybackCallbackLocked(audioManager)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && audioManager != null) {
+        if (registeredModeListener == null) {
+          registerApi31ModeListenerLocked(application, audioManager)
+        }
+        if (registeredCommDeviceListener == null) {
+          registerApi31CommDeviceListenerLocked(application, audioManager)
+        }
+      }
+    }
+    if (audioManager != null && isCallActive(audioManager)) {
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        evaluateCallState(audioManager)
+      } else {
+        mainHandler.post { evaluateCallState(audioManager) }
       }
     }
   }
@@ -71,50 +109,125 @@ internal object PlaybackCallMonitor {
       owners.remove(ownerKey)
       if (owners.isEmpty()) {
         pausedByCall = false
+        val audioManager = appContext?.getSystemService(AudioManager::class.java)
+        unregisterPlaybackCallbackLocked(audioManager)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          unregisterApi31ListenerLocked()
+          unregisterApi31ListenersLocked(audioManager)
         }
       }
     }
   }
 
+  private fun registerPlaybackCallbackLocked(audioManager: AudioManager) {
+    val callback =
+      object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+          evaluateCallState(audioManager, playbackConfigsOverride = configs.orEmpty())
+        }
+      }
+    runCatching {
+      audioManager.registerAudioPlaybackCallback(callback, mainHandler)
+      registeredPlaybackCallback = callback
+    }.onFailure { error ->
+      Log.w(TAG, "Failed to register AudioManager.AudioPlaybackCallback", error)
+    }
+  }
+
+  private fun unregisterPlaybackCallbackLocked(audioManager: AudioManager?) {
+    val callback = registeredPlaybackCallback ?: return
+    registeredPlaybackCallback = null
+    audioManager ?: return
+    runCatching {
+      audioManager.unregisterAudioPlaybackCallback(callback)
+    }.onFailure { error ->
+      Log.w(TAG, "Failed to unregister AudioManager.AudioPlaybackCallback", error)
+    }
+  }
+
   @RequiresApi(Build.VERSION_CODES.S)
-  private fun registerApi31ListenerLocked(application: Context) {
-    val audioManager = application.getSystemService(AudioManager::class.java) ?: return
+  private fun registerApi31ModeListenerLocked(
+    application: Context,
+    audioManager: AudioManager,
+  ) {
     val listener =
       AudioManager.OnModeChangedListener { mode ->
-        handleAudioModeChanged(mode)
+        evaluateCallState(audioManager, modeOverride = mode)
       }
     runCatching {
       audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(application), listener)
-      registeredListener = listener
+      registeredModeListener = listener
     }.onFailure { error ->
       Log.w(TAG, "Failed to register AudioManager.OnModeChangedListener", error)
     }
   }
 
   @RequiresApi(Build.VERSION_CODES.S)
-  private fun unregisterApi31ListenerLocked() {
-    val listener = registeredListener as? AudioManager.OnModeChangedListener ?: return
-    registeredListener = null
-    val audioManager = appContext?.getSystemService(AudioManager::class.java) ?: return
+  private fun registerApi31CommDeviceListenerLocked(
+    application: Context,
+    audioManager: AudioManager,
+  ) {
+    val listener =
+      AudioManager.OnCommunicationDeviceChangedListener { _ ->
+        evaluateCallState(audioManager)
+      }
     runCatching {
-      audioManager.removeOnModeChangedListener(listener)
+      audioManager.addOnCommunicationDeviceChangedListener(
+        ContextCompat.getMainExecutor(application),
+        listener,
+      )
+      registeredCommDeviceListener = listener
     }.onFailure { error ->
-      Log.w(TAG, "Failed to unregister AudioManager.OnModeChangedListener", error)
+      Log.w(TAG, "Failed to register AudioManager.OnCommunicationDeviceChangedListener", error)
     }
   }
 
-  private fun handleAudioModeChanged(mode: Int) {
+  @RequiresApi(Build.VERSION_CODES.S)
+  private fun unregisterApi31ListenersLocked(audioManager: AudioManager?) {
+    val modeListener = registeredModeListener as? AudioManager.OnModeChangedListener
+    registeredModeListener = null
+    val commListener =
+      registeredCommDeviceListener as? AudioManager.OnCommunicationDeviceChangedListener
+    registeredCommDeviceListener = null
+    audioManager ?: return
+    if (modeListener != null) {
+      runCatching {
+        audioManager.removeOnModeChangedListener(modeListener)
+      }.onFailure { error ->
+        Log.w(TAG, "Failed to unregister AudioManager.OnModeChangedListener", error)
+      }
+    }
+    if (commListener != null) {
+      runCatching {
+        audioManager.removeOnCommunicationDeviceChangedListener(commListener)
+      }.onFailure { error ->
+        Log.w(TAG, "Failed to unregister AudioManager.OnCommunicationDeviceChangedListener", error)
+      }
+    }
+  }
+
+  private fun evaluateCallState(
+    audioManager: AudioManager?,
+    modeOverride: Int? = null,
+    playbackConfigsOverride: List<AudioPlaybackConfiguration>? = null,
+  ) {
+    val callActive =
+      (modeOverride != null && isCallAudioMode(modeOverride)) ||
+        isCallActive(audioManager, playbackConfigsOverride)
     val sessionState = PlaybackSession.state.value
     val activePhase =
-      sessionState.phase == PlaybackPhase.READY || sessionState.phase == PlaybackPhase.BACKGROUND
+      PlaybackSession.isInitialized &&
+        sessionState.currentItem != null &&
+        (
+          sessionState.phase == PlaybackPhase.LOADING ||
+            sessionState.phase == PlaybackPhase.READY ||
+            sessionState.phase == PlaybackPhase.BACKGROUND
+          )
     if (!activePhase) {
-      if (mode == AudioManager.MODE_NORMAL) pausedByCall = false
+      if (!callActive) pausedByCall = false
       return
     }
 
-    if (isCallAudioMode(mode)) {
+    if (callActive) {
       val isPlaying =
         PlaybackSession.getPropertyBoolean("pause") == false || !sessionState.paused
       if (isPlaying) {
@@ -124,7 +237,7 @@ internal object PlaybackCallMonitor {
       return
     }
 
-    if (mode == AudioManager.MODE_NORMAL && pausedByCall) {
+    if (pausedByCall) {
       pausedByCall = false
       val stillPaused = PlaybackSession.getPropertyBoolean("pause") ?: sessionState.paused
       if (!stillPaused) return
