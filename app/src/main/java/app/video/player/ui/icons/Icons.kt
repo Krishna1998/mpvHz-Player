@@ -253,6 +253,8 @@ object Icons {
     val SystemUpdate by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.System_update) }
     val Thermostat by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Thermostat) }
     val Timer by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Timer) }
+    val ThumbDown by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Thumb_down) }
+    val ThumbUp by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Thumb_up) }
     val Terminal by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Terminal) }
     val Title by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Title) }
     val Tune by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Tune) }
@@ -487,6 +489,8 @@ object Icons {
     val SystemUpdate get() = Shared.SystemUpdate
     val Thermostat get() = Shared.Thermostat
     val Timer get() = Shared.Timer
+    val ThumbDown get() = Shared.ThumbDown
+    val ThumbUp get() = Shared.ThumbUp
     val Terminal get() = Shared.Terminal
     val Title get() = Shared.Title
     val Tune get() = Shared.Tune

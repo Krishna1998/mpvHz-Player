@@ -43,6 +43,23 @@ data class YouTubeVideoItem(
   val upcomingText: String = "",
   val isShort: Boolean = false,
   val publishedEpochMs: Long = 0L,
+  val isYouTubeMusic: Boolean = false,
+)
+
+@Serializable
+enum class YouTubeMusicFeedbackRating {
+  LIKE,
+  DISLIKE,
+}
+
+@Serializable
+data class YouTubeMusicFeedbackEntry(
+  val videoId: String,
+  val title: String,
+  val channelName: String,
+  val channelId: String = "",
+  val rating: YouTubeMusicFeedbackRating,
+  val updatedEpochMs: Long = System.currentTimeMillis(),
 )
 
 @Serializable
@@ -386,7 +403,150 @@ class YouTubeTabStore(
   private val _accountPlaylists = MutableStateFlow(loadList<YouTubePlaylist>(KEY_ACCOUNT_PLAYLISTS))
   val accountPlaylists: StateFlow<List<YouTubePlaylist>> = _accountPlaylists.asStateFlow()
 
+  private val _musicFeedback = MutableStateFlow(loadList<YouTubeMusicFeedbackEntry>(KEY_MUSIC_FEEDBACK))
+  val musicFeedback: StateFlow<List<YouTubeMusicFeedbackEntry>> = _musicFeedback.asStateFlow()
+
   fun loadCachedSubscriptionsFeed(): List<YouTubeVideoItem> = loadList(KEY_CACHED_SUB_FEED)
+
+  fun getMusicRating(videoId: String): YouTubeMusicFeedbackRating? =
+    _musicFeedback.value.firstOrNull { it.videoId == videoId }?.rating
+
+  fun toggleMusicLike(video: YouTubeVideoItem): YouTubeMusicFeedbackRating? {
+    val next =
+      if (getMusicRating(video.videoId) == YouTubeMusicFeedbackRating.LIKE) null
+      else YouTubeMusicFeedbackRating.LIKE
+    return setMusicRating(video, next)
+  }
+
+  fun toggleMusicDislike(video: YouTubeVideoItem): YouTubeMusicFeedbackRating? {
+    val next =
+      if (getMusicRating(video.videoId) == YouTubeMusicFeedbackRating.DISLIKE) null
+      else YouTubeMusicFeedbackRating.DISLIKE
+    return setMusicRating(video, next)
+  }
+
+  fun setMusicRating(
+    video: YouTubeVideoItem,
+    rating: YouTubeMusicFeedbackRating?,
+  ): YouTubeMusicFeedbackRating? {
+    if (video.videoId.isBlank()) return null
+    _musicFeedback.update { current ->
+      val filtered = current.filterNot { it.videoId == video.videoId }
+      val next =
+        if (rating == null) {
+          filtered
+        } else {
+          (
+            listOf(
+              YouTubeMusicFeedbackEntry(
+                videoId = video.videoId,
+                title = video.title,
+                channelName = video.channelName,
+                channelId = video.channelId,
+                rating = rating,
+              ),
+            ) + filtered
+          ).take(300)
+        }
+      saveList(KEY_MUSIC_FEEDBACK, next)
+      next
+    }
+    return rating
+  }
+
+  fun seedLikedMusicIfUnrated(likedVideos: List<YouTubeVideoItem>) {
+    if (likedVideos.isEmpty()) return
+    _musicFeedback.update { current ->
+      val existingIds = current.mapTo(HashSet()) { it.videoId }
+      val additions =
+        likedVideos
+          .filter { it.videoId.isNotBlank() && it.videoId !in existingIds }
+          .map { vid ->
+            YouTubeMusicFeedbackEntry(
+              videoId = vid.videoId,
+              title = vid.title,
+              channelName = vid.channelName,
+              channelId = vid.channelId,
+              rating = YouTubeMusicFeedbackRating.LIKE,
+            )
+          }
+      if (additions.isEmpty()) return@update current
+      val next = (current + additions).take(300)
+      saveList(KEY_MUSIC_FEEDBACK, next)
+      next
+    }
+  }
+
+  fun isDislikedMusicRecommendation(video: YouTubeVideoItem): Boolean {
+    val entries = _musicFeedback.value
+    if (entries.isEmpty()) return false
+    val exact = entries.firstOrNull { it.videoId == video.videoId }
+    if (exact?.rating == YouTubeMusicFeedbackRating.DISLIKE) return true
+    if (exact?.rating == YouTubeMusicFeedbackRating.LIKE) return false
+    val (likes, dislikes) = artistFeedbackCounts(entries, video.channelId, video.channelName)
+    return dislikes >= 2 && dislikes > likes
+  }
+
+  fun isDislikedPlaybackItem(
+    videoId: String?,
+    artist: String?,
+  ): Boolean {
+    val cleanId = videoId?.trim().orEmpty()
+    if (cleanId.isBlank()) return false
+    val entries = _musicFeedback.value
+    if (entries.isEmpty()) return false
+    val exact = entries.firstOrNull { it.videoId == cleanId }
+    if (exact?.rating == YouTubeMusicFeedbackRating.DISLIKE) return true
+    if (exact?.rating == YouTubeMusicFeedbackRating.LIKE) return false
+    val (likes, dislikes) = artistFeedbackCounts(entries, "", artist.orEmpty())
+    return dislikes >= 2 && dislikes > likes
+  }
+
+  fun musicRecommendationScore(video: YouTubeVideoItem): Int {
+    val entries = _musicFeedback.value
+    if (entries.isEmpty()) return 0
+    val exact = entries.firstOrNull { it.videoId == video.videoId }
+    val trackBonus =
+      when (exact?.rating) {
+        YouTubeMusicFeedbackRating.LIKE -> 100
+        YouTubeMusicFeedbackRating.DISLIKE -> -1000
+        null -> 0
+      }
+    val (likes, dislikes) = artistFeedbackCounts(entries, video.channelId, video.channelName)
+    val artistScore = ((likes - dislikes) * 20).coerceIn(-60, 60)
+    return trackBonus + artistScore
+  }
+
+  private fun artistFeedbackCounts(
+    entries: List<YouTubeMusicFeedbackEntry>,
+    channelId: String,
+    channelName: String,
+  ): Pair<Int, Int> {
+    val normChannelId = channelId.trim()
+    val normName = normalizeMusicArtistName(channelName)
+    if (normChannelId.isBlank() && normName.isBlank()) return 0 to 0
+    var likes = 0
+    var dislikes = 0
+    entries.forEach { entry ->
+      val sameChannelId = normChannelId.isNotBlank() && entry.channelId.trim() == normChannelId
+      val sameName = normName.isNotBlank() && normalizeMusicArtistName(entry.channelName) == normName
+      if (sameChannelId || sameName) {
+        when (entry.rating) {
+          YouTubeMusicFeedbackRating.LIKE -> likes++
+          YouTubeMusicFeedbackRating.DISLIKE -> dislikes++
+        }
+      }
+    }
+    return likes to dislikes
+  }
+
+  private fun normalizeMusicArtistName(raw: String): String {
+    val clean = raw.trim().lowercase().removeSuffix("- topic").trim()
+    if (clean.isBlank() || clean == "youtube" || clean == "youtube music" || clean == "unknown artist") {
+      return ""
+    }
+    return clean
+  }
 
   fun saveCachedSubscriptionsFeed(items: List<YouTubeVideoItem>) {
     saveList(KEY_CACHED_SUB_FEED, items.take(150))
@@ -452,17 +612,23 @@ class YouTubeTabStore(
   fun createCustomPlaylist(
     title: String,
     initialVideo: YouTubeVideoItem? = null,
+  ): YouTubePlaylist? = createCustomPlaylistWithVideos(title, listOfNotNull(initialVideo))
+
+  fun createCustomPlaylistWithVideos(
+    title: String,
+    videos: List<YouTubeVideoItem>,
   ): YouTubePlaylist? {
     val cleanTitle = title.trim()
     if (cleanTitle.isBlank()) return null
+    val initialVideos = videos.distinctBy { it.videoId }
     val created =
       YouTubePlaylist(
         playlistId = "local_${System.currentTimeMillis()}",
         title = cleanTitle,
-        videos = listOfNotNull(initialVideo),
-        thumbnailUrl = initialVideo?.thumbnailUrl.orEmpty(),
+        videos = initialVideos,
+        thumbnailUrl = initialVideos.firstOrNull()?.thumbnailUrl.orEmpty(),
         channelName = "Custom Playlist",
-        videoCountText = if (initialVideo != null) "1 video" else "0 videos",
+        videoCountText = if (initialVideos.size == 1) "1 video" else "${initialVideos.size} videos",
         isFromAccount = false,
       )
     _customPlaylists.update { current ->
@@ -501,12 +667,7 @@ class YouTubeTabStore(
                 added = true
                 playlist.videos + video
               }
-            playlist.copy(
-              videos = updatedVideos,
-              thumbnailUrl = updatedVideos.firstOrNull()?.thumbnailUrl ?: playlist.thumbnailUrl,
-              videoCountText = if (updatedVideos.size == 1) "1 video" else "${updatedVideos.size} videos",
-              updatedEpochMs = System.currentTimeMillis(),
-            )
+            buildUpdatedCustomPlaylist(playlist, updatedVideos)
           }
         }
       saveList(KEY_CUSTOM_PLAYLISTS, next)
@@ -514,6 +675,42 @@ class YouTubeTabStore(
     }
     return added
   }
+
+  fun addVideosToCustomPlaylist(
+    playlistId: String,
+    videos: List<YouTubeVideoItem>,
+  ): Int {
+    val additions = videos.distinctBy { it.videoId }
+    if (additions.isEmpty()) return 0
+    var addedCount = 0
+    _customPlaylists.update { current ->
+      val next =
+        current.map { playlist ->
+          if (playlist.playlistId != playlistId) {
+            playlist
+          } else {
+            val existingIds = playlist.videos.mapTo(HashSet()) { it.videoId }
+            val newVideos = additions.filter { it.videoId !in existingIds }
+            addedCount = newVideos.size
+            if (newVideos.isEmpty()) playlist else buildUpdatedCustomPlaylist(playlist, playlist.videos + newVideos)
+          }
+        }
+      saveList(KEY_CUSTOM_PLAYLISTS, next)
+      next
+    }
+    return addedCount
+  }
+
+  private fun buildUpdatedCustomPlaylist(
+    playlist: YouTubePlaylist,
+    updatedVideos: List<YouTubeVideoItem>,
+  ): YouTubePlaylist =
+    playlist.copy(
+      videos = updatedVideos,
+      thumbnailUrl = updatedVideos.firstOrNull()?.thumbnailUrl ?: playlist.thumbnailUrl,
+      videoCountText = if (updatedVideos.size == 1) "1 video" else "${updatedVideos.size} videos",
+      updatedEpochMs = System.currentTimeMillis(),
+    )
 
   fun setAccountPlaylists(playlists: List<YouTubePlaylist>) {
     val existingById = _accountPlaylists.value.associateBy { it.playlistId }
@@ -836,6 +1033,7 @@ class YouTubeTabStore(
     private const val KEY_CACHED_SUB_FEED = "cached_sub_feed_json"
     private const val KEY_CUSTOM_PLAYLISTS = "custom_playlists_json"
     private const val KEY_ACCOUNT_PLAYLISTS = "account_playlists_json"
+    private const val KEY_MUSIC_FEEDBACK = "yt_music_feedback_json"
   }
 }
 

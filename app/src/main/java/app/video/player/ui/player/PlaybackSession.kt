@@ -1133,6 +1133,32 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       true
     }
 
+  fun removeUpcomingQueueItemsWhere(predicate: (PlaybackItem) -> Boolean): Boolean =
+    nativeLock.withLock {
+      val next =
+        PlaybackQueueReducer.removeWhere(
+          previous = _queue.value,
+          preserveCurrent = true,
+          predicate = predicate,
+        ) ?: return@withLock false
+      _queue.value = next
+      updateState { it.copy(currentItem = next.currentItem) }
+      true
+    }
+
+  fun removeQueueItemByEntryId(queueEntryId: Long): Boolean =
+    nativeLock.withLock {
+      val next =
+        PlaybackQueueReducer.removeWhere(
+          previous = _queue.value,
+          preserveCurrent = false,
+          predicate = { it.queueEntryId == queueEntryId },
+        ) ?: return@withLock false
+      _queue.value = next
+      updateState { it.copy(currentItem = next.currentItem) }
+      true
+    }
+
   fun selectQueueItem(index: Int): PlaybackItem? =
     nativeLock.withLock {
       val next = PlaybackQueueReducer.select(_queue.value, index) ?: return@withLock null

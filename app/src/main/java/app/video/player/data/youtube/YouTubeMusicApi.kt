@@ -388,7 +388,31 @@ internal class YouTubeMusicApi(
       durationSeconds = parseDurationToSeconds(durationText),
       durationText = durationText,
       thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+      isYouTubeMusic = true,
     )
+  }
+
+  suspend fun sendMusicRating(
+    videoId: String,
+    rating: YouTubeMusicFeedbackRating?,
+  ): Boolean {
+    val cleanId = videoId.trim()
+    if (cleanId.isBlank() || !YouTubeAuthHelper.hasAuthenticatedSession()) return false
+    val endpoint =
+      when (rating) {
+        YouTubeMusicFeedbackRating.LIKE -> "like/like"
+        YouTubeMusicFeedbackRating.DISLIKE -> "like/dislike"
+        null -> "like/removelike"
+      }
+    val response =
+      runCatching {
+        postMusicInnerTube(
+          endpoint = endpoint,
+          bodyFieldsJson = """"target":{"videoId":${jsonEscape(cleanId)}}""",
+          useAuthCookies = true,
+        )
+      }.getOrNull()
+    return response != null
   }
 
   private fun findArtistChannelIdFromRuns(runs: JsonArray?): String {
@@ -869,6 +893,7 @@ internal class YouTubeMusicApi(
             durationSeconds = parseDurationToSeconds(durationText),
             durationText = durationText,
             thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+            isYouTubeMusic = true,
           ),
         radioPlaylistId = radioId,
       )
@@ -1000,6 +1025,7 @@ internal class YouTubeMusicApi(
             durationText = durationText,
             viewCountText = viewOrPlays,
             thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+            isYouTubeMusic = true,
           ),
         radioPlaylistId = watchEp?.get("playlistId")?.jsonPrimitive?.contentOrNull,
       )
@@ -1067,6 +1093,7 @@ internal class YouTubeMusicApi(
             durationSeconds = parseDurationToSeconds(duration),
             durationText = duration,
             thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+            isYouTubeMusic = true,
           ),
         radioPlaylistId = watchEp?.get("playlistId")?.jsonPrimitive?.contentOrNull,
       )

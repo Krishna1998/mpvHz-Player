@@ -1389,11 +1389,11 @@ fun YouTubeTabScreen(
 
   playlistPickerVideo?.let { targetVideo ->
     YouTubePlaylistPickerSheet(
-      video = targetVideo,
+      videos = listOf(targetVideo),
       playlists = customPlaylists,
       onDismiss = { playlistPickerVideo = null },
-      onTogglePlaylist = { pid -> viewModel.toggleVideoInCustomPlaylist(pid, targetVideo) },
-      onCreateWithVideo = { title ->
+      onSelectPlaylist = { playlist -> viewModel.toggleVideoInCustomPlaylist(playlist.playlistId, targetVideo) },
+      onCreateWithVideos = { title ->
         viewModel.createCustomPlaylist(title, initialVideo = targetVideo)
         playlistPickerVideo = null
       },
@@ -2302,140 +2302,6 @@ private fun YouTubePlaylistDetailContent(
       }
     }
   }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun YouTubePlaylistPickerSheet(
-  video: YouTubeVideoItem,
-  playlists: List<YouTubePlaylist>,
-  onDismiss: () -> Unit,
-  onTogglePlaylist: (String) -> Unit,
-  onCreateWithVideo: (String) -> Unit,
-) {
-  var showCreateDialog by remember { mutableStateOf(false) }
-
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-  ) {
-    Column(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 20.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "Save to Playlist",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-        )
-        MeeTubeGlassPillButton(
-          text = "New Playlist",
-          icon = Icons.RoundedFilled.Add,
-          highlighted = true,
-          onClick = { showCreateDialog = true },
-        )
-      }
-      Text(
-        text = video.title,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      if (playlists.isEmpty()) {
-        Text(
-          text = "No custom playlists yet. Tap New Playlist to create one.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(vertical = 16.dp),
-        )
-      } else {
-        playlists.forEach { playlist ->
-          val contains = playlist.videos.any { it.videoId == video.videoId }
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onTogglePlaylist(playlist.playlistId) }
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Checkbox(
-              checked = contains,
-              onCheckedChange = null,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = playlist.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-              )
-              Text(
-                text = if (playlist.videos.size == 1) "1 video" else "${playlist.videos.size} videos",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
-      Spacer(modifier = Modifier.height(8.dp))
-    }
-  }
-
-  if (showCreateDialog) {
-    YouTubeCreatePlaylistDialog(
-      onDismiss = { showCreateDialog = false },
-      onCreate = { title ->
-        showCreateDialog = false
-        onCreateWithVideo(title)
-      },
-    )
-  }
-}
-
-@Composable
-private fun YouTubeCreatePlaylistDialog(
-  onDismiss: () -> Unit,
-  onCreate: (String) -> Unit,
-) {
-  var title by remember { mutableStateOf("") }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Create Playlist") },
-    text = {
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        placeholder = { Text("Playlist name") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-      )
-    },
-    confirmButton = {
-      Button(
-        onClick = { onCreate(title) },
-        enabled = title.trim().isNotBlank(),
-      ) {
-        Text("Create")
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text(stringResource(android.R.string.cancel))
-      }
-    },
-  )
 }
 
 /** Shared horizontal slide + fade transition when entering or leaving YouTube detail views. */

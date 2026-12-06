@@ -324,7 +324,7 @@ class YouTubeRepository(
                       id = "music_fallback",
                       title = "Trending Music",
                       style = YouTubeMusicShelfStyle.QUICK_PICKS,
-                      items = fallback.videos.map { YouTubeMusicShelfItem.Track(it) },
+                      items = fallback.videos.map { YouTubeMusicShelfItem.Track(it.copy(isYouTubeMusic = true)) },
                     ),
                   ),
                 isAuthenticated = data.isAuthenticated,
@@ -371,6 +371,21 @@ class YouTubeRepository(
       }
     }
 
+  suspend fun sendYouTubeMusicRating(
+    videoId: String,
+    rating: YouTubeMusicFeedbackRating?,
+  ): Boolean =
+    withContext(Dispatchers.IO) {
+      try {
+        musicApi.sendMusicRating(videoId = videoId, rating = rating)
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (e: Exception) {
+        Log.w(TAG, "YouTube Music rating sync failed: ${e.message}")
+        false
+      }
+    }
+
   suspend fun searchYouTubeMusic(
     query: String,
     filter: YouTubeMusicSearchFilter = YouTubeMusicSearchFilter.ALL,
@@ -393,7 +408,7 @@ class YouTubeRepository(
                       id = "music_search_fallback",
                       title = "Results",
                       style = YouTubeMusicShelfStyle.SEARCH_LIST,
-                      items = regular.videos.map { YouTubeMusicShelfItem.Track(it) },
+                      items = regular.videos.map { YouTubeMusicShelfItem.Track(it.copy(isYouTubeMusic = true)) },
                     ),
                   ),
               ),

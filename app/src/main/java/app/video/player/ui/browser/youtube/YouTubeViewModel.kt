@@ -30,6 +30,7 @@ import app.video.player.data.youtube.YouTubeMusicCollectionDetail
 import app.video.player.data.youtube.YouTubeMusicHomeData
 import app.video.player.data.youtube.YouTubeMusicSearchData
 import app.video.player.data.youtube.YouTubeMusicSearchFilter
+import app.video.player.data.youtube.YouTubeMusicShelf
 import app.video.player.data.youtube.YouTubeMusicShelfItem
 import app.video.player.data.youtube.YouTubePlaylist
 import app.video.player.data.youtube.YouTubeQualityOption
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -230,6 +232,36 @@ class YouTubeViewModel(
       syncAccountPlaylists(silent = true)
     }
     refreshWatchProgress()
+    viewModelScope.launch {
+      store.saved.collect { savedList ->
+        if (_uiState.value.selectedCategory == YouTubeFeedCategory.SAVED && _uiState.value.activeSearchLabel.isBlank()) {
+          rawFeedVideos = savedList
+          _uiState.update { it.copy(videos = filterShorts(savedList)) }
+        }
+      }
+    }
+    viewModelScope.launch {
+      store.musicFeedback.drop(1).collect {
+        _uiState.update { state ->
+          val updatedHome = state.musicHome?.let(::applyMusicFeedbackToHome)
+          val updatedDetail =
+            state.musicCollectionDetail?.let { detail ->
+              detail.copy(tracks = detail.tracks.filterNot { store.isDislikedMusicRecommendation(it) })
+            }
+          val updatedVideos =
+            if (state.selectedCategory == YouTubeFeedCategory.MUSIC && state.activeSearchLabel.isBlank() && updatedHome != null) {
+              extractMusicHomeTracks(updatedHome).also { rawFeedVideos = it }
+            } else {
+              state.videos
+            }
+          state.copy(
+            musicHome = updatedHome,
+            musicCollectionDetail = updatedDetail,
+            videos = updatedVideos,
+          )
+        }
+      }
+    }
     viewModelScope.launch {
       PlaybackStateEvents.changes.collect { changedId ->
         if (changedId.startsWith("youtube:")) {
@@ -755,14 +787,7 @@ class YouTubeViewModel(
             chipParams = chipParams,
             accountPlaylistsFallback = store.accountPlaylists.value,
           ).onSuccess { data ->
-            val allTracks =
-              buildList {
-                addAll(data.likedSongs)
-                data.shelves.forEach { shelf ->
-                  shelf.items.mapNotNullTo(this) { (it as? YouTubeMusicShelfItem.Track)?.video }
-                }
-              }.distinctBy { it.videoId }
-            rawFeedVideos = allTracks
+            store.seedLikedMusicIfUnrated(data.likedSongs)
             val chipsToKeep =
               if (chipParams != null && data.chips.isEmpty()) {
                 existing?.chips.orEmpty()
@@ -770,14 +795,18 @@ class YouTubeViewModel(
                 data.chips
               }
             val mergedData =
-              data.copy(
-                chips = chipsToKeep,
-                likedSongs = data.likedSongs.ifEmpty { if (chipParams != null) existing?.likedSongs.orEmpty() else emptyList() },
-                accountCollections =
-                  data.accountCollections.ifEmpty {
-                    if (chipParams != null) existing?.accountCollections.orEmpty() else emptyList()
-                  },
+              applyMusicFeedbackToHome(
+                data.copy(
+                  chips = chipsToKeep,
+                  likedSongs = data.likedSongs.ifEmpty { if (chipParams != null) existing?.likedSongs.orEmpty() else emptyList() },
+                  accountCollections =
+                    data.accountCollections.ifEmpty {
+                      if (chipParams != null) existing?.accountCollections.orEmpty() else emptyList()
+                    },
+                ),
               )
+            val allTracks = extractMusicHomeTracks(mergedData)
+            rawFeedVideos = allTracks
             _uiState.update {
               it.copy(
                 musicHome = mergedData,
@@ -839,10 +868,14 @@ class YouTubeViewModel(
               if (state.activeMusicCollection?.browseId != collection.browseId) return@update state
               state.copy(
                 musicCollectionDetail =
-                  if (detail.tracks.isEmpty() && preloadedTracks.isNotEmpty()) {
+                  (if (detail.tracks.isEmpty() && preloadedTracks.isNotEmpty()) {
                     detail.copy(tracks = preloadedTracks)
                   } else {
                     detail
+                  }).let { resolved ->
+                    resolved.copy(
+                      tracks = resolved.tracks.filterNot { store.isDislikedMusicRecommendation(it) },
+                    )
                   },
                 isLoadingMusicCollection = false,
               )
@@ -873,7 +906,9 @@ class YouTubeViewModel(
               state.copy(
                 musicCollectionDetail =
                   current.copy(
-                    tracks = (current.tracks + next.tracks).distinctBy { it.videoId },
+                    tracks =
+                      (current.tracks + next.tracks.filterNot { store.isDislikedMusicRecommendation(it) })
+                        .distinctBy { it.videoId },
                     continuationToken = next.continuationToken,
                   ),
                 isLoadingMore = false,
@@ -898,7 +933,7 @@ class YouTubeViewModel(
             _uiState.update { state ->
               val cur = state.musicHome ?: return@update state.copy(isLoadingMore = false)
               val combinedShelves =
-                (cur.shelves + extraShelves)
+                (cur.shelves + extraShelves.map(::applyMusicFeedbackToShelf))
                   .filter { it.items.isNotEmpty() }
                   .distinctBy { it.title.ifBlank { it.id } }
               state.copy(
@@ -940,6 +975,35 @@ class YouTubeViewModel(
       }
   }
 
+  private fun applyMusicFeedbackToShelf(shelf: YouTubeMusicShelf): YouTubeMusicShelf {
+    val updatedItems =
+      shelf.items
+        .filterNot { item ->
+          item is YouTubeMusicShelfItem.Track && store.isDislikedMusicRecommendation(item.video)
+        }
+        .sortedByDescending { item ->
+          when (item) {
+            is YouTubeMusicShelfItem.Track -> store.musicRecommendationScore(item.video)
+            is YouTubeMusicShelfItem.Collection -> 0
+          }
+        }
+    return shelf.copy(items = updatedItems)
+  }
+
+  private fun applyMusicFeedbackToHome(home: YouTubeMusicHomeData): YouTubeMusicHomeData =
+    home.copy(
+      shelves = home.shelves.map(::applyMusicFeedbackToShelf).filter { it.items.isNotEmpty() },
+      likedSongs = home.likedSongs.filterNot { store.isDislikedMusicRecommendation(it) },
+    )
+
+  private fun extractMusicHomeTracks(home: YouTubeMusicHomeData): List<YouTubeVideoItem> =
+    buildList {
+      addAll(home.likedSongs)
+      home.shelves.forEach { shelf ->
+        shelf.items.mapNotNullTo(this) { (it as? YouTubeMusicShelfItem.Track)?.video }
+      }
+    }.distinctBy { it.videoId }
+
   fun closeMusicCollection() {
     musicCollectionJob?.cancel()
     _uiState.update {
@@ -959,14 +1023,19 @@ class YouTubeViewModel(
   ) {
     val cleanTracks = tracks.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }
     if (cleanTracks.isEmpty()) return
-    val ordered =
+    val orderedRaw =
       if (shuffle) {
         cleanTracks.shuffled()
       } else {
         cleanTracks
       }
-    val selectedIdx = if (shuffle) 0 else startIndex.coerceIn(ordered.indices)
-    val selectedTrack = ordered[selectedIdx]
+    val initialSelectedIdx = if (shuffle) 0 else startIndex.coerceIn(orderedRaw.indices)
+    val selectedTrack = orderedRaw[initialSelectedIdx]
+    val ordered =
+      orderedRaw.filterIndexed { idx, vid ->
+        idx == initialSelectedIdx || !store.isDislikedMusicRecommendation(vid)
+      }
+    val selectedIdx = ordered.indexOfFirst { it.videoId == selectedTrack.videoId }.coerceAtLeast(0)
 
     musicPlayJob?.cancel()
     _uiState.update { it.copy(musicResolvingVideoId = selectedTrack.videoId) }
@@ -984,6 +1053,7 @@ class YouTubeViewModel(
             artworkUri = selectedTrack.thumbnailUrl,
             durationSeconds = selectedTrack.durationSeconds.takeIf { it > 0 },
             preferAudioMode = true,
+            isYouTubeMusic = true,
           )
         val (resolvedResult, radioTracks) =
           withContext(Dispatchers.IO) {
@@ -1009,9 +1079,16 @@ class YouTubeViewModel(
           }
         when (resolvedResult) {
           is YouTubePlaybackResolveResult.Resolved -> {
-            store.recordWatch(selectedTrack)
+            store.recordWatch(selectedTrack.copy(isYouTubeMusic = true))
             val seenIds = ordered.mapTo(mutableSetOf()) { it.videoId }
-            val extraRadio = radioTracks.filter { it.videoId.isNotBlank() && seenIds.add(it.videoId) }
+            val extraRadio =
+              radioTracks
+                .filter {
+                  it.videoId.isNotBlank() &&
+                    seenIds.add(it.videoId) &&
+                    !store.isDislikedMusicRecommendation(it)
+                }
+                .sortedByDescending { store.musicRecommendationScore(it) }
             val fullTrackQueue = ordered + extraRadio
             val updatedQueue =
               fullTrackQueue
@@ -1020,6 +1097,7 @@ class YouTubeViewModel(
                     resolvedResult.item.copy(
                       mimeType = "audio/*",
                       preferAudioMode = true,
+                      isYouTubeMusic = true,
                       artworkUri = resolvedResult.item.artworkUri ?: selectedTrack.thumbnailUrl,
                     )
                   } else {
@@ -1034,6 +1112,7 @@ class YouTubeViewModel(
                       artworkUri = vid.thumbnailUrl,
                       durationSeconds = vid.durationSeconds.takeIf { it > 0 },
                       preferAudioMode = true,
+                      isYouTubeMusic = true,
                     )
                   }
                 }
@@ -1593,6 +1672,7 @@ class YouTubeViewModel(
     if (videos.isEmpty()) return
     val idx = startIndex.coerceIn(videos.indices)
     val app = getApplication<Application>()
+    val allMusic = videos.all { it.isYouTubeMusic }
     val items =
       videos.map { vid ->
         val url = "https://www.youtube.com/watch?v=${vid.videoId}"
@@ -1602,11 +1682,22 @@ class YouTubeViewModel(
           playableUri = url,
           title = vid.title,
           artist = vid.channelName,
-          mimeType = "video/*",
+          mimeType = if (allMusic) "audio/*" else "video/*",
           artworkUri = vid.thumbnailUrl,
           durationSeconds = vid.durationSeconds.takeIf { it > 0 },
+          preferAudioMode = allMusic,
+          isYouTubeMusic = vid.isYouTubeMusic,
         )
       }
+    if (allMusic) {
+      MediaUtils.playAudioQueue(
+        context = app,
+        queueItems = items,
+        startIndex = idx,
+        launchSource = "youtube_music",
+      )
+      return
+    }
     val token = PreparedPlaybackLaunchStore.stage(items = items, currentIndex = idx, isExplicitQueue = true)
     val target = videos[idx]
     val canonicalUrl = "https://www.youtube.com/watch?v=${target.videoId}"

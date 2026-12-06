@@ -125,11 +125,17 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.palette.graphics.Palette
 import app.video.player.database.repository.PlaylistRepository
+import app.video.player.data.youtube.YouTubeMusicFeedbackRating
+import app.video.player.data.youtube.YouTubeRepository
+import app.video.player.data.youtube.YouTubeTabStore
 import app.video.player.repository.JellyfinRepository
 import app.video.player.repository.NavidromeRepository
 import app.video.player.domain.media.model.Video
 import app.video.player.ui.browser.dialogs.AddToPlaylistDialog
 import app.video.player.ui.browser.dialogs.toPlaylistCandidates
+import app.video.player.ui.browser.youtube.YouTubePlaylistPickerSheet
+import app.video.player.ui.player.MediaPlaybackService
+import app.video.player.ui.player.YouTubePlaybackResolver
 import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.liquidglass.outsideShadow
 import com.kyant.backdrop.Backdrop
@@ -961,7 +967,8 @@ fun AudioPlayerControls(
   val playlistModeEnabled = viewModel.hasPlaylistSupport()
   var addToPlaylistDialogOpen by rememberSaveable { mutableStateOf(false) }
   val sheetShown by viewModel.sheetShown.collectAsState()
-  val isSheetOpen = sheetShown != Sheets.None || (addToPlaylistDialogOpen && !mediaPath.isNullOrBlank())
+  val hasYouTubeActiveItem = currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
+  val isSheetOpen = sheetShown != Sheets.None || (addToPlaylistDialogOpen && (hasYouTubeActiveItem || !mediaPath.isNullOrBlank()))
   val tvPlayFocusRequester = rememberTvInitialFocusRequester(enabled = !isSheetOpen, requestKey = isSheetOpen)
 
   AudioSpectrumCaptureEffect(
@@ -982,6 +989,8 @@ fun AudioPlayerControls(
   val playerPreferences = koinInject<PlayerPreferences>()
   val actionHaptics = app.video.player.ui.utils.rememberAppHaptics()
   val playlistRepository = koinInject<PlaylistRepository>()
+  val youTubeTabStore = koinInject<YouTubeTabStore>()
+  val youTubeRepository = koinInject<YouTubeRepository>()
   val jellyfinRepository = koinInject<JellyfinRepository>()
   val jellyfinServers by jellyfinRepository.allServers.collectAsState(initial = emptyList())
   val navidromeRepository = koinInject<NavidromeRepository>()
@@ -1111,11 +1120,39 @@ fun AudioPlayerControls(
     }
   }
 
+  val youtubeSavedVideos by youTubeTabStore.saved.collectAsStateWithLifecycle()
+  val youtubeCustomPlaylists by youTubeTabStore.customPlaylists.collectAsStateWithLifecycle()
+  val youtubeMusicFeedback by youTubeTabStore.musicFeedback.collectAsStateWithLifecycle()
+  val currentYouTubeVideo =
+    remember(currentItem, lastValidTitle, displayArtist, currentDurSec) {
+      currentItem?.let { item ->
+        YouTubePlaybackResolver.toYouTubeVideoItem(item)?.let { base ->
+          val cleanTitle = cleanSongTitle(lastValidTitle, displayArtist).takeIf { it.isNotBlank() } ?: base.title
+          val cleanArtist = displayArtist.takeIf { it.isNotBlank() && it != "Unknown Artist" } ?: base.channelName
+          val durSec = base.durationSeconds.takeIf { it > 0 } ?: currentDurSec.toInt().coerceAtLeast(0)
+          base.copy(title = cleanTitle, channelName = cleanArtist, durationSeconds = durSec)
+        }
+      }
+    }
+  val currentYouTubeMusicRating =
+    remember(currentYouTubeVideo?.videoId, youtubeMusicFeedback) {
+      currentYouTubeVideo?.videoId?.let { vid ->
+        youtubeMusicFeedback.firstOrNull { it.videoId == vid }?.rating
+      }
+    }
+  val isYouTubeSaved =
+    remember(currentYouTubeVideo?.videoId, youtubeSavedVideos) {
+      val vid = currentYouTubeVideo?.videoId
+      vid != null && youtubeSavedVideos.any { it.videoId == vid }
+    }
+
   val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath) {
     playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = true)
   }.collectAsState(initial = false)
 
-  val isCurrentTrackFavorite = jellyfinFavoriteOverride ?: navidromeFavoriteOverride ?: isCurrentTrackFavoriteLocal
+  val isCurrentTrackFavorite =
+    if (currentYouTubeVideo != null) isYouTubeSaved
+    else (jellyfinFavoriteOverride ?: navidromeFavoriteOverride ?: isCurrentTrackFavoriteLocal)
 
   val seekbarStyle by appearancePreferences.audioSeekbarStyle.collectAsState()
   val invertDuration by playerPreferences.invertDuration.collectAsState()
@@ -2296,9 +2333,133 @@ fun AudioPlayerControls(
               }
             }
 
+            currentYouTubeVideo?.takeIf { currentItem?.isYouTubeMusic == true }?.let { ytVideo ->
+              val isLiked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.LIKE
+              val isDisliked = currentYouTubeMusicRating == YouTubeMusicFeedbackRating.DISLIKE
+
+              // Like (Recommend next time)
+              ReactiveIconButton(
+                onClick = {
+                  val newRating = youTubeTabStore.toggleMusicLike(ytVideo)
+                  actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.LIKE)
+                  coroutineScope.launch {
+                    youTubeRepository.sendYouTubeMusicRating(ytVideo.videoId, newRating)
+                  }
+                  android.widget.Toast.makeText(
+                    context,
+                    if (newRating == YouTubeMusicFeedbackRating.LIKE) {
+                      "Liked • Recommended next time"
+                    } else {
+                      "Recommendation preference cleared"
+                    },
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+                },
+                modifier =
+                  Modifier
+                    .audioGlassSurface(
+                      shape = CircleShape,
+                      containerColor =
+                        if (isLiked) {
+                          Color(0xFF4CAF50).copy(alpha = 0.32f)
+                        } else {
+                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        },
+                      highlightAlpha = if (isLiked) 0.38f else 0.28f,
+                      elevation = 3.dp,
+                    )
+                    .size(38.dp * audioButtonScale),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.ThumbUp,
+                  contentDescription = "Recommend next time",
+                  tint = if (isLiked) Color(0xFF69F0AE) else MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(20.dp * audioButtonScale),
+                )
+              }
+
+              // Dislike (Not recommended next time): skip & remove from queue + suppress in feeds
+              ReactiveIconButton(
+                onClick = {
+                  val newRating = youTubeTabStore.toggleMusicDislike(ytVideo)
+                  actionHaptics.selection(newRating == YouTubeMusicFeedbackRating.DISLIKE)
+                  coroutineScope.launch {
+                    youTubeRepository.sendYouTubeMusicRating(ytVideo.videoId, newRating)
+                  }
+                  if (newRating == YouTubeMusicFeedbackRating.DISLIKE) {
+                    val dislikedEntryId = currentItem?.queueEntryId
+                    PlaybackSession.removeUpcomingQueueItemsWhere { queued ->
+                      val vid = YouTubePlaybackResolver.extractVideoId(queued)
+                      youTubeTabStore.isDislikedPlaybackItem(vid, queued.artist)
+                    }
+                    val skipped =
+                      if (PlaybackSession.hasNext()) {
+                        viewModel.playNext()
+                        if (dislikedEntryId != null) {
+                          PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+                        }
+                        true
+                      } else {
+                        val hasRemaining =
+                          PlaybackSession.queue.value.items.any { it.queueEntryId != dislikedEntryId }
+                        if (!hasRemaining) {
+                          MediaPlaybackService.stopForTerminalDismissal()
+                        } else if (dislikedEntryId != null) {
+                          PlaybackSession.removeQueueItemByEntryId(dislikedEntryId)
+                        }
+                        false
+                      }
+                    android.widget.Toast.makeText(
+                      context,
+                      if (skipped) "Not recommended next time • Skipped" else "Not recommended next time",
+                      android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                  } else {
+                    android.widget.Toast.makeText(
+                      context,
+                      "Dislike removed",
+                      android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                  }
+                },
+                modifier =
+                  Modifier
+                    .audioGlassSurface(
+                      shape = CircleShape,
+                      containerColor =
+                        if (isDisliked) {
+                          Color(0xFFEF5350).copy(alpha = 0.35f)
+                        } else {
+                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        },
+                      highlightAlpha = if (isDisliked) 0.38f else 0.28f,
+                      elevation = 3.dp,
+                    )
+                    .size(38.dp * audioButtonScale),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.ThumbDown,
+                  contentDescription = "Not recommended next time",
+                  tint = if (isDisliked) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(20.dp * audioButtonScale),
+                )
+              }
+            }
+
             // Favorite Button (right before Add to Playlist)
             ReactiveIconButton(
               onClick = {
+                val ytVideo = currentYouTubeVideo
+                if (ytVideo != null) {
+                  val savedNow = youTubeTabStore.toggleSaved(ytVideo)
+                  actionHaptics.selection(savedNow)
+                  android.widget.Toast.makeText(
+                    context,
+                    if (savedNow) "Saved to YouTube Saved" else "Removed from YouTube Saved",
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+                  return@ReactiveIconButton
+                }
                 val path = mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath ?: return@ReactiveIconButton
                 val server = activeJellyfinServer
                 val itemId = jellyfinInfo?.second
@@ -3351,7 +3512,35 @@ fun AudioPlayerControls(
   }
 
   // A sibling of the captured controls: the sheet must never sample its own glass surface.
-  if (addToPlaylistDialogOpen && !mediaPath.isNullOrBlank()) {
+  if (addToPlaylistDialogOpen && currentYouTubeVideo != null) {
+    CompositionLocalProvider(LocalKyantPlayerBackdrop provides sheetBackdrop) {
+      YouTubePlaylistPickerSheet(
+        videos = listOf(currentYouTubeVideo),
+        playlists = youtubeCustomPlaylists,
+        usePlayerSheet = true,
+        onDismiss = { addToPlaylistDialogOpen = false },
+        onSelectPlaylist = { playlist ->
+          val added = youTubeTabStore.toggleVideoInCustomPlaylist(playlist.playlistId, currentYouTubeVideo)
+          actionHaptics.selection(added)
+          android.widget.Toast.makeText(
+            context,
+            if (added) "Added to YouTube playlist \"${playlist.title}\"" else "Removed from \"${playlist.title}\"",
+            android.widget.Toast.LENGTH_SHORT,
+          ).show()
+        },
+        onCreateWithVideos = { title ->
+          youTubeTabStore.createCustomPlaylistWithVideos(title, listOf(currentYouTubeVideo))
+          actionHaptics.confirm()
+          android.widget.Toast.makeText(
+            context,
+            "Saved to YouTube playlist \"$title\"",
+            android.widget.Toast.LENGTH_SHORT,
+          ).show()
+          addToPlaylistDialogOpen = false
+        },
+      )
+    }
+  } else if (addToPlaylistDialogOpen && !mediaPath.isNullOrBlank()) {
     val displayTitle = remember(lastValidTitle, displayArtist) {
       cleanSongTitle(lastValidTitle, displayArtist)
     }

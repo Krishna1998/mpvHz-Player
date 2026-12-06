@@ -1082,6 +1082,22 @@ class MediaPlaybackService :
   private fun refreshFavoriteState(item: PlaybackItem) {
     favoriteStateJob?.cancel()
     val expectedIdentifier = item.stableId
+    val youtubeVideoId = YouTubePlaybackResolver.extractVideoId(item)
+    if (youtubeVideoId != null) {
+      favoriteStateJob =
+        serviceScope.launch {
+          youTubeTabStore.saved.collect { savedList ->
+            if (mediaIdentifier == expectedIdentifier) {
+              val favorite = savedList.any { it.videoId == youtubeVideoId }
+              if (isCurrentFavorite != favorite) {
+                isCurrentFavorite = favorite
+                refreshTransportControls()
+              }
+            }
+          }
+        }
+      return
+    }
     val favoritePath = item.originalUri.ifBlank { item.playableUri }
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     if (favoritePath.isBlank()) {
@@ -1104,19 +1120,31 @@ class MediaPlaybackService :
       }
   }
 
+  private suspend fun toggleFavoriteForItem(
+    item: PlaybackItem,
+    isAudio: Boolean,
+  ): Boolean {
+    val itemWithFallbackTitle =
+      if (item.title.isNullOrBlank()) item.copy(title = mediaTitle) else item
+    YouTubePlaybackResolver.toYouTubeVideoItem(itemWithFallbackTitle)?.let { ytVideo ->
+      return youTubeTabStore.toggleSaved(ytVideo)
+    }
+    val favoritePath = item.originalUri.ifBlank { item.playableUri }
+    val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
+    return withContext(Dispatchers.IO) {
+      playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
+    }
+  }
+
   /** Existing Progress-with-Chapters favorite path. Keep its behavior isolated and unchanged. */
   private fun toggleCurrentItemFavorite() {
     if (favoriteActionJob?.isActive == true) return
     val item = PlaybackSession.queue.value.currentItem ?: return
-    val favoritePath = item.originalUri.ifBlank { item.playableUri }
-    val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     favoriteActionJob =
       serviceScope.launch {
         runCatching {
-          withContext(Dispatchers.IO) {
-            playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
-          }
+          toggleFavoriteForItem(item, isAudio)
         }.onFailure { error ->
           Log.e(TAG, "Failed to toggle favorite from notification", error)
         }
@@ -1127,17 +1155,14 @@ class MediaPlaybackService :
   private fun toggleCurrentMediaNotificationFavorite() {
     val item = PlaybackSession.queue.value.currentItem ?: return
     val favoritePath = item.originalUri.ifBlank { item.playableUri }
-    if (favoritePath.isBlank()) return
-    val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
+    if (favoritePath.isBlank() && !YouTubePlaybackResolver.isYouTubeItem(item)) return
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     val expectedIdentifier = item.stableId
 
     serviceScope.launch {
       runCatching {
-        withContext(Dispatchers.IO) {
-          mediaFavoriteActionMutex.withLock {
-            playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
-          }
+        mediaFavoriteActionMutex.withLock {
+          toggleFavoriteForItem(item, isAudio)
         }
       }.onSuccess { favorite ->
         if (mediaIdentifier == expectedIdentifier && isCurrentFavorite != favorite) {

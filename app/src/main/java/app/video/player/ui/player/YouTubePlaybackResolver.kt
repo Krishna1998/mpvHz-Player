@@ -12,9 +12,11 @@ import app.video.player.data.youtube.YouTubeQualityPicker
 import app.video.player.data.youtube.YouTubeRepository
 import app.video.player.data.youtube.YouTubeStreamProxy
 import app.video.player.data.youtube.YouTubeTabStore
+import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.utils.media.HttpUtils
 import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
+import java.util.Locale
 
 internal sealed interface YouTubePlaybackResolveResult {
   data class Resolved(val item: PlaybackItem) : YouTubePlaybackResolveResult
@@ -32,6 +34,40 @@ internal object YouTubePlaybackResolver {
 
   fun isYouTubeItem(item: PlaybackItem): Boolean =
     item.stableId.startsWith("youtube:") || HttpUtils.isYouTubeUrl(item.originalUri)
+
+  fun extractVideoId(item: PlaybackItem): String? {
+    if (!isYouTubeItem(item)) return null
+    return item.stableId
+      .takeIf { it.startsWith("youtube:") }
+      ?.removePrefix("youtube:")
+      ?.takeIf { it.isNotBlank() }
+      ?: runCatching { HttpUtils.extractYouTubeVideoId(Uri.parse(item.originalUri)) }.getOrNull()
+  }
+
+  fun toYouTubeVideoItem(item: PlaybackItem): YouTubeVideoItem? {
+    val videoId = extractVideoId(item) ?: return null
+    val durationSec = (item.durationSeconds ?: 0).coerceAtLeast(0)
+    return YouTubeVideoItem(
+      videoId = videoId,
+      title = item.title?.takeIf { it.isNotBlank() } ?: "YouTube Video",
+      channelName = item.artist?.takeIf { it.isNotBlank() } ?: "YouTube",
+      durationSeconds = durationSec,
+      durationText =
+        if (durationSec > 0) {
+          val h = durationSec / 3600
+          val m = (durationSec % 3600) / 60
+          val s = durationSec % 60
+          if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+          else String.format(Locale.US, "%d:%02d", m, s)
+        } else {
+          ""
+        },
+      thumbnailUrl =
+        item.artworkUri?.takeIf { it.isNotBlank() }
+          ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+      isYouTubeMusic = item.isYouTubeMusic,
+    )
+  }
 
   fun needsResolution(item: PlaybackItem): Boolean {
     if (!isYouTubeItem(item)) return false
@@ -209,13 +245,9 @@ internal object YouTubePlaybackResolver {
     repeat(maxAhead) {
       cursor = PlaybackQueueReducer.next(cursor) ?: return@repeat
       val item = cursor.currentItem ?: return@repeat
-      if (isYouTubeItem(item)) {
-        val vid =
-          item.stableId.takeIf { it.startsWith("youtube:") }?.removePrefix("youtube:")
-            ?: HttpUtils.extractYouTubeVideoId(Uri.parse(item.originalUri))
-        if (!vid.isNullOrBlank() && vid !in candidateIds) {
-          candidateIds.add(vid)
-        }
+      val vid = extractVideoId(item)
+      if (!vid.isNullOrBlank() && vid !in candidateIds) {
+        candidateIds.add(vid)
       }
     }
 

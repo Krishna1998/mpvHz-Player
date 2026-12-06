@@ -75,6 +75,8 @@ data class PlaybackItem(
   val youtubeChapters: List<app.video.player.data.youtube.YouTubeChapter> = emptyList(),
   /** When true, present and play the item in Audio-only mode even if video is available. */
   val preferAudioMode: Boolean = false,
+  /** True when the item originates from YouTube Music. */
+  val isYouTubeMusic: Boolean = false,
   /** Remembers the last video quality label while temporarily switched to YouTube Audio Only. */
   val preferredYoutubeVideoQualityLabel: String? = null,
   /** UI identity for this queue entry; copies and moves retain it even for duplicate media. */
@@ -255,6 +257,69 @@ internal object PlaybackQueueReducer {
       }
 
     return rebuildShuffle(previous.copy(items = reordered, currentIndex = newCurrentIndex))
+  }
+
+  fun removeWhere(
+    previous: PlaybackQueueState,
+    preserveCurrent: Boolean = false,
+    predicate: (PlaybackItem) -> Boolean,
+  ): PlaybackQueueState? {
+    if (previous.items.isEmpty()) return null
+    val retained =
+      previous.items.withIndex().filter { (index, item) ->
+        (preserveCurrent && index == previous.currentIndex) || !predicate(item)
+      }
+    if (retained.size == previous.items.size) return null
+    if (retained.isEmpty()) return PlaybackQueueState()
+
+    val oldToNew = HashMap<Int, Int>(retained.size)
+    retained.forEachIndexed { newIndex, indexed ->
+      oldToNew[indexed.index] = newIndex
+    }
+    val nextItems = retained.map { it.value }
+
+    if (!previous.shuffleEnabled) {
+      val mappedCurrent = oldToNew[previous.currentIndex]
+      val nextCurrent =
+        mappedCurrent
+          ?: (previous.currentIndex until previous.items.size).firstNotNullOfOrNull { oldToNew[it] }
+          ?: if (previous.repeatMode == RepeatMode.ALL) 0 else -1
+      return previous.copy(
+        items = nextItems,
+        currentIndex = nextCurrent,
+      )
+    }
+
+    val remappedShuffle =
+      previous.shuffleOrder
+        .mapNotNull { oldToNew[it] }
+        .ifEmpty { nextItems.indices.toList() }
+    val currentOldMapped = oldToNew[previous.currentIndex]
+    val nextShufflePos =
+      if (currentOldMapped != null) {
+        remappedShuffle.indexOf(currentOldMapped).coerceAtLeast(0)
+      } else {
+        val nextSurvivedOld =
+          (previous.shufflePosition + 1 until previous.shuffleOrder.size)
+            .firstNotNullOfOrNull { pos -> oldToNew[previous.shuffleOrder[pos]] }
+        when {
+          nextSurvivedOld != null -> remappedShuffle.indexOf(nextSurvivedOld)
+          previous.repeatMode == RepeatMode.ALL && remappedShuffle.isNotEmpty() -> 0
+          else -> -1
+        }
+      }
+    val nextCurrent =
+      if (nextShufflePos in remappedShuffle.indices) {
+        remappedShuffle[nextShufflePos]
+      } else {
+        -1
+      }
+    return previous.copy(
+      items = nextItems,
+      currentIndex = nextCurrent,
+      shuffleOrder = remappedShuffle,
+      shufflePosition = nextShufflePos,
+    )
   }
 
   fun insertNext(
