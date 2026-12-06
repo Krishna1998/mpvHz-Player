@@ -26,6 +26,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +125,7 @@ import app.video.player.data.youtube.YouTubeBackgroundBehavior
 import app.video.player.data.youtube.YouTubeChannelContentMode
 import app.video.player.data.youtube.YouTubeCountries
 import app.video.player.data.youtube.YouTubeFeedCategory
+import app.video.player.data.youtube.YouTubeMusicFeedbackEntry
 import app.video.player.data.youtube.YouTubePlaylist
 import app.video.player.data.youtube.YouTubeTabConfig
 import app.video.player.data.youtube.YouTubeVideoItem
@@ -158,6 +161,7 @@ fun YouTubeTabScreen(
   val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
   val playlists by viewModel.playlists.collectAsStateWithLifecycle()
   val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
+  val dislikedMusic by viewModel.dislikedMusic.collectAsStateWithLifecycle()
   val downloadedVideos by viewModel.youtubeDownloads.collectAsStateWithLifecycle()
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
@@ -530,6 +534,8 @@ fun YouTubeTabScreen(
                           if (playlists.isNotEmpty()) "${category.title} (${playlists.size})" else category.title
                         YouTubeFeedCategory.SAVED ->
                           if (savedVideos.isNotEmpty()) "${category.title} (${savedVideos.size})" else category.title
+                        YouTubeFeedCategory.DISLIKED ->
+                          if (dislikedMusic.isNotEmpty()) "${category.title} (${dislikedMusic.size})" else category.title
                         YouTubeFeedCategory.HISTORY ->
                           if (watchHistory.isNotEmpty()) "${category.title} (${watchHistory.size})" else category.title
                         YouTubeFeedCategory.DOWNLOAD ->
@@ -541,6 +547,7 @@ fun YouTubeTabScreen(
                         YouTubeFeedCategory.MUSIC -> Icons.RoundedFilled.Audiotrack
                         YouTubeFeedCategory.PLAYLIST -> Icons.RoundedFilled.PlaylistPlay
                         YouTubeFeedCategory.SAVED -> Icons.RoundedFilled.Bookmark
+                        YouTubeFeedCategory.DISLIKED -> Icons.RoundedFilled.ThumbDown
                         YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
                         YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
                       }
@@ -920,6 +927,23 @@ fun YouTubeTabScreen(
                 )
               }
             }
+          }
+          uiState.activeSearchLabel.isBlank() &&
+            uiState.selectedCategory == YouTubeFeedCategory.DISLIKED -> {
+            YouTubeDislikedContent(
+              entries = dislikedMusic,
+              statusBanner = uiState.statusBanner,
+              config = config,
+              listState = listState,
+              topClearance = contentTopClearance,
+              bottomClearance = bottomClearance,
+              onDismissBanner = viewModel::dismissStatusBanner,
+              onOpenSettings = viewModel::openSettingsSheet,
+              onPlayTrack = viewModel::playDislikedMusicTrack,
+              onLikeTrack = viewModel::likeDislikedMusicTrack,
+              onRestoreTrack = viewModel::restoreDislikedMusicTrack,
+              onRestoreAll = viewModel::clearAllDislikedMusic,
+            )
           }
           uiState.activeSearchLabel.isBlank() &&
             uiState.selectedCategory == YouTubeFeedCategory.PLAYLIST -> {
@@ -2300,6 +2324,189 @@ private fun YouTubePlaylistDetailContent(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun YouTubeDislikedContent(
+  entries: List<YouTubeMusicFeedbackEntry>,
+  statusBanner: String?,
+  config: YouTubeTabConfig,
+  listState: androidx.compose.foundation.lazy.LazyListState,
+  topClearance: androidx.compose.ui.unit.Dp,
+  bottomClearance: androidx.compose.ui.unit.Dp,
+  onDismissBanner: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onPlayTrack: (YouTubeMusicFeedbackEntry) -> Unit,
+  onLikeTrack: (YouTubeMusicFeedbackEntry) -> Unit,
+  onRestoreTrack: (YouTubeMusicFeedbackEntry) -> Unit,
+  onRestoreAll: () -> Unit,
+) {
+  if (entries.isEmpty()) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(top = topClearance, start = 24.dp, end = 24.dp, bottom = bottomClearance),
+      contentAlignment = Alignment.Center,
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.ThumbDown,
+          contentDescription = null,
+          modifier = Modifier.size(48.dp),
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "No disliked songs yet",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = "Songs marked \"Not recommended next time\" in YouTube Music appear here so you can restore them anytime.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    return
+  }
+
+  LazyColumn(
+    state = listState,
+    modifier = Modifier.fillMaxSize(),
+    contentPadding =
+      PaddingValues(
+        start = 14.dp,
+        end = 14.dp,
+        top = topClearance + 8.dp,
+        bottom = bottomClearance,
+      ),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    item(key = "disliked_header") {
+      FeedHeaderPreamble(
+        banner = statusBanner,
+        isSubscriptionsTab = false,
+        subscriptions = emptyList(),
+        channelAvatars = emptyMap(),
+        selectedSubscriptionChannelId = null,
+        activeSearchLabel = "",
+        selectedCategory = YouTubeFeedCategory.DISLIKED,
+        config = config,
+        onDismissBanner = onDismissBanner,
+        onSelectChannel = {},
+        onRemoveChannel = {},
+        onOpenSettings = onOpenSettings,
+      )
+    }
+    item(key = "disliked_toolbar") {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = if (entries.size == 1) "1 Disliked Song" else "${entries.size} Disliked Songs",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "Tap Restore to recommend again or Play to listen",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        MeeTubeGlassPillButton(
+          text = "Restore All",
+          icon = Icons.RoundedFilled.Refresh,
+          onClick = onRestoreAll,
+        )
+      }
+    }
+    items(items = entries, key = { "yt_disliked_${it.videoId}" }, contentType = { "yt_disliked_row" }) { entry ->
+      YouTubeDislikedRow(
+        entry = entry,
+        onPlay = { onPlayTrack(entry) },
+        onLike = { onLikeTrack(entry) },
+        onRestore = { onRestoreTrack(entry) },
+      )
+    }
+  }
+}
+
+@Composable
+private fun YouTubeDislikedRow(
+  entry: YouTubeMusicFeedbackEntry,
+  onPlay: () -> Unit,
+  onLike: () -> Unit,
+  onRestore: () -> Unit,
+) {
+  val shape = RoundedCornerShape(16.dp)
+  val thumb =
+    entry.thumbnailUrl.ifBlank {
+      "https://i.ytimg.com/vi/${entry.videoId}/hqdefault.jpg"
+    }
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f))
+        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
+        .clickable(onClick = onPlay)
+        .padding(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    RemoteImage(
+      url = thumb,
+      contentDescription = entry.title,
+      contentScale = ContentScale.Crop,
+      maxDimensionPx = 256,
+      modifier =
+        Modifier
+          .size(56.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    )
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = entry.title.ifBlank { "YouTube Music" },
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.Medium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = entry.channelName.ifBlank { "YouTube Music" },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    IconButton(onClick = onLike) {
+      Icon(
+        imageVector = Icons.RoundedFilled.ThumbUp,
+        contentDescription = "Recommend next time",
+        tint = Color(0xFF4CAF50),
+      )
+    }
+    OutlinedButton(
+      onClick = onRestore,
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+      Text("Restore", maxLines = 1)
     }
   }
 }

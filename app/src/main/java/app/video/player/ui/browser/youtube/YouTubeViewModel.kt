@@ -27,6 +27,8 @@ import app.video.player.data.youtube.YouTubeFeedCategory
 import app.video.player.data.youtube.YouTubeMusicChip
 import app.video.player.data.youtube.YouTubeMusicCollection
 import app.video.player.data.youtube.YouTubeMusicCollectionDetail
+import app.video.player.data.youtube.YouTubeMusicFeedbackEntry
+import app.video.player.data.youtube.YouTubeMusicFeedbackRating
 import app.video.player.data.youtube.YouTubeMusicHomeData
 import app.video.player.data.youtube.YouTubeMusicSearchData
 import app.video.player.data.youtube.YouTubeMusicSearchFilter
@@ -136,6 +138,14 @@ class YouTubeViewModel(
   val subscriptions: StateFlow<List<YouTubeChannelSubscription>> = store.subscriptions
   val customPlaylists: StateFlow<List<YouTubePlaylist>> = store.customPlaylists
   val accountPlaylists: StateFlow<List<YouTubePlaylist>> = store.accountPlaylists
+  val dislikedMusic: StateFlow<List<YouTubeMusicFeedbackEntry>> =
+    store.musicFeedback
+      .map { entries -> entries.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE } }
+      .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        store.musicFeedback.value.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE },
+      )
   val playlists: StateFlow<List<YouTubePlaylist>> =
     combine(store.customPlaylists, store.accountPlaylists) { custom, account ->
       custom + account
@@ -418,6 +428,17 @@ class YouTubeViewModel(
         }
       }
       YouTubeFeedCategory.DOWNLOAD -> {
+        feedJob?.cancel()
+        rawFeedVideos = emptyList()
+        _uiState.update {
+          it.copy(
+            videos = emptyList(),
+            isLoading = false,
+            errorMessage = null,
+          )
+        }
+      }
+      YouTubeFeedCategory.DISLIKED -> {
         feedJob?.cancel()
         rawFeedVideos = emptyList()
         _uiState.update {
@@ -2149,6 +2170,47 @@ class YouTubeViewModel(
       rawFeedVideos = store.saved.value
       _uiState.update { it.copy(videos = filterShorts(rawFeedVideos)) }
     }
+  }
+
+  private fun YouTubeMusicFeedbackEntry.toMusicVideoItem(): YouTubeVideoItem =
+    YouTubeVideoItem(
+      videoId = videoId,
+      title = title.ifBlank { "YouTube Music" },
+      channelName = channelName.ifBlank { "YouTube Music" },
+      channelId = channelId,
+      thumbnailUrl = thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+      isYouTubeMusic = true,
+    )
+
+  fun restoreDislikedMusicTrack(entry: YouTubeMusicFeedbackEntry) {
+    store.setMusicRating(entry.toMusicVideoItem(), null)
+    viewModelScope.launch {
+      repository.sendYouTubeMusicRating(entry.videoId, null)
+    }
+    _uiState.update { it.copy(statusBanner = "Restored \"${entry.title}\" to recommendations") }
+  }
+
+  fun likeDislikedMusicTrack(entry: YouTubeMusicFeedbackEntry) {
+    store.setMusicRating(entry.toMusicVideoItem(), YouTubeMusicFeedbackRating.LIKE)
+    viewModelScope.launch {
+      repository.sendYouTubeMusicRating(entry.videoId, YouTubeMusicFeedbackRating.LIKE)
+    }
+    _uiState.update { it.copy(statusBanner = "Liked \"${entry.title}\" • Recommended next time") }
+  }
+
+  fun playDislikedMusicTrack(entry: YouTubeMusicFeedbackEntry) {
+    playMusicTracks(listOf(entry.toMusicVideoItem()), startIndex = 0, expandWithRadio = false)
+  }
+
+  fun clearAllDislikedMusic() {
+    val clearedIds = store.clearAllDislikedMusic()
+    if (clearedIds.isEmpty()) return
+    viewModelScope.launch {
+      clearedIds.forEach { videoId ->
+        repository.sendYouTubeMusicRating(videoId, null)
+      }
+    }
+    _uiState.update { it.copy(statusBanner = "Restored ${clearedIds.size} disliked songs") }
   }
 
   fun openSettingsSheet() {

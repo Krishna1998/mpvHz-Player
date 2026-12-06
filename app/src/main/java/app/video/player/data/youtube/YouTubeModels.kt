@@ -59,6 +59,7 @@ data class YouTubeMusicFeedbackEntry(
   val channelName: String,
   val channelId: String = "",
   val rating: YouTubeMusicFeedbackRating,
+  val thumbnailUrl: String = "",
   val updatedEpochMs: Long = System.currentTimeMillis(),
 )
 
@@ -444,6 +445,7 @@ class YouTubeTabStore(
                 channelName = video.channelName,
                 channelId = video.channelId,
                 rating = rating,
+                thumbnailUrl = video.thumbnailUrl,
               ),
             ) + filtered
           ).take(300)
@@ -468,6 +470,7 @@ class YouTubeTabStore(
               channelName = vid.channelName,
               channelId = vid.channelId,
               rating = YouTubeMusicFeedbackRating.LIKE,
+              thumbnailUrl = vid.thumbnailUrl,
             )
           }
       if (additions.isEmpty()) return@update current
@@ -475,6 +478,18 @@ class YouTubeTabStore(
       saveList(KEY_MUSIC_FEEDBACK, next)
       next
     }
+  }
+
+  fun clearAllDislikedMusic(): List<String> {
+    var removedIds: List<String> = emptyList()
+    _musicFeedback.update { current ->
+      removedIds = current.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE }.map { it.videoId }
+      if (removedIds.isEmpty()) return@update current
+      val next = current.filterNot { it.rating == YouTubeMusicFeedbackRating.DISLIKE }
+      saveList(KEY_MUSIC_FEEDBACK, next)
+      next
+    }
+    return removedIds
   }
 
   fun isDislikedMusicRecommendation(video: YouTubeVideoItem): Boolean {

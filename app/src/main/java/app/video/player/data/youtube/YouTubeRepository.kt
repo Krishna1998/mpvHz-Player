@@ -71,6 +71,7 @@ enum class YouTubeFeedCategory(
   MUSIC("Music", searchFallbackQuery = "top music hits official video", browseParams = "4gINGgt5dG1hX2NoYXJ0cw%3D%3D"),
   PLAYLIST("Playlist"),
   SAVED("Saved"),
+  DISLIKED("Disliked"),
   HISTORY("History"),
   DOWNLOAD("Download"),
 }
