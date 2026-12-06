@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +73,7 @@ import org.koin.core.component.inject
 data class YouTubeUiState(
   val selectedCategory: YouTubeFeedCategory = YouTubeFeedCategory.SUBSCRIPTIONS,
   val searchQuery: String = "",
+  val searchSuggestions: List<String> = emptyList(),
   val activeSearchLabel: String = "",
   val selectedSubscriptionChannelId: String? = null,
   val videos: List<YouTubeVideoItem> = emptyList(),
@@ -158,6 +160,7 @@ class YouTubeViewModel(
   private var accountSyncJob: Job? = null
   private var musicCollectionJob: Job? = null
   private var musicPlayJob: Job? = null
+  private var searchSuggestJob: Job? = null
   private var rawFeedVideos: List<YouTubeVideoItem> = emptyList()
   private var cachedSubscriptionVideos: List<YouTubeVideoItem> = emptyList()
 
@@ -319,6 +322,7 @@ class YouTubeViewModel(
       it.copy(
         selectedCategory = category,
         activeSearchLabel = "",
+        searchSuggestions = emptyList(),
         selectedSubscriptionChannelId = null,
         channelContentMode = YouTubeChannelContentMode.VIDEOS,
         channelPlaylists = emptyList(),
@@ -579,11 +583,29 @@ class YouTubeViewModel(
   }
 
   fun updateSearchQuery(query: String) {
-    _uiState.update { it.copy(searchQuery = query) }
+    _uiState.update {
+      it.copy(
+        searchQuery = query,
+        searchSuggestions = if (query.isBlank()) emptyList() else it.searchSuggestions,
+      )
+    }
+    searchSuggestJob?.cancel()
+    val trimmed = query.trim()
+    if (trimmed.isBlank()) return
+    searchSuggestJob =
+      viewModelScope.launch {
+        delay(160)
+        repository.regionCode = store.config.value.countryCode
+        val suggestions = repository.fetchSearchSuggestions(trimmed)
+        _uiState.update { state ->
+          if (state.searchQuery == query) state.copy(searchSuggestions = suggestions) else state
+        }
+      }
   }
 
   fun search(queryOverride: String? = null) {
     val q = (queryOverride ?: _uiState.value.searchQuery).trim()
+    searchSuggestJob?.cancel()
     val inMusicCategory = _uiState.value.selectedCategory == YouTubeFeedCategory.MUSIC
     if (q.isBlank()) {
       selectCategory(if (inMusicCategory) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS)
@@ -596,6 +618,8 @@ class YouTubeViewModel(
       it.copy(
         isLoading = true,
         errorMessage = null,
+        searchQuery = q,
+        searchSuggestions = emptyList(),
         activeSearchLabel = q,
         videos = emptyList(),
         musicSearchData = null,

@@ -12,14 +12,17 @@ package app.video.player.ui.browser.youtube
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +67,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -77,6 +82,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -113,9 +119,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.video.player.R
+import app.video.player.data.youtube.YouTubeBackgroundBehavior
 import app.video.player.data.youtube.YouTubeChannelContentMode
+import app.video.player.data.youtube.YouTubeCountries
 import app.video.player.data.youtube.YouTubeFeedCategory
 import app.video.player.data.youtube.YouTubePlaylist
+import app.video.player.data.youtube.YouTubeTabConfig
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.data.youtube.YouTubeViewMode
 import app.video.player.presentation.components.RemoteImage
@@ -129,9 +138,11 @@ import app.video.player.ui.components.IconSwitch
 import app.video.player.ui.components.InlineSearchBar
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.tv.TvRefreshContainer
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -420,44 +431,60 @@ fun YouTubeTabScreen(
             val isMusicSearch = uiState.selectedCategory == YouTubeFeedCategory.MUSIC
             val searchPlaceholder =
               if (isMusicSearch) "Search YouTube Music" else stringResource(R.string.youtube_search_hint)
-            InlineSearchBar(
-              query = uiState.searchQuery,
-              onQueryChange = viewModel::updateSearchQuery,
-              onSearch = { submitted ->
-                keyboardController?.hide()
-                viewModel.search(submitted)
-              },
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-              inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-              placeholder = { Text(searchPlaceholder) },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Search,
-                  contentDescription = searchPlaceholder,
-                )
-              },
-              trailingIcon = {
-                IconButton(
-                  onClick = {
-                    keyboardController?.hide()
-                    isSearching = false
-                    viewModel.updateSearchQuery("")
-                    if (uiState.activeSearchLabel.isNotBlank()) {
-                      viewModel.selectCategory(
-                        if (isMusicSearch) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS,
-                      )
-                    }
-                  },
-                ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              InlineSearchBar(
+                query = uiState.searchQuery,
+                onQueryChange = viewModel::updateSearchQuery,
+                onSearch = { submitted ->
+                  keyboardController?.hide()
+                  viewModel.search(submitted)
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
+                placeholder = { Text(searchPlaceholder) },
+                leadingIcon = {
                   Icon(
-                    imageVector = Icons.RoundedFilled.Close,
-                    contentDescription = stringResource(R.string.generic_cancel),
+                    imageVector = Icons.RoundedFilled.Search,
+                    contentDescription = searchPlaceholder,
                   )
-                }
-              },
-              shape = RoundedCornerShape(28.dp),
-              tonalElevation = 6.dp,
-            )
+                },
+                trailingIcon = {
+                  IconButton(
+                    onClick = {
+                      keyboardController?.hide()
+                      isSearching = false
+                      viewModel.updateSearchQuery("")
+                      if (uiState.activeSearchLabel.isNotBlank()) {
+                        viewModel.selectCategory(
+                          if (isMusicSearch) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS,
+                        )
+                      }
+                    },
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Close,
+                      contentDescription = stringResource(R.string.generic_cancel),
+                    )
+                  }
+                },
+                shape = RoundedCornerShape(28.dp),
+                tonalElevation = 6.dp,
+              )
+              AnimatedVisibility(
+                visible = uiState.searchSuggestions.isNotEmpty() && uiState.searchQuery.isNotBlank(),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(140)) + expandVertically(tween(180)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(110)) + shrinkVertically(tween(140)),
+              ) {
+                YouTubeSearchSuggestionsList(
+                  suggestions = uiState.searchSuggestions,
+                  onSuggestionClick = { suggestion ->
+                    keyboardController?.hide()
+                    viewModel.search(suggestion)
+                  },
+                  onSuggestionFill = viewModel::updateSearchQuery,
+                )
+              }
+            }
           } else {
             BrowserTopBar(
               title = stringResource(R.string.ui_youtube),
@@ -1393,267 +1420,411 @@ fun YouTubeTabScreen(
 
   // Isolated In-Tab YouTube, Subscriptions Import/Export & SponsorBlock Options Sheet
   if (uiState.showSettingsSheet) {
-    ModalBottomSheet(
-      onDismissRequest = viewModel::closeSettingsSheet,
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    YouTubeOptionsBottomSheet(
+      config = config,
+      subscriptionsCount = subscriptions.size,
+      hasWatchHistory = watchHistory.isNotEmpty(),
+      hasYouTubeSession = uiState.hasYouTubeSession,
+      onDismiss = viewModel::closeSettingsSheet,
+      onUpdateConfig = viewModel::updateConfig,
+      onImportSubscriptions = {
+        viewModel.closeSettingsSheet()
+        importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+      },
+      onExportSubscriptions = {
+        viewModel.closeSettingsSheet()
+        exportLauncher.launch("horizon_youtube_subscriptions.json")
+      },
+      onClearHistory = {
+        viewModel.clearHistory()
+        viewModel.closeSettingsSheet()
+      },
+      onOpenVerificationDialog = {
+        viewModel.closeSettingsSheet()
+        viewModel.openVerificationDialog(null)
+      },
+      onSignOutSession = {
+        viewModel.signOutYouTubeSession()
+        viewModel.closeSettingsSheet()
+      },
+      onSyncAccountSubscriptions = {
+        viewModel.syncAccountSubscriptions(silent = false, forceFeedReload = true)
+        viewModel.closeSettingsSheet()
+      },
+    )
+  }
+}
+
+@Composable
+private fun YouTubeSearchSuggestionsList(
+  suggestions: List<String>,
+  onSuggestionClick: (String) -> Unit,
+  onSuggestionFill: (String) -> Unit,
+) {
+  Surface(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation = 4.dp,
+    shadowElevation = 6.dp,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
     ) {
-      Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+      suggestions.forEachIndexed { index, suggestion ->
+        if (index > 0) {
+          HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+          )
+        }
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clickable { onSuggestionClick(suggestion) }
+              .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+          Text(
+            text = suggestion,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(
+            onClick = { onSuggestionFill(suggestion) },
+            modifier = Modifier.size(34.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.ArrowBackClassic,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = 45f },
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun YouTubeOptionsBottomSheet(
+  config: YouTubeTabConfig,
+  subscriptionsCount: Int,
+  hasWatchHistory: Boolean,
+  hasYouTubeSession: Boolean,
+  onDismiss: () -> Unit,
+  onUpdateConfig: ((YouTubeTabConfig) -> YouTubeTabConfig) -> Unit,
+  onImportSubscriptions: () -> Unit,
+  onExportSubscriptions: () -> Unit,
+  onClearHistory: () -> Unit,
+  onOpenVerificationDialog: () -> Unit,
+  onSignOutSession: () -> Unit,
+  onSyncAccountSubscriptions: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val sheetBackdropColor = MaterialTheme.colorScheme.surfaceContainerLow
+  val sharedSheetBackdrop = rememberCanvasBackdrop { drawRect(sheetBackdropColor) }
+  val qualityPresets =
+    remember {
+      listOf(
+        -1 to "Auto",
+        360 to "360p",
+        480 to "480p",
+        720 to "720p",
+        1080 to "1080p",
+        1440 to "1440p",
+        2160 to "4K",
+        0 to "Audio Only",
+      )
+    }
+  val countries = remember { YouTubeCountries.OPTIONS }
+  val backgroundBehaviors = remember { YouTubeBackgroundBehavior.entries }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+  ) {
+    CompositionLocalProvider(LocalKyantPlayerBackdrop provides sharedSheetBackdrop) {
+      LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(
-          text = stringResource(R.string.youtube_options_title),
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
-
-        YouTubeToggleRow(
-          title = "Enable SponsorBlock",
-          subtitle = "Detect sponsors, self-promos, intros & interaction reminders",
-          checked = config.sponsorBlockEnabled,
-          onCheckedChange = { enabled -> viewModel.updateConfig { it.copy(sponsorBlockEnabled = enabled) } },
-        )
-        YouTubeToggleRow(
-          title = "Auto-skip SponsorBlock segments",
-          subtitle = "Turn off to show a manual Skip button instead",
-          checked = config.sponsorBlockAutoSkip,
-          enabled = config.sponsorBlockEnabled,
-          onCheckedChange = { auto -> viewModel.updateConfig { it.copy(sponsorBlockAutoSkip = auto) } },
-        )
-        YouTubeToggleRow(
-          title = "Skip Sponsors",
-          checked = config.skipSponsor,
-          enabled = config.sponsorBlockEnabled,
-          onCheckedChange = { v -> viewModel.updateConfig { it.copy(skipSponsor = v) } },
-        )
-        YouTubeToggleRow(
-          title = "Skip Self-Promotion & Reminders",
-          checked = config.skipSelfPromo && config.skipInteraction,
-          enabled = config.sponsorBlockEnabled,
-          onCheckedChange = { v -> viewModel.updateConfig { it.copy(skipSelfPromo = v, skipInteraction = v) } },
-        )
-        YouTubeToggleRow(
-          title = "Skip Intros / Outros / Off-Topic Music",
-          checked = config.skipIntroOutro && config.skipNonMusic,
-          enabled = config.sponsorBlockEnabled,
-          onCheckedChange = { v -> viewModel.updateConfig { it.copy(skipIntroOutro = v, skipNonMusic = v) } },
-        )
-        YouTubeToggleRow(
-          title = "Show YouTube Shorts",
-          subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
-          checked = config.showShorts,
-          onCheckedChange = { show -> viewModel.updateConfig { it.copy(showShorts = show) } },
-        )
-
-        Text(
-          text = "Content Country / Region",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          app.video.player.data.youtube.YouTubeCountries.OPTIONS.forEach { country ->
-            FilterChip(
-              selected = config.countryCode.equals(country.code, ignoreCase = true),
-              onClick = { viewModel.updateConfig { it.copy(countryCode = country.code) } },
-              label = { Text(country.label) },
+        item(key = "title", contentType = "header") {
+          Text(
+            text = stringResource(R.string.youtube_options_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        item(key = "sb_enabled", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Enable SponsorBlock",
+            subtitle = "Detect sponsors, self-promos, intros & interaction reminders",
+            checked = config.sponsorBlockEnabled,
+            onCheckedChange = { enabled -> onUpdateConfig { it.copy(sponsorBlockEnabled = enabled) } },
+          )
+        }
+        item(key = "sb_auto_skip", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Auto-skip SponsorBlock segments",
+            subtitle = "Turn off to show a manual Skip button instead",
+            checked = config.sponsorBlockAutoSkip,
+            enabled = config.sponsorBlockEnabled,
+            onCheckedChange = { auto -> onUpdateConfig { it.copy(sponsorBlockAutoSkip = auto) } },
+          )
+        }
+        item(key = "sb_sponsor", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Skip Sponsors",
+            checked = config.skipSponsor,
+            enabled = config.sponsorBlockEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(skipSponsor = v) } },
+          )
+        }
+        item(key = "sb_promo", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Skip Self-Promotion & Reminders",
+            checked = config.skipSelfPromo && config.skipInteraction,
+            enabled = config.sponsorBlockEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(skipSelfPromo = v, skipInteraction = v) } },
+          )
+        }
+        item(key = "sb_intro_outro", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Skip Intros / Outros / Off-Topic Music",
+            checked = config.skipIntroOutro && config.skipNonMusic,
+            enabled = config.sponsorBlockEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(skipIntroOutro = v, skipNonMusic = v) } },
+          )
+        }
+        item(key = "show_shorts", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Show YouTube Shorts",
+            subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
+            checked = config.showShorts,
+            onCheckedChange = { show -> onUpdateConfig { it.copy(showShorts = show) } },
+          )
+        }
+        item(key = "country_section", contentType = "chips") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Content Country / Region",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
             )
-          }
-        }
-
-        Text(
-          text = "Default Stream Quality",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          val qualityPresets =
-            remember {
-              listOf(
-                -1 to "Auto",
-                360 to "360p",
-                480 to "480p",
-                720 to "720p",
-                1080 to "1080p",
-                1440 to "1440p",
-                2160 to "4K",
-                0 to "Audio Only",
-              )
-            }
-          qualityPresets.forEach { (height, label) ->
-            FilterChip(
-              selected = config.preferredQualityHeight == height,
-              onClick = { viewModel.updateConfig { it.copy(preferredQualityHeight = height) } },
-              label = { Text(label) },
-            )
-          }
-        }
-        YouTubeToggleRow(
-          title = "Remember selected quality",
-          subtitle = "Automatically save your quality choice when switching quality in the player",
-          checked = config.rememberQuality,
-          onCheckedChange = { remember -> viewModel.updateConfig { it.copy(rememberQuality = remember) } },
-        )
-        YouTubeToggleRow(
-          title = "Auto-show video subtitles",
-          subtitle = "Automatically display captions when a YouTube video has subtitles",
-          checked = config.autoShowSubtitles,
-          onCheckedChange = { show -> viewModel.updateConfig { it.copy(autoShowSubtitles = show) } },
-        )
-        YouTubeToggleRow(
-          title = "Sync lyrics for YouTube video & music",
-          subtitle = "Automatically fetch and sync lyrics for YouTube songs and music videos",
-          checked = config.autoSyncLyrics,
-          onCheckedChange = { sync -> viewModel.updateConfig { it.copy(autoSyncLyrics = sync) } },
-        )
-
-        Text(
-          text = "When YouTube Video Goes to Background",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          app.video.player.data.youtube.YouTubeBackgroundBehavior.entries.forEach { behavior ->
-            FilterChip(
-              selected = config.videoBackgroundBehavior == behavior,
-              onClick = { viewModel.updateConfig { it.copy(videoBackgroundBehavior = behavior) } },
-              label = { Text(behavior.label) },
-            )
-          }
-        }
-        Text(
-          text =
-            when (config.videoBackgroundBehavior) {
-              app.video.player.data.youtube.YouTubeBackgroundBehavior.BACKGROUND_AUDIO ->
-                "Audio continues playing when you switch apps or go to Recents."
-              app.video.player.data.youtube.YouTubeBackgroundBehavior.PIP ->
-                "Enters floating Picture-in-Picture window when leaving the player."
-              app.video.player.data.youtube.YouTubeBackgroundBehavior.PAUSE ->
-                "Pauses playback when leaving YouTube video mode."
-            },
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        YouTubeToggleRow(
-          title = "Open Watch Details & Description on tap",
-          subtitle = "Shows description, quality options, and Up Next before playing",
-          checked = config.askQualityOnPlay,
-          onCheckedChange = { ask -> viewModel.updateConfig { it.copy(askQualityOnPlay = ask) } },
-        )
-        YouTubeToggleRow(
-          title = "Auto-play Up Next queue",
-          subtitle = "Queue related YouTube videos when starting playback",
-          checked = config.autoPlayNext,
-          onCheckedChange = { auto -> viewModel.updateConfig { it.copy(autoPlayNext = auto) } },
-        )
-        YouTubeToggleRow(
-          title = "YouTube back button & Back to close app",
-          subtitle = "Hides bottom bar, shows top-left ← to return Home, and system Back exits app",
-          checked = config.backButtonExitMode,
-          onCheckedChange = { enabled -> viewModel.updateConfig { it.copy(backButtonExitMode = enabled) } },
-        )
-
-        Text(
-          text = "Subscriptions (${subscriptions.size})",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          OutlinedButton(
-            onClick = {
-              viewModel.closeSettingsSheet()
-              importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
-            },
-            modifier = Modifier.weight(1f),
-          ) {
-            Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.youtube_import_subs))
-          }
-          OutlinedButton(
-            onClick = {
-              viewModel.closeSettingsSheet()
-              exportLauncher.launch("horizon_youtube_subscriptions.json")
-            },
-            enabled = subscriptions.isNotEmpty(),
-            modifier = Modifier.weight(1f),
-          ) {
-            Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.youtube_export_subs))
-          }
-        }
-
-        OutlinedButton(
-          onClick = {
-            viewModel.clearHistory()
-            viewModel.closeSettingsSheet()
-          },
-          enabled = watchHistory.isNotEmpty(),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(8.dp))
-          Text(stringResource(R.string.youtube_clear_history))
-        }
-
-        Text(
-          text = "YouTube Verification & Session",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          OutlinedButton(
-            onClick = {
-              viewModel.closeSettingsSheet()
-              viewModel.openVerificationDialog(null)
-            },
-            modifier = Modifier.weight(1f),
-          ) {
-            Icon(imageVector = Icons.RoundedFilled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (uiState.hasYouTubeSession) "YouTube Account" else "Sign in / Verify")
-          }
-          if (uiState.hasYouTubeSession) {
-            OutlinedButton(
-              onClick = {
-                viewModel.signOutYouTubeSession()
-                viewModel.closeSettingsSheet()
-              },
+            LazyRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("Sign out", maxLines = 1)
+              items(items = countries, key = { it.code }, contentType = { "chip" }) { country ->
+                FilterChip(
+                  selected = config.countryCode.equals(country.code, ignoreCase = true),
+                  onClick = { onUpdateConfig { it.copy(countryCode = country.code) } },
+                  label = { Text(country.label) },
+                )
+              }
             }
           }
         }
-        if (uiState.hasYouTubeSession) {
+        item(key = "quality_section", contentType = "chips") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Default Stream Quality",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            LazyRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              items(items = qualityPresets, key = { it.first }, contentType = { "chip" }) { (height, label) ->
+                FilterChip(
+                  selected = config.preferredQualityHeight == height,
+                  onClick = { onUpdateConfig { it.copy(preferredQualityHeight = height) } },
+                  label = { Text(label) },
+                )
+              }
+            }
+          }
+        }
+        item(key = "remember_quality", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Remember selected quality",
+            subtitle = "Automatically save your quality choice when switching quality in the player",
+            checked = config.rememberQuality,
+            onCheckedChange = { remember -> onUpdateConfig { it.copy(rememberQuality = remember) } },
+          )
+        }
+        item(key = "auto_subtitles", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Auto-show video subtitles",
+            subtitle = "Automatically display captions when a YouTube video has subtitles",
+            checked = config.autoShowSubtitles,
+            onCheckedChange = { show -> onUpdateConfig { it.copy(autoShowSubtitles = show) } },
+          )
+        }
+        item(key = "auto_lyrics", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Sync lyrics for YouTube video & music",
+            subtitle = "Automatically fetch and sync lyrics for YouTube songs and music videos",
+            checked = config.autoSyncLyrics,
+            onCheckedChange = { sync -> onUpdateConfig { it.copy(autoSyncLyrics = sync) } },
+          )
+        }
+        item(key = "background_behavior_section", contentType = "chips") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "When YouTube Video Goes to Background",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            LazyRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              items(items = backgroundBehaviors, key = { it.name }, contentType = { "chip" }) { behavior ->
+                FilterChip(
+                  selected = config.videoBackgroundBehavior == behavior,
+                  onClick = { onUpdateConfig { it.copy(videoBackgroundBehavior = behavior) } },
+                  label = { Text(behavior.label) },
+                )
+              }
+            }
+            Text(
+              text =
+                when (config.videoBackgroundBehavior) {
+                  YouTubeBackgroundBehavior.BACKGROUND_AUDIO ->
+                    "Audio continues playing when you switch apps or go to Recents."
+                  YouTubeBackgroundBehavior.PIP ->
+                    "Enters floating Picture-in-Picture window when leaving the player."
+                  YouTubeBackgroundBehavior.PAUSE ->
+                    "Pauses playback when leaving YouTube video mode."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        item(key = "watch_details_on_tap", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Open Watch Details & Description on tap",
+            subtitle = "Shows description, quality options, and Up Next before playing",
+            checked = config.askQualityOnPlay,
+            onCheckedChange = { ask -> onUpdateConfig { it.copy(askQualityOnPlay = ask) } },
+          )
+        }
+        item(key = "autoplay_up_next", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Auto-play Up Next queue",
+            subtitle = "Queue related YouTube videos when starting playback",
+            checked = config.autoPlayNext,
+            onCheckedChange = { auto -> onUpdateConfig { it.copy(autoPlayNext = auto) } },
+          )
+        }
+        item(key = "back_button_exit", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "YouTube back button & Back to close app",
+            subtitle = "Hides bottom bar, shows top-left ← to return Home, and system Back exits app",
+            checked = config.backButtonExitMode,
+            onCheckedChange = { enabled -> onUpdateConfig { it.copy(backButtonExitMode = enabled) } },
+          )
+        }
+        item(key = "subscriptions_actions", contentType = "actions") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Subscriptions ($subscriptionsCount)",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = onImportSubscriptions,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.youtube_import_subs))
+              }
+              OutlinedButton(
+                onClick = onExportSubscriptions,
+                enabled = subscriptionsCount > 0,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.youtube_export_subs))
+              }
+            }
+          }
+        }
+        item(key = "clear_history", contentType = "actions") {
           OutlinedButton(
-            onClick = {
-              viewModel.syncAccountSubscriptions(silent = false, forceFeedReload = true)
-              viewModel.closeSettingsSheet()
-            },
+            onClick = onClearHistory,
+            enabled = hasWatchHistory,
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Sync Subscriptions from YouTube Account", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.youtube_clear_history))
           }
         }
-        Spacer(Modifier.height(16.dp))
+        item(key = "verification_session", contentType = "actions") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "YouTube Verification & Session",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = onOpenVerificationDialog,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (hasYouTubeSession) "YouTube Account" else "Sign in / Verify")
+              }
+              if (hasYouTubeSession) {
+                OutlinedButton(onClick = onSignOutSession) {
+                  Text("Sign out", maxLines = 1)
+                }
+              }
+            }
+            if (hasYouTubeSession) {
+              OutlinedButton(
+                onClick = onSyncAccountSubscriptions,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Sync Subscriptions from YouTube Account", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+          }
+        }
       }
     }
   }

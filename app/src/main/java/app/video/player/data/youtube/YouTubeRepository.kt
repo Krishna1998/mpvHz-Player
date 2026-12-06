@@ -1016,6 +1016,41 @@ class YouTubeRepository(
       }
     }
 
+  suspend fun fetchSearchSuggestions(query: String): List<String> =
+    withContext(Dispatchers.IO) {
+      val clean = query.trim()
+      if (clean.isBlank()) return@withContext emptyList()
+      if (clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)) {
+        return@withContext emptyList()
+      }
+      try {
+        val url =
+          "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=en&gl=${activeGl()}&q=${Uri.encode(clean)}"
+        val req =
+          Request.Builder()
+            .url(url)
+            .header("User-Agent", WEB_UA)
+            .get()
+            .build()
+        cookieFreeClient.newCall(req).awaitResponse().use { resp ->
+          if (!resp.isSuccessful) return@use emptyList()
+          val raw = resp.body.string()
+          val root = json.parseToJsonElement(raw).jsonArray
+          if (root.size < 2) return@use emptyList()
+          root[1].jsonArray
+            .mapNotNull { el ->
+              runCatching { el.jsonPrimitive.contentOrNull?.trim() }.getOrNull()?.takeIf { it.isNotBlank() }
+            }
+            .distinct()
+            .take(8)
+        }
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (_: Exception) {
+        emptyList()
+      }
+    }
+
   suspend fun resolveStream(
     videoId: String,
     forceRefresh: Boolean = false,

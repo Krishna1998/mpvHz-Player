@@ -2440,7 +2440,10 @@ class PlayerActivity :
     // Give it focus ownership on every departure, including ordinary Home/Recents navigation.
     val pausePipOnLock = (isInPictureInPictureMode || PlaybackSession.isPipMode || wasInPipMode || startedBackgroundForPip) &&
       isDeviceScreenOffOrLocked() && playerPreferences.pipPauseOnScreenLock.get()
-    if (isBackgroundPlaybackSessionActive && !pausePipOnLock) MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()
+    if (isBackgroundPlaybackSessionActive && !pausePipOnLock) {
+      abandonAudioFocus()
+      MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()
+    }
 
     super.onStop()
   }
@@ -2518,6 +2521,9 @@ class PlayerActivity :
     if (!mpvInitialized || !ownsPlaybackSession() || !isBackgroundPlaybackSessionActive ||
       isFinishing || isDestroyed || scriptRuntimeRestartPending
     ) return false
+    if (MediaPlaybackService.isTransitioningQueueItem() || PlaybackSession.isStoppingWithPreservedQueue()) {
+      return false
+    }
 
     val playbackState = PlaybackSession.state.value
     if (playbackState.phase != PlaybackPhase.STOPPING &&

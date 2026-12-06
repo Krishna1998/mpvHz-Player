@@ -747,6 +747,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
   }
 
   /** Stop playback while keeping the app-scoped core ready for a later screen attachment. */
+  fun isStoppingWithPreservedQueue(): Boolean =
+    nativeLock.withLock { _state.value.phase == PlaybackPhase.STOPPING && !pendingStopClearQueue }
+
   fun stop(clearQueue: Boolean = true) {
     withCore(Unit) {
       AudiobookPlayback.capture()

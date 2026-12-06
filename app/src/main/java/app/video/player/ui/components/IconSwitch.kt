@@ -40,8 +40,8 @@ fun IconSwitch(
   val lowEndDevice = rememberLowEndDevice()
   if (liquidGlassEnabled && !lowEndDevice) {
     val switchBackdropColor = MaterialTheme.colorScheme.surfaceContainer
-    val canvasBackdrop = rememberCanvasBackdrop { drawRect(switchBackdropColor) }
-    val backdrop = LocalKyantPlayerBackdrop.current ?: canvasBackdrop
+    val backdrop =
+      LocalKyantPlayerBackdrop.current ?: rememberCanvasBackdrop { drawRect(switchBackdropColor) }
     LiquidToggle(
       selected = { checked },
       onSelect = { newValue ->

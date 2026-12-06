@@ -231,6 +231,8 @@ class MediaPlaybackService :
 
     internal fun isActivityHandoffInProgress(): Boolean = activeInstance?.handingBackToActivity == true
 
+    internal fun isTransitioningQueueItem(): Boolean = _isTransitioningQueueItem.value
+
     /** Releases every service-owned MPV access before an Activity destroys the global core. */
     internal fun prepareForMpvShutdown() {
       activeInstance?.let { service ->
@@ -459,8 +461,9 @@ class MediaPlaybackService :
   private fun updatePlaybackWakeLock() {
     val state = PlaybackSession.state.value
     val shouldHold = foregroundReady && !mpvAccessReleased && !activityForeground &&
-      !handingBackToActivity && !state.paused && state.currentItem != null &&
-      state.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+      !handingBackToActivity && (!state.paused || _isTransitioningQueueItem.value) && state.currentItem != null &&
+      (state.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+        _isTransitioningQueueItem.value)
     runCatching {
       if (shouldHold) {
         val wakeLock = playbackWakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
@@ -975,6 +978,7 @@ class MediaPlaybackService :
                 if (currentIndex >= 0) {
                   PlaybackSession.updateQueueItemAt(currentIndex, resolved.item)
                 }
+                if (canHandleDetachedTransport()) takeAudioOwnership()
                 applySessionItem(resolved.item)
                 withContext(Dispatchers.IO) {
                   PlaybackSession.awaitStopCompletion()
@@ -1514,14 +1518,19 @@ class MediaPlaybackService :
       if (PlaybackSession.hasPrevious()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
       if (PlaybackSession.hasNext()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
 
+      val isTransitioning = _isTransitioningQueueItem.value
       val state =
-        when (PlaybackSession.state.value.phase) {
-          PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
-          PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
-          PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
-          PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
-          PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
-            if (paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+        if (isTransitioning) {
+          PlaybackStateCompat.STATE_BUFFERING
+        } else {
+          when (PlaybackSession.state.value.phase) {
+            PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
+            PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
+            PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
+            PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
+            PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
+              if (paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+          }
         }
       if (
         state == PlaybackStateCompat.STATE_STOPPED ||
@@ -1855,6 +1864,7 @@ class MediaPlaybackService :
       style.setProgress(position)
     }
 
+    val keepOngoing = !paused || _isTransitioningQueueItem.value
     val builder =
       NotificationCompat
         .Builder(this, NOTIFICATION_CHANNEL_ID)
@@ -1865,8 +1875,8 @@ class MediaPlaybackService :
         .setLargeIcon(thumbnail?.takeUnless { it.isRecycled })
         .setContentIntent(buildContentIntent())
         .setDeleteIntent(buildTransportIntent(ACTION_NOTIFICATION_STOP, 1005))
-        .setOngoing(!paused)
-        .setRequestPromotedOngoing(!BuildConfig.IS_PLAY_STORE_BUILD && !paused)
+        .setOngoing(keepOngoing)
+        .setRequestPromotedOngoing(!BuildConfig.IS_PLAY_STORE_BUILD && keepOngoing)
         .setAutoCancel(false)
         .setSilent(true)
         .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
@@ -1907,7 +1917,7 @@ class MediaPlaybackService :
       .setDeleteIntent(buildTransportIntent(ACTION_NOTIFICATION_CLOSE, 1005))
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOnlyAlertOnce(true)
-      .setOngoing(!paused)
+      .setOngoing(!paused || _isTransitioningQueueItem.value)
       .setAutoCancel(false)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
@@ -2000,7 +2010,7 @@ class MediaPlaybackService :
     when (property) {
       "pause" -> {
         serviceScope.launch {
-          paused = value
+          paused = value && !_isTransitioningQueueItem.value
           updateMediaSessionPlaybackState()
           updateNotification()
           schedulePlaybackStateSave(force = true)
