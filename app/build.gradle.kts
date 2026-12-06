@@ -281,7 +281,7 @@ dependencies {
   implementation(libs.mediainfo.lib)
   implementation(libs.androidx.material3.android)
   implementation(libs.google.material)
-  debugImplementation(libs.androidx.ui.tooling.preview)
+  implementation(libs.androidx.ui.tooling.preview)
   debugImplementation(libs.androidx.ui.tooling)
   debugImplementation(libs.leakcanary.android)
   implementation(libs.bundles.compose.navigation3)
