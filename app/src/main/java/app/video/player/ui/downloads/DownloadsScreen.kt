@@ -386,7 +386,7 @@ private enum class DownloadFilter(val label: Int) {
     ALL -> true
     ACTIVE -> download.isActive
     COMPLETED -> download.isCompleted
-    ATTENTION -> download.status == AppDownloadStatus.FAILED || download.status == AppDownloadStatus.CANCELLED
+    ATTENTION -> download.status == AppDownloadStatus.FAILED || download.status == AppDownloadStatus.CANCELLED || download.status == AppDownloadStatus.PAUSED
   }
 
   fun matches(job: YtdlpDownloadEngine.Job): Boolean = when (this) {
@@ -695,7 +695,7 @@ private fun ActiveDownloadRow(
     indeterminate = status == AppDownloadStatus.QUEUED ||
       status == AppDownloadStatus.RUNNING && download.entity.totalBytes <= 0,
   ) {
-    if (status == AppDownloadStatus.FAILED || status == AppDownloadStatus.CANCELLED) {
+    if (status == AppDownloadStatus.FAILED || status == AppDownloadStatus.CANCELLED || status == AppDownloadStatus.PAUSED) {
       FilledTonalIconButton(onClick = onRetry) {
         Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.downloads_retry))
       }
@@ -788,6 +788,7 @@ private fun downloadStatusLine(
       stringResource(R.string.downloads_failed) +
         entity.failureReason?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
     AppDownloadStatus.CANCELLED -> stringResource(R.string.downloads_cancelled)
+    AppDownloadStatus.PAUSED -> "Paused (${entity.progress.coerceIn(0, 100)}%)"
     AppDownloadStatus.SUCCESS -> stringResource(R.string.downloads_downloaded)
     AppDownloadStatus.RUNNING ->
       buildString {

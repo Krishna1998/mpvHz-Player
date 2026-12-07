@@ -84,6 +84,9 @@ class AppDownloadManager(
     }
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val pausedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+
+  private class PausedDownloadException : Exception("Download paused")
 
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
 
@@ -194,6 +197,7 @@ class AppDownloadManager(
   ) {
     val id = entity.id
     cancelledIds.remove(id)
+    pausedIds.remove(id)
     dao.update(entity.copy(status = AppDownloadStatus.RUNNING.name))
 
     val directory = File(entity.dirPath)
@@ -247,6 +251,7 @@ class AppDownloadManager(
               while (true) {
                 currentCoroutineContext().ensureActive()
                 if (id in cancelledIds) throw CancelledDownloadException()
+                if (id in pausedIds) throw PausedDownloadException()
                 val read = input.read(buffer)
                 if (read < 0) break
                 output.write(buffer, 0, read)
@@ -282,6 +287,7 @@ class AppDownloadManager(
             }
           }
 
+          if (id in pausedIds) throw PausedDownloadException()
           if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
           DownloadOutputReservations.publish(partFile, finalFile)
           totalBytes.takeIf { it > 0 } ?: finalFile.length()
@@ -309,6 +315,14 @@ class AppDownloadManager(
             runCatching { partFile.delete() }
             dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
           }
+          error is PausedDownloadException || id in pausedIds -> {
+            val savedBytes = if (partFile.isFile) partFile.length() else 0L
+            dao.findById(id)?.let { cur ->
+              val pct =
+                if (cur.totalBytes > 0L) ((savedBytes * 100L) / cur.totalBytes).toInt().coerceIn(0, 99) else cur.progress
+              dao.update(cur.copy(status = AppDownloadStatus.PAUSED.name, progress = pct, failureReason = null))
+            }
+          }
           else -> {
             Log.e(TAG, "Download failed for ${entity.url}", error)
             // Keep the .part file so retry resumes from where it stopped.
@@ -324,6 +338,7 @@ class AppDownloadManager(
         }
       }
     cancelledIds.remove(id)
+    pausedIds.remove(id)
   }
 
   /**
@@ -414,17 +429,36 @@ class AppDownloadManager(
   }
 
   fun cancel(id: Long) {
+    pausedIds.remove(id)
     cancelledIds.add(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
-      // The worker handles rows it is streaming; queued rows are finalized here.
-      if (entity.status == AppDownloadStatus.QUEUED.name) {
+      // The worker handles rows it is streaming; queued/paused rows are finalized here.
+      if (entity.status == AppDownloadStatus.QUEUED.name || entity.status == AppDownloadStatus.PAUSED.name) {
+        runCatching { partialFile(entity).delete() }
         dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
       }
     }
   }
 
+  fun pause(id: Long) {
+    pausedIds.add(id)
+    scope.launch {
+      val entity = dao.findById(id) ?: return@launch
+      if (entity.status == AppDownloadStatus.QUEUED.name) {
+        dao.update(entity.copy(status = AppDownloadStatus.PAUSED.name))
+      }
+    }
+  }
+
+  fun resume(id: Long) {
+    pausedIds.remove(id)
+    retry(id)
+  }
+
   fun retry(id: Long) {
+    pausedIds.remove(id)
+    cancelledIds.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
       dao.update(

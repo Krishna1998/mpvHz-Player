@@ -36,18 +36,28 @@ import app.video.player.ui.components.AppToast as Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -72,6 +82,53 @@ class YouTubeDownloadHelper(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val mainHandler = Handler(Looper.getMainLooper())
   private val httpClient = okHttpClient.newBuilder().build()
+  private val activeJobs = ConcurrentHashMap<Long, Job>()
+  private val pausedIds = MutableStateFlow<Set<Long>>(emptySet())
+  private val cancelledIds = ConcurrentHashMap.newKeySet<Long>()
+
+  fun handlesDownload(rowId: Long): Boolean = activeJobs.containsKey(rowId)
+
+  fun pause(rowId: Long) {
+    pausedIds.update { it + rowId }
+    scope.launch {
+      downloadDao.findById(rowId)?.let { cur ->
+        if (cur.status == AppDownloadStatus.RUNNING.name || cur.status == AppDownloadStatus.QUEUED.name) {
+          downloadDao.update(cur.copy(status = AppDownloadStatus.PAUSED.name))
+          val notifId = 0x6200 + (rowId and 0x0FFF).toInt()
+          updateProgressNotification(notifId, cur.title, cur.progress, ongoing = false, summary = "Paused (${cur.progress}%)")
+        }
+      }
+    }
+  }
+
+  fun resume(rowId: Long) {
+    pausedIds.update { it - rowId }
+    scope.launch {
+      downloadDao.findById(rowId)?.let { cur ->
+        if (cur.status == AppDownloadStatus.PAUSED.name) {
+          downloadDao.update(cur.copy(status = AppDownloadStatus.RUNNING.name))
+          val notifId = 0x6200 + (rowId and 0x0FFF).toInt()
+          updateProgressNotification(notifId, cur.title, cur.progress, ongoing = true)
+        }
+      }
+    }
+  }
+
+  fun cancel(rowId: Long) {
+    cancelledIds.add(rowId)
+    pausedIds.update { it - rowId }
+    activeJobs.remove(rowId)?.cancel()
+    scope.launch {
+      downloadDao.findById(rowId)?.let { cur ->
+        if (cur.status != AppDownloadStatus.SUCCESS.name) {
+          downloadDao.update(cur.copy(status = AppDownloadStatus.CANCELLED.name))
+        }
+      }
+      val notifId = 0x6200 + (rowId and 0x0FFF).toInt()
+      val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      manager?.cancel(notifId)
+    }
+  }
 
   fun enqueueDownload(
     video: YouTubeVideoItem,
@@ -117,6 +174,7 @@ class YouTubeDownloadHelper(
             timeQueued = System.currentTimeMillis(),
           ),
         )
+      activeJobs[rowId] = coroutineContext[Job] ?: return@launch
       showToast("Downloading ${quality.label} to Download/$PUBLIC_SUBDIR...")
 
       val stamp = System.nanoTime()
@@ -142,6 +200,7 @@ class YouTubeDownloadHelper(
         updateProgressNotification(notifId, video.title, 0, ongoing = true)
 
         fun reportProgress() {
+          if (rowId in pausedIds.value || rowId in cancelledIds) return
           val total = videoLen.get() + audioLen.get()
           val done = downloadedBytes.get()
           val cap = if (isSingleStream) 99 else 95
@@ -154,7 +213,11 @@ class YouTubeDownloadHelper(
             updateProgressNotification(notifId, video.title, pct, ongoing = true)
             scope.launch {
               updateRow { cur ->
-                if (cur.status == AppDownloadStatus.SUCCESS.name || cur.status == AppDownloadStatus.FAILED.name) {
+                if (cur.status == AppDownloadStatus.SUCCESS.name ||
+                  cur.status == AppDownloadStatus.FAILED.name ||
+                  cur.status == AppDownloadStatus.PAUSED.name ||
+                  cur.status == AppDownloadStatus.CANCELLED.name
+                ) {
                   cur
                 } else {
                   cur.copy(totalBytes = total, progress = pct)
@@ -166,6 +229,7 @@ class YouTubeDownloadHelper(
 
         if (isSingleStream) {
           downloadChunkedToFile(
+            downloadId = rowId,
             url = quality.videoUrl,
             dest = tmpMuxed,
             userAgent = quality.userAgent,
@@ -181,6 +245,7 @@ class YouTubeDownloadHelper(
             val vJob =
               async {
                 downloadChunkedToFile(
+                  downloadId = rowId,
                   url = quality.videoUrl,
                   dest = tmpVideo,
                   userAgent = quality.userAgent,
@@ -195,6 +260,7 @@ class YouTubeDownloadHelper(
             val aJob =
               async {
                 downloadChunkedToFile(
+                  downloadId = rowId,
                   url = quality.audioUrl!!,
                   dest = tmpAudio,
                   userAgent = quality.userAgent,
@@ -246,6 +312,16 @@ class YouTubeDownloadHelper(
         updateProgressNotification(notifId, video.title, 100, ongoing = false, summary = "Saved to Download/$PUBLIC_SUBDIR")
         showToast("Saved ${targetFile.name} to Download/$PUBLIC_SUBDIR")
       } catch (cancel: CancellationException) {
+        withContext(NonCancellable) {
+          runCatching { targetFile.delete() }
+          dbMutex.withLock {
+            downloadDao.findById(rowId)?.let { cur ->
+              if (cur.status != AppDownloadStatus.SUCCESS.name) {
+                downloadDao.update(cur.copy(status = AppDownloadStatus.CANCELLED.name))
+              }
+            }
+          }
+        }
         throw cancel
       } catch (e: Exception) {
         Log.e(TAG, "YouTube download failed", e)
@@ -264,6 +340,9 @@ class YouTubeDownloadHelper(
         updateProgressNotification(notifId, video.title, 0, ongoing = false, summary = e.message ?: "Download failed")
         showToast("Download failed: ${e.message ?: "Error"}")
       } finally {
+        activeJobs.remove(rowId)
+        pausedIds.update { it - rowId }
+        cancelledIds.remove(rowId)
         runCatching { tmpVideo.delete() }
         runCatching { tmpAudio.delete() }
         runCatching { tmpMuxed.delete() }
@@ -336,6 +415,7 @@ class YouTubeDownloadHelper(
   }
 
   private suspend fun downloadChunkedToFile(
+    downloadId: Long,
     url: String,
     dest: File,
     userAgent: String?,
@@ -348,11 +428,19 @@ class YouTubeDownloadHelper(
     FileOutputStream(dest).use { out ->
       var offset = 0L
       while (true) {
+        currentCoroutineContext().ensureActive()
+        if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+        if (downloadId in pausedIds.value) {
+          pausedIds.first { downloadId !in it || downloadId in cancelledIds }
+          currentCoroutineContext().ensureActive()
+          if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+        }
         val reqBuilder = Request.Builder().url(url).get()
         if (!userAgent.isNullOrBlank()) reqBuilder.header("User-Agent", userAgent)
         val end = if (totalLen > 0L) minOf(offset + CHUNK_BYTES - 1L, totalLen - 1L) else offset + CHUNK_BYTES - 1L
         reqBuilder.header("Range", "bytes=$offset-$end")
         var receivedThisChunk = 0L
+        var pausedMidChunk = false
         httpClient.newCall(reqBuilder.build()).awaitResponse().use { resp ->
           if (!resp.isSuccessful) {
             error("HTTP ${resp.code} while downloading stream")
@@ -372,6 +460,12 @@ class YouTubeDownloadHelper(
           }
           val input = resp.body.byteStream()
           while (true) {
+            currentCoroutineContext().ensureActive()
+            if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+            if (downloadId in pausedIds.value) {
+              pausedMidChunk = true
+              break
+            }
             val n = input.read(buf)
             if (n <= 0) break
             out.write(buf, 0, n)
@@ -380,6 +474,9 @@ class YouTubeDownloadHelper(
           }
         }
         offset += receivedThisChunk
+        if (pausedMidChunk) {
+          continue
+        }
         if (receivedThisChunk == 0L || (totalLen > 0L && offset >= totalLen) || receivedThisChunk < CHUNK_BYTES) {
           break
         }

@@ -64,6 +64,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +76,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1971,6 +1973,8 @@ internal fun MeeTubeDownloadRow(
   download: AppDownload,
   onPlay: () -> Unit,
   onDelete: () -> Unit,
+  onPause: (() -> Unit)? = null,
+  onResume: (() -> Unit)? = null,
   onRetry: (() -> Unit)? = null,
   onCancel: (() -> Unit)? = null,
 ) {
@@ -1987,10 +1991,12 @@ internal fun MeeTubeDownloadRow(
         String.format(java.util.Locale.US, "%.1f MB", mb)
       }
     }
+  val isPaused = download.status == AppDownloadStatus.PAUSED
   val isFailed = download.status == AppDownloadStatus.FAILED || download.status == AppDownloadStatus.CANCELLED
   val accentColor =
     when {
       isFailed -> MaterialTheme.colorScheme.error
+      isPaused -> MaterialTheme.colorScheme.tertiary
       download.isActive -> MaterialTheme.colorScheme.secondary
       else -> MaterialTheme.colorScheme.primary
     }
@@ -1998,6 +2004,7 @@ internal fun MeeTubeDownloadRow(
     when (download.status) {
       AppDownloadStatus.QUEUED -> "Queued"
       AppDownloadStatus.RUNNING -> "Downloading ${download.entity.progress.coerceIn(0, 100)}%"
+      AppDownloadStatus.PAUSED -> "Paused ${download.entity.progress.coerceIn(0, 100)}%"
       AppDownloadStatus.SUCCESS -> if (canPlay) "Offline Ready" else "File Missing"
       AppDownloadStatus.FAILED -> download.entity.failureReason ?: "Download Failed"
       AppDownloadStatus.CANCELLED -> "Cancelled"
@@ -2102,7 +2109,7 @@ internal fun MeeTubeDownloadRow(
       }
     }
 
-    if (download.isActive) {
+    if (download.isActive || isPaused) {
       LinearProgressIndicator(
         progress = { (download.entity.progress.coerceIn(0, 100) / 100f) },
         color = accentColor,
@@ -2131,6 +2138,28 @@ internal fun MeeTubeDownloadRow(
             onClick = onPlay,
           )
         }
+        if (download.isActive && onPause != null) {
+          MeeTubeCardActionPill(
+            icon = Icons.RoundedFilled.Pause,
+            label = "Pause",
+            contentDescription = "Pause download",
+            accentTint = MaterialTheme.colorScheme.secondary,
+            active = true,
+            compact = false,
+            onClick = onPause,
+          )
+        }
+        if (isPaused && onResume != null) {
+          MeeTubeCardActionPill(
+            icon = Icons.RoundedFilled.PlayArrow,
+            label = "Resume",
+            contentDescription = "Resume download",
+            accentTint = MaterialTheme.colorScheme.primary,
+            active = true,
+            compact = false,
+            onClick = onResume,
+          )
+        }
         if (isFailed && onRetry != null) {
           MeeTubeCardActionPill(
             icon = Icons.RoundedFilled.Refresh,
@@ -2142,7 +2171,7 @@ internal fun MeeTubeDownloadRow(
             onClick = onRetry,
           )
         }
-        if (download.isActive && onCancel != null) {
+        if ((download.isActive || isPaused) && onCancel != null) {
           MeeTubeCardActionPill(
             icon = Icons.RoundedFilled.Close,
             label = "Cancel",
@@ -2156,7 +2185,7 @@ internal fun MeeTubeDownloadRow(
       }
       MeeTubeCardActionPill(
         icon = Icons.RoundedFilled.Delete,
-        label = if (download.isActive) null else "Delete",
+        label = if (download.isActive || isPaused) null else "Delete",
         contentDescription = "Delete download",
         accentTint = MaterialTheme.colorScheme.error,
         active = false,
@@ -2165,4 +2194,177 @@ internal fun MeeTubeDownloadRow(
       )
     }
   }
+}
+
+@Composable
+internal fun YouTubeDownloadQualityDialog(
+  video: YouTubeVideoItem,
+  qualities: List<YouTubeQualityOption>,
+  isLoading: Boolean,
+  errorMessage: String?,
+  onSelectQuality: (YouTubeQualityOption) -> Unit,
+  onRetry: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.Download,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.secondary,
+          modifier = Modifier.size(22.dp),
+        )
+        Text(
+          text = "Download Quality",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = video.title,
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        when {
+          isLoading -> {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+              horizontalArrangement = Arrangement.Center,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+              Spacer(Modifier.width(10.dp))
+              Text(
+                text = "Loading resolution options…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          errorMessage != null -> {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+              OutlinedButton(onClick = onRetry, shape = CircleShape) {
+                Text("Retry")
+              }
+            }
+          }
+          qualities.isEmpty() -> {
+            Text(
+              text = "No downloadable resolutions found for this video.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          else -> {
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .heightIn(max = 320.dp)
+                  .verticalScroll(rememberScrollState()),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              qualities.forEach { option ->
+                val totalBytes =
+                  option.videoContentLength.coerceAtLeast(0L) +
+                    if (option.audioUrl.isNullOrBlank()) 0L else option.audioContentLength.coerceAtLeast(0L)
+                val sizeLabel =
+                  totalBytes.takeIf { it > 0L }?.let { bytes ->
+                    val mb = bytes / (1024.0 * 1024.0)
+                    if (mb >= 1024.0) String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+                    else String.format(java.util.Locale.US, "%.1f MB", mb)
+                  }
+                val accent =
+                  if (option.isAudioOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                Surface(
+                  onClick = { onSelectQuality(option) },
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                  border = BorderStroke(0.75.dp, accent.copy(alpha = 0.3f)),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Surface(
+                      shape = CircleShape,
+                      color = accent.copy(alpha = 0.16f),
+                      modifier = Modifier.size(32.dp),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = if (option.isAudioOnly) Icons.RoundedFilled.Headset else Icons.RoundedFilled.Download,
+                          contentDescription = null,
+                          tint = accent,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                      val formatLabel =
+                        when {
+                          option.mimeType?.contains("webm", ignoreCase = true) == true -> "WEBM"
+                          option.isAudioOnly -> "M4A"
+                          else -> "MP4"
+                        }
+                      val kindLabel =
+                        when {
+                          option.isAudioOnly -> "Audio"
+                          option.audioUrl != null -> "Adaptive"
+                          else -> "Muxed"
+                        }
+                      val details =
+                        listOfNotNull(
+                          "$formatLabel • $kindLabel",
+                          sizeLabel,
+                        ).joinToString(" • ")
+                      Text(
+                        text = details,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(R.string.generic_cancel))
+      }
+    },
+  )
 }

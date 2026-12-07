@@ -280,10 +280,10 @@ internal fun YouTubeMusicHubContent(
             PaddingValues(
               start = horizontalPad,
               end = horizontalPad,
-              top = contentTopClearance + 2.dp,
+              top = contentTopClearance + 14.dp,
               bottom = bottomClearance,
             ),
-          verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 12.dp else 16.dp),
+          verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 16.dp else 20.dp),
         ) {
           uiState.statusBanner?.let { banner ->
             item(key = "music_status_banner", contentType = "music_status_banner") {
@@ -295,7 +295,7 @@ internal fun YouTubeMusicHubContent(
           val showInlineLoading = uiState.isLoading && home != null
           if (chips.isNotEmpty() || showInlineLoading) {
             item(key = "music_mood_chips", contentType = "music_mood_chips") {
-              Column {
+              Column(modifier = Modifier.padding(vertical = 2.dp)) {
                 if (chips.isNotEmpty()) {
                   CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
                     LazyRow(

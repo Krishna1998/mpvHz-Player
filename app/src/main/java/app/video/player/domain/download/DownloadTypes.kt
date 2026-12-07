@@ -15,6 +15,7 @@ import java.io.File
 enum class AppDownloadStatus {
   QUEUED,
   RUNNING,
+  PAUSED,
   SUCCESS,
   FAILED,
   CANCELLED,
@@ -64,6 +65,9 @@ data class AppDownload(
 
   val isActive: Boolean
     get() = status == AppDownloadStatus.QUEUED || status == AppDownloadStatus.RUNNING
+
+  val isPaused: Boolean
+    get() = status == AppDownloadStatus.PAUSED
 
   /** Completed and the file is still present on disk. */
   val isPlayable: Boolean

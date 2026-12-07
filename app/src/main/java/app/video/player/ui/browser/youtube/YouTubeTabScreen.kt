@@ -655,7 +655,7 @@ fun YouTubeTabScreen(
                   onShufflePlay = { viewModel.playPlaylist(activeChannelPlaylist, shuffled = true) },
                   onRefresh = { viewModel.openChannelPlaylist(activeChannelPlaylist) },
                   onMoreVideo = viewModel::openVideoSheet,
-                  onDownloadVideo = viewModel::quickDownloadVideo,
+                  onDownloadVideo = viewModel::openDownloadPicker,
                   onAudioVideo = viewModel::quickPlayAudioMode,
                   onToggleSave = viewModel::toggleSaved,
                   onRemoveVideo = {},
@@ -996,7 +996,7 @@ fun YouTubeTabScreen(
                   onShufflePlay = { viewModel.playPlaylist(currentPlaylist, shuffled = true) },
                   onRefresh = { viewModel.openPlaylist(currentPlaylist) },
                   onMoreVideo = viewModel::openVideoSheet,
-                  onDownloadVideo = viewModel::quickDownloadVideo,
+                  onDownloadVideo = viewModel::openDownloadPicker,
                   onAudioVideo = viewModel::quickPlayAudioMode,
                   onToggleSave = viewModel::toggleSaved,
                   onRemoveVideo = { video ->
@@ -1040,6 +1040,8 @@ fun YouTubeTabScreen(
               bottomClearance = bottomClearance,
               onDismissBanner = viewModel::dismissStatusBanner,
               onPlay = viewModel::playDownloadedVideo,
+              onPause = viewModel::pauseDownloadedVideo,
+              onResume = viewModel::resumeDownloadedVideo,
               onRetry = viewModel::retryDownloadedVideo,
               onCancel = viewModel::cancelDownloadedVideo,
               onDelete = viewModel::deleteDownloadedVideo,
@@ -1105,33 +1107,7 @@ fun YouTubeTabScreen(
               remember(savedVideos) {
                 savedVideos.mapTo(HashSet(savedVideos.size.coerceAtLeast(1))) { it.videoId }
               }
-            var selectedFeedFilter by rememberSaveable { mutableStateOf(YouTubeSubscriptionFeedFilter.ALL) }
-            LaunchedEffect(uiState.selectedCategory, uiState.selectedSubscriptionChannelId, uiState.activeSearchLabel) {
-              selectedFeedFilter = YouTubeSubscriptionFeedFilter.ALL
-            }
-            val displayedVideos =
-              remember(uiState.videos, selectedFeedFilter, isSubscriptionsTab, uiState.watchProgress, savedVideoIds) {
-                if (!isSubscriptionsTab) {
-                  uiState.videos
-                } else {
-                  when (selectedFeedFilter) {
-                    YouTubeSubscriptionFeedFilter.ALL -> uiState.videos
-                    YouTubeSubscriptionFeedFilter.TODAY ->
-                      uiState.videos.filter { video ->
-                        video.isLive || isUploadedWithinDay(video.uploadedText)
-                      }
-                    YouTubeSubscriptionFeedFilter.CONTINUE ->
-                      uiState.videos.filter { video ->
-                        val p = uiState.watchProgress[video.videoId]
-                        p != null && !p.isWatched && p.positionSeconds > 5
-                      }
-                    YouTubeSubscriptionFeedFilter.SAVED ->
-                      uiState.videos.filter { it.videoId in savedVideoIds }
-                    YouTubeSubscriptionFeedFilter.LIVE ->
-                      uiState.videos.filter { it.isLive }
-                  }
-                }
-              }
+            val displayedVideos = uiState.videos
             val renderFeedHeader: @Composable () -> Unit = {
               FeedHeaderPreamble(
                 banner = uiState.statusBanner,
@@ -1143,9 +1119,6 @@ fun YouTubeTabScreen(
                 activeSearchLabel = uiState.activeSearchLabel,
                 selectedCategory = uiState.selectedCategory,
                 config = config,
-                selectedFeedFilter = selectedFeedFilter,
-                showFeedFilters = isSubscriptionsTab && uiState.videos.isNotEmpty(),
-                onSelectFeedFilter = { selectedFeedFilter = it },
                 onDismissBanner = viewModel::dismissStatusBanner,
                 onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                 onSelectChannelContentMode = viewModel::setChannelContentMode,
@@ -1184,7 +1157,7 @@ fun YouTubeTabScreen(
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
+                      onDownloadClick = { viewModel.openDownloadPicker(video) },
                       onAudioClick = { viewModel.quickPlayAudioMode(video) },
                     )
                   }
@@ -1225,7 +1198,7 @@ fun YouTubeTabScreen(
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
+                      onDownloadClick = { viewModel.openDownloadPicker(video) },
                     )
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
@@ -1266,7 +1239,7 @@ fun YouTubeTabScreen(
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
+                      onDownloadClick = { viewModel.openDownloadPicker(video) },
                       onAudioClick = { viewModel.quickPlayAudioMode(video) },
                     )
                   }
@@ -1435,6 +1408,21 @@ fun YouTubeTabScreen(
         viewModel.createCustomPlaylist(title)
         showCreatePlaylistDialog = false
       },
+    )
+  }
+
+  uiState.downloadPickerVideo?.let { pickerVideo ->
+    YouTubeDownloadQualityDialog(
+      video = pickerVideo,
+      qualities = uiState.downloadPickerQualities,
+      isLoading = uiState.isLoadingDownloadPicker,
+      errorMessage = uiState.downloadPickerError,
+      onSelectQuality = { option ->
+        viewModel.downloadVideoQuality(pickerVideo, option, uiState.downloadPickerCaptions)
+        viewModel.closeDownloadPicker()
+      },
+      onRetry = { viewModel.openDownloadPicker(pickerVideo) },
+      onDismiss = viewModel::closeDownloadPicker,
     )
   }
 
@@ -1858,25 +1846,6 @@ private fun YouTubeOptionsBottomSheet(
   }
 }
 
-internal enum class YouTubeSubscriptionFeedFilter(val label: String) {
-  ALL("All Uploads"),
-  TODAY("Today"),
-  CONTINUE("Continue"),
-  SAVED("Saved"),
-  LIVE("Live"),
-}
-
-private fun isUploadedWithinDay(uploadedText: String): Boolean {
-  val lower = uploadedText.lowercase()
-  return lower.contains("min") ||
-    lower.contains("hr") ||
-    lower.contains("hour") ||
-    lower.contains("sec") ||
-    lower.contains("just") ||
-    lower.contains("today") ||
-    lower.contains("live")
-}
-
 @Composable
 private fun FeedHeaderPreamble(
   banner: String?,
@@ -1888,9 +1857,6 @@ private fun FeedHeaderPreamble(
   activeSearchLabel: String,
   selectedCategory: YouTubeFeedCategory,
   config: app.video.player.data.youtube.YouTubeTabConfig,
-  selectedFeedFilter: YouTubeSubscriptionFeedFilter = YouTubeSubscriptionFeedFilter.ALL,
-  showFeedFilters: Boolean = false,
-  onSelectFeedFilter: (YouTubeSubscriptionFeedFilter) -> Unit = {},
   onDismissBanner: () -> Unit,
   onSelectChannel: (String?) -> Unit,
   onSelectChannelContentMode: (YouTubeChannelContentMode) -> Unit = {},
@@ -1913,47 +1879,6 @@ private fun FeedHeaderPreamble(
         onSelectChannel = onSelectChannel,
         onRemoveChannel = onRemoveChannel,
       )
-    }
-
-    if (showFeedFilters) {
-      CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          items(YouTubeSubscriptionFeedFilter.entries, key = { it.name }) { filter ->
-            val selected = selectedFeedFilter == filter
-            FilterChip(
-              selected = selected,
-              onClick = { onSelectFeedFilter(filter) },
-              shape = androidx.compose.foundation.shape.CircleShape,
-              colors =
-                FilterChipDefaults.filterChipColors(
-                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
-                  selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                ),
-              border =
-                FilterChipDefaults.filterChipBorder(
-                  enabled = true,
-                  selected = selected,
-                  borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                  selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
-                  borderWidth = 0.75.dp,
-                  selectedBorderWidth = 1.dp,
-                ),
-              label = {
-                Text(
-                  text = filter.label,
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                  maxLines = 1,
-                )
-              },
-            )
-          }
-        }
-      }
     }
 
     val showChannelModeToggle =
@@ -2074,14 +1999,6 @@ private enum class YouTubePlaylistFilter(val label: String) {
   ALL("All"),
   YOUTUBE("YouTube"),
   CUSTOM("Custom"),
-}
-
-private enum class YouTubeDownloadFilter(val label: String) {
-  ALL("All"),
-  ACTIVE("Active"),
-  COMPLETED("Ready"),
-  AUDIO("Audio"),
-  FAILED("Attention"),
 }
 
 @Composable
@@ -2980,31 +2897,16 @@ private fun YouTubeDownloadsContent(
   bottomClearance: androidx.compose.ui.unit.Dp,
   onDismissBanner: () -> Unit,
   onPlay: (AppDownload) -> Unit,
+  onPause: (AppDownload) -> Unit,
+  onResume: (AppDownload) -> Unit,
   onRetry: (AppDownload) -> Unit,
   onCancel: (AppDownload) -> Unit,
   onDelete: (AppDownload) -> Unit,
 ) {
-  var selectedFilter by rememberSaveable { mutableStateOf(YouTubeDownloadFilter.ALL) }
   val activeCount = remember(downloads) { downloads.count { it.isActive } }
+  val pausedCount = remember(downloads) { downloads.count { it.isPaused } }
   val readyCount = remember(downloads) { downloads.count { it.isCompleted } }
-  val audioCount = remember(downloads) { downloads.count { it.entity.isAudio } }
-  val failedCount =
-    remember(downloads) {
-      downloads.count { it.status == AppDownloadStatus.FAILED || it.status == AppDownloadStatus.CANCELLED }
-    }
   val totalStoredBytes = remember(downloads) { downloads.filter { it.isCompleted }.sumOf { it.entity.totalBytes.coerceAtLeast(0L) } }
-
-  val filteredDownloads =
-    remember(downloads, selectedFilter) {
-      when (selectedFilter) {
-        YouTubeDownloadFilter.ALL -> downloads
-        YouTubeDownloadFilter.ACTIVE -> downloads.filter { it.isActive }
-        YouTubeDownloadFilter.COMPLETED -> downloads.filter { it.isCompleted }
-        YouTubeDownloadFilter.AUDIO -> downloads.filter { it.entity.isAudio }
-        YouTubeDownloadFilter.FAILED ->
-          downloads.filter { it.status == AppDownloadStatus.FAILED || it.status == AppDownloadStatus.CANCELLED }
-      }
-    }
 
   LazyColumn(
     state = listState,
@@ -3073,6 +2975,7 @@ private fun YouTubeDownloadsContent(
                   buildString {
                     append("$readyCount offline ready")
                     if (activeCount > 0) append(" • $activeCount active")
+                    if (pausedCount > 0) append(" • $pausedCount paused")
                     if (totalStoredBytes > 0L) append(" • ${formatBytes(totalStoredBytes)}")
                   }
                 Text(
@@ -3105,59 +3008,10 @@ private fun YouTubeDownloadsContent(
             }
           }
         }
-
-        if (downloads.isNotEmpty()) {
-          CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
-            LazyRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              items(YouTubeDownloadFilter.entries, key = { it.name }) { filter ->
-                val count =
-                  when (filter) {
-                    YouTubeDownloadFilter.ALL -> downloads.size
-                    YouTubeDownloadFilter.ACTIVE -> activeCount
-                    YouTubeDownloadFilter.COMPLETED -> readyCount
-                    YouTubeDownloadFilter.AUDIO -> audioCount
-                    YouTubeDownloadFilter.FAILED -> failedCount
-                  }
-                val selected = selectedFilter == filter
-                FilterChip(
-                  selected = selected,
-                  onClick = { selectedFilter = filter },
-                  shape = CircleShape,
-                  colors =
-                    FilterChipDefaults.filterChipColors(
-                      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
-                      selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.26f),
-                      selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                  border =
-                    FilterChipDefaults.filterChipBorder(
-                      enabled = true,
-                      selected = selected,
-                      borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                      selectedBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f),
-                      borderWidth = 0.75.dp,
-                      selectedBorderWidth = 1.dp,
-                    ),
-                  label = {
-                    Text(
-                      text = "${filter.label} ($count)",
-                      style = MaterialTheme.typography.labelMedium,
-                      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                      maxLines = 1,
-                    )
-                  },
-                )
-              }
-            }
-          }
-        }
       }
     }
 
-    if (filteredDownloads.isEmpty()) {
+    if (downloads.isEmpty()) {
       item(key = "downloads_empty") {
         Column(
           modifier = Modifier.fillMaxWidth().padding(vertical = 44.dp, horizontal = 16.dp),
@@ -3171,7 +3025,7 @@ private fun YouTubeDownloadsContent(
             tint = MaterialTheme.colorScheme.secondary,
           )
           Text(
-            text = if (downloads.isEmpty()) "No downloads yet" else "No ${selectedFilter.label.lowercase()} downloads",
+            text = "No downloads yet",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -3183,10 +3037,12 @@ private fun YouTubeDownloadsContent(
         }
       }
     } else {
-      items(filteredDownloads, key = { "yt_dl_${it.id}" }, contentType = { "yt_dl_row" }) { item ->
+      items(downloads, key = { "yt_dl_${it.id}" }, contentType = { "yt_dl_row" }) { item ->
         MeeTubeDownloadRow(
           download = item,
           onPlay = { onPlay(item) },
+          onPause = { onPause(item) },
+          onResume = { onResume(item) },
           onRetry = { onRetry(item) },
           onCancel = { onCancel(item) },
           onDelete = { onDelete(item) },

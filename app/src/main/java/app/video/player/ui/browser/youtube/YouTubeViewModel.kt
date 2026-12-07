@@ -18,6 +18,7 @@ import app.video.player.data.youtube.SponsorBlockRepository
 import app.video.player.data.youtube.SponsorBlockSegmentDto
 import app.video.player.data.youtube.YouTubeAuthHelper
 import app.video.player.data.youtube.YouTubeBotCheckRequiredException
+import app.video.player.data.youtube.YouTubeCaptionTrack
 import app.video.player.data.youtube.YouTubeChannelContentMode
 import app.video.player.data.youtube.YouTubeChannelSubscription
 import app.video.player.data.youtube.YouTubeChapter
@@ -122,6 +123,11 @@ data class YouTubeUiState(
   val musicCollectionDetail: YouTubeMusicCollectionDetail? = null,
   val isLoadingMusicCollection: Boolean = false,
   val musicResolvingVideoId: String? = null,
+  val downloadPickerVideo: YouTubeVideoItem? = null,
+  val downloadPickerQualities: List<YouTubeQualityOption> = emptyList(),
+  val downloadPickerCaptions: List<YouTubeCaptionTrack> = emptyList(),
+  val isLoadingDownloadPicker: Boolean = false,
+  val downloadPickerError: String? = null,
 )
 
 class YouTubeViewModel(
@@ -173,6 +179,7 @@ class YouTubeViewModel(
   private var streamJob: Job? = null
   private var commentsJob: Job? = null
   private var avatarJob: Job? = null
+  private var downloadPickerJob: Job? = null
   private var accountSyncJob: Job? = null
   private var musicCollectionJob: Job? = null
   private var musicPlayJob: Job? = null
@@ -2221,12 +2228,15 @@ class YouTubeViewModel(
   fun downloadVideoQuality(
     video: YouTubeVideoItem,
     quality: YouTubeQualityOption,
+    captionsOverride: List<YouTubeCaptionTrack> = emptyList(),
   ) {
     val captions =
-      _uiState.value.resolvedStream
-        ?.takeIf { it.video.videoId == video.videoId }
-        ?.captions
-        .orEmpty()
+      captionsOverride.ifEmpty {
+        _uiState.value.resolvedStream
+          ?.takeIf { it.video.videoId == video.videoId }
+          ?.captions
+          .orEmpty()
+      }
     downloadHelper.enqueueDownload(video, quality, captions)
     _uiState.update { it.copy(statusBanner = "Downloading ${video.title} (${quality.label})") }
   }
@@ -2327,7 +2337,24 @@ class YouTubeViewModel(
   }
 
   fun deleteDownloadedVideo(download: AppDownload) {
+    downloadHelper.cancel(download.id)
     downloadManager.remove(download, deleteFile = true)
+  }
+
+  fun pauseDownloadedVideo(download: AppDownload) {
+    if (downloadHelper.handlesDownload(download.id)) {
+      downloadHelper.pause(download.id)
+    } else {
+      downloadManager.pause(download.id)
+    }
+  }
+
+  fun resumeDownloadedVideo(download: AppDownload) {
+    if (downloadHelper.handlesDownload(download.id)) {
+      downloadHelper.resume(download.id)
+    } else {
+      downloadManager.resume(download.id)
+    }
   }
 
   fun retryDownloadedVideo(download: AppDownload) {
@@ -2335,7 +2362,65 @@ class YouTubeViewModel(
   }
 
   fun cancelDownloadedVideo(download: AppDownload) {
-    downloadManager.cancel(download.id)
+    if (downloadHelper.handlesDownload(download.id)) {
+      downloadHelper.cancel(download.id)
+    } else {
+      downloadManager.cancel(download.id)
+    }
+  }
+
+  fun openDownloadPicker(video: YouTubeVideoItem) {
+    if (video.videoId.isBlank()) return
+    downloadPickerJob?.cancel()
+    _uiState.update {
+      it.copy(
+        downloadPickerVideo = video,
+        downloadPickerQualities = emptyList(),
+        downloadPickerCaptions = emptyList(),
+        isLoadingDownloadPicker = true,
+        downloadPickerError = null,
+      )
+    }
+    downloadPickerJob =
+      viewModelScope.launch {
+        repository
+          .resolveStream(video.videoId, includeMetadata = false)
+          .onSuccess { resolved ->
+            val downloadable = resolved.qualities.filterNot { it.isHls }
+            _uiState.update { state ->
+              if (state.downloadPickerVideo?.videoId != video.videoId) return@update state
+              state.copy(
+                downloadPickerVideo = resolved.video,
+                downloadPickerQualities = downloadable,
+                downloadPickerCaptions = resolved.captions,
+                isLoadingDownloadPicker = false,
+                downloadPickerError = if (downloadable.isEmpty()) "No downloadable streams available" else null,
+              )
+            }
+          }.onFailure { err ->
+            val (_, message) = formatStreamFailure(err, "Unable to load resolution options")
+            _uiState.update { state ->
+              if (state.downloadPickerVideo?.videoId != video.videoId) return@update state
+              state.copy(
+                isLoadingDownloadPicker = false,
+                downloadPickerError = message,
+              )
+            }
+          }
+      }
+  }
+
+  fun closeDownloadPicker() {
+    downloadPickerJob?.cancel()
+    _uiState.update {
+      it.copy(
+        downloadPickerVideo = null,
+        downloadPickerQualities = emptyList(),
+        downloadPickerCaptions = emptyList(),
+        isLoadingDownloadPicker = false,
+        downloadPickerError = null,
+      )
+    }
   }
 
   fun toggleSaved(video: YouTubeVideoItem) {

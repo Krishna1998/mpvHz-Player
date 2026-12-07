@@ -2402,19 +2402,6 @@ fun PlayerControls(
               (remaining ?: 0f).takeIf { it > 0f }
                 ?: (seekbarDuration - displayedSeekbarPosition).coerceAtLeast(0f)
 
-            val activeChapter = currentChapter?.let(chapters::getOrNull)
-            val showYouTubeChapterPill =
-              isYouTubePlayback &&
-                activeChapter != null &&
-                (
-                  isPortrait ||
-                    (
-                      PlayerButton.CURRENT_CHAPTER !in bottomLeftButtons &&
-                        PlayerButton.CURRENT_CHAPTER !in bottomRightButtons &&
-                        PlayerButton.CURRENT_CHAPTER !in topRightButtons
-                      )
-                  )
-
             SeekbarWithTimers(
               position = displayedSeekbarPosition,
               committedPosition = precisePosition,
@@ -2448,45 +2435,6 @@ fun PlayerControls(
               loopEnd = abLoopB?.toFloat(),
               bufferDuration = stableDemuxerCacheTime.takeIf { showBufferedRange && it > 0f },
               isPortrait = isPortrait,
-              showCenterContentInLandscape = showYouTubeChapterPill && !isPortrait,
-              centerContent = {
-                if (showYouTubeChapterPill && activeChapter != null) {
-                  Surface(
-                    onClick = {
-                      resetControlsTimestamp = System.currentTimeMillis()
-                      onOpenSheet(Sheets.Chapters)
-                    },
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.45f),
-                    contentColor = Color.White,
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.RoundedFilled.Bookmarks,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                      )
-                      Text(
-                        text = activeChapter.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = if (isPortrait) 180.dp else 320.dp),
-                      )
-                      Icon(
-                        imageVector = Icons.RoundedFilled.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                      )
-                    }
-                  }
-                }
-              },
               modifier = Modifier.alpha(seekbarOpacity.coerceIn(0f, 1f)),
             )
           }
