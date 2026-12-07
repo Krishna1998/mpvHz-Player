@@ -208,6 +208,20 @@ class TrackSelector(
 
       val ignoreKeywords = listOf("commentary", "description", "adh", "comment", "extra")
       val audioTracks = tracks.filter { it.type == "audio" }
+      val currentItem = PlaybackSession.state.value.currentItem
+      if (currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem) && currentItem.youtubeAudioTracks.isNotEmpty()) {
+        val originalTrack =
+          audioTracks.firstOrNull { it.title.contains("original") }
+            ?: audioTracks.firstOrNull { it.id == currentAid && currentAid > 0 }
+            ?: audioTracks.firstOrNull { it.isDefault }
+        if (originalTrack != null) {
+          if (currentAid != originalTrack.id) {
+            Log.d(TAG, "Smart Audio: Preferring YouTube Original track (id=${originalTrack.id})")
+            setTrackSelectionId("aid", originalTrack.id)
+          }
+          return
+        }
+      }
 
       // Priority 1: Preferred clean audio
       if (preferredLangs.isNotEmpty()) {

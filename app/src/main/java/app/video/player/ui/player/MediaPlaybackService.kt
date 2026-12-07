@@ -2261,19 +2261,11 @@ class MediaPlaybackService :
 
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
       val state = PlaybackSession.state.value
-      val adaptiveAudioUrl = state.currentItem?.externalAudioUrl
+      val currentItem = state.currentItem
       val loadGeneration = state.generation
-      if (!activityForeground && !adaptiveAudioUrl.isNullOrBlank()) {
+      if (!activityForeground && currentItem != null && YouTubePlaybackResolver.hasExternalAudio(currentItem)) {
         serviceScope.launch(Dispatchers.IO) {
-          if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
-            PlaybackSession.commandForGeneration(
-              loadGeneration,
-              "audio-add",
-              adaptiveAudioUrl,
-              "select",
-              "YouTube Audio",
-            )
-          }
+          YouTubePlaybackResolver.attachExternalAudioTracks(loadGeneration, currentItem)
         }
       }
       return

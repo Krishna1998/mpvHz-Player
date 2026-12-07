@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,8 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.video.player.data.youtube.YouTubePlaylist
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.presentation.components.PlayerSheet
+import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 
 /**
@@ -225,6 +230,68 @@ internal fun YouTubeCreatePlaylistDialog(
         enabled = title.trim().isNotBlank(),
       ) {
         Text("Create")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(android.R.string.cancel))
+      }
+    },
+  )
+}
+
+@Composable
+internal fun YouTubeImportPlaylistDialog(
+  onDismiss: () -> Unit,
+  onImportUrl: (String) -> Unit,
+  onChooseFile: () -> Unit,
+) {
+  var urlInput by remember { mutableStateOf("") }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Import YouTube Playlist") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+          value = urlInput,
+          onValueChange = { urlInput = it },
+          label = { Text("YouTube playlist URL or ID") },
+          placeholder = { Text("https://youtube.com/playlist?list=PL...") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text(
+          text = "Or restore from a backup file (.json, Google Takeout .csv, .m3u, .txt)",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+          onClick = {
+            onDismiss()
+            onChooseFile()
+          },
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.FileUpload,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Choose Backup File")
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          onImportUrl(urlInput)
+          onDismiss()
+        },
+        enabled = urlInput.trim().isNotBlank(),
+      ) {
+        Text("Import URL")
       }
     },
     dismissButton = {

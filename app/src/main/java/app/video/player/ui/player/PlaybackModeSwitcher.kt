@@ -55,7 +55,7 @@ internal object PlaybackModeSwitcher {
             item.youtubeQualities,
             preferredHeight,
           )
-      val resolvedUrls = GlobalContext.get().get<YouTubeStreamProxy>().registerQualityUrls(audioQuality)
+      val resolvedUrls = GlobalContext.get().get<YouTubeStreamProxy>().registerQualityUrls(audioQuality, item.youtubeAudioTracks)
       val updatedItem =
         item.copy(
           playableUri = resolvedUrls.playableUri,
@@ -63,6 +63,7 @@ internal object PlaybackModeSwitcher {
           headers = resolvedUrls.headers,
           mimeType = "audio/*",
           selectedYoutubeQualityLabel = audioQuality.label,
+          youtubeAudioTracks = resolvedUrls.audioTracks.ifEmpty { item.youtubeAudioTracks },
           preferredYoutubeVideoQualityLabel = videoQualityLabel,
           preferAudioMode = true,
         )
@@ -100,7 +101,7 @@ internal object PlaybackModeSwitcher {
         (audioOnlyLabel != null && item.selectedYoutubeQualityLabel == audioOnlyLabel)
 
     if (targetVideoQuality != null && isCurrentlyUsingAudioStream) {
-      val resolvedUrls = GlobalContext.get().get<YouTubeStreamProxy>().registerQualityUrls(targetVideoQuality)
+      val resolvedUrls = GlobalContext.get().get<YouTubeStreamProxy>().registerQualityUrls(targetVideoQuality, item.youtubeAudioTracks)
       val updatedItem =
         item.copy(
           playableUri = resolvedUrls.playableUri,
@@ -108,6 +109,7 @@ internal object PlaybackModeSwitcher {
           headers = resolvedUrls.headers,
           mimeType = "video/*",
           selectedYoutubeQualityLabel = targetVideoQuality.label,
+          youtubeAudioTracks = resolvedUrls.audioTracks.ifEmpty { item.youtubeAudioTracks },
           preferredYoutubeVideoQualityLabel = targetVideoQuality.label,
           preferAudioMode = false,
         )

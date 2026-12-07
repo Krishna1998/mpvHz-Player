@@ -178,6 +178,7 @@ fun YouTubeTabScreen(
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
+  var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var playlistPickerVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
@@ -356,6 +357,16 @@ fun YouTubeTabScreen(
   val exportLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
       if (uri != null) viewModel.exportSubscriptionsToUri(uri)
+    }
+
+  val playlistImportLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) viewModel.importPlaylistsFromUri(uri)
+    }
+
+  val playlistExportLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) viewModel.exportPlaylistsToUri(uri)
     }
 
   LaunchedEffect(isSearching) {
@@ -1085,6 +1096,8 @@ fun YouTubeTabScreen(
                   onDismissBanner = viewModel::dismissStatusBanner,
                   onOpenSettings = viewModel::openSettingsSheet,
                   onCreatePlaylist = { showCreatePlaylistDialog = true },
+                  onImportPlaylists = { showImportPlaylistDialog = true },
+                  onExportPlaylists = { playlistExportLauncher.launch("horizon_youtube_playlists.json") },
                   onSyncAccountPlaylists = {
                     if (uiState.hasYouTubeSession) {
                       viewModel.syncAccountPlaylists(silent = false)
@@ -1483,6 +1496,16 @@ fun YouTubeTabScreen(
     )
   }
 
+  if (showImportPlaylistDialog) {
+    YouTubeImportPlaylistDialog(
+      onDismiss = { showImportPlaylistDialog = false },
+      onImportUrl = viewModel::importPlaylistFromUrl,
+      onChooseFile = {
+        playlistImportLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+      },
+    )
+  }
+
   uiState.downloadPickerVideo?.let { pickerVideo ->
     YouTubeDownloadQualityDialog(
       video = pickerVideo,
@@ -1511,6 +1534,7 @@ fun YouTubeTabScreen(
     YouTubeOptionsBottomSheet(
       config = config,
       subscriptionsCount = subscriptions.size,
+      playlistsCount = playlists.size,
       hasWatchHistory = watchHistory.isNotEmpty(),
       hasYouTubeSession = uiState.hasYouTubeSession,
       onDismiss = viewModel::closeSettingsSheet,
@@ -1522,6 +1546,14 @@ fun YouTubeTabScreen(
       onExportSubscriptions = {
         viewModel.closeSettingsSheet()
         exportLauncher.launch("horizon_youtube_subscriptions.json")
+      },
+      onImportPlaylists = {
+        viewModel.closeSettingsSheet()
+        showImportPlaylistDialog = true
+      },
+      onExportPlaylists = {
+        viewModel.closeSettingsSheet()
+        playlistExportLauncher.launch("horizon_youtube_playlists.json")
       },
       onClearHistory = {
         viewModel.clearHistory()
@@ -1620,12 +1652,15 @@ private fun YouTubeSearchSuggestionsList(
 private fun YouTubeOptionsBottomSheet(
   config: YouTubeTabConfig,
   subscriptionsCount: Int,
+  playlistsCount: Int,
   hasWatchHistory: Boolean,
   hasYouTubeSession: Boolean,
   onDismiss: () -> Unit,
   onUpdateConfig: ((YouTubeTabConfig) -> YouTubeTabConfig) -> Unit,
   onImportSubscriptions: () -> Unit,
   onExportSubscriptions: () -> Unit,
+  onImportPlaylists: () -> Unit,
+  onExportPlaylists: () -> Unit,
   onClearHistory: () -> Unit,
   onClearSubscriptions: () -> Unit,
   onOpenVerificationDialog: () -> Unit,
@@ -1878,6 +1913,37 @@ private fun YouTubeOptionsBottomSheet(
                 Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.youtube_export_subs))
+              }
+            }
+          }
+        }
+        item(key = "playlists_actions", contentType = "actions") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Playlists ($playlistsCount)",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = onImportPlaylists,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.youtube_import_playlists))
+              }
+              OutlinedButton(
+                onClick = onExportPlaylists,
+                enabled = playlistsCount > 0,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.youtube_export_playlists))
               }
             }
           }
@@ -2148,6 +2214,8 @@ private fun YouTubePlaylistsOverviewContent(
   onDismissBanner: () -> Unit,
   onOpenSettings: () -> Unit,
   onCreatePlaylist: () -> Unit,
+  onImportPlaylists: () -> Unit,
+  onExportPlaylists: () -> Unit,
   onSyncAccountPlaylists: () -> Unit,
   onOpenPlaylist: (YouTubePlaylist) -> Unit,
   onPlayPlaylist: (YouTubePlaylist) -> Unit,
@@ -2253,6 +2321,18 @@ private fun YouTubePlaylistsOverviewContent(
               icon = Icons.RoundedFilled.Refresh,
               onClick = onSyncAccountPlaylists,
             )
+            MeeTubeGlassPillButton(
+              text = "Import",
+              icon = Icons.RoundedFilled.FileUpload,
+              onClick = onImportPlaylists,
+            )
+            if (playlists.isNotEmpty()) {
+              MeeTubeGlassPillButton(
+                text = "Export",
+                icon = Icons.RoundedFilled.FileDownload,
+                onClick = onExportPlaylists,
+              )
+            }
           }
         }
       }
@@ -2324,7 +2404,7 @@ private fun YouTubePlaylistsOverviewContent(
         fontWeight = FontWeight.SemiBold,
       )
       Text(
-        text = "Create a custom playlist or sync your signed-in YouTube account playlists.",
+        text = "Create a custom playlist, import from a URL or file, or sync your YouTube account playlists.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

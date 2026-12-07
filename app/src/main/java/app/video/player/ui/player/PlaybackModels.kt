@@ -70,6 +70,7 @@ data class PlaybackItem(
   /** Available video quality options for in-player YouTube quality switching. */
   val youtubeQualities: List<YouTubeQualityOption> = emptyList(),
   val selectedYoutubeQualityLabel: String? = null,
+  val youtubeAudioTracks: List<app.video.player.data.youtube.YouTubeAudioTrack> = emptyList(),
   val youtubeCaptions: List<YouTubeCaptionTrack> = emptyList(),
   val youtubeDescription: String = "",
   val youtubeChapters: List<app.video.player.data.youtube.YouTubeChapter> = emptyList(),

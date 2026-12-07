@@ -4534,7 +4534,7 @@ class PlayerActivity :
     if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) return false
     val chosen = item.youtubeQualities.getOrNull(qualityIndex) ?: return false
     if (chosen.label == item.selectedYoutubeQualityLabel && item.playableUri.isNotBlank()) return true
-    val resolvedUrls = youTubeStreamProxy.registerQualityUrls(chosen)
+    val resolvedUrls = youTubeStreamProxy.registerQualityUrls(chosen, item.youtubeAudioTracks)
     if (!chosen.isAudioOnly && chosen.height > 0 && youTubeTabStore.config.value.rememberQuality) {
       youTubeTabStore.updateConfig { it.copy(preferredQualityHeight = chosen.height) }
     }
@@ -4546,6 +4546,7 @@ class PlayerActivity :
         headers = resolvedUrls.headers,
         mimeType = if (chosen.isAudioOnly) "audio/*" else "video/*",
         selectedYoutubeQualityLabel = chosen.label,
+        youtubeAudioTracks = resolvedUrls.audioTracks.ifEmpty { item.youtubeAudioTracks },
         preferAudioMode = chosen.isAudioOnly,
         preferredYoutubeVideoQualityLabel = nextVideoLabel,
       )
@@ -5185,7 +5186,6 @@ class PlayerActivity :
 
     setIntentExtras(intent.extras)
 
-    val adaptiveAudioUrl = loadedPlaybackItem.externalAudioUrl
     val ytConfig = youTubeTabStore.config.value
     val ytDisableSubtitles = ytConfig.disableSubtitles && YouTubePlaybackResolver.isYouTubeItem(loadedPlaybackItem)
     val ytCaptions = loadedPlaybackItem.youtubeCaptions
@@ -5203,16 +5203,10 @@ class PlayerActivity :
 
     lifecycleScope.launch(Dispatchers.IO) {
       try {
-        if (!adaptiveAudioUrl.isNullOrBlank() && PlaybackSession.isCurrentGeneration(loadGeneration)) {
+        if (YouTubePlaybackResolver.hasExternalAudio(loadedPlaybackItem) && PlaybackSession.isCurrentGeneration(loadGeneration)) {
           // Attach external adaptive audio before TrackSelector/position restore runs so
           // resume seeks and initial playback stay synchronized from the first unpause.
-          PlaybackSession.commandForGeneration(
-            loadGeneration,
-            "audio-add",
-            adaptiveAudioUrl,
-            "select",
-            "YouTube Audio",
-          )
+          YouTubePlaybackResolver.attachExternalAudioTracks(loadGeneration, loadedPlaybackItem)
         }
         if (ytCaptions.isNotEmpty() && PlaybackSession.isCurrentGeneration(loadGeneration)) {
           attachYouTubeCaptions(

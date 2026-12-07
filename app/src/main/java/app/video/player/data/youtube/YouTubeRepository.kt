@@ -117,6 +117,9 @@ class YouTubeRepository(
     private val HLS_AUDIO_GROUP_REGEX = Regex("""AUDIO="([^"]+)"""")
     private val HLS_MEDIA_GROUP_REGEX = Regex("""GROUP-ID="([^"]+)"""")
     private val HLS_MEDIA_URI_REGEX = Regex("""URI="([^"]+)"""")
+    private val HLS_MEDIA_NAME_REGEX = Regex("""NAME="([^"]+)"""")
+    private val HLS_MEDIA_DEFAULT_REGEX = Regex("""DEFAULT=(YES|NO)""", RegexOption.IGNORE_CASE)
+    private val HLS_MEDIA_AUTOSELECT_REGEX = Regex("""AUTOSELECT=(YES|NO)""", RegexOption.IGNORE_CASE)
 
     private val AD_RENDERER_KEYS =
       setOf(
@@ -575,12 +578,17 @@ class YouTubeRepository(
     }
 
   suspend fun fetchPlaylistVideos(playlistId: String): Result<List<YouTubeVideoItem>> =
+    fetchPlaylistDetails(playlistId).map { it.videos }
+
+  suspend fun fetchPlaylistDetails(playlistId: String): Result<YouTubePlaylist> =
     withContext(Dispatchers.IO) {
       try {
-        val cleanId = playlistId.trim()
-        if (cleanId.isBlank()) return@withContext Result.success(emptyList())
+        val cleanId = playlistId.trim().removePrefix("VL")
+        if (cleanId.isBlank()) {
+          return@withContext Result.failure(IllegalArgumentException("Invalid playlist ID"))
+        }
         val gl = activeGl()
-        val browseId = if (cleanId.startsWith("VL")) cleanId else "VL$cleanId"
+        val browseId = "VL$cleanId"
         val useAuth = YouTubeAuthHelper.hasAuthenticatedSession()
         val clientJson = """{"clientName":"WEB","clientVersion":"2.20250312.04.00","hl":"en","gl":"$gl"}"""
         val root =
@@ -589,8 +597,71 @@ class YouTubeRepository(
             jsonBody = """{"context":{"client":$clientJson},"browseId":"${jsonEscape(browseId)}"}""",
             userAgent = WEB_UA,
             useAuthCookies = useAuth,
-          ) ?: return@withContext Result.failure(IllegalStateException("Unable to load playlist videos"))
-        Result.success(extractVideoRenderers(root))
+          ) ?: return@withContext Result.failure(IllegalStateException("Unable to load playlist"))
+        val videos = extractVideoRenderers(root)
+        val headerObj = root["header"]?.jsonObject
+        val legacyHeader = headerObj?.get("playlistHeaderRenderer")?.jsonObject
+        val pageHeaderVm =
+          headerObj
+            ?.get("pageHeaderRenderer")
+            ?.jsonObject
+            ?.get("content")
+            ?.jsonObject
+            ?.get("pageHeaderViewModel")
+            ?.jsonObject
+        val metadataObj = root["metadata"]?.jsonObject?.get("playlistMetadataRenderer")?.jsonObject
+        val title =
+          extractRunText(legacyHeader?.get("title"))
+            ?: metadataObj?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: pageHeaderVm
+              ?.get("title")
+              ?.jsonObject
+              ?.get("dynamicTextViewModel")
+              ?.jsonObject
+              ?.get("text")
+              ?.jsonObject
+              ?.get("content")
+              ?.jsonPrimitive
+              ?.contentOrNull
+              ?.takeIf { it.isNotBlank() }
+            ?: "YouTube Playlist"
+        val owner =
+          extractRunText(legacyHeader?.get("ownerText"))
+            ?: extractRunText(legacyHeader?.get("subtitle"))
+            ?: "YouTube"
+        val bannerThumb =
+          legacyHeader
+            ?.get("playlistHeaderBanner")
+            ?.jsonObject
+            ?.get("heroPlaylistThumbnailRenderer")
+            ?.jsonObject
+            ?.get("thumbnail")
+            ?.jsonObject
+            ?.get("thumbnails")
+            ?.jsonArray
+            ?.lastOrNull()
+            ?.jsonObject
+            ?.get("url")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            .orEmpty()
+        val resolvedThumb =
+          when {
+            bannerThumb.startsWith("//") -> "https:$bannerThumb"
+            bannerThumb.isNotBlank() -> bannerThumb
+            else -> videos.firstOrNull()?.thumbnailUrl.orEmpty()
+          }
+        Result.success(
+          YouTubePlaylist(
+            playlistId = cleanId,
+            title = title,
+            videos = videos,
+            thumbnailUrl = resolvedThumb,
+            channelName = owner,
+            videoCountText = if (videos.size == 1) "1 video" else "${videos.size} videos",
+            isFromAccount = false,
+          ),
+        )
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (e: Exception) {
@@ -1963,26 +2034,24 @@ class YouTubeRepository(
         if (resolvedUrl.isNullOrBlank()) null else fmt to resolvedUrl
       }
 
-    val audioFormats =
-      resolvedAdaptive
-        .filter { (fmt, _) ->
-          val mime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-          mime.startsWith("audio/")
-        }.sortedWith(
-          compareByDescending<Pair<JsonObject, String>> { (fmt, _) ->
-            val mime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            if (mime.contains("mp4a")) 1 else 0
-          }.thenByDescending { (fmt, _) -> fmt["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 },
-        )
-    val bestMp4AudioFmt =
-      audioFormats.firstOrNull { (fmt, _) ->
-        fmt["mimeType"]?.jsonPrimitive?.contentOrNull?.contains("mp4", ignoreCase = true) == true
-      } ?: audioFormats.firstOrNull()
-    val bestWebmAudioFmt =
-      audioFormats.firstOrNull { (fmt, _) ->
-        fmt["mimeType"]?.jsonPrimitive?.contentOrNull?.contains("webm", ignoreCase = true) == true
-      } ?: audioFormats.firstOrNull()
-    val bestAudioEntry = bestMp4AudioFmt ?: audioFormats.firstOrNull()
+    val audioSelection =
+      buildAdaptiveAudioTrackSelection(
+        candidates =
+          resolvedAdaptive.mapNotNull { (fmt, fmtUrl) ->
+            parseAdaptiveAudioCandidate(
+              fmt = fmt,
+              url = fmtUrl,
+              userAgent = userAgent,
+              useAuthCookies = sendSessionAuth && isWebClient,
+              lengthKey = "contentLength",
+              mimeKey = "mimeType",
+            )
+          },
+      )
+    val audioTracks = audioSelection.tracks
+    val bestMp4AudioFmt = audioSelection.bestMp4Format
+    val bestWebmAudioFmt = audioSelection.bestWebmFormat
+    val bestAudioEntry = audioSelection.bestPrimaryFormat
     val bestAudioFmt = bestAudioEntry?.first
     val bestAudioUrl = bestAudioEntry?.second
     val bestAudioMime = bestAudioFmt?.get("mimeType")?.jsonPrimitive?.contentOrNull ?: "audio/mp4"
@@ -2067,7 +2136,8 @@ class YouTubeRepository(
     val options = mutableListOf<YouTubeQualityOption>()
     val seenHeights = mutableSetOf<Int>()
 
-    if (muxedOk) {
+    val skipMuxedInFavorOfMultiAudio = audioTracks.count { !it.trackId.startsWith("codec_") } > 1 && adaptiveAudioOk && adaptiveVideoOk
+    if (muxedOk && !skipMuxedInFavorOfMultiAudio) {
       muxedFormats.forEach { (fmt, fmtUrl) ->
         val h = fmt["height"]?.jsonPrimitive?.intOrNull ?: 360
         if (seenHeights.add(h)) {
@@ -2185,6 +2255,206 @@ class YouTubeRepository(
       qualities = options.sortedByDescending { it.height },
       description = description,
       captions = captions,
+      audioTracks = audioTracks,
+    )
+  }
+
+  private data class AdaptiveAudioCandidate(
+    val format: JsonObject?,
+    val url: String,
+    val mimeType: String,
+    val contentLength: Long,
+    val bitrate: Int,
+    val trackId: String,
+    val languageCode: String,
+    val rawDisplayName: String,
+    val isOriginal: Boolean,
+    val isDefault: Boolean,
+    val userAgent: String?,
+    val useAuthCookies: Boolean,
+  )
+
+  private data class AdaptiveAudioSelection(
+    val tracks: List<YouTubeAudioTrack>,
+    val bestPrimaryFormat: Pair<JsonObject, String>?,
+    val bestMp4Format: Pair<JsonObject, String>?,
+    val bestWebmFormat: Pair<JsonObject, String>?,
+  )
+
+  private fun parseAdaptiveAudioCandidate(
+    fmt: JsonObject,
+    url: String,
+    userAgent: String?,
+    useAuthCookies: Boolean,
+    lengthKey: String,
+    mimeKey: String,
+  ): AdaptiveAudioCandidate? {
+    val mime = fmt[mimeKey]?.jsonPrimitive?.contentOrNull.orEmpty()
+    if (!mime.startsWith("audio/") || url.isBlank()) return null
+    val audioTrack = fmt["audioTrack"]?.jsonObject
+    val rawId = audioTrack?.get("id")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+    val rawDisplayName = audioTrack?.get("displayName")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+    val isDefault = audioTrack?.get("audioIsDefault")?.jsonPrimitive?.booleanOrNull == true
+    val languageCode = rawId.substringBefore('.').trim()
+    val isOriginal =
+      rawDisplayName.contains("original", ignoreCase = true) ||
+        rawId.endsWith(".4")
+    val bitrate =
+      fmt["bitrate"]?.jsonPrimitive?.intOrNull
+        ?: fmt["bitrate"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        ?: 0
+    val contentLength = fmt[lengthKey]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: -1L
+    return AdaptiveAudioCandidate(
+      format = fmt,
+      url = url,
+      mimeType = mime,
+      contentLength = contentLength,
+      bitrate = bitrate,
+      trackId = rawId,
+      languageCode = languageCode,
+      rawDisplayName = rawDisplayName,
+      isOriginal = isOriginal,
+      isDefault = isDefault,
+      userAgent = userAgent,
+      useAuthCookies = useAuthCookies,
+    )
+  }
+
+  private fun formatAudioTrackTitle(
+    rawDisplayName: String,
+    languageCode: String,
+    isOriginal: Boolean,
+  ): String =
+    when {
+      rawDisplayName.isNotBlank() -> {
+        if (isOriginal && !rawDisplayName.contains("original", ignoreCase = true)) {
+          "$rawDisplayName (Original)"
+        } else {
+          rawDisplayName.replace(Regex("""\s+original\b""", RegexOption.IGNORE_CASE), " (Original)")
+        }
+      }
+      languageCode.isNotBlank() -> if (isOriginal) "$languageCode (Original)" else languageCode
+      else -> "YouTube Audio"
+    }
+
+  private fun buildAdaptiveAudioTrackSelection(
+    candidates: List<AdaptiveAudioCandidate>,
+  ): AdaptiveAudioSelection {
+    if (candidates.isEmpty()) {
+      return AdaptiveAudioSelection(emptyList(), null, null, null)
+    }
+
+    val grouped =
+      candidates
+        .groupBy { it.trackId.ifBlank { it.languageCode.ifBlank { "default" } } }
+        .values
+        .map { group ->
+          group.sortedWith(
+            compareByDescending<AdaptiveAudioCandidate> {
+              it.mimeType.contains("mp4a", ignoreCase = true) || it.mimeType.contains("mp4", ignoreCase = true)
+            }.thenByDescending { it.bitrate },
+          )
+        }
+
+    val orderedGroups =
+      grouped.sortedWith(
+        compareByDescending<List<AdaptiveAudioCandidate>> { group -> group.any { it.isOriginal } }
+          .thenByDescending { group -> group.any { it.isDefault } }
+          .thenByDescending { group -> group.maxOfOrNull { it.bitrate } ?: 0 }
+          .thenBy { group -> group.first().rawDisplayName.lowercase() },
+      )
+
+    val primaryGroup = orderedGroups.first()
+    val bestMp4 = primaryGroup.firstOrNull { it.mimeType.contains("mp4", ignoreCase = true) } ?: primaryGroup.first()
+    val bestWebm = primaryGroup.firstOrNull { it.mimeType.contains("webm", ignoreCase = true) } ?: primaryGroup.first()
+
+    val tracks =
+      if (orderedGroups.size > 1) {
+        orderedGroups.mapIndexed { idx, group ->
+          val chosen =
+            group.firstOrNull { it.mimeType.contains("mp4", ignoreCase = true) }
+              ?: group.first()
+          YouTubeAudioTrack(
+            trackId = chosen.trackId.ifBlank { "track_$idx" },
+            languageCode = chosen.languageCode,
+            displayName = formatAudioTrackTitle(chosen.rawDisplayName, chosen.languageCode, chosen.isOriginal),
+            url = chosen.url,
+            mimeType = chosen.mimeType,
+            contentLength = chosen.contentLength,
+            bitrate = chosen.bitrate,
+            isOriginal = chosen.isOriginal,
+            isDefault = chosen.isDefault,
+            userAgent = chosen.userAgent,
+            useAuthCookies = chosen.useAuthCookies,
+          )
+        }
+      } else {
+        val baseTitle =
+          formatAudioTrackTitle(
+            primaryGroup.first().rawDisplayName,
+            primaryGroup.first().languageCode,
+            isOriginal = primaryGroup.any { it.isOriginal },
+          )
+        val mp4Option = primaryGroup.firstOrNull { it.mimeType.contains("mp4", ignoreCase = true) }
+        val opusOption = primaryGroup.firstOrNull { it.mimeType.contains("opus", ignoreCase = true) || it.mimeType.contains("webm", ignoreCase = true) }
+        buildList {
+          if (mp4Option != null && opusOption != null && mp4Option.url != opusOption.url) {
+            add(
+              YouTubeAudioTrack(
+                trackId = "codec_aac",
+                languageCode = mp4Option.languageCode,
+                displayName = "$baseTitle (AAC)",
+                url = mp4Option.url,
+                mimeType = mp4Option.mimeType,
+                contentLength = mp4Option.contentLength,
+                bitrate = mp4Option.bitrate,
+                isOriginal = true,
+                isDefault = true,
+                userAgent = mp4Option.userAgent,
+                useAuthCookies = mp4Option.useAuthCookies,
+              ),
+            )
+            add(
+              YouTubeAudioTrack(
+                trackId = "codec_opus",
+                languageCode = opusOption.languageCode,
+                displayName = "$baseTitle (Opus)",
+                url = opusOption.url,
+                mimeType = opusOption.mimeType,
+                contentLength = opusOption.contentLength,
+                bitrate = opusOption.bitrate,
+                isOriginal = false,
+                isDefault = false,
+                userAgent = opusOption.userAgent,
+                useAuthCookies = opusOption.useAuthCookies,
+              ),
+            )
+          } else {
+            val single = primaryGroup.first()
+            add(
+              YouTubeAudioTrack(
+                trackId = single.trackId.ifBlank { "default" },
+                languageCode = single.languageCode,
+                displayName = baseTitle,
+                url = single.url,
+                mimeType = single.mimeType,
+                contentLength = single.contentLength,
+                bitrate = single.bitrate,
+                isOriginal = true,
+                isDefault = true,
+                userAgent = single.userAgent,
+                useAuthCookies = single.useAuthCookies,
+              ),
+            )
+          }
+        }
+      }
+
+    return AdaptiveAudioSelection(
+      tracks = tracks,
+      bestPrimaryFormat = bestMp4.format?.let { it to bestMp4.url },
+      bestMp4Format = bestMp4.format?.let { it to bestMp4.url },
+      bestWebmFormat = bestWebm.format?.let { it to bestWebm.url },
     )
   }
 
@@ -2443,7 +2713,28 @@ class YouTubeRepository(
       val bandwidth = HLS_BANDWIDTH_REGEX.find(streamInf)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
       val codecs = HLS_CODECS_REGEX.find(streamInf)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
       val audioGroup = HLS_AUDIO_GROUP_REGEX.find(streamInf)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-      val mediaLines = audioGroup?.let { audioMediaByGroup[it] }.orEmpty()
+      val mediaLines =
+        audioGroup
+          ?.let { audioMediaByGroup[it] }
+          .orEmpty()
+          .let { linesForGroup ->
+            val hasOriginalNamed =
+              linesForGroup.any { line ->
+                HLS_MEDIA_NAME_REGEX.find(line)?.groupValues?.getOrNull(1)?.contains("original", ignoreCase = true) == true
+              }
+            if (!hasOriginalNamed) {
+              linesForGroup
+            } else {
+              linesForGroup.map { line ->
+                val isOrigLine =
+                  HLS_MEDIA_NAME_REGEX.find(line)?.groupValues?.getOrNull(1)?.contains("original", ignoreCase = true) == true
+                val defaultValue = if (isOrigLine) "YES" else "NO"
+                var updated = HLS_MEDIA_DEFAULT_REGEX.replace(line, "DEFAULT=$defaultValue")
+                updated = HLS_MEDIA_AUTOSELECT_REGEX.replace(updated, "AUTOSELECT=$defaultValue")
+                updated
+              }
+            }
+          }
       val inlineManifest =
         if (mediaLines.isNotEmpty()) {
           buildString {
@@ -3453,18 +3744,23 @@ class YouTubeRepository(
             val adaptive = obj["adaptiveFormats"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
             val muxed = obj["formatStreams"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
 
-            val bestAudioFmt =
-              adaptive
-                .filter { fmt ->
-                  val type = fmt["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                  type.startsWith("audio/") && !fmt["url"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
-                }.sortedWith(
-                  compareByDescending<JsonObject> {
-                    if (it["type"]?.jsonPrimitive?.contentOrNull.orEmpty().contains("mp4a")) 1 else 0
-                  }.thenByDescending { it["bitrate"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 },
-                ).firstOrNull()
-
-            val bestAudioUrl = bestAudioFmt?.get("url")?.jsonPrimitive?.contentOrNull
+            val invidiousAudio =
+              buildAdaptiveAudioTrackSelection(
+                candidates =
+                  adaptive.mapNotNull { fmt ->
+                    val rawUrl = fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    parseAdaptiveAudioCandidate(
+                      fmt = fmt,
+                      url = rawUrl,
+                      userAgent = WEB_UA,
+                      useAuthCookies = false,
+                      lengthKey = "clen",
+                      mimeKey = "type",
+                    )
+                  },
+              )
+            val bestAudioFmt = invidiousAudio.bestPrimaryFormat?.first
+            val bestAudioUrl = invidiousAudio.bestPrimaryFormat?.second
             val bestAudioMime = bestAudioFmt?.get("type")?.jsonPrimitive?.contentOrNull ?: "audio/mp4"
             val bestAudioLength = bestAudioFmt?.get("clen")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: -1L
 
@@ -3523,7 +3819,9 @@ class YouTubeRepository(
             val options = mutableListOf<YouTubeQualityOption>()
             val seenHeights = mutableSetOf<Int>()
 
-            if (muxedOk) {
+            val skipMuxedInFavorOfMultiAudio =
+              invidiousAudio.tracks.count { !it.trackId.startsWith("codec_") } > 1 && adaptiveAudioOk && adaptiveVideoOk
+            if (muxedOk && !skipMuxedInFavorOfMultiAudio) {
               muxedStreams.forEach { fmt ->
                 val qLabel = fmt["qualityLabel"]?.jsonPrimitive?.contentOrNull
                 val h = parseQualityHeight(qLabel).takeIf { it > 0 } ?: 360
@@ -3630,6 +3928,7 @@ class YouTubeRepository(
               qualities = options.sortedByDescending { it.height },
               description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
               captions = invidiousCaptions,
+              audioTracks = invidiousAudio.tracks,
             )
           }
         }.getOrNull()
@@ -3660,16 +3959,42 @@ class YouTubeRepository(
             val hls = obj["hls"]?.jsonPrimitive?.contentOrNull
             val pipedDesc = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-            val bestAudio =
-              obj["audioStreams"]
-                ?.jsonArray
-                .orEmpty()
-                .mapNotNull { it as? JsonObject }
-                .sortedByDescending { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 }
-                .firstOrNull()
-                ?.get("url")
-                ?.jsonPrimitive
-                ?.contentOrNull
+            val pipedAudioSelection =
+              buildAdaptiveAudioTrackSelection(
+                candidates =
+                  obj["audioStreams"]
+                    ?.jsonArray
+                    .orEmpty()
+                    .mapNotNull { elem ->
+                      val streamObj = elem as? JsonObject ?: return@mapNotNull null
+                      val streamUrl = streamObj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                      val mime = streamObj["mimeType"]?.jsonPrimitive?.contentOrNull ?: "audio/mp4"
+                      val bitrate = streamObj["bitrate"]?.jsonPrimitive?.intOrNull ?: 0
+                      val trackId = streamObj["audioTrackId"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                      val trackName = streamObj["audioTrackName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                      val trackLocale = streamObj["audioTrackLocale"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                      val trackType = streamObj["audioTrackType"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                      val isOrig =
+                        trackType.equals("ORIGINAL", ignoreCase = true) ||
+                          trackName.contains("original", ignoreCase = true) ||
+                          trackId.endsWith(".4")
+                      AdaptiveAudioCandidate(
+                        format = streamObj,
+                        url = streamUrl,
+                        mimeType = mime,
+                        contentLength = streamObj["contentLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: -1L,
+                        bitrate = bitrate,
+                        trackId = trackId,
+                        languageCode = trackLocale.ifBlank { trackId.substringBefore('.') },
+                        rawDisplayName = trackName,
+                        isOriginal = isOrig,
+                        isDefault = isOrig,
+                        userAgent = WEB_UA,
+                        useAuthCookies = false,
+                      )
+                    },
+              )
+            val bestAudio = pipedAudioSelection.tracks.firstOrNull()?.url ?: pipedAudioSelection.bestPrimaryFormat?.second
 
             val options = mutableListOf<YouTubeQualityOption>()
             val seen = mutableSetOf<Int>()
@@ -3737,6 +4062,7 @@ class YouTubeRepository(
               qualities = options.sortedByDescending { it.height },
               description = pipedDesc,
               captions = pipedCaptions,
+              audioTracks = pipedAudioSelection.tracks,
             )
           }
         }.getOrNull()

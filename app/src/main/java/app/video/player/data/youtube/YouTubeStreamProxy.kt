@@ -221,9 +221,13 @@ class YouTubeStreamProxy(
     val playableUri: String,
     val externalAudioUrl: String?,
     val headers: Map<String, String>,
+    val audioTracks: List<YouTubeAudioTrack> = emptyList(),
   )
 
-  fun registerQualityUrls(quality: YouTubeQualityOption): ResolvedYouTubePlaybackUrls {
+  fun registerQualityUrls(
+    quality: YouTubeQualityOption,
+    audioTracks: List<YouTubeAudioTrack> = emptyList(),
+  ): ResolvedYouTubePlaybackUrls {
     val proxiedVideoUrl =
       when {
         quality.isHls && quality.videoUrl.startsWith("http", ignoreCase = true) && !quality.videoUrl.startsWith("http://127.0.0.1") ->
@@ -260,10 +264,44 @@ class YouTubeStreamProxy(
             audioUrl
           }
         }
+    val proxiedTrackCache = HashMap<String, String>()
+    if (!quality.audioUrl.isNullOrBlank() && !proxiedAudioUrl.isNullOrBlank()) {
+      proxiedTrackCache[quality.audioUrl] = proxiedAudioUrl
+    }
+    if (quality.isAudioOnly && quality.videoUrl.isNotBlank() && proxiedVideoUrl.isNotBlank()) {
+      proxiedTrackCache[quality.videoUrl] = proxiedVideoUrl
+    }
+    val registeredAudioTracks =
+      if (quality.isHls) {
+        emptyList()
+      } else {
+        audioTracks.take(16).map { track ->
+          val resolvedTrackUrl =
+            proxiedTrackCache[track.url] ?: run {
+              val raw = track.url
+              val mapped =
+                if (raw.startsWith("http", ignoreCase = true) && !raw.startsWith("http://127.0.0.1")) {
+                  registerStream(
+                    url = raw,
+                    contentLength = track.contentLength,
+                    userAgent = track.userAgent ?: quality.userAgent,
+                    mimeType = track.mimeType ?: "audio/mp4",
+                    useAuthCookies = track.useAuthCookies || quality.useAuthCookies,
+                  )
+                } else {
+                  raw
+                }
+              proxiedTrackCache[raw] = mapped
+              mapped
+            }
+          track.copy(url = resolvedTrackUrl)
+        }
+      }
     return ResolvedYouTubePlaybackUrls(
       playableUri = proxiedVideoUrl,
-      externalAudioUrl = proxiedAudioUrl,
+      externalAudioUrl = proxiedAudioUrl ?: registeredAudioTracks.firstOrNull()?.url,
       headers = emptyMap(),
+      audioTracks = registeredAudioTracks,
     )
   }
 

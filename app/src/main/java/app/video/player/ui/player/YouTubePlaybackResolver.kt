@@ -137,7 +137,7 @@ internal object YouTubePlaybackResolver {
             ?: pickPreferredVideoQuality(context, item.youtubeQualities, tabStore.config.value.preferredQualityHeight)
         }
       if (targetQuality != null) {
-        val proxyUrls = streamProxy.registerQualityUrls(targetQuality)
+        val proxyUrls = streamProxy.registerQualityUrls(targetQuality, item.youtubeAudioTracks)
         val isAudio = item.preferAudioMode || targetQuality.isAudioOnly
         val updated =
           item.copy(
@@ -146,6 +146,7 @@ internal object YouTubePlaybackResolver {
             headers = item.headers + proxyUrls.headers,
             mimeType = if (isAudio) "audio/*" else "video/*",
             selectedYoutubeQualityLabel = targetQuality.label,
+            youtubeAudioTracks = proxyUrls.audioTracks.ifEmpty { item.youtubeAudioTracks },
             preferredYoutubeVideoQualityLabel =
               if (targetQuality.isAudioOnly) {
                 item.preferredYoutubeVideoQualityLabel
@@ -211,7 +212,7 @@ internal object YouTubePlaybackResolver {
       YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, preferredHeight)
         ?: return YouTubePlaybackResolveResult.Unavailable("No playable streams for $videoId")
 
-    val proxyUrls = streamProxy.registerQualityUrls(chosenQuality)
+    val proxyUrls = streamProxy.registerQualityUrls(chosenQuality, resolvedStream.audioTracks)
     tabStore.recordWatch(resolvedStream.video)
 
     val isAudio = item.preferAudioMode || chosenQuality.isAudioOnly
@@ -250,6 +251,7 @@ internal object YouTubePlaybackResolver {
         durationSeconds = resolvedDuration,
         youtubeQualities = resolvedStream.qualities,
         selectedYoutubeQualityLabel = chosenQuality.label,
+        youtubeAudioTracks = proxyUrls.audioTracks,
         youtubeCaptions = resolvedStream.captions,
         youtubeDescription = mergedDescription,
         youtubeChapters = mergedChapters,
@@ -257,6 +259,55 @@ internal object YouTubePlaybackResolver {
         preferredYoutubeVideoQualityLabel = videoQualityLabel,
       )
     return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(resolvedItem))
+  }
+
+  fun hasExternalAudio(item: PlaybackItem): Boolean =
+    item.youtubeAudioTracks.isNotEmpty() || !item.externalAudioUrl.isNullOrBlank()
+
+  fun attachExternalAudioTracks(
+    loadGeneration: Long,
+    item: PlaybackItem,
+  ) {
+    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+    val tracks = item.youtubeAudioTracks
+    if (tracks.isNotEmpty()) {
+      val isAudioOnlyStream = item.preferAudioMode || item.mimeType?.startsWith("audio/", ignoreCase = true) == true
+      tracks.take(16).forEachIndexed { index, track ->
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+        // When playing an audio-only primary stream, track 0 is already loaded as the main stream.
+        if (isAudioOnlyStream && index == 0 && track.url == item.playableUri) return@forEachIndexed
+        val flag = if (index == 0) "select" else "auto"
+        if (track.languageCode.isNotBlank()) {
+          PlaybackSession.commandForGeneration(
+            loadGeneration,
+            "audio-add",
+            track.url,
+            flag,
+            track.displayName,
+            track.languageCode,
+          )
+        } else {
+          PlaybackSession.commandForGeneration(
+            loadGeneration,
+            "audio-add",
+            track.url,
+            flag,
+            track.displayName,
+          )
+        }
+      }
+      return
+    }
+    val adaptiveAudioUrl = item.externalAudioUrl
+    if (!adaptiveAudioUrl.isNullOrBlank()) {
+      PlaybackSession.commandForGeneration(
+        loadGeneration,
+        "audio-add",
+        adaptiveAudioUrl,
+        "select",
+        "YouTube Audio",
+      )
+    }
   }
 
   suspend fun prefetchUpcomingQueueItems(maxAhead: Int = 2) {

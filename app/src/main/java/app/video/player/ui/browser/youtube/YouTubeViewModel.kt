@@ -12,6 +12,7 @@ package app.video.player.ui.browser.youtube
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.video.player.data.youtube.SponsorBlockRepository
@@ -1772,6 +1773,129 @@ class YouTubeViewModel(
     }
   }
 
+  fun importPlaylistFromUrl(urlOrId: String) {
+    val playlistId = store.extractPlaylistId(urlOrId)
+    if (playlistId == null) {
+      _uiState.update {
+        it.copy(statusBanner = "Invalid playlist link or ID (example: youtube.com/playlist?list=PL...)")
+      }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingPlaylist = true, statusBanner = "Importing playlist from YouTube...") }
+      repository
+        .fetchPlaylistDetails(playlistId)
+        .onSuccess { fetched ->
+          val (_, addedVideos) = store.mergeImportedPlaylists(listOf(fetched))
+          _uiState.update {
+            it.copy(
+              isLoadingPlaylist = false,
+              statusBanner =
+                "Imported \"${fetched.title}\" (${fetched.videos.size} video(s), $addedVideos new)",
+            )
+          }
+        }.onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isLoadingPlaylist = false,
+              statusBanner = "Playlist import failed: ${err.message ?: "Unable to fetch playlist"}",
+            )
+          }
+        }
+    }
+  }
+
+  fun importPlaylistsFromUri(uri: Uri) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingPlaylist = true, statusBanner = "Importing playlists...") }
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val app = getApplication<Application>()
+            val fallbackTitle =
+              resolveDocumentDisplayName(app, uri)
+                ?.substringBeforeLast('.')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: "Imported Playlist"
+            val rawText =
+              app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Could not read selected file")
+            val parsed = store.parsePlaylistsImport(rawText, defaultTitle = fallbackTitle)
+            val resolvedRemote =
+              parsed.remotePlaylistIds.mapNotNull { pid ->
+                repository.fetchPlaylistDetails(pid).getOrNull()
+              }
+            val combined = parsed.playlists + resolvedRemote
+            val (importedPlaylists, addedVideos) = store.mergeImportedPlaylists(combined)
+            Triple(combined.size, importedPlaylists, addedVideos)
+          }
+        }
+      result
+        .onSuccess { (foundPlaylists, importedPlaylists, addedVideos) ->
+          _uiState.update {
+            it.copy(
+              isLoadingPlaylist = false,
+              statusBanner =
+                when {
+                  foundPlaylists == 0 ->
+                    "No valid playlists or YouTube links found (supports JSON, Takeout CSV, M3U, or URLs)"
+                  importedPlaylists == 0 ->
+                    "All videos from $foundPlaylists playlist(s) are already in your Playlist Vault"
+                  else ->
+                    "Imported $importedPlaylists playlist(s) ($addedVideos new video(s))"
+                },
+            )
+          }
+        }.onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isLoadingPlaylist = false,
+              statusBanner = "Playlist import failed: ${err.message}",
+            )
+          }
+        }
+    }
+  }
+
+  fun exportPlaylistsToUri(uri: Uri) {
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val app = getApplication<Application>()
+            val payload = store.exportPlaylistsJson()
+            app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+              ?: error("Could not write to selected location")
+            (store.customPlaylists.value + store.accountPlaylists.value)
+              .distinctBy { it.playlistId }
+              .size
+          }
+        }
+      result
+        .onSuccess { count ->
+          _uiState.update { it.copy(statusBanner = "Exported $count playlist(s) as JSON") }
+        }.onFailure { err ->
+          _uiState.update { it.copy(statusBanner = "Playlist export failed: ${err.message}") }
+        }
+    }
+  }
+
+  private fun resolveDocumentDisplayName(
+    app: Application,
+    uri: Uri,
+  ): String? =
+    runCatching {
+      app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (index >= 0) cursor.getString(index) else null
+        } else {
+          null
+        }
+      }
+    }.getOrNull()
+
   fun toggleVideoInCustomPlaylist(
     playlistId: String,
     video: YouTubeVideoItem,
@@ -2170,7 +2294,7 @@ class YouTubeViewModel(
           )
         }
     val canonicalYoutubeUrl = "https://www.youtube.com/watch?v=${video.videoId}"
-    val resolvedUrls = streamProxy.registerQualityUrls(quality)
+    val resolvedUrls = streamProxy.registerQualityUrls(quality, activeStream?.audioTracks.orEmpty())
     val initialVideoQualityLabel =
       if (quality.isAudioOnly) {
         YouTubePlaybackResolver.pickPreferredVideoQualityLabel(
@@ -2196,6 +2320,7 @@ class YouTubeViewModel(
         externalAudioUrl = resolvedUrls.externalAudioUrl,
         youtubeQualities = availableQualities,
         selectedYoutubeQualityLabel = quality.label,
+        youtubeAudioTracks = resolvedUrls.audioTracks,
         youtubeCaptions = activeStream?.captions.orEmpty(),
         youtubeDescription = description,
         youtubeChapters = resolvedChapters,
