@@ -27,9 +27,9 @@
 | **Renderer** | `libplacebo` | High-precision tone-mapping, custom GLSL shaders & reference color accuracy |
 | **Bit-Perfect Audio** | `Oboe C++` (Exclusive MMAP) | Bypasses Android AudioFlinger resampling for raw USB DAC lossless output |
 | **Audiophile DSP** | `15-Band Parametric EQ` | Native C++ PEQ + searchable **AutoEQ** headphone & IEM catalog |
-| **Interface** | `Material 3 Expressive` | **Android 17 Frosted Depth** settings, **Liquid Glass**, rounded docked/floating nav & top bars, OLED dark theme, high-refresh tablet UI |
-| **YouTube & SponsorBlock** | `InnerTube + BotGuard + SponsorBlock` | Ad-free **YouTube** & **YouTube Music** hub up to **4K (2160p)** with Quick Picks, Liked Music, channel videos/playlists, fast pre-warmed stream loading & **Video ↔ Audio** switching |
-| **Privacy & Vault** | `Biometric Vault` | Hardware-backed Secure Folder lock, 100% offline local playback, zero ads & zero telemetry |
+| **Interface** | `Material 3 Expressive` | **Android 17 Frosted Depth** settings, **Liquid Glass**, rounded docked/floating nav & top bars, app-wide hold tooltips, OLED dark theme, high-refresh tablet UI |
+| **YouTube & SponsorBlock** | `InnerTube + BotGuard + Cipher + SponsorBlock` | Ad-free **YouTube** & **YouTube Music** hub up to **4K (2160p)** with Quick Picks, Liked Music, visual chapters, per-page Card/Grid/List layouts, pause/resume downloads & **Video ↔ Audio** switching |
+| **Privacy & Vault** | `Biometric Vault` | Hardware-backed Secure Folder lock, HTTPS-enforced public network connections, 100% offline local playback, zero ads & zero telemetry |
 
 ---
 
@@ -79,12 +79,12 @@
 - **🎵 Hi-Res Music & Synced Lyrics:**
   - 3-column tablet landscape player, spinning circular disc **MiniPlayer** with artwork crossfades, animated track transitions & swipe-to-dismiss, selectable **Currently Playing Indicator** styles (**Frosted Pill**, **Spinning Vinyl**, **Equalizer Chip**), waveform seekbar, **Audio Pulsing** spotlight, A-B loop, sleep timer, and embedded/online synced lyrics with translation.
 - **📺 Ad-Free YouTube Hub & Video ↔ Audio Switching:**
-  - Dedicated swipeable **YouTube** tab (**Subscriptions**, **Music**, **Playlist**, **Saved** / **Disliked**, **History**, **Download**) featuring an integrated **YouTube Music** hub (**Quick Picks**, **Liked Music**, mood chips, albums/playlists/artists, live search suggestions & Music Search), 2-column phone & adaptive tablet Grid/List/Card layouts, auto-hiding/auto-revealing top bar, configurable YouTube back button & Back-to-close-app focus mode, account subscription & playlist sync, channel-specific **Video / Playlist** views, Watch Details with chapters, comments, VTT captions, **SponsorBlock** auto-skip, direct **Share**, in-player **Like / Dislike** recommendation controls (with accidental-tap confirmation), public storage downloads, fast pre-warmed ad-free stream resolution, and playback up to **4K (2160p)** via a bounded-range loopback proxy.
-  - Switch cleanly between **Video** and **Audio-Only** mode or pick video quality via top-right player controls and `InAppMusicPlayer`, with smooth Next/Previous track transitions, reliable detached queue advance, auto-pause on incoming/outgoing calls (even in PiP), and smart reopen directly into YouTube playback when active in the background.
+  - Dedicated swipeable **YouTube** tab (**Subscriptions**, **Music**, **Playlist**, **Saved** / **Disliked**, **History**, **Download**) featuring an integrated **YouTube Music** hub (**Quick Picks**, **Liked Music**, mood chips, albums/playlists/artists, **Play next** queue buttons, live search suggestions & Music Search), independent per-page **Grid / List / Card** layouts, auto-hiding/auto-revealing top bar, configurable YouTube back button & Back-to-close-app focus mode, account subscription & playlist sync, sticky channel-specific **Video / Playlist** views + **Clear Subscriptions**, Watch Details with visual chapters, comments, VTT captions, **SponsorBlock** auto-skip, direct **Share**, in-player **Like / Dislike** recommendation controls (with accidental-tap confirmation), public storage downloads with resolution picker and **Pause / Resume**, resilient cipher/PoToken stream resolution, and playback up to **4K (2160p)** via a bounded-range loopback proxy.
+  - Switch cleanly between **Video** and **Audio-Only** mode or pick video quality via top-right player controls and `InAppMusicPlayer`, with press-and-hold tooltips across controls, smooth Next/Previous track transitions, reliable detached queue advance, auto-pause on incoming/outgoing calls (even in PiP), and smart reopen directly into YouTube playback when active in the background.
 - **🎬 Pro Video & Movies Hub:**
   - Merged **Movies / Videos** browser (swipeable Folders & All Videos) alongside **Music** and **YouTube** tabs, merged series episode sheets, instant Movie Details with TMDB episode thumbnails/descriptions, **Cinemeta** fallback, watched indicators, and crisp SVG format badges (`MP4`, `H.265`, `AV1`, `10-BIT`, `5.1`, `SRT`).
 - **🌐 Network & Media Servers:**
-  - Stream directly from **Jellyfin**, **Audiobookshelf**, **Navidrome**, SMB/FTP/WebDAV, and custom URLs.
+  - Stream directly from **Jellyfin**, **Audiobookshelf**, **Navidrome**, SMB/FTP/WebDAV, and custom URLs (HTTPS-enforced for non-local/public servers).
 - **🔮 Liquid Glass & Tablet Smoothness:**
   - Floating & Full Docked navigation bar styles with per-tab glow, matching frosted translucent top & bottom bars across sub-category strips, **Android 17 Frosted Depth** preference UI, native high-refresh-rate (`90Hz`/`120Hz`) UI scheduling, OLED dark theme, squircle iconography, and gesture controls.
 - **🛡️ 100% Private:**

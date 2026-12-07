@@ -2,6 +2,23 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.0
+
+### 📺 YouTube Chapters, Downloads & Subscriptions
+- **YouTube Chapters & Watch Sheet Upgrades:** Added visual YouTube **Chapters** support in Watch Details (`MeeTubeChaptersCard`) and the player Chapters sheet with direct chapter jump-to-play, plus full chapter hydration during playback handoff.
+- **Per-Page View Modes & Redesigned Vaults:** Made **Grid**, **List**, and **Card** layout modes independent per YouTube category (**Subscriptions**, **Playlist**, **Saved**, **History**, **Download**), redesigned **Playlist Vault** and **Offline Downloads**, added **Card** mode for Playlists, and restored the **Play next** (`+`) queue action on YouTube Music rows.
+- **Download Resolution Picker & Pause/Resume:** Added a direct quality/resolution picker popup when tapping the download button on video cards, plus **Pause / Resume** controls for active YouTube downloads.
+- **Sticky Subscriptions Strip & Clear Subscriptions:** Fixed the Subscriptions channel bar jumping back to `All` when filtering a channel (keeping it mounted during loading/errors alongside a one-tap **All** pill), and added a **Clear Subscriptions** button with confirmation inside **YouTube Options**.
+
+### 🧭 Press-and-Hold Tooltips & UI Fixes
+- **App-Wide Hold Tooltips:** Added press-and-hold tooltip bubbles across player controls, top bars, sheets, and library screens showing what each button taps and long-presses do.
+- **Audio Player Bar Layout & Control Cleanup:** Fixed `TooltipBox` layout weight forwarding so **Repeat**, **Speed**, **Sleep Timer**, **Next**, and **Dislike** stay balanced inside `AudioPlayerControls` (both local and YouTube audio), and removed the duplicate inline chapter pill in video controls.
+
+### ⚡ Stream Resolution, Bit-Perfect Audio & Optimization
+- **Resilient YouTube Stream Resolution:** Added `base.js` `signatureTimestamp`/`signatureCipher` decoding (`YouTubePlayerCipherHelper`), `&pot=` PoToken propagation onto CDN URLs, `WEB_EMBEDDED_PLAYER` / Safari HLS / `ANDROID_VR` fallbacks, and stale session/PoToken reset on **Retry** after network verification checks.
+- **Bit-Perfect USB DAC & Network Hardening:** Added dynamic PCM format-change handling in `BitPerfectLocalAudioPlayer`, clean USB DAC auto-enable/disable tracking in `UsbDacMonitor`, strict HTTPS enforcement for non-local/public servers (`ServerUrlUtils` / `SharedHttpClient`), stricter range validation & FIFO eviction in `YouTubeStreamProxy`, and foreground-service startup timing fixes.
+- **Speed, Memory & UI Smoothness:** Replaced chunked avatar fetch barriers with concurrent semaphore streaming, enabled compact JSON persistence (`encodeDefaults = false`), skipped redundant disk cache sorting under budget, added Compose `contentType` and shape memoization across YouTube Music/Playlist feeds, and added a resume cooldown to background storage scans.
+
 ## 1.4.4
 
 ### 🐛 UI & Accidental-Touch Fixes
