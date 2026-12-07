@@ -44,9 +44,11 @@ object UnindexedVideoDiscovery {
   private const val PREFS = "unindexed_video_discovery"
   private const val HAD_UNINDEXED = "had_unindexed"
   private const val LISTING_TTL_MS = 30_000L
+  private const val RESUME_REFRESH_COOLDOWN_MS = 10_000L
   private const val SCAN_RETRY_MS = 60_000L
   private val mutex = Mutex()
   private val indexingMutex = Mutex()
+  @Volatile private var lastRefreshCompletedAtMs = 0L
 
   private data class DirectoryListing(
     val modified: Long,
@@ -82,6 +84,10 @@ object UnindexedVideoDiscovery {
     if (BuildConfig.SCOPED_STORAGE_ONLY ||
       (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager())
     ) return@withContext
+    val nowElapsed = SystemClock.elapsedRealtime()
+    if (!force && completedFirstPass && (nowElapsed - lastRefreshCompletedAtMs) in 0 until RESUME_REFRESH_COOLDOWN_MS) {
+      return@withContext
+    }
 
     var discovered = false
     mutex.withLock {
@@ -161,6 +167,7 @@ object UnindexedVideoDiscovery {
         val invalidateSavedFallback = !completedFirstPass && prefs.getBoolean(HAD_UNINDEXED, false)
         publish(context, found.values.toList(), invalidateSavedFallback)
         completedFirstPass = true
+        lastRefreshCompletedAtMs = SystemClock.elapsedRealtime()
         prefs.edit().putBoolean(HAD_UNINDEXED, found.isNotEmpty()).apply()
         discovered = true
       } catch (cancelled: CancellationException) {

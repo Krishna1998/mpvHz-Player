@@ -254,7 +254,7 @@ internal fun MeeTubeSubscriptionsStrip(
           }
         }
 
-        items(subscriptions, key = { it.channelId }) { sub ->
+        items(subscriptions, key = { it.channelId }, contentType = { "yt_sub_channel" }) { sub ->
           val selected = selectedChannelId == sub.channelId
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,13 +332,14 @@ internal fun MeeTubeChannelAvatar(
       val seed = (channelId.ifBlank { name }).hashCode().absoluteValue
       AvatarGradients[seed % AvatarGradients.size]
     }
+  val gradientBrush = remember(palette) { Brush.linearGradient(palette) }
   val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
   Box(
     modifier =
       Modifier
         .size(size)
         .clip(CircleShape)
-        .background(Brush.linearGradient(palette))
+        .background(gradientBrush)
         .then(
           if (highlighted) {
             Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)

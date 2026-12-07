@@ -405,8 +405,14 @@ internal object RemoteImageLoader {
         file.delete()
       }
     }
-    val files = entries.filter { it.isFile && !it.name.endsWith(".tmp") }
-    var bytes = files.sumOf { it.length() }
+    val files = ArrayList<File>(entries.size)
+    var bytes = 0L
+    for (file in entries) {
+      if (!file.isFile || file.name.endsWith(".tmp")) continue
+      files.add(file)
+      bytes += file.length()
+    }
+    if (bytes <= MAX_DISK_CACHE_BYTES) return
     for (file in files.sortedBy { it.lastModified() }) {
       if (bytes <= MAX_DISK_CACHE_BYTES) break
       val length = file.length()

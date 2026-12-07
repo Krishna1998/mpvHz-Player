@@ -1527,6 +1527,10 @@ fun YouTubeTabScreen(
         viewModel.clearHistory()
         viewModel.closeSettingsSheet()
       },
+      onClearSubscriptions = {
+        viewModel.clearSubscriptions()
+        viewModel.closeSettingsSheet()
+      },
       onOpenVerificationDialog = {
         viewModel.closeSettingsSheet()
         viewModel.openVerificationDialog(null)
@@ -1623,10 +1627,12 @@ private fun YouTubeOptionsBottomSheet(
   onImportSubscriptions: () -> Unit,
   onExportSubscriptions: () -> Unit,
   onClearHistory: () -> Unit,
+  onClearSubscriptions: () -> Unit,
   onOpenVerificationDialog: () -> Unit,
   onSignOutSession: () -> Unit,
   onSyncAccountSubscriptions: () -> Unit,
 ) {
+  var showClearSubscriptionsConfirm by remember { mutableStateOf(false) }
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val sheetBackdropColor = MaterialTheme.colorScheme.surfaceContainerLow
   val sharedSheetBackdrop = rememberCanvasBackdrop { drawRect(sheetBackdropColor) }
@@ -1878,6 +1884,17 @@ private fun YouTubeOptionsBottomSheet(
             Text(stringResource(R.string.youtube_clear_history))
           }
         }
+        item(key = "clear_subscriptions", contentType = "actions") {
+          OutlinedButton(
+            onClick = { showClearSubscriptionsConfirm = true },
+            enabled = subscriptionsCount > 0,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Clear Subscriptions ($subscriptionsCount)")
+          }
+        }
         item(key = "verification_session", contentType = "actions") {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -1917,6 +1934,31 @@ private fun YouTubeOptionsBottomSheet(
         }
       }
     }
+  }
+
+  if (showClearSubscriptionsConfirm) {
+    AlertDialog(
+      onDismissRequest = { showClearSubscriptionsConfirm = false },
+      title = { Text("Clear Subscriptions?") },
+      text = {
+        Text("Remove all $subscriptionsCount subscribed channel(s) and cached subscription feed items? You can re-import or sync from your YouTube account later.")
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showClearSubscriptionsConfirm = false
+            onClearSubscriptions()
+          },
+        ) {
+          Text("Clear", color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showClearSubscriptionsConfirm = false }) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+      },
+    )
   }
 }
 
@@ -2077,6 +2119,8 @@ internal fun ChannelLoadMoreFooter(
   }
 }
 
+private val PLAYLIST_DIGIT_REGEX = Regex("""\d+""")
+
 private enum class YouTubePlaylistFilter(val label: String) {
   ALL("All"),
   YOUTUBE("YouTube"),
@@ -2112,7 +2156,7 @@ private fun YouTubePlaylistsOverviewContent(
   val totalEpisodes =
     remember(playlists) {
       playlists.sumOf { pl ->
-        val parsed = Regex("""\d+""").find(pl.videoCountText)?.value?.toIntOrNull() ?: 0
+        val parsed = PLAYLIST_DIGIT_REGEX.find(pl.videoCountText)?.value?.toIntOrNull() ?: 0
         maxOf(parsed, pl.videos.size)
       }
     }
@@ -2210,7 +2254,7 @@ private fun YouTubePlaylistsOverviewContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            items(YouTubePlaylistFilter.entries, key = { it.name }) { filter ->
+            items(YouTubePlaylistFilter.entries, key = { it.name }, contentType = { "yt_pl_filter_chip" }) { filter ->
               val selected = selectedFilter == filter
               val count =
                 when (filter) {
@@ -2292,7 +2336,7 @@ private fun YouTubePlaylistsOverviewContent(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      item(span = { GridItemSpan(maxLineSpan) }, key = "playlist_header") {
+      item(span = { GridItemSpan(maxLineSpan) }, key = "playlist_header", contentType = "yt_pl_header") {
         headerSection()
       }
       gridItems(filteredPlaylists, key = { it.playlistId }, contentType = { "yt_playlist_grid" }) { playlist ->
@@ -2316,11 +2360,11 @@ private fun YouTubePlaylistsOverviewContent(
         ),
       verticalArrangement = Arrangement.spacedBy(if (viewMode == YouTubeViewMode.CARD) 14.dp else 10.dp),
     ) {
-      item(key = "playlist_header") {
+      item(key = "playlist_header", contentType = "yt_pl_header") {
         headerSection()
       }
       if (filteredPlaylists.isEmpty()) {
-        item(key = "playlist_empty") {
+        item(key = "playlist_empty", contentType = "yt_pl_empty") {
           emptySection()
         }
       } else {
@@ -2442,7 +2486,7 @@ private fun YouTubePlaylistRowCard(
                 modifier = Modifier.size(12.dp),
               )
               Text(
-                text = Regex("""\d+""").find(countText)?.value ?: "${playlist.videos.size}",
+                text = PLAYLIST_DIGIT_REGEX.find(countText)?.value ?: "${playlist.videos.size}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,

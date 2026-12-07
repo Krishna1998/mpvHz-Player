@@ -411,7 +411,8 @@ class YouTubeTabStore(
   context: Context,
 ) {
   private val prefs = context.getSharedPreferences("horizon_youtube_tab_prefs", Context.MODE_PRIVATE)
-  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+  private val exportJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
   private val touchedKeys = ConcurrentHashMap.newKeySet<String>()
   private val clearedKeys = ConcurrentHashMap.newKeySet<String>()
@@ -924,6 +925,17 @@ class YouTubeTabStore(
     }
   }
 
+  fun clearSubscriptions() {
+    clearedKeys.add(KEY_SUBSCRIPTIONS)
+    clearedKeys.add(KEY_CACHED_SUB_FEED)
+    touchedKeys.add(KEY_SUBSCRIPTIONS)
+    touchedKeys.add(KEY_CACHED_SUB_FEED)
+    _subscriptions.value = emptyList()
+    storeScope.launch {
+      prefs.edit().remove(KEY_SUBSCRIPTIONS).remove(KEY_CACHED_SUB_FEED).apply()
+    }
+  }
+
   fun exportSubscriptionsJson(): String {
     val entries =
       _subscriptions.value.map { sub ->
@@ -933,7 +945,7 @@ class YouTubeTabStore(
           name = sub.name,
         )
       }
-    return json.encodeToString(NewPipeSubscriptionsExport(subscriptions = entries))
+    return exportJson.encodeToString(NewPipeSubscriptionsExport(subscriptions = entries))
   }
 
   /**

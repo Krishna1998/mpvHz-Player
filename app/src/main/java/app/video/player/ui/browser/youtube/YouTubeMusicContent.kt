@@ -410,6 +410,13 @@ internal fun YouTubeMusicHubContent(
   }
 }
 
+private val MusicSquareCardShape = RoundedCornerShape(16.dp)
+private val MusicSquareArtShape = RoundedCornerShape(12.dp)
+private val MusicTrackRowShape = RoundedCornerShape(14.dp)
+private val MusicTrackArtShape = RoundedCornerShape(10.dp)
+private val MusicCollectionRowShape = RoundedCornerShape(10.dp)
+private val MusicCollectionArtShape = RoundedCornerShape(8.dp)
+
 @Composable
 private fun MusicQuickPicksShelfBlock(
   title: String,
@@ -548,7 +555,11 @@ private fun MusicQuickPicksShelfBlock(
       }
     } else {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(chunkedColumns, key = { colIdx, col -> "qp_${title}_${colIdx}_${col.firstOrNull()?.videoId}" }) { colIdx, colTracks ->
+        itemsIndexed(
+          chunkedColumns,
+          key = { colIdx, col -> "qp_${title}_${colIdx}_${col.firstOrNull()?.videoId}" },
+          contentType = { _, _ -> "music_quick_picks_col" },
+        ) { colIdx, colTracks ->
           Column(
             modifier = Modifier.width(columnWidth),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -604,12 +615,21 @@ private fun MusicCarouselShelfBlock(
       )
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      itemsIndexed(items, key = { idx, item ->
-        when (item) {
-          is YouTubeMusicShelfItem.Track -> "mc_t_${idx}_${item.video.videoId}"
-          is YouTubeMusicShelfItem.Collection -> "mc_c_${idx}_${item.collection.browseId}"
-        }
-      }) { _, item ->
+      itemsIndexed(
+        items,
+        key = { idx, item ->
+          when (item) {
+            is YouTubeMusicShelfItem.Track -> "mc_t_${idx}_${item.video.videoId}"
+            is YouTubeMusicShelfItem.Collection -> "mc_c_${idx}_${item.collection.browseId}"
+          }
+        },
+        contentType = { _, item ->
+          when (item) {
+            is YouTubeMusicShelfItem.Track -> "music_carousel_track"
+            is YouTubeMusicShelfItem.Collection -> "music_carousel_col"
+          }
+        },
+      ) { _, item ->
         when (item) {
           is YouTubeMusicShelfItem.Track -> {
             MusicCollectionSquareCard(
@@ -666,10 +686,9 @@ private fun MusicCollectionSquareCard(
 ) {
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
-  val cardShape = RoundedCornerShape(16.dp)
   Surface(
     onClick = onClick,
-    shape = cardShape,
+    shape = MusicSquareCardShape,
     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
     border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
     modifier = Modifier.width(cardSize),
@@ -683,7 +702,7 @@ private fun MusicCollectionSquareCard(
           Modifier
             .fillMaxWidth()
             .height(cardSize - 16.dp)
-            .clip(if (isArtist) CircleShape else RoundedCornerShape(12.dp))
+            .clip(if (isArtist) CircleShape else MusicSquareArtShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
         if (thumbnailUrl.isNotBlank()) {
@@ -781,9 +800,8 @@ private fun MusicTrackRow(
   onQueueNext: (() -> Unit)? = null,
   onMoreClick: () -> Unit,
 ) {
-  val rowShape = RoundedCornerShape(14.dp)
   Surface(
-    shape = rowShape,
+    shape = MusicTrackRowShape,
     color =
       if (isPlaying) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
@@ -803,7 +821,7 @@ private fun MusicTrackRow(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(rowShape)
+        .clip(MusicTrackRowShape)
         .clickable(onClick = onClick),
   ) {
     Row(
@@ -831,7 +849,7 @@ private fun MusicTrackRow(
         modifier =
           Modifier
             .size(if (compact) 48.dp else 52.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(MusicTrackArtShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
@@ -884,11 +902,13 @@ private fun MusicTrackRow(
           overflow = TextOverflow.Ellipsis,
         )
         val meta =
-          buildList {
-            if (track.channelName.isNotBlank()) add(track.channelName)
-            if (track.durationText.isNotBlank()) add(track.durationText)
-            if (!compact && track.viewCountText.isNotBlank()) add(track.viewCountText)
-          }.joinToString(" • ")
+          remember(track.channelName, track.durationText, track.viewCountText, compact) {
+            buildList {
+              if (track.channelName.isNotBlank()) add(track.channelName)
+              if (track.durationText.isNotBlank()) add(track.durationText)
+              if (!compact && track.viewCountText.isNotBlank()) add(track.viewCountText)
+            }.joinToString(" • ")
+          }
         if (meta.isNotBlank()) {
           Text(
             text = meta,
@@ -936,12 +956,12 @@ private fun MusicCollectionRow(
   onClick: () -> Unit,
 ) {
   Surface(
-    shape = RoundedCornerShape(10.dp),
+    shape = MusicCollectionRowShape,
     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f),
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(10.dp))
+        .clip(MusicCollectionRowShape)
         .clickable(onClick = onClick),
   ) {
     Row(
@@ -953,7 +973,7 @@ private fun MusicCollectionRow(
         modifier =
           Modifier
             .size(52.dp)
-            .clip(if (collection.isArtist) CircleShape else RoundedCornerShape(8.dp))
+            .clip(if (collection.isArtist) CircleShape else MusicCollectionArtShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
@@ -1021,14 +1041,14 @@ private fun MusicSearchResultsView(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     uiState.statusBanner?.let { banner ->
-      item(key = "ms_banner") {
+      item(key = "ms_banner", contentType = "ms_banner") {
         YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
       }
     }
 
-    item(key = "ms_filters") {
+    item(key = "ms_filters", contentType = "ms_filters") {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(YouTubeMusicSearchFilter.entries, key = { it.name }) { filter ->
+        items(YouTubeMusicSearchFilter.entries, key = { it.name }, contentType = { "ms_filter_chip" }) { filter ->
           FilterChip(
             selected = uiState.musicSearchFilter == filter,
             onClick = { onSelectSearchFilter(filter) },
@@ -1039,7 +1059,7 @@ private fun MusicSearchResultsView(
     }
 
     if (uiState.isLoading) {
-      item(key = "ms_loading") {
+      item(key = "ms_loading", contentType = "ms_loading") {
         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
           CircularProgressIndicator()
         }
@@ -1048,7 +1068,7 @@ private fun MusicSearchResultsView(
     }
 
     if (uiState.errorMessage != null && (searchData == null || (searchData.topResult == null && searchData.shelves.isEmpty()))) {
-      item(key = "ms_error") {
+      item(key = "ms_error", contentType = "ms_error") {
         Column(
           modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -1066,14 +1086,14 @@ private fun MusicSearchResultsView(
     }
 
     searchData?.topResult?.let { top ->
-      item(key = "ms_top_result_hdr") {
+      item(key = "ms_top_result_hdr", contentType = "ms_header") {
         Text(
           text = "Top result",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
         )
       }
-      item(key = "ms_top_result") {
+      item(key = "ms_top_result", contentType = "ms_top_result") {
         when (top) {
           is YouTubeMusicShelfItem.Track -> {
             MusicTrackRow(
@@ -1096,11 +1116,8 @@ private fun MusicSearchResultsView(
     }
 
     searchData?.shelves?.forEach { shelf ->
-      item(key = "ms_hdr_${shelf.id}") {
-        val shelfTracks =
-          remember(shelf.items) {
-            shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
-          }
+      val shelfTracks = shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
+      item(key = "ms_hdr_${shelf.id}", contentType = "ms_header") {
         Row(
           modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -1118,8 +1135,21 @@ private fun MusicSearchResultsView(
           }
         }
       }
-      val shelfTracks = shelf.items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
-      itemsIndexed(shelf.items, key = { idx, item -> "ms_${shelf.id}_$idx" }) { _, item ->
+      itemsIndexed(
+        shelf.items,
+        key = { idx, item ->
+          when (item) {
+            is YouTubeMusicShelfItem.Track -> "ms_${shelf.id}_t_${item.video.videoId}_$idx"
+            is YouTubeMusicShelfItem.Collection -> "ms_${shelf.id}_c_${item.collection.browseId}_$idx"
+          }
+        },
+        contentType = { _, item ->
+          when (item) {
+            is YouTubeMusicShelfItem.Track -> "ms_track"
+            is YouTubeMusicShelfItem.Collection -> "ms_col"
+          }
+        },
+      ) { _, item ->
         when (item) {
           is YouTubeMusicShelfItem.Track -> {
             val tIdx = shelfTracks.indexOfFirst { it.videoId == item.video.videoId }.coerceAtLeast(0)
@@ -1143,7 +1173,7 @@ private fun MusicSearchResultsView(
     }
 
     if (uiState.isLoadingMore || searchData?.continuationToken != null) {
-      item(key = "ms_load_more") {
+      item(key = "ms_load_more", contentType = "ms_load_more") {
         ChannelLoadMoreFooter(
           isLoadingMore = uiState.isLoadingMore,
           label = "Load more results",
@@ -1295,7 +1325,11 @@ private fun MusicCollectionDetailView(
     }
 
     if (tracks.isNotEmpty()) {
-      itemsIndexed(tracks, key = { idx, t -> "mcd_t_${idx}_${t.videoId}" }) { idx, track ->
+      itemsIndexed(
+        tracks,
+        key = { idx, t -> "mcd_t_${idx}_${t.videoId}" },
+        contentType = { _, _ -> "mcd_track" },
+      ) { idx, track ->
         MusicTrackRow(
           track = track,
           isResolving = resolvingVideoId == track.videoId,
@@ -1309,7 +1343,7 @@ private fun MusicCollectionDetailView(
     }
 
     if (related.isNotEmpty()) {
-      item(key = "mcd_related_hdr") {
+      item(key = "mcd_related_hdr", contentType = "mcd_header") {
         Text(
           text = "Albums & Releases",
           style = MaterialTheme.typography.titleMedium,
@@ -1317,9 +1351,9 @@ private fun MusicCollectionDetailView(
           modifier = Modifier.padding(top = 8.dp),
         )
       }
-      item(key = "mcd_related_row") {
+      item(key = "mcd_related_row", contentType = "mcd_related_row") {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          items(related, key = { it.browseId }) { rel ->
+          items(related, key = { it.browseId }, contentType = { "mcd_related_card" }) { rel ->
             MusicCollectionSquareCard(
               title = rel.title,
               subtitle = rel.subtitle,

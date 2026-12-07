@@ -282,29 +282,49 @@ class YouTubeRepository(
 
       if (needed.isEmpty()) return@withContext resolvedMap
 
-      val sem = Semaphore(8)
-      needed.chunked(8).forEach { chunk ->
-        val chunkResolved =
-          coroutineScope {
-            chunk
-              .map { cid ->
-                async {
-                  sem.withPermit {
-                    runCatching {
-                      val avatar = fetchSingleChannelAvatar(cid) ?: return@runCatching null
-                      channelAvatarCache[cid] = avatar
-                      cid to avatar
-                    }.getOrNull()
-                  }
+      val sem = Semaphore(12)
+      val batchLock = Any()
+      val pendingBatch = mutableMapOf<String, String>()
+      coroutineScope {
+        needed
+          .map { cid ->
+            async {
+              val resolved =
+                sem.withPermit {
+                  runCatching {
+                    val avatar = fetchSingleChannelAvatar(cid) ?: return@runCatching null
+                    channelAvatarCache[cid] = avatar
+                    cid to avatar
+                  }.getOrNull()
                 }
-              }.awaitAll()
-              .filterNotNull()
-              .toMap()
+              if (resolved != null) {
+                val flushedBatch =
+                  synchronized(batchLock) {
+                    resolvedMap[resolved.first] = resolved.second
+                    pendingBatch[resolved.first] = resolved.second
+                    if (pendingBatch.size >= 24) {
+                      pendingBatch.toMap().also { pendingBatch.clear() }
+                    } else {
+                      null
+                    }
+                  }
+                if (flushedBatch != null) {
+                  onBatchResolved(flushedBatch)
+                }
+              }
+            }
+          }.awaitAll()
+      }
+      val trailingBatch =
+        synchronized(batchLock) {
+          if (pendingBatch.isNotEmpty()) {
+            pendingBatch.toMap().also { pendingBatch.clear() }
+          } else {
+            null
           }
-        if (chunkResolved.isNotEmpty()) {
-          resolvedMap.putAll(chunkResolved)
-          onBatchResolved(chunkResolved)
         }
+      if (trailingBatch != null) {
+        onBatchResolved(trailingBatch)
       }
       resolvedMap
     }

@@ -2526,6 +2526,32 @@ class YouTubeViewModel(
     }
   }
 
+  fun clearSubscriptions() {
+    val count = store.subscriptions.value.size
+    feedJob?.cancel()
+    loadMoreJob?.cancel()
+    accountSyncJob?.cancel()
+    cachedSubscriptionVideos = emptyList()
+    store.clearSubscriptions()
+    _uiState.update { state ->
+      val onSubs = state.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS && state.activeSearchLabel.isBlank()
+      if (onSubs) rawFeedVideos = emptyList()
+      state.copy(
+        selectedSubscriptionChannelId = null,
+        channelContentMode = YouTubeChannelContentMode.VIDEOS,
+        channelPlaylists = emptyList(),
+        channelPlaylistsContinuationToken = null,
+        activeChannelPlaylist = null,
+        videos = if (onSubs) emptyList() else state.videos,
+        isLoading = if (onSubs) false else state.isLoading,
+        isLoadingMore = if (onSubs) false else state.isLoadingMore,
+        channelContinuationToken = if (onSubs) null else state.channelContinuationToken,
+        errorMessage = if (onSubs) null else state.errorMessage,
+        statusBanner = if (count > 0) "Cleared $count subscription(s)" else state.statusBanner,
+      )
+    }
+  }
+
   fun resolveAutoQualityOption(options: List<YouTubeQualityOption>): YouTubeQualityOption? =
     pickPreferredQuality(options, store.config.value.preferredQualityHeight)
 
