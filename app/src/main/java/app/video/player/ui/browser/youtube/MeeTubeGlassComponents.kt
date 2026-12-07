@@ -34,6 +34,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -54,8 +55,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,10 +83,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,6 +150,7 @@ internal fun MeeTubeSubscriptionsStrip(
   subscriptions: List<YouTubeChannelSubscription>,
   channelAvatars: Map<String, String>,
   selectedChannelId: String?,
+  listState: LazyListState = rememberLazyListState(),
   onSelectChannel: (String?) -> Unit,
   onRemoveChannel: (String) -> Unit,
 ) {
@@ -152,6 +159,37 @@ internal fun MeeTubeSubscriptionsStrip(
   val avatarSize = if (isCompactPhone) 44.dp else 48.dp
   val itemWidth = if (isCompactPhone) 56.dp else 64.dp
   val dockShape = RoundedCornerShape(18.dp)
+
+  // Keep the strip where the user scrolled; only nudge if the selected channel is off-screen or clipped.
+  LaunchedEffect(selectedChannelId) {
+    val targetId = selectedChannelId ?: return@LaunchedEffect
+    val targetIndex =
+      subscriptions.indexOfFirst { it.channelId == targetId }.takeIf { it >= 0 }?.plus(1)
+        ?: return@LaunchedEffect
+    val layoutInfo =
+      if (listState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
+        listState.layoutInfo
+      } else {
+        snapshotFlow { listState.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+      }
+    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    val visibleStart = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+    val visibleEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    when {
+      visibleItem == null -> {
+        runCatching { listState.animateScrollToItem((targetIndex - 1).coerceAtLeast(0)) }
+      }
+      visibleItem.offset < visibleStart -> {
+        val delta = (visibleItem.offset - visibleStart).toFloat()
+        runCatching { listState.animateScrollBy(delta) }
+      }
+      visibleItem.offset + visibleItem.size > visibleEnd -> {
+        val delta = ((visibleItem.offset + visibleItem.size) - visibleEnd).toFloat()
+        runCatching { listState.animateScrollBy(delta) }
+      }
+    }
+  }
+
   Surface(
     shape = dockShape,
     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
@@ -159,6 +197,7 @@ internal fun MeeTubeSubscriptionsStrip(
     modifier = Modifier.fillMaxWidth(),
   ) {
     LazyRow(
+      state = listState,
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
       contentPadding = PaddingValues(horizontal = if (isCompactPhone) 10.dp else 14.dp),
       horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 10.dp else 14.dp),
@@ -223,8 +262,14 @@ internal fun MeeTubeSubscriptionsStrip(
               Modifier
                 .width(itemWidth)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { onSelectChannel(sub.channelId) }
-                .padding(vertical = 2.dp),
+                .then(
+                  if (selected) {
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                  } else {
+                    Modifier
+                  },
+                ).clickable { onSelectChannel(sub.channelId) }
+                .padding(vertical = 2.dp, horizontal = 2.dp),
           ) {
             Box {
               MeeTubeChannelAvatar(
@@ -261,7 +306,7 @@ internal fun MeeTubeSubscriptionsStrip(
               fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
               color =
                 if (selected) {
-                  MaterialTheme.colorScheme.onSurface
+                  MaterialTheme.colorScheme.primary
                 } else {
                   MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -296,7 +341,7 @@ internal fun MeeTubeChannelAvatar(
         .background(Brush.linearGradient(palette))
         .then(
           if (highlighted) {
-            Modifier.border(2.dp, Color.White, CircleShape)
+            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
           } else {
             Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
           },

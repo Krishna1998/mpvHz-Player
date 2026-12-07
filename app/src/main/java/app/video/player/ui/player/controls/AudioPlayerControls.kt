@@ -2918,11 +2918,12 @@ fun AudioPlayerControls(
         val feedbackButtonSize = (if (isPortrait) 42.dp else 48.dp) * audioButtonScale
         val feedbackIconSize = (if (isPortrait) 21.dp else 22.dp) * audioButtonScale
         val skipShape = if (!isAudiobook) RoundedCornerShape(18.dp) else CircleShape
+        val skipBoxModifier = if (useWeightedPortraitControls) Modifier.weight(1f) else Modifier
         val skipModifier =
           when {
             useWeightedPortraitControls ->
               Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .height(58.dp * audioButtonScale)
             !isAudiobook -> {
               val skipW =
@@ -2992,6 +2993,7 @@ fun AudioPlayerControls(
             skipDirection = -1
             if (isAudiobook) viewModel.stepPlaybackChapter(-1) else viewModel.playPrevious()
           },
+          boxModifier = skipBoxModifier,
           enabled = prevEnabled,
           tooltipTitle = prevTrackTitle,
           tooltipDescription = if (isAudiobook) "Jump to previous chapter" else "Play previous track",
@@ -3101,6 +3103,7 @@ fun AudioPlayerControls(
             skipDirection = 1
             if (isAudiobook) viewModel.stepPlaybackChapter(1) else viewModel.playNext()
           },
+          boxModifier = skipBoxModifier,
           enabled = nextEnabled,
           tooltipTitle = nextTrackTitle,
           tooltipDescription = if (isAudiobook) "Jump to next chapter" else "Play next track",

@@ -11,6 +11,7 @@ package app.video.player.ui.components
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -69,45 +70,54 @@ fun AppActionTooltipBox(
   val cleanDesc =
     description?.trim()?.takeIf { it.isNotBlank() && !it.equals(cleanTitle, ignoreCase = true) }
   if (!enabled || cleanTitle.isBlank()) {
-    content()
+    if (modifier !== Modifier) {
+      Box(modifier = modifier, propagateMinConstraints = true) {
+        content()
+      }
+    } else {
+      content()
+    }
     return
   }
-  TooltipBox(
-    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(anchorPosition),
-    state = rememberTooltipState(),
-    modifier = modifier,
-    tooltip = {
-      PlainTooltip(
-        shape = RoundedCornerShape(14.dp),
-        containerColor = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f),
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 6.dp,
-      ) {
-        Column(
-          modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 4.dp, vertical = 2.dp),
-          verticalArrangement = Arrangement.spacedBy(2.dp),
+  // Apply layout modifiers (such as Row/Column weight or Box alignment) outside TooltipBox because
+  // Material3 BasicTooltipBox forwards its modifier parameter to an inner anchor Box instead of its root node.
+  Box(modifier = modifier, propagateMinConstraints = true) {
+    TooltipBox(
+      positionProvider = TooltipDefaults.rememberTooltipPositionProvider(anchorPosition),
+      state = rememberTooltipState(),
+      tooltip = {
+        PlainTooltip(
+          shape = RoundedCornerShape(14.dp),
+          containerColor = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f),
+          contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+          shadowElevation = 6.dp,
         ) {
-          Text(
-            text = cleanTitle,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          if (cleanDesc != null) {
+          Column(
+            modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
             Text(
-              text = cleanDesc,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.88f),
-              maxLines = 3,
+              text = cleanTitle,
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
+            if (cleanDesc != null) {
+              Text(
+                text = cleanDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.88f),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
         }
-      }
-    },
-  ) {
-    content()
+      },
+    ) {
+      content()
+    }
   }
 }
 

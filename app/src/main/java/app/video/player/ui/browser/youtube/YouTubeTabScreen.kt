@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -181,6 +182,7 @@ fun YouTubeTabScreen(
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
   val chipRowState = rememberLazyListState()
+  val subscriptionsStripState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
   val categories = remember { YouTubeFeedCategory.entries }
@@ -696,6 +698,7 @@ fun YouTubeTabScreen(
                       banner = uiState.statusBanner,
                       isSubscriptionsTab = true,
                       subscriptions = subscriptions,
+                      subscriptionsStripState = subscriptionsStripState,
                       channelAvatars = uiState.channelAvatars,
                       selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                       channelContentMode = uiState.channelContentMode,
@@ -780,6 +783,7 @@ fun YouTubeTabScreen(
                       banner = uiState.statusBanner,
                       isSubscriptionsTab = true,
                       subscriptions = subscriptions,
+                      subscriptionsStripState = subscriptionsStripState,
                       channelAvatars = uiState.channelAvatars,
                       selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                       channelContentMode = uiState.channelContentMode,
@@ -861,11 +865,54 @@ fun YouTubeTabScreen(
             }
           }
           uiState.isLoading && uiState.videos.isEmpty() -> {
-            Box(
-              modifier = Modifier.fillMaxSize().padding(top = contentTopClearance, bottom = bottomClearance),
-              contentAlignment = Alignment.Center,
-            ) {
-              CircularProgressIndicator()
+            val showSubscriptionsHeader =
+              uiState.activeSearchLabel.isBlank() &&
+                uiState.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS &&
+                subscriptions.isNotEmpty()
+            if (showSubscriptionsHeader) {
+              val horizontalPad = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 14.dp else 12.dp
+              Column(
+                modifier =
+                  Modifier
+                    .fillMaxSize()
+                    .padding(
+                      top = contentTopClearance + 8.dp,
+                      start = horizontalPad,
+                      end = horizontalPad,
+                      bottom = bottomClearance,
+                    ),
+              ) {
+                FeedHeaderPreamble(
+                  banner = uiState.statusBanner,
+                  isSubscriptionsTab = true,
+                  subscriptions = subscriptions,
+                  subscriptionsStripState = subscriptionsStripState,
+                  channelAvatars = uiState.channelAvatars,
+                  selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
+                  channelContentMode = uiState.channelContentMode,
+                  activeSearchLabel = uiState.activeSearchLabel,
+                  selectedCategory = uiState.selectedCategory,
+                  config = config,
+                  onDismissBanner = viewModel::dismissStatusBanner,
+                  onSelectChannel = viewModel::selectSubscriptionChannelFilter,
+                  onSelectChannelContentMode = viewModel::setChannelContentMode,
+                  onRemoveChannel = viewModel::removeSubscription,
+                  onOpenSettings = viewModel::openSettingsSheet,
+                )
+                Box(
+                  modifier = Modifier.fillMaxWidth().weight(1f),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  CircularProgressIndicator()
+                }
+              }
+            } else {
+              Box(
+                modifier = Modifier.fillMaxSize().padding(top = contentTopClearance, bottom = bottomClearance),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator()
+              }
             }
           }
           uiState.activeSearchLabel.isBlank() &&
@@ -1071,10 +1118,10 @@ fun YouTubeTabScreen(
             )
           }
           uiState.errorMessage != null && uiState.videos.isEmpty() -> {
-            val isChannelFeed =
+            val showSubscriptionsHeader =
               uiState.activeSearchLabel.isBlank() &&
                 uiState.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS &&
-                uiState.selectedSubscriptionChannelId != null
+                subscriptions.isNotEmpty()
             Column(
               modifier =
                 Modifier
@@ -1083,11 +1130,12 @@ fun YouTubeTabScreen(
                   .padding(top = contentTopClearance + 8.dp, start = 14.dp, end = 14.dp, bottom = bottomClearance),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              if (isChannelFeed) {
+              if (showSubscriptionsHeader) {
                 FeedHeaderPreamble(
                   banner = uiState.statusBanner,
                   isSubscriptionsTab = true,
                   subscriptions = subscriptions,
+                  subscriptionsStripState = subscriptionsStripState,
                   channelAvatars = uiState.channelAvatars,
                   selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                   channelContentMode = uiState.channelContentMode,
@@ -1136,6 +1184,7 @@ fun YouTubeTabScreen(
                 banner = uiState.statusBanner,
                 isSubscriptionsTab = isSubscriptionsTab,
                 subscriptions = subscriptions,
+                subscriptionsStripState = subscriptionsStripState,
                 channelAvatars = uiState.channelAvatars,
                 selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                 channelContentMode = uiState.channelContentMode,
@@ -1876,6 +1925,7 @@ private fun FeedHeaderPreamble(
   banner: String?,
   isSubscriptionsTab: Boolean,
   subscriptions: List<app.video.player.data.youtube.YouTubeChannelSubscription>,
+  subscriptionsStripState: LazyListState = rememberLazyListState(),
   channelAvatars: Map<String, String>,
   selectedSubscriptionChannelId: String?,
   channelContentMode: YouTubeChannelContentMode = YouTubeChannelContentMode.VIDEOS,
@@ -1901,6 +1951,7 @@ private fun FeedHeaderPreamble(
         subscriptions = subscriptions,
         channelAvatars = channelAvatars,
         selectedChannelId = selectedSubscriptionChannelId,
+        listState = subscriptionsStripState,
         onSelectChannel = onSelectChannel,
         onRemoveChannel = onRemoveChannel,
       )
@@ -1925,6 +1976,12 @@ private fun FeedHeaderPreamble(
           )
         }
         if (showChannelModeToggle) {
+          MeeTubeGlassPillButton(
+            text = "All",
+            icon = Icons.RoundedFilled.ArrowBackClassic,
+            onClick = { onSelectChannel(null) },
+            modifier = Modifier.height(30.dp),
+          )
           YouTubeChannelContentMode.entries.forEach { mode ->
             MeeTubeGlassPillButton(
               text = mode.title,

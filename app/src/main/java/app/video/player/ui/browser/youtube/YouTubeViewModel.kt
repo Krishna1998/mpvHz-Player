@@ -471,7 +471,15 @@ class YouTubeViewModel(
   }
 
   fun selectSubscriptionChannelFilter(channelId: String?) {
+    val currentState = _uiState.value
     if (channelId.isNullOrBlank()) {
+      if (currentState.selectedSubscriptionChannelId == null &&
+        currentState.videos.isNotEmpty() &&
+        currentState.errorMessage == null &&
+        !currentState.isLoading
+      ) {
+        return
+      }
       _uiState.update {
         it.copy(
           selectedSubscriptionChannelId = null,
@@ -485,7 +493,22 @@ class YouTubeViewModel(
       loadSubscriptionsFeed(channelIdOverride = null)
       return
     }
-    val mode = _uiState.value.channelContentMode
+    if (currentState.selectedSubscriptionChannelId == channelId) {
+      if (currentState.activeChannelPlaylist != null) {
+        _uiState.update { it.copy(activeChannelPlaylist = null, errorMessage = null) }
+        return
+      }
+      val hasContentForMode =
+        if (currentState.channelContentMode == YouTubeChannelContentMode.PLAYLISTS) {
+          currentState.channelPlaylists.isNotEmpty()
+        } else {
+          currentState.videos.isNotEmpty()
+        }
+      if ((hasContentForMode && currentState.errorMessage == null) || currentState.isLoading) {
+        return
+      }
+    }
+    val mode = currentState.channelContentMode
     _uiState.update {
       it.copy(
         selectedSubscriptionChannelId = channelId,
