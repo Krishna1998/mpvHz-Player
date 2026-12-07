@@ -1917,7 +1917,7 @@ class PlayerActivity :
           runCatching { unbindService(serviceConnection) }
           serviceBound = false
         }
-        if (ownsPlaybackSession) stopService(Intent(this, MediaPlaybackService::class.java))
+        if (ownsPlaybackSession) MediaPlaybackService.requestStop(this)
         mediaPlaybackService = null
       } else if (keepBackgroundPlaybackAlive && serviceBound) {
         // Unbind but keep the service running for background audio
@@ -7922,6 +7922,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
   }
 
   private fun startBackgroundPlaybackInternal(bindToActivity: Boolean): Boolean {
+    if (isFinishing || isDestroyed || isUserFinishing) {
+      Log.d(TAG, "Skipping background playback start during Activity teardown")
+      return false
+    }
     val sessionPhase = PlaybackSession.state.value.phase
     val hasActiveAudioHandoff =
       isMiniPlayerEnabled() &&
@@ -7965,10 +7969,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
       }
 
     try {
-      startForegroundService(intent)
+      MediaPlaybackService.startForegroundCompat(this, intent)
       if (bindToActivity && !serviceBound) {
         if (!bindService(intent, serviceConnection, BIND_AUTO_CREATE)) {
-          stopService(intent)
+          MediaPlaybackService.requestStop(this)
           setActivityMediaSessionActive(true)
           Log.e(TAG, "Playback service rejected the bind request")
           return false
@@ -8070,13 +8074,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
       serviceBound = false
     }
 
-    // Stop the service which will trigger its onDestroy and cleanup
-    try {
-      stopService(Intent(this, MediaPlaybackService::class.java))
-      Log.d(TAG, "Stop service command sent")
-    } catch (e: Exception) {
-      Log.e(TAG, "Error stopping service", e)
-    }
+    // Stop the service without racing an in-flight startForegroundService request.
+    MediaPlaybackService.requestStop(this)
 
     mediaPlaybackService = null
     if (handoffToActivity) {
@@ -8525,7 +8524,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
   }
 
   private fun syncBackgroundPlaybackService(updateThumbnail: Boolean) {
-    if (!ownsPlaybackSession()) return
+    if (isFinishing || isDestroyed || isUserFinishing || !ownsPlaybackSession()) return
     if (mediaPlaybackService == null && isBackgroundPlaybackEnabled() && isReady && fileName.isNotBlank()) {
       startBackgroundPlayback(allowUserPrompt = false)
     }

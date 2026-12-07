@@ -1627,6 +1627,8 @@ class YouTubeRepository(
     val chapterRendererThumbs = HashMap<Long, String>()
     val entityMarkerPoints = mutableListOf<Pair<Long, String>>()
     val entityMarkerThumbs = HashMap<Long, String>()
+    val cardMarkerPoints = mutableListOf<Pair<Long, String>>()
+    val cardMarkerThumbs = HashMap<Long, String>()
 
     fun walk(node: JsonElement) {
       when (node) {
@@ -1664,6 +1666,19 @@ class YouTubeRepository(
               }
             }
           }
+          val markerCard = node["macroMarkersListItemRenderer"]?.jsonObject
+          if (markerCard != null) {
+            val timeRaw = extractRunText(markerCard["timeDescription"])?.trim().orEmpty()
+            val startMs = YouTubeChapterParser.parseTimestampMs(timeRaw)
+            val title = extractRunText(markerCard["title"])?.trim()
+            if (startMs != null && startMs >= 0L && !title.isNullOrBlank()) {
+              cardMarkerPoints.add(startMs to title)
+              val thumb = extractBestChapterThumbnailUrl(markerCard["thumbnail"])
+              if (thumb.isNotBlank() && startMs !in cardMarkerThumbs) {
+                cardMarkerThumbs[startMs] = thumb
+              }
+            }
+          }
           node.values.forEach(::walk)
         }
         is JsonArray -> node.forEach(::walk)
@@ -1671,14 +1686,15 @@ class YouTubeRepository(
       }
     }
     walk(root)
-    val chosenPoints =
-      if (chapterRendererPoints.distinctBy { it.first }.size >= 2) {
-        chapterRendererPoints
-      } else {
-        entityMarkerPoints
+    val (chosenPoints, chosenThumbs) =
+      when {
+        chapterRendererPoints.distinctBy { it.first }.size >= 2 ->
+          chapterRendererPoints to chapterRendererThumbs
+        entityMarkerPoints.distinctBy { it.first }.size >= 2 ->
+          entityMarkerPoints to entityMarkerThumbs
+        else ->
+          cardMarkerPoints to cardMarkerThumbs
       }
-    val chosenThumbs =
-      if (chosenPoints === chapterRendererPoints) chapterRendererThumbs else entityMarkerThumbs
     val sorted = chosenPoints.distinctBy { it.first }.sortedBy { it.first }
     return if (sorted.size >= 2) {
       YouTubeChapterParser.withComputedEnds(sorted, thumbnailsByStartMs = chosenThumbs)

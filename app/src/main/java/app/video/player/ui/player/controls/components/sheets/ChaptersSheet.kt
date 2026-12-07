@@ -16,21 +16,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,10 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.MaterialTheme
 import app.video.player.presentation.components.AppTextField as OutlinedTextField
-import app.video.player.presentation.components.RemoteImage
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,8 +53,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,8 +61,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.video.player.R
 import app.video.player.data.youtube.YouTubeChapter
 import app.video.player.presentation.components.PlayerSheet
-import app.video.player.ui.icons.Icon
-import app.video.player.ui.icons.Icons
 import app.video.player.ui.player.PlayerViewModel
 import app.video.player.ui.theme.AppConnectedShapeTokens
 import app.video.player.ui.theme.AppMotion
@@ -92,7 +84,7 @@ fun ChaptersSheet(
   modifier: Modifier = Modifier,
   hasSourceChapters: Boolean = false,
   youtubeChapters: List<YouTubeChapter> = emptyList(),
-  youtubeFallbackThumbnailUrl: String = "",
+  isLoadingChapters: Boolean = false,
   itemActions: @Composable (Segment) -> Unit = {},
 ) {
   val listState = rememberLazyListState()
@@ -138,12 +130,30 @@ fun ChaptersSheet(
       ) {
         if (chapters.isEmpty()) {
           item {
-            Text(
-              stringResource(R.string.playback_bookmarks_empty),
-              Modifier.padding(MaterialTheme.spacing.medium),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (isLoadingChapters) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(MaterialTheme.spacing.medium),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(18.dp),
+                  strokeWidth = 2.dp,
+                )
+                Text(
+                  text = "Loading YouTube chapters…",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            } else {
+              Text(
+                stringResource(R.string.playback_bookmarks_empty),
+                Modifier.padding(MaterialTheme.spacing.medium),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
         itemsIndexed(
@@ -163,7 +173,6 @@ fun ChaptersSheet(
           if (isYouTubeMode && matchedYouTubeChapter != null) {
             YouTubeChapterTrack(
               chapter = chapter,
-              thumbnailUrl = matchedYouTubeChapter.thumbnailUrl.ifBlank { youtubeFallbackThumbnailUrl },
               index = index,
               chapterCount = chapters.size,
               selected = currentChapter == chapter,
@@ -217,7 +226,6 @@ fun ChaptersSheet(
 @Composable
 private fun YouTubeChapterTrack(
   chapter: Segment,
-  thumbnailUrl: String,
   index: Int,
   chapterCount: Int,
   selected: Boolean,
@@ -247,79 +255,47 @@ private fun YouTubeChapterTrack(
       modifier =
         Modifier
           .fillMaxWidth()
-          .heightIn(min = 68.dp)
+          .heightIn(min = 56.dp)
           .clickable(onClick = onClick)
-          .padding(vertical = 8.dp, horizontal = 12.dp),
+          .padding(vertical = 10.dp, horizontal = 14.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      val thumbShape = RoundedCornerShape(8.dp)
-      Box(
-        modifier =
-          Modifier
-            .width(96.dp)
-            .height(54.dp)
-            .clip(thumbShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(
-              if (selected) {
-                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, thumbShape)
-              } else {
-                Modifier
-              },
-            ),
-        contentAlignment = Alignment.Center,
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color =
+          if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+          } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+          },
       ) {
-        if (thumbnailUrl.isNotBlank()) {
-          RemoteImage(
-            url = thumbnailUrl,
-            contentDescription = chapter.name,
-            contentScale = ContentScale.Crop,
-            maxDimensionPx = 280,
-            modifier = Modifier.fillMaxSize(),
-          )
-        } else {
-          Icon(
-            imageVector = Icons.RoundedFilled.PlayArrow,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-          )
-        }
-      }
-
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
-          text = chapter.name,
-          style = MaterialTheme.typography.bodyLarge,
-          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Surface(
-          shape = RoundedCornerShape(6.dp),
+          text = Utils.prettyTime(chapter.start.toInt()),
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.SemiBold,
           color =
             if (selected) {
-              MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+              MaterialTheme.colorScheme.primary
             } else {
-              MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+              MaterialTheme.colorScheme.onSurfaceVariant
             },
-        ) {
-          Text(
-            text = Utils.prettyTime(chapter.start.toInt()),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color =
-              if (selected) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-          )
-        }
+          modifier =
+            Modifier
+              .widthIn(min = 52.dp)
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
       }
+
+      Text(
+        text = chapter.name,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
       trailingContent()
     }
   }

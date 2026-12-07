@@ -1061,6 +1061,49 @@ class PlayerViewModel(
       }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
+  private val youtubeChapterHydrationAttemptedIds = java.util.Collections.synchronizedSet(hashSetOf<String>())
+  private val _isHydratingYouTubeChapters = MutableStateFlow(false)
+  val isHydratingYouTubeChapters: StateFlow<Boolean> = _isHydratingYouTubeChapters.asStateFlow()
+
+  fun ensureYouTubeChaptersHydrated(force: Boolean = false) {
+    val item = PlaybackSession.state.value.currentItem ?: return
+    if (!YouTubePlaybackResolver.isYouTubeItem(item)) return
+    if (item.youtubeChapters.isNotEmpty()) return
+    val videoId = YouTubePlaybackResolver.extractVideoId(item) ?: return
+    if (!force && !youtubeChapterHydrationAttemptedIds.add(item.stableId)) return
+
+    viewModelScope.launch(Dispatchers.IO) {
+      _isHydratingYouTubeChapters.value = true
+      try {
+        val repo = runCatching { org.koin.core.context.GlobalContext.get().get<app.video.player.data.youtube.YouTubeRepository>() }.getOrNull()
+          ?: return@launch
+        val meta = runCatching { repo.fetchVideoDetailsAndRelated(videoId) }.getOrNull() ?: return@launch
+        val mergedDesc = meta.description.ifBlank { item.youtubeDescription }
+        val hydratedChapters =
+          meta.chapters.ifEmpty {
+            app.video.player.data.youtube.YouTubeChapterParser.parse(
+              description = mergedDesc,
+              durationSeconds = item.durationSeconds ?: 0,
+            )
+          }
+        if (hydratedChapters.isNotEmpty() || mergedDesc != item.youtubeDescription) {
+          PlaybackSession.updateCurrentPlaybackItem { cur ->
+            if (cur.stableId != item.stableId) {
+              cur
+            } else {
+              cur.copy(
+                youtubeDescription = mergedDesc,
+                youtubeChapters = hydratedChapters.ifEmpty { cur.youtubeChapters },
+              )
+            }
+          }
+        }
+      } finally {
+        _isHydratingYouTubeChapters.value = false
+      }
+    }
+  }
+
   val playbackChapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
     combine(sourceChapters, playbackBookmarks, AudiobookPlayback.book, PlaybackSession.state) { sourceChapters, bookmarks, book, state ->
       val item = state.currentItem
@@ -2727,6 +2770,20 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("hr-seek", if (usePrecise || hasExternalAudio) "yes" else "default")
         PlaybackSession.setPropertyString("hr-seek-framedrop", if (usePrecise) "no" else "yes")
       }
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+      PlaybackSession.state
+        .map { it.currentItem }
+        .distinctUntilChanged { old, new ->
+          old?.stableId == new?.stableId &&
+            old?.youtubeChapters?.isNotEmpty() == new?.youtubeChapters?.isNotEmpty()
+        }
+        .collect { item ->
+          if (item != null && YouTubePlaybackResolver.isYouTubeItem(item) && item.youtubeChapters.isEmpty()) {
+            ensureYouTubeChaptersHydrated()
+          }
+        }
     }
 
     // Refresh custom buttons whenever their configuration changes. Their scripts live in the

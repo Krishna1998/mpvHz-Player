@@ -179,7 +179,7 @@ object MediaUtils {
         putExtra("is_audio", true)
       }
     runCatching {
-      ContextCompat.startForegroundService(context, serviceIntent)
+      MediaPlaybackService.startForegroundCompat(context, serviceIntent)
     }
   }
 

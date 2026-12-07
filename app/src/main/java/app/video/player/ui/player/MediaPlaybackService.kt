@@ -28,7 +28,9 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.support.v4.media.MediaBrowserCompat
@@ -82,6 +84,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -129,6 +132,40 @@ class MediaPlaybackService :
 
     @Volatile
     private var activeInstance: MediaPlaybackService? = null
+
+    private val pendingForegroundStarts = AtomicInteger(0)
+
+    @Volatile
+    private var cancelPendingForegroundStart = false
+
+    /** Starts the playback foreground service while tracking in-flight FGS tokens. */
+    internal fun startForegroundCompat(
+      context: Context,
+      intent: Intent,
+    ) {
+      cancelPendingForegroundStart = false
+      pendingForegroundStarts.incrementAndGet()
+      try {
+        ContextCompat.startForegroundService(context, intent)
+      } catch (t: Throwable) {
+        pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
+        throw t
+      }
+    }
+
+    /**
+     * Stops the service safely without racing an in-flight [startForegroundCompat] request
+     * before [onStartCommand] finishes calling [ServiceCompat.startForeground].
+     */
+    internal fun requestStop(context: Context) {
+      val instance = activeInstance
+      if (pendingForegroundStarts.get() > 0 && instance?.foregroundReady != true) {
+        cancelPendingForegroundStart = true
+        return
+      }
+      runCatching { context.stopService(Intent(context, MediaPlaybackService::class.java)) }
+        .onFailure { Log.e(TAG, "Error requesting service stop", it) }
+    }
 
     private val _foregroundActive = MutableStateFlow(false)
     internal val foregroundActive = _foregroundActive.asStateFlow()
@@ -640,19 +677,22 @@ class MediaPlaybackService :
   ): Int {
     Log.d(TAG, "Service starting with startId: $startId")
 
-    // Acknowledge EVERY startForegroundService request, including repeated starts and stop
-    // actions. foregroundReady describes playback ownership, not the system's pending start.
-    // Reuse the last notification without querying MPV or rebuilding artwork on this path.
-    if (!startForegroundNotification(useStartupNotification = true)) {
-      stopForegroundNotification()
-      stopSelf(startId)
+    // Acknowledge EVERY startForegroundService request safely before any teardown.
+    val startedFg = startForegroundNotification(useStartupNotification = true)
+    val remainingPending = pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
+    if (cancelPendingForegroundStart && remainingPending == 0) {
+      cancelPendingForegroundStart = false
+      deferStopAfterForegroundAck(startId)
+      return START_NOT_STICKY
+    }
+    if (!startedFg) {
+      deferStopAfterForegroundAck(startId)
       return START_NOT_STICKY
     }
 
     if (!PlaybackSession.isInitialized) {
       Log.w(TAG, "Ignoring playback service start without a live playback session")
-      stopForegroundNotification()
-      stopSelf(startId)
+      deferStopAfterForegroundAck(startId)
       return START_NOT_STICKY
     }
 
@@ -693,7 +733,7 @@ class MediaPlaybackService :
         ACTION_NOTIFICATION_CLOSE,
         ACTION_NOTIFICATION_STOP,
         -> {
-          stopPlaybackAndService(force = true)
+          stopPlaybackAndService(force = true, deferStopStartId = startId)
           return START_NOT_STICKY
         }
         else -> MediaButtonReceiver.handleIntent(mediaSession, it)
@@ -763,15 +803,14 @@ class MediaPlaybackService :
     if (!notificationsEnabled()) {
       Log.d(TAG, "Notification style disabled, stopping playback service")
       stopDetachedPlaybackIfNeeded()
-      stopForegroundNotification()
-      stopSelf()
+      deferStopAfterForegroundAck(startId)
       return START_NOT_STICKY
     }
 
     if (!startForegroundNotification()) {
       foregroundReady = false
       mediaSession.isActive = false
-      stopSelf(startId)
+      deferStopAfterForegroundAck(startId)
       return START_NOT_STICKY
     }
     foregroundReady = true
@@ -779,6 +818,22 @@ class MediaPlaybackService :
     Log.d(TAG, "Foreground service started successfully")
 
     return START_NOT_STICKY
+  }
+
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  /**
+   * Defers [stopForegroundNotification] + [stopSelf] past [onStartCommand] return so Android never
+   * sees a foreground service transition canceled before [ServiceCompat.startForeground] commits.
+   */
+  private fun deferStopAfterForegroundAck(startId: Int) {
+    mainHandler.post {
+      if (pendingForegroundStarts.get() > 0 && cancelPendingForegroundStart) {
+        return@post
+      }
+      stopForegroundNotification()
+      stopSelf(startId)
+    }
   }
 
   @SuppressLint("ForegroundServiceType")
@@ -791,10 +846,20 @@ class MediaPlaybackService :
           0
         }
       val notification =
-        if (useStartupNotification) {
-          lastForegroundNotification ?: buildStartupNotification()
-        } else {
-          buildNotification()
+        runCatching {
+          if (useStartupNotification) {
+            lastForegroundNotification ?: buildStartupNotification()
+          } else {
+            buildNotification()
+          }
+        }.getOrElse {
+          NotificationCompat
+            .Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(getString(R.string.notification_channel_name))
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
         }
       ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
       lastForegroundNotification = notification
@@ -1342,7 +1407,10 @@ class MediaPlaybackService :
     refreshTransportControls()
   }
 
-  private fun stopPlaybackAndService(force: Boolean = false) {
+  private fun stopPlaybackAndService(
+    force: Boolean = false,
+    deferStopStartId: Int? = null,
+  ) {
     if (!force && !canHandleTransportAction()) return
     queueTransitionSeq++
     _isTransitioningQueueItem.value = false
@@ -1351,17 +1419,24 @@ class MediaPlaybackService :
     schedulePlaybackStateSave(force = true)
     PlaybackSession.stop(clearQueue = true)
     paused = true
-    mediaSession.setPlaybackState(
-      PlaybackStateCompat
-        .Builder()
-        .setActions(0L)
-        .setState(PlaybackStateCompat.STATE_STOPPED, sanitizedPositionMs(), 0f, SystemClock.elapsedRealtime())
-        .build(),
-    )
+    if (::mediaSession.isInitialized) {
+      mediaSession.setPlaybackState(
+        PlaybackStateCompat
+          .Builder()
+          .setActions(0L)
+          .setState(PlaybackStateCompat.STATE_STOPPED, sanitizedPositionMs(), 0f, SystemClock.elapsedRealtime())
+          .build(),
+      )
+    }
     abandonAudioOwnership()
-    stopForegroundNotification()
+    foregroundReady = false
     publishForegroundActive()
-    stopSelf()
+    if (deferStopStartId != null) {
+      deferStopAfterForegroundAck(deferStopStartId)
+    } else {
+      stopForegroundNotification()
+      stopSelf()
+    }
   }
 
   private fun stopDetachedPlaybackIfNeeded() {
@@ -2415,6 +2490,8 @@ class MediaPlaybackService :
         noisyReceiverRegistered = false
       }
       isServiceRunning = false
+      cancelPendingForegroundStart = false
+      pendingForegroundStarts.set(0)
 
       try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -2457,6 +2534,8 @@ class MediaPlaybackService :
       Log.e(TAG, "Error in onDestroy", e)
     } finally {
       isServiceRunning = false
+      cancelPendingForegroundStart = false
+      pendingForegroundStarts.set(0)
       binder.clear()
       if (activeInstance === this) activeInstance = null
       stopDetachedPlaybackIfNeeded()

@@ -244,7 +244,7 @@ object YouTubeChapterParser {
       }
     }
 
-  private fun parseTimestampMs(raw: String): Long? {
+  internal fun parseTimestampMs(raw: String): Long? {
     val parts = raw.split(':').mapNotNull { it.toLongOrNull() }
     val seconds =
       when (parts.size) {

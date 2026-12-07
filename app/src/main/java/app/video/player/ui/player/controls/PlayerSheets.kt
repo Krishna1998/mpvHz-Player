@@ -774,6 +774,7 @@ private fun ChaptersSheetWithBookmarks(
 ) {
   val bookmarks by viewModel.playbackBookmarks.composeCollectAsState()
   val sourceChapters by viewModel.sourceChapters.composeCollectAsState()
+  val isHydratingYouTubeChapters by viewModel.isHydratingYouTubeChapters.composeCollectAsState()
   val mediaId by viewModel.bookmarkMediaId.composeCollectAsState()
   val currentItem = app.video.player.ui.player.PlaybackSession.state.composeCollectAsState().value.currentItem
   val isYouTubeVideo =
@@ -792,6 +793,11 @@ private fun ChaptersSheetWithBookmarks(
         }
       }
     }
+  LaunchedEffect(currentItem?.stableId, isYouTubeVideo, youtubeChapters.isEmpty()) {
+    if (isYouTubeVideo && youtubeChapters.isEmpty()) {
+      viewModel.ensureYouTubeChaptersHydrated(force = true)
+    }
+  }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   var deleting by remember(mediaId) { mutableStateOf(false) }
@@ -802,7 +808,7 @@ private fun ChaptersSheetWithBookmarks(
     onDismissRequest = onDismissRequest,
     hasSourceChapters = sourceChapters.isNotEmpty(),
     youtubeChapters = youtubeChapters,
-    youtubeFallbackThumbnailUrl = currentItem?.artworkUri.orEmpty(),
+    isLoadingChapters = isYouTubeVideo && youtubeChapters.isEmpty() && isHydratingYouTubeChapters,
     itemActions = { segment ->
       bookmarks.firstOrNull { it.mediaId == mediaId && it.title == segment.name && viewModel.bookmarkPositionMs(it) / 1000f == segment.start }?.let { bookmark ->
         androidx.compose.material3.IconButton(enabled = !deleting, onClick = {

@@ -1758,10 +1758,12 @@ class YouTubeViewModel(
   fun playPlaylist(
     playlist: YouTubePlaylist,
     startIndex: Int = 0,
+    shuffled: Boolean = false,
   ) {
-    val videos = playlist.videos
-    if (videos.isEmpty()) return
-    val idx = startIndex.coerceIn(videos.indices)
+    val rawVideos = playlist.videos
+    if (rawVideos.isEmpty()) return
+    val videos = if (shuffled) rawVideos.shuffled() else rawVideos
+    val idx = if (shuffled) 0 else startIndex.coerceIn(videos.indices)
     val app = getApplication<Application>()
     val allMusic = videos.all { it.isYouTubeMusic }
     val items =
@@ -2093,6 +2095,8 @@ class YouTubeViewModel(
         ?.qualities
         .orEmpty(),
     resolvedStreamOverride: YouTubeStreamResult? = null,
+    descriptionOverride: String? = null,
+    chaptersOverride: List<YouTubeChapter> = emptyList(),
     rememberSelection: Boolean = false,
     startPositionSeconds: Long? = null,
   ) {
@@ -2110,7 +2114,20 @@ class YouTubeViewModel(
     val activeStream =
       resolvedStreamOverride?.takeIf { it.video.videoId == video.videoId }
         ?: activeState.resolvedStream?.takeIf { it.video.videoId == video.videoId }
-    val description = activeState.selectedDescription.ifBlank { activeStream?.description.orEmpty() }
+    val description =
+      descriptionOverride?.takeIf { it.isNotBlank() }
+        ?: activeState.selectedDescription.ifBlank { activeStream?.description.orEmpty() }
+    val resolvedChapters =
+      chaptersOverride
+        .ifEmpty { activeStream?.chapters.orEmpty() }
+        .ifEmpty {
+          activeState.selectedChapters.takeIf { activeState.selectedVideo?.videoId == video.videoId }.orEmpty()
+        }.ifEmpty {
+          YouTubeChapterParser.parse(
+            description = description,
+            durationSeconds = video.durationSeconds,
+          )
+        }
     val canonicalYoutubeUrl = "https://www.youtube.com/watch?v=${video.videoId}"
     val resolvedUrls = streamProxy.registerQualityUrls(quality)
     val initialVideoQualityLabel =
@@ -2140,17 +2157,7 @@ class YouTubeViewModel(
         selectedYoutubeQualityLabel = quality.label,
         youtubeCaptions = activeStream?.captions.orEmpty(),
         youtubeDescription = description,
-        youtubeChapters =
-          activeStream?.chapters
-            .orEmpty()
-            .ifEmpty {
-              activeState.selectedChapters.takeIf { activeState.selectedVideo?.videoId == video.videoId }.orEmpty()
-            }.ifEmpty {
-              YouTubeChapterParser.parse(
-                description = description,
-                durationSeconds = video.durationSeconds,
-              )
-            },
+        youtubeChapters = resolvedChapters,
         preferAudioMode = quality.isAudioOnly,
         preferredYoutubeVideoQualityLabel = initialVideoQualityLabel,
       )
@@ -2321,6 +2328,14 @@ class YouTubeViewModel(
 
   fun deleteDownloadedVideo(download: AppDownload) {
     downloadManager.remove(download, deleteFile = true)
+  }
+
+  fun retryDownloadedVideo(download: AppDownload) {
+    downloadManager.retry(download.id)
+  }
+
+  fun cancelDownloadedVideo(download: AppDownload) {
+    downloadManager.cancel(download.id)
   }
 
   fun toggleSaved(video: YouTubeVideoItem) {
