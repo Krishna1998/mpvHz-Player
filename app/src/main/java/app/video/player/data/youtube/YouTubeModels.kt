@@ -389,7 +389,6 @@ data class YouTubeTabConfig(
   val rememberQuality: Boolean = true,
   val videoBackgroundBehavior: YouTubeBackgroundBehavior = YouTubeBackgroundBehavior.BACKGROUND_AUDIO,
   val autoShowSubtitles: Boolean = true,
-  val disableSubtitles: Boolean = false,
   val autoSyncLyrics: Boolean = true,
   val askQualityOnPlay: Boolean = true,
   val showShorts: Boolean = false,
@@ -674,7 +673,6 @@ class YouTubeTabStore(
       .putBoolean(KEY_REMEMBER_QUALITY, updated.rememberQuality)
       .putString(KEY_VIDEO_BACKGROUND_BEHAVIOR, updated.videoBackgroundBehavior.name)
       .putBoolean(KEY_AUTO_SHOW_SUBTITLES, updated.autoShowSubtitles)
-      .putBoolean(KEY_DISABLE_SUBTITLES, updated.disableSubtitles)
       .putBoolean(KEY_AUTO_SYNC_LYRICS, updated.autoSyncLyrics)
       .putBoolean(KEY_OPEN_DETAILS_ON_TAP, updated.askQualityOnPlay)
       .putBoolean(KEY_SHOW_SHORTS, updated.showShorts)
@@ -1419,7 +1417,6 @@ class YouTubeTabStore(
           )
         }.getOrDefault(YouTubeBackgroundBehavior.BACKGROUND_AUDIO),
       autoShowSubtitles = prefs.getBoolean(KEY_AUTO_SHOW_SUBTITLES, true),
-      disableSubtitles = prefs.getBoolean(KEY_DISABLE_SUBTITLES, false),
       autoSyncLyrics = prefs.getBoolean(KEY_AUTO_SYNC_LYRICS, true),
       askQualityOnPlay = prefs.getBoolean(KEY_OPEN_DETAILS_ON_TAP, true),
       showShorts = prefs.getBoolean(KEY_SHOW_SHORTS, false),
@@ -1463,7 +1460,6 @@ class YouTubeTabStore(
     private const val KEY_REMEMBER_QUALITY = "remember_stream_quality"
     private const val KEY_VIDEO_BACKGROUND_BEHAVIOR = "video_background_behavior"
     private const val KEY_AUTO_SHOW_SUBTITLES = "auto_show_subtitles"
-    private const val KEY_DISABLE_SUBTITLES = "disable_subtitles"
     private const val KEY_AUTO_SYNC_LYRICS = "auto_sync_lyrics"
     private const val KEY_OPEN_DETAILS_ON_TAP = "open_details_on_tap"
     private const val KEY_SHOW_SHORTS = "show_shorts"

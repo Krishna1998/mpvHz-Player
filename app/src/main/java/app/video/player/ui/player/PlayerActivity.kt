@@ -3968,7 +3968,6 @@ class PlayerActivity :
     if (!isCurrentPlaybackAudio() &&
       resumedItem != null &&
       YouTubePlaybackResolver.isYouTubeItem(resumedItem) &&
-      !ytConfig.disableSubtitles &&
       resumedItem.youtubeCaptions.isNotEmpty() &&
       ytConfig.autoShowSubtitles &&
       (PlaybackSession.getPropertyInt("sid") ?: 0) > 0
@@ -5187,14 +5186,13 @@ class PlayerActivity :
     setIntentExtras(intent.extras)
 
     val ytConfig = youTubeTabStore.config.value
-    val ytDisableSubtitles = ytConfig.disableSubtitles && YouTubePlaybackResolver.isYouTubeItem(loadedPlaybackItem)
+    val isYouTube = YouTubePlaybackResolver.isYouTubeItem(loadedPlaybackItem)
     val ytCaptions = loadedPlaybackItem.youtubeCaptions
     val autoSelectYtCaptions =
       ytCaptions.isNotEmpty() &&
         !isCurrentPlaybackAudio() &&
-        !ytDisableSubtitles &&
         ytConfig.autoShowSubtitles
-    if (ytDisableSubtitles) {
+    if (isYouTube && !autoSelectYtCaptions) {
       PlaybackSession.setPropertyInt("sid", 0)
       PlaybackSession.setPropertyBoolean("sub-visibility", false)
     } else if (autoSelectYtCaptions) {
@@ -5827,7 +5825,7 @@ class PlayerActivity :
     }
     if (selectFirst && PlaybackSession.isCurrentGeneration(loadGeneration)) {
       PlaybackSession.setPropertyBoolean("sub-visibility", true)
-    } else if (!selectFirst && youTubeTabStore.config.value.disableSubtitles && PlaybackSession.isCurrentGeneration(loadGeneration)) {
+    } else if (!selectFirst && PlaybackSession.isCurrentGeneration(loadGeneration)) {
       PlaybackSession.setPropertyInt("sid", 0)
       PlaybackSession.setPropertyBoolean("sub-visibility", false)
     }

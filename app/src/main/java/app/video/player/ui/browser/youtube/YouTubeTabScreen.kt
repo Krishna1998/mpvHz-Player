@@ -1803,20 +1803,11 @@ private fun YouTubeOptionsBottomSheet(
             onCheckedChange = { remember -> onUpdateConfig { it.copy(rememberQuality = remember) } },
           )
         }
-        item(key = "disable_subtitles", contentType = "toggle") {
-          YouTubeToggleRow(
-            title = "Disable YouTube subtitles",
-            subtitle = "Keep subtitles off by default on YouTube videos (you can still enable them manually in the player)",
-            checked = config.disableSubtitles,
-            onCheckedChange = { disable -> onUpdateConfig { it.copy(disableSubtitles = disable) } },
-          )
-        }
         item(key = "auto_subtitles", contentType = "toggle") {
           YouTubeToggleRow(
             title = "Auto-show video subtitles",
-            subtitle = "Automatically display captions when a YouTube video has subtitles",
-            checked = config.autoShowSubtitles && !config.disableSubtitles,
-            enabled = !config.disableSubtitles,
+            subtitle = "Automatically display captions when a YouTube video has subtitles (off lets you enable them manually)",
+            checked = config.autoShowSubtitles,
             onCheckedChange = { show -> onUpdateConfig { it.copy(autoShowSubtitles = show) } },
           )
         }
@@ -1915,6 +1906,15 @@ private fun YouTubeOptionsBottomSheet(
                 Text(stringResource(R.string.youtube_export_subs))
               }
             }
+            OutlinedButton(
+              onClick = { showClearSubscriptionsConfirm = true },
+              enabled = subscriptionsCount > 0,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text("Clear Subscriptions ($subscriptionsCount)")
+            }
           }
         }
         item(key = "playlists_actions", contentType = "actions") {
@@ -1957,17 +1957,6 @@ private fun YouTubeOptionsBottomSheet(
             Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.youtube_clear_history))
-          }
-        }
-        item(key = "clear_subscriptions", contentType = "actions") {
-          OutlinedButton(
-            onClick = { showClearSubscriptionsConfirm = true },
-            enabled = subscriptionsCount > 0,
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Clear Subscriptions ($subscriptionsCount)")
           }
         }
         item(key = "verification_session", contentType = "actions") {

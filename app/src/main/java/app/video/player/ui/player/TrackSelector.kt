@@ -274,19 +274,19 @@ class TrackSelector(
       val currentSid = getTrackSelectionId("sid")
       val currentItem = PlaybackSession.state.value.currentItem
       val isYouTube = currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
-      val disableYouTubeSubtitles = isYouTube && youTubeTabStore?.config?.value?.disableSubtitles == true
-      if (disableYouTubeSubtitles) {
-        Log.d(TAG, "Smart Sub: YouTube subtitles disabled in YouTube Options. Skipping selection.")
+      val autoShowYouTubeSubtitles =
+        isYouTube &&
+          currentItem.effectiveMediaKind() != DeclaredPlaybackMediaKind.AUDIO &&
+          youTubeTabStore?.config?.value?.autoShowSubtitles == true
+
+      if (isYouTube && !autoShowYouTubeSubtitles && !hasState) {
+        Log.d(TAG, "Smart Sub: YouTube auto-show subtitles is off. Skipping selection.")
         if (currentSid > 0) {
           setTrackSelectionId("sid", 0)
         }
         PlaybackSession.setPropertyBoolean("sub-visibility", false)
         return
       }
-      val autoShowYouTubeSubtitles =
-        isYouTube &&
-          currentItem.effectiveMediaKind() != DeclaredPlaybackMediaKind.AUDIO &&
-          youTubeTabStore?.config?.value?.autoShowSubtitles == true
 
       // Respect "Disable subtitles by default" setting (unless YouTube auto-show subtitles is enabled)
       if (!autoShowYouTubeSubtitles &&

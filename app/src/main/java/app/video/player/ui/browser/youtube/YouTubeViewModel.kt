@@ -2643,7 +2643,7 @@ class YouTubeViewModel(
     val previous = store.config.value
     store.updateConfig(transform)
     val updated = store.config.value
-    if (!previous.disableSubtitles && updated.disableSubtitles) {
+    if (previous.autoShowSubtitles && !updated.autoShowSubtitles) {
       val currentItem = PlaybackSession.state.value.currentItem
       if (currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)) {
         PlaybackSession.setPropertyInt("sid", 0)
