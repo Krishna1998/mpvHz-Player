@@ -26,6 +26,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,6 +72,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -600,14 +602,23 @@ fun YouTubeTabScreen(
               listState = listState,
               contentTopClearance = contentTopClearance,
               bottomClearance = bottomClearance,
+              dislikedCount = dislikedMusic.size,
               onDismissBanner = viewModel::dismissStatusBanner,
               onSelectChip = viewModel::selectMusicChip,
               onSelectSearchFilter = viewModel::selectMusicSearchFilter,
               onPlayTracks = { tracks, startIndex, shuffle ->
                 viewModel.playMusicTracks(tracks = tracks, startIndex = startIndex, shuffle = shuffle)
               },
+              onQueueTrackNext = viewModel::enqueueMusicTrackNext,
               onOpenCollection = viewModel::openMusicCollection,
               onOpenLikedMusic = viewModel::openLikedMusicCollection,
+              onOpenDisliked = {
+                viewModel.selectCategory(YouTubeFeedCategory.DISLIKED)
+                val dislikedIdx = categories.indexOf(YouTubeFeedCategory.DISLIKED)
+                if (dislikedIdx >= 0) {
+                  coroutineScope.launch { categoryPagerState.animateScrollToPage(dislikedIdx) }
+                }
+              },
               onCloseCollection = viewModel::closeMusicCollection,
               onLoadMoreHome = viewModel::loadMoreMusicHome,
               onLoadMoreSearch = viewModel::loadMoreMusicSearch,
@@ -1136,12 +1147,78 @@ fun YouTubeTabScreen(
               remember(savedVideos) {
                 savedVideos.mapTo(HashSet(savedVideos.size.coerceAtLeast(1))) { it.videoId }
               }
+            var selectedFeedFilter by rememberSaveable { mutableStateOf(YouTubeSubscriptionFeedFilter.ALL) }
+            LaunchedEffect(uiState.selectedCategory, uiState.selectedSubscriptionChannelId, uiState.activeSearchLabel) {
+              selectedFeedFilter = YouTubeSubscriptionFeedFilter.ALL
+            }
+            val displayedVideos =
+              remember(uiState.videos, selectedFeedFilter, isSubscriptionsTab, uiState.watchProgress, savedVideoIds) {
+                if (!isSubscriptionsTab) {
+                  uiState.videos
+                } else {
+                  when (selectedFeedFilter) {
+                    YouTubeSubscriptionFeedFilter.ALL -> uiState.videos
+                    YouTubeSubscriptionFeedFilter.TODAY ->
+                      uiState.videos.filter { video ->
+                        video.isLive || isUploadedWithinDay(video.uploadedText)
+                      }
+                    YouTubeSubscriptionFeedFilter.CONTINUE ->
+                      uiState.videos.filter { video ->
+                        val p = uiState.watchProgress[video.videoId]
+                        p != null && !p.isWatched && p.positionSeconds > 5
+                      }
+                    YouTubeSubscriptionFeedFilter.SAVED ->
+                      uiState.videos.filter { it.videoId in savedVideoIds }
+                    YouTubeSubscriptionFeedFilter.LIVE ->
+                      uiState.videos.filter { it.isLive }
+                  }
+                }
+              }
+            val featuredHeroVideo =
+              remember(isSubscriptionsTab, selectedFeedFilter, displayedVideos, uiState.watchProgress) {
+                if (!isSubscriptionsTab || selectedFeedFilter != YouTubeSubscriptionFeedFilter.ALL || displayedVideos.isEmpty()) {
+                  null
+                } else {
+                  displayedVideos.firstOrNull { v ->
+                    val p = uiState.watchProgress[v.videoId]
+                    p != null && !p.isWatched && p.positionSeconds > 5
+                  } ?: displayedVideos.firstOrNull()
+                }
+              }
+            val renderFeedHeader: @Composable () -> Unit = {
+              FeedHeaderPreamble(
+                banner = uiState.statusBanner,
+                isSubscriptionsTab = isSubscriptionsTab,
+                subscriptions = subscriptions,
+                channelAvatars = uiState.channelAvatars,
+                selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
+                channelContentMode = uiState.channelContentMode,
+                activeSearchLabel = uiState.activeSearchLabel,
+                selectedCategory = uiState.selectedCategory,
+                config = config,
+                selectedFeedFilter = selectedFeedFilter,
+                showFeedFilters = isSubscriptionsTab && uiState.videos.isNotEmpty(),
+                featuredVideo = featuredHeroVideo,
+                featuredVideoSaved = featuredHeroVideo?.videoId in savedVideoIds,
+                featuredVideoProgress = featuredHeroVideo?.let { uiState.watchProgress[it.videoId] },
+                onSelectFeedFilter = { selectedFeedFilter = it },
+                onWatchFeatured = { featuredHeroVideo?.let(viewModel::onVideoCardClick) },
+                onDownloadFeatured = { featuredHeroVideo?.let(viewModel::quickDownloadVideo) },
+                onAudioFeatured = { featuredHeroVideo?.let(viewModel::quickPlayAudioMode) },
+                onToggleSaveFeatured = { featuredHeroVideo?.let(viewModel::toggleSaved) },
+                onDismissBanner = viewModel::dismissStatusBanner,
+                onSelectChannel = viewModel::selectSubscriptionChannelFilter,
+                onSelectChannelContentMode = viewModel::setChannelContentMode,
+                onRemoveChannel = viewModel::removeSubscription,
+                onOpenSettings = viewModel::openSettingsSheet,
+              )
+            }
 
             when (config.viewMode) {
               YouTubeViewMode.GRID -> {
                 LazyVerticalGrid(
                   state = gridState,
-                  columns = if (isTablet) GridCells.Adaptive(minSize = 245.dp) else GridCells.Fixed(1),
+                  columns = if (isTablet) GridCells.Adaptive(minSize = 245.dp) else GridCells.Fixed(2),
                   modifier = Modifier.fillMaxSize(),
                   contentPadding =
                     PaddingValues(
@@ -1151,37 +1228,24 @@ fun YouTubeTabScreen(
                       bottom = bottomClearance,
                     ),
                   horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 10.dp),
-                  verticalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 14.dp),
+                  verticalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 10.dp),
                 ) {
                   item(span = { GridItemSpan(maxLineSpan) }, key = "feed_header") {
-                    FeedHeaderPreamble(
-                      banner = uiState.statusBanner,
-                      isSubscriptionsTab = isSubscriptionsTab,
-                      subscriptions = subscriptions,
-                      channelAvatars = uiState.channelAvatars,
-                      selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
-                      channelContentMode = uiState.channelContentMode,
-                      activeSearchLabel = uiState.activeSearchLabel,
-                      selectedCategory = uiState.selectedCategory,
-                      config = config,
-                      onDismissBanner = viewModel::dismissStatusBanner,
-                      onSelectChannel = viewModel::selectSubscriptionChannelFilter,
-                      onSelectChannelContentMode = viewModel::setChannelContentMode,
-                      onRemoveChannel = viewModel::removeSubscription,
-                      onOpenSettings = viewModel::openSettingsSheet,
-                    )
+                    renderFeedHeader()
                   }
-                  gridItems(uiState.videos, key = { it.videoId }, contentType = { "yt_grid_card" }) { video ->
+                  gridItems(displayedVideos, key = { it.videoId }, contentType = { "yt_grid_card" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
                     MeeTubeVideoCard(
                       video = video,
                       isSaved = isSaved,
-                      compact = isTablet,
+                      compact = true,
                       channelAvatarUrl = uiState.channelAvatars[video.channelId],
                       watchProgress = uiState.watchProgress[video.videoId],
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
+                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
+                      onAudioClick = { viewModel.quickPlayAudioMode(video) },
                     )
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
@@ -1209,24 +1273,9 @@ fun YouTubeTabScreen(
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                   item(key = "feed_header") {
-                    FeedHeaderPreamble(
-                      banner = uiState.statusBanner,
-                      isSubscriptionsTab = isSubscriptionsTab,
-                      subscriptions = subscriptions,
-                      channelAvatars = uiState.channelAvatars,
-                      selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
-                      channelContentMode = uiState.channelContentMode,
-                      activeSearchLabel = uiState.activeSearchLabel,
-                      selectedCategory = uiState.selectedCategory,
-                      config = config,
-                      onDismissBanner = viewModel::dismissStatusBanner,
-                      onSelectChannel = viewModel::selectSubscriptionChannelFilter,
-                      onSelectChannelContentMode = viewModel::setChannelContentMode,
-                      onRemoveChannel = viewModel::removeSubscription,
-                      onOpenSettings = viewModel::openSettingsSheet,
-                    )
+                    renderFeedHeader()
                   }
-                  items(uiState.videos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
+                  items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
                     MeeTubeVideoListRow(
                       video = video,
@@ -1236,6 +1285,7 @@ fun YouTubeTabScreen(
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
+                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
                     )
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
@@ -1263,24 +1313,9 @@ fun YouTubeTabScreen(
                   verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                   item(key = "feed_header") {
-                    FeedHeaderPreamble(
-                      banner = uiState.statusBanner,
-                      isSubscriptionsTab = isSubscriptionsTab,
-                      subscriptions = subscriptions,
-                      channelAvatars = uiState.channelAvatars,
-                      selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
-                      channelContentMode = uiState.channelContentMode,
-                      activeSearchLabel = uiState.activeSearchLabel,
-                      selectedCategory = uiState.selectedCategory,
-                      config = config,
-                      onDismissBanner = viewModel::dismissStatusBanner,
-                      onSelectChannel = viewModel::selectSubscriptionChannelFilter,
-                      onSelectChannelContentMode = viewModel::setChannelContentMode,
-                      onRemoveChannel = viewModel::removeSubscription,
-                      onOpenSettings = viewModel::openSettingsSheet,
-                    )
+                    renderFeedHeader()
                   }
-                  items(uiState.videos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
+                  items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
                     MeeTubeVideoCard(
                       video = video,
@@ -1291,6 +1326,8 @@ fun YouTubeTabScreen(
                       onClick = { viewModel.onVideoCardClick(video) },
                       onMoreClick = { viewModel.openVideoSheet(video) },
                       onToggleSave = { viewModel.toggleSaved(video) },
+                      onDownloadClick = { viewModel.quickDownloadVideo(video) },
+                      onAudioClick = { viewModel.quickPlayAudioMode(video) },
                     )
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
@@ -1378,6 +1415,7 @@ fun YouTubeTabScreen(
       selected = selected,
       channelAvatarUrl = uiState.channelAvatars[selected.channelId],
       description = uiState.selectedDescription,
+      chapters = uiState.selectedChapters.ifEmpty { uiState.resolvedStream?.chapters.orEmpty() },
       isLoadingDescription = uiState.isLoadingDescription,
       watchProgress = uiState.watchProgress[selected.videoId],
       comments = uiState.comments,
@@ -1404,6 +1442,16 @@ fun YouTubeTabScreen(
           quality = option,
           availableQualities = qualities,
           rememberSelection = option != defaultOption,
+        )
+      },
+      onPlayChapter = { video, option, startSeconds ->
+        val qualities = uiState.resolvedStream?.qualities.orEmpty()
+        viewModel.closeVideoSheet()
+        viewModel.launchPlayback(
+          video = video,
+          quality = option,
+          availableQualities = qualities,
+          startPositionSeconds = startSeconds,
         )
       },
       onDownloadQuality = viewModel::downloadVideoQuality,
@@ -1858,6 +1906,25 @@ private fun YouTubeOptionsBottomSheet(
   }
 }
 
+internal enum class YouTubeSubscriptionFeedFilter(val label: String) {
+  ALL("All Uploads"),
+  TODAY("Today"),
+  CONTINUE("Continue"),
+  SAVED("Saved"),
+  LIVE("Live"),
+}
+
+private fun isUploadedWithinDay(uploadedText: String): Boolean {
+  val lower = uploadedText.lowercase()
+  return lower.contains("min") ||
+    lower.contains("hr") ||
+    lower.contains("hour") ||
+    lower.contains("sec") ||
+    lower.contains("just") ||
+    lower.contains("today") ||
+    lower.contains("live")
+}
+
 @Composable
 private fun FeedHeaderPreamble(
   banner: String?,
@@ -1869,6 +1936,16 @@ private fun FeedHeaderPreamble(
   activeSearchLabel: String,
   selectedCategory: YouTubeFeedCategory,
   config: app.video.player.data.youtube.YouTubeTabConfig,
+  selectedFeedFilter: YouTubeSubscriptionFeedFilter = YouTubeSubscriptionFeedFilter.ALL,
+  showFeedFilters: Boolean = false,
+  featuredVideo: app.video.player.data.youtube.YouTubeVideoItem? = null,
+  featuredVideoSaved: Boolean = false,
+  featuredVideoProgress: app.video.player.data.youtube.YouTubeWatchProgress? = null,
+  onSelectFeedFilter: (YouTubeSubscriptionFeedFilter) -> Unit = {},
+  onWatchFeatured: () -> Unit = {},
+  onDownloadFeatured: () -> Unit = {},
+  onAudioFeatured: () -> Unit = {},
+  onToggleSaveFeatured: () -> Unit = {},
   onDismissBanner: () -> Unit,
   onSelectChannel: (String?) -> Unit,
   onSelectChannelContentMode: (YouTubeChannelContentMode) -> Unit = {},
@@ -1877,7 +1954,7 @@ private fun FeedHeaderPreamble(
 ) {
   Column(
     modifier = Modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     if (banner != null) {
       YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
@@ -1890,6 +1967,60 @@ private fun FeedHeaderPreamble(
         selectedChannelId = selectedSubscriptionChannelId,
         onSelectChannel = onSelectChannel,
         onRemoveChannel = onRemoveChannel,
+      )
+    }
+
+    if (showFeedFilters) {
+      CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          items(YouTubeSubscriptionFeedFilter.entries, key = { it.name }) { filter ->
+            val selected = selectedFeedFilter == filter
+            FilterChip(
+              selected = selected,
+              onClick = { onSelectFeedFilter(filter) },
+              shape = androidx.compose.foundation.shape.CircleShape,
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
+                  selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                  selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                ),
+              border =
+                FilterChipDefaults.filterChipBorder(
+                  enabled = true,
+                  selected = selected,
+                  borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                  selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                  borderWidth = 0.75.dp,
+                  selectedBorderWidth = 1.dp,
+                ),
+              label = {
+                Text(
+                  text = filter.label,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                  maxLines = 1,
+                )
+              },
+            )
+          }
+        }
+      }
+    }
+
+    if (featuredVideo != null) {
+      MeeTubeFeaturedVideoHero(
+        video = featuredVideo,
+        isSaved = featuredVideoSaved,
+        channelAvatarUrl = channelAvatars[featuredVideo.channelId],
+        watchProgress = featuredVideoProgress,
+        onWatchClick = onWatchFeatured,
+        onDownloadClick = onDownloadFeatured,
+        onAudioClick = onAudioFeatured,
+        onToggleSave = onToggleSaveFeatured,
       )
     }
 

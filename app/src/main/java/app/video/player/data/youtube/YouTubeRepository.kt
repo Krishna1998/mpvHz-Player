@@ -181,8 +181,14 @@ class YouTubeRepository(
     val hasMetadata: Boolean = true,
   )
 
+  private data class CachedNextMetadata(
+    val metadata: YouTubeNextMetadata,
+    val fetchedAtMs: Long,
+  )
+
   private val channelAvatarCache = ConcurrentHashMap<String, String>()
   private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
+  private val nextMetadataCache = ConcurrentHashMap<String, CachedNextMetadata>()
   private val inFlightStreamResolutions = ConcurrentHashMap<String, Deferred<Result<YouTubeStreamResult>>>()
   private val mirrorCooldownUntilMs = ConcurrentHashMap<String, Long>()
   private val streamResolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1238,8 +1244,13 @@ class YouTubeRepository(
 
         if (!includeMetadata) {
           visitorDeferred.cancel()
+          val cachedMeta =
+            nextMetadataCache[videoId]
+              ?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) < 15 * 60_000L }
+              ?.metadata
+              ?: YouTubeNextMetadata()
           return@coroutineScope Result.success(
-            mergeStreamMetadata(resolved = resolved, meta = YouTubeNextMetadata()),
+            mergeStreamMetadata(resolved = resolved, meta = cachedMeta),
           )
         }
 
@@ -1325,7 +1336,15 @@ class YouTubeRepository(
             ),
           fallbackCaptions = captions,
         )
-      existing.copy(result = merged, hasMetadata = existing.hasMetadata || captions.isNotEmpty() || relatedVideos.isNotEmpty())
+      existing.copy(
+        result = merged,
+        hasMetadata =
+          existing.hasMetadata ||
+            captions.isNotEmpty() ||
+            relatedVideos.isNotEmpty() ||
+            merged.chapters.isNotEmpty() ||
+            merged.description.isNotBlank(),
+      )
     }
   }
 
@@ -1404,6 +1423,14 @@ class YouTubeRepository(
 
   suspend fun fetchVideoDetailsAndRelated(videoId: String): YouTubeNextMetadata =
     withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      nextMetadataCache[videoId]
+        ?.takeIf { (now - it.fetchedAtMs) < 15 * 60_000L }
+        ?.let { cached ->
+          if (cached.metadata.chapters.isNotEmpty() || cached.metadata.description.isNotBlank()) {
+            return@withContext cached.metadata
+          }
+        }
       val gl = activeGl()
       val body =
         """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20241126.01.00","hl":"en","gl":"$gl"}},"videoId":"$videoId"}"""
@@ -1412,12 +1439,20 @@ class YouTubeRepository(
       val related = extractVideoRenderers(root).filterNot { it.videoId == videoId }.take(20)
       val commentsToken = extractCommentsTokenFromNext(root)
       val chapters = extractChaptersFromNext(root).ifEmpty { YouTubeChapterParser.parse(description) }
-      YouTubeNextMetadata(
-        description = description,
-        relatedVideos = related,
-        commentsContinuationToken = commentsToken,
-        chapters = chapters,
-      )
+      val meta =
+        YouTubeNextMetadata(
+          description = description,
+          relatedVideos = related,
+          commentsContinuationToken = commentsToken,
+          chapters = chapters,
+        )
+      if (nextMetadataCache.size >= 40) {
+        val cutoff = now - 15 * 60_000L
+        nextMetadataCache.entries.removeIf { it.value.fetchedAtMs < cutoff }
+        if (nextMetadataCache.size >= 40) nextMetadataCache.clear()
+      }
+      nextMetadataCache[videoId] = CachedNextMetadata(meta, now)
+      meta
     }
 
   suspend fun fetchVideoComments(continuationToken: String): Result<YouTubeCommentsPage> =
@@ -1569,8 +1604,30 @@ class YouTubeRepository(
     return walk(root).orEmpty()
   }
 
+  private fun extractBestChapterThumbnailUrl(thumbElement: JsonElement?): String {
+    val list = thumbElement?.jsonObject?.get("thumbnails") as? JsonArray ?: return ""
+    var preferredUrl = ""
+    var fallbackUrl = ""
+    list.forEach { entry ->
+      val obj = entry as? JsonObject ?: return@forEach
+      val url = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+      if (url.isBlank()) return@forEach
+      val normalized = if (url.startsWith("//")) "https:$url" else url
+      fallbackUrl = normalized
+      val width = obj["width"]?.jsonPrimitive?.intOrNull ?: 0
+      if (preferredUrl.isBlank() && width in 240..520) {
+        preferredUrl = normalized
+      }
+    }
+    return preferredUrl.ifBlank { fallbackUrl }
+  }
+
   private fun extractChaptersFromNext(root: JsonElement): List<YouTubeChapter> {
-    val rawPoints = mutableListOf<Pair<Long, String>>()
+    val chapterRendererPoints = mutableListOf<Pair<Long, String>>()
+    val chapterRendererThumbs = HashMap<Long, String>()
+    val entityMarkerPoints = mutableListOf<Pair<Long, String>>()
+    val entityMarkerThumbs = HashMap<Long, String>()
+
     fun walk(node: JsonElement) {
       when (node) {
         is JsonObject -> {
@@ -1581,7 +1638,30 @@ class YouTubeRepository(
                 ?: ch["timeRangeStartMillis"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
             val title = extractRunText(ch["title"])?.trim()
             if (startMs != null && startMs >= 0L && !title.isNullOrBlank()) {
-              rawPoints.add(startMs to title)
+              chapterRendererPoints.add(startMs to title)
+              val thumb = extractBestChapterThumbnailUrl(ch["thumbnail"])
+              if (thumb.isNotBlank() && startMs !in chapterRendererThumbs) {
+                chapterRendererThumbs[startMs] = thumb
+              }
+            }
+          }
+          val markerEntity = node["macroMarkersListEntity"]?.jsonObject
+          val markers = markerEntity?.get("markersList")?.jsonObject?.get("markers") as? JsonArray
+          markers?.forEach { entry ->
+            val m = entry as? JsonObject ?: return@forEach
+            val startMs =
+              m["startMillis"]?.jsonPrimitive?.longOrNull
+                ?: m["startMillis"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+            val titleObj = m["title"]?.jsonObject
+            val title =
+              titleObj?.get("content")?.jsonPrimitive?.contentOrNull?.trim()
+                ?: extractRunText(m["title"])?.trim()
+            if (startMs != null && startMs >= 0L && !title.isNullOrBlank()) {
+              entityMarkerPoints.add(startMs to title)
+              val thumb = extractBestChapterThumbnailUrl(m["thumbnailDetails"])
+              if (thumb.isNotBlank() && startMs !in entityMarkerThumbs) {
+                entityMarkerThumbs[startMs] = thumb
+              }
             }
           }
           node.values.forEach(::walk)
@@ -1591,8 +1671,20 @@ class YouTubeRepository(
       }
     }
     walk(root)
-    val sorted = rawPoints.distinctBy { it.first }.sortedBy { it.first }
-    return if (sorted.size >= 2) YouTubeChapterParser.withComputedEnds(sorted) else emptyList()
+    val chosenPoints =
+      if (chapterRendererPoints.distinctBy { it.first }.size >= 2) {
+        chapterRendererPoints
+      } else {
+        entityMarkerPoints
+      }
+    val chosenThumbs =
+      if (chosenPoints === chapterRendererPoints) chapterRendererThumbs else entityMarkerThumbs
+    val sorted = chosenPoints.distinctBy { it.first }.sortedBy { it.first }
+    return if (sorted.size >= 2) {
+      YouTubeChapterParser.withComputedEnds(sorted, thumbnailsByStartMs = chosenThumbs)
+    } else {
+      emptyList()
+    }
   }
 
   private suspend fun fetchInnerTubePlayer(

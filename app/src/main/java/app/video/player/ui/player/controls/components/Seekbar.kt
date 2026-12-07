@@ -394,6 +394,7 @@ internal fun SeekbarWithTimers(
   applyHorizontalPadding: Boolean = true,
   timerTextColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
   centerContent: @Composable () -> Unit = {},
+  showCenterContentInLandscape: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val clickEvent = LocalPlayerButtonsClickEvent.current
@@ -478,7 +479,12 @@ internal fun SeekbarWithTimers(
           },
         )
 
-        centerContent()
+        Box(
+          modifier = Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          centerContent()
+        }
 
         VideoTimer(
           value = if (timersInverted.second) -remaining else duration,
@@ -492,11 +498,17 @@ internal fun SeekbarWithTimers(
       }
     }
   } else {
-    Row(
-      modifier = modifier.fillMaxWidth().height(if (showWavyVisualizer) 70.dp else 48.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
+      if (showCenterContentInLandscape) {
+        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+          centerContent()
+        }
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth().height(if (showWavyVisualizer) 70.dp else 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
       VideoTimer(
         value = if (isUserInteracting) userPosition else position,
         isInverted = timersInverted.first,
@@ -547,6 +559,7 @@ internal fun SeekbarWithTimers(
         },
         modifier = Modifier.widthIn(min = 64.dp).wrapContentWidth(),
       )
+      }
     }
   }
 }

@@ -135,6 +135,7 @@ data class YouTubeChapter(
   val startMs: Long,
   val endMs: Long,
   val title: String,
+  val thumbnailUrl: String = "",
 )
 
 data class YouTubeComment(
@@ -198,6 +199,7 @@ object YouTubeChapterParser {
   fun withComputedEnds(
     sortedPoints: List<Pair<Long, String>>,
     durationSeconds: Int = 0,
+    thumbnailsByStartMs: Map<Long, String> = emptyMap(),
   ): List<YouTubeChapter> {
     if (sortedPoints.isEmpty()) return emptyList()
     val maxEndMs =
@@ -213,7 +215,12 @@ object YouTubeChapterParser {
         } else {
           maxEndMs.coerceAtLeast(startMs + 1000L)
         }
-      YouTubeChapter(startMs = startMs, endMs = endMs, title = title)
+      YouTubeChapter(
+        startMs = startMs,
+        endMs = endMs,
+        title = title,
+        thumbnailUrl = thumbnailsByStartMs[startMs].orEmpty(),
+      )
     }
   }
 

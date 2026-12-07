@@ -164,7 +164,30 @@ internal object YouTubePlaybackResolver {
     }
 
     if (!forceRefresh && item.playableUri != item.originalUri && !HttpUtils.isYouTubeUrl(item.playableUri)) {
-      return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(item))
+      if (item.youtubeChapters.isNotEmpty()) {
+        return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(item))
+      }
+      val videoId = extractVideoId(item)
+      val enrichedChapters =
+        if (!videoId.isNullOrBlank()) {
+          val meta = runCatching { repository.fetchVideoDetailsAndRelated(videoId) }.getOrNull()
+          val desc = meta?.description?.takeIf { it.isNotBlank() } ?: item.youtubeDescription
+          val parsed =
+            meta?.chapters.orEmpty().ifEmpty {
+              app.video.player.data.youtube.YouTubeChapterParser.parse(
+                description = desc,
+                durationSeconds = item.durationSeconds ?: 0,
+              )
+            }
+          if (parsed.isNotEmpty() || desc != item.youtubeDescription) {
+            item.copy(youtubeDescription = desc, youtubeChapters = parsed)
+          } else {
+            item
+          }
+        } else {
+          item
+        }
+      return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(enrichedChapters))
     }
 
     val videoId =

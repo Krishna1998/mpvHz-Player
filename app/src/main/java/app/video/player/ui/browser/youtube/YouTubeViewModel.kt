@@ -20,6 +20,7 @@ import app.video.player.data.youtube.YouTubeAuthHelper
 import app.video.player.data.youtube.YouTubeBotCheckRequiredException
 import app.video.player.data.youtube.YouTubeChannelContentMode
 import app.video.player.data.youtube.YouTubeChannelSubscription
+import app.video.player.data.youtube.YouTubeChapter
 import app.video.player.data.youtube.YouTubeChapterParser
 import app.video.player.data.youtube.YouTubeComment
 import app.video.player.data.youtube.YouTubeDownloadHelper
@@ -48,6 +49,8 @@ import app.video.player.domain.download.AppDownload
 import app.video.player.domain.download.AppDownloadManager
 import app.video.player.domain.playbackstate.repository.PlaybackStateRepository
 import app.video.player.ui.player.PlaybackItem
+import app.video.player.ui.player.PlaybackPhase
+import app.video.player.ui.player.PlaybackSession
 import app.video.player.ui.player.effectiveMediaKind
 import app.video.player.ui.player.PlayerActivity
 import app.video.player.ui.player.PreparedPlaybackLaunchStore
@@ -97,6 +100,7 @@ data class YouTubeUiState(
   val channelContinuationToken: String? = null,
   val isLoadingMore: Boolean = false,
   val selectedDescription: String = "",
+  val selectedChapters: List<YouTubeChapter> = emptyList(),
   val isLoadingDescription: Boolean = false,
   val watchProgress: Map<String, YouTubeWatchProgress> = emptyMap(),
   val comments: List<YouTubeComment> = emptyList(),
@@ -1179,6 +1183,39 @@ class YouTubeViewModel(
       }
   }
 
+  fun enqueueMusicTrackNext(track: YouTubeVideoItem) {
+    if (track.videoId.isBlank()) return
+    val playbackState = PlaybackSession.state.value
+    val hasActiveQueue =
+      playbackState.currentItem != null &&
+        playbackState.phase != PlaybackPhase.STOPPING &&
+        playbackState.phase != PlaybackPhase.IDLE
+    if (!hasActiveQueue) {
+      playMusicTracks(tracks = listOf(track), startIndex = 0, shuffle = false)
+      return
+    }
+    val url = "https://www.youtube.com/watch?v=${track.videoId}"
+    val nextItem =
+      PlaybackItem(
+        stableId = "youtube:${track.videoId}",
+        originalUri = url,
+        playableUri = url,
+        title = track.title,
+        artist = track.channelName,
+        mimeType = "audio/*",
+        artworkUri = track.thumbnailUrl,
+        durationSeconds = track.durationSeconds.takeIf { it > 0 },
+        preferAudioMode = true,
+        isYouTubeMusic = true,
+      )
+    if (PlaybackSession.insertQueueItemsNext(listOf(nextItem))) {
+      viewModelScope.launch(Dispatchers.IO) {
+        YouTubePlaybackResolver.prefetchUpcomingQueueItems(maxAhead = 1)
+      }
+      _uiState.update { it.copy(statusBanner = "Playing next: ${track.title}") }
+    }
+  }
+
   private fun applyResolvedFeed(
     items: List<YouTubeVideoItem>,
     emptyMessage: String,
@@ -1782,6 +1819,7 @@ class YouTubeViewModel(
         resolveError = null,
         requiresBotVerification = false,
         selectedDescription = "",
+        selectedChapters = emptyList(),
         isLoadingDescription = true,
         comments = emptyList(),
         commentsContinuationToken = null,
@@ -1807,21 +1845,26 @@ class YouTubeViewModel(
             if (state.selectedVideo?.videoId != video.videoId) return@update state
             val desc = meta?.description?.takeIf { it.isNotBlank() } ?: state.selectedDescription
             val rel = meta?.relatedVideos?.takeIf { it.isNotEmpty() } ?: state.relatedVideos
+            val resolvedDurationSec =
+              state.resolvedStream?.video?.durationSeconds?.takeIf { it > 0 }
+                ?: state.selectedVideo?.durationSeconds
+                ?: video.durationSeconds
+            val fetchedChapters =
+              meta?.chapters
+                .orEmpty()
+                .ifEmpty { state.selectedChapters }
+                .ifEmpty {
+                  YouTubeChapterParser.parse(
+                    description = desc,
+                    durationSeconds = resolvedDurationSec,
+                  )
+                }
             val updatedStream =
               state.resolvedStream
                 ?.takeIf { it.video.videoId == video.videoId }
                 ?.let { cur ->
                   val mergedDesc = desc.ifBlank { cur.description }
-                  val mergedChapters =
-                    meta?.chapters
-                      .orEmpty()
-                      .ifEmpty { cur.chapters }
-                      .ifEmpty {
-                        YouTubeChapterParser.parse(
-                          description = mergedDesc,
-                          durationSeconds = cur.video.durationSeconds,
-                        )
-                      }
+                  val mergedChapters = fetchedChapters.ifEmpty { cur.chapters }
                   cur.copy(
                     relatedVideos = rel.ifEmpty { cur.relatedVideos },
                     description = mergedDesc,
@@ -1831,6 +1874,7 @@ class YouTubeViewModel(
             state.copy(
               resolvedStream = updatedStream ?: state.resolvedStream,
               selectedDescription = desc,
+              selectedChapters = fetchedChapters,
               isLoadingDescription = false,
               commentsContinuationToken = meta?.commentsContinuationToken ?: state.commentsContinuationToken,
               relatedVideos = rel,
@@ -1858,12 +1902,14 @@ class YouTubeViewModel(
               val mergedDesc = state.selectedDescription.ifBlank { resolved.description }
               val mergedRelated = state.relatedVideos.ifEmpty { resolved.relatedVideos }
               val mergedChapters =
-                resolved.chapters.ifEmpty {
-                  YouTubeChapterParser.parse(
-                    description = mergedDesc,
-                    durationSeconds = mergedVideo.durationSeconds,
-                  )
-                }
+                resolved.chapters
+                  .ifEmpty { state.selectedChapters }
+                  .ifEmpty {
+                    YouTubeChapterParser.parse(
+                      description = mergedDesc,
+                      durationSeconds = mergedVideo.durationSeconds,
+                    )
+                  }
               state.copy(
                 selectedVideo = mergedVideo,
                 resolvedStream =
@@ -1876,6 +1922,7 @@ class YouTubeViewModel(
                 resolveError = null,
                 requiresBotVerification = false,
                 selectedDescription = mergedDesc,
+                selectedChapters = mergedChapters,
                 isLoadingDescription = false,
                 relatedVideos = mergedRelated,
               )
@@ -1920,6 +1967,7 @@ class YouTubeViewModel(
         resolveError = null,
         requiresBotVerification = false,
         selectedDescription = "",
+        selectedChapters = emptyList(),
         isLoadingDescription = false,
         comments = emptyList(),
         commentsContinuationToken = null,
@@ -2046,6 +2094,7 @@ class YouTubeViewModel(
         .orEmpty(),
     resolvedStreamOverride: YouTubeStreamResult? = null,
     rememberSelection: Boolean = false,
+    startPositionSeconds: Long? = null,
   ) {
     if (rememberSelection && store.config.value.rememberQuality && !quality.isAudioOnly && quality.height > 0) {
       store.updateConfig { it.copy(preferredQualityHeight = quality.height) }
@@ -2095,6 +2144,8 @@ class YouTubeViewModel(
           activeStream?.chapters
             .orEmpty()
             .ifEmpty {
+              activeState.selectedChapters.takeIf { activeState.selectedVideo?.videoId == video.videoId }.orEmpty()
+            }.ifEmpty {
               YouTubeChapterParser.parse(
                 description = description,
                 durationSeconds = video.durationSeconds,
@@ -2151,6 +2202,9 @@ class YouTubeViewModel(
         putExtra("title", video.title)
         putExtra("filename", "${video.title}.mp4")
         putExtra("playlist_index", 0)
+        if (startPositionSeconds != null && startPositionSeconds >= 0L) {
+          putExtra(PlayerActivity.EXTRA_START_POSITION_SECONDS, startPositionSeconds.toDouble())
+        }
         setDataAndType(Uri.parse(canonicalYoutubeUrl), "video/*")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
@@ -2168,6 +2222,78 @@ class YouTubeViewModel(
         .orEmpty()
     downloadHelper.enqueueDownload(video, quality, captions)
     _uiState.update { it.copy(statusBanner = "Downloading ${video.title} (${quality.label})") }
+  }
+
+  fun quickDownloadVideo(video: YouTubeVideoItem) {
+    if (video.videoId.isBlank()) return
+    _uiState.update { it.copy(statusBanner = "Preparing download for \"${video.title}\"...") }
+    viewModelScope.launch {
+      repository
+        .resolveStream(video.videoId, includeMetadata = false)
+        .onSuccess { resolved ->
+          val nonHls = resolved.qualities.filterNot { it.isHls }
+          val targetHeight = store.config.value.preferredQualityHeight
+          val picked =
+            if (targetHeight == 0) {
+              nonHls.firstOrNull { it.isAudioOnly } ?: nonHls.firstOrNull()
+            } else if (targetHeight > 0) {
+              nonHls.firstOrNull { !it.isAudioOnly && it.height == targetHeight }
+                ?: nonHls.filter { !it.isAudioOnly && it.height <= targetHeight }.maxByOrNull { it.height }
+                ?: nonHls.firstOrNull { !it.isAudioOnly }
+                ?: nonHls.firstOrNull()
+            } else {
+              nonHls.filter { !it.isAudioOnly && it.height <= 720 }.maxByOrNull { it.height }
+                ?: nonHls.firstOrNull { !it.isAudioOnly }
+                ?: nonHls.firstOrNull()
+            }
+          if (picked == null) {
+            openVideoSheet(video)
+            return@onSuccess
+          }
+          downloadHelper.enqueueDownload(resolved.video, picked, resolved.captions)
+          _uiState.update { it.copy(statusBanner = "Downloading ${resolved.video.title} (${picked.label})") }
+        }.onFailure { err ->
+          if (err is YouTubeBotCheckRequiredException) {
+            openVideoSheet(video)
+          } else {
+            _uiState.update {
+              it.copy(statusBanner = "Download failed: ${err.message ?: "Unable to resolve stream"}")
+            }
+          }
+        }
+    }
+  }
+
+  fun quickPlayAudioMode(video: YouTubeVideoItem) {
+    if (video.videoId.isBlank()) return
+    _uiState.update { it.copy(statusBanner = "Opening \"${video.title}\" in Audio Mode...") }
+    viewModelScope.launch {
+      repository
+        .resolveStream(video.videoId, includeMetadata = true)
+        .onSuccess { resolved ->
+          val audioOption =
+            resolved.qualities.firstOrNull { it.isAudioOnly }
+              ?: pickPreferredQuality(resolved.qualities, 0)
+          if (audioOption == null) {
+            openVideoSheet(video)
+            return@onSuccess
+          }
+          launchPlayback(
+            video = resolved.video,
+            quality = audioOption.copy(isAudioOnly = true),
+            availableQualities = resolved.qualities,
+            resolvedStreamOverride = resolved,
+          )
+        }.onFailure { err ->
+          if (err is YouTubeBotCheckRequiredException) {
+            openVideoSheet(video)
+          } else {
+            _uiState.update {
+              it.copy(statusBanner = "Unable to open audio: ${err.message ?: "Stream failed"}")
+            }
+          }
+        }
+    }
   }
 
   fun playDownloadedVideo(download: AppDownload) {
