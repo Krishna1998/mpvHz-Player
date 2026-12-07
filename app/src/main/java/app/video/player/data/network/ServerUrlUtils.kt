@@ -66,23 +66,31 @@ object ServerUrlUtils {
       // 100.64.0.0/10 (CGNAT / Tailscale)
       if (p1 == 100 && p2 in 64..127) return true
 
-      // Any other raw IPv4 address (e.g. direct public IP without domain)
-      return true
+      return false
     }
 
-    // IPv6 link-local or unique-local
-    if (cleanHost.startsWith("fe80:") || cleanHost.startsWith("fc00:") || cleanHost.startsWith("fd00:")) {
-      return true
+    // IPv6 link-local (fe80::/10) or unique-local (fc00::/7 -> fcxx / fdxx)
+    if (cleanHost.contains(":")) {
+      val firstGroup = cleanHost.substringBefore(':')
+      if (firstGroup.startsWith("fe80") || firstGroup.startsWith("fc") || firstGroup.startsWith("fd")) {
+        return true
+      }
+      return false
     }
 
     return false
   }
 
+  /** Returns true when cleartext HTTP is permitted for [scheme] and [host] (HTTPS always, HTTP only for local/LAN). */
+  fun isCleartextAllowedForRequest(scheme: String, host: String): Boolean =
+    !scheme.equals("http", ignoreCase = true) || isLocalOrPrivateHost(host)
+
   /**
    * Generates prioritized URL candidates for connecting to a server:
-   * - Explicit http:// or https:// schemes are honored directly.
-   * - Local IPs / LAN hosts prioritize http:// first, then https://.
-   * - Hosted domains / FQDNs prioritize https:// first, then http://.
+   * - Explicit https:// schemes are honored directly.
+   * - Explicit http:// schemes are honored for local/LAN hosts only.
+   * - Local IPs / LAN hosts without scheme prioritize http:// first, then https://.
+   * - Hosted domains / public IPs without scheme use https:// only (no cleartext fallback).
    * - If defaultPort is provided and port is missing, candidates with defaultPort are generated.
    */
   fun generateCandidateUrls(rawUrl: String, defaultPort: Int? = null): List<String> {
@@ -94,6 +102,10 @@ object ServerUrlUtils {
 
     if (hasExplicitHttp || hasExplicitHttps) {
       val parsedUri = runCatching { URI(trimmed) }.getOrNull()
+      val explicitHost = parsedUri?.host.orEmpty()
+      if (hasExplicitHttp && explicitHost.isNotBlank() && !isLocalOrPrivateHost(explicitHost)) {
+        return emptyList()
+      }
       val hasPort = parsedUri?.port != null && parsedUri.port != -1
       return if (!hasPort && defaultPort != null && defaultPort > 0) {
         listOf(trimmed, "$trimmed:$defaultPort")
@@ -131,20 +143,15 @@ object ServerUrlUtils {
       }
       candidates.distinct()
     } else {
-      // Hosted domain / FQDN: HTTPS first, then HTTP
+      // Hosted domain / public IP: HTTPS only (never downgrade public servers to cleartext HTTP)
       val candidates = mutableListOf<String>()
       if (hostWithPort != null) {
         candidates.add("https://$hostWithPort")
-        candidates.add("http://$hostWithPort")
       } else {
         candidates.add("https://$clean")
         if (defaultPort != null && defaultPort > 0) {
           val hostPart = if (host.contains(":") && !host.startsWith("[")) "[$host]" else host
           candidates.add("https://$hostPart:$defaultPort$path")
-          candidates.add("http://$clean")
-          candidates.add("http://$hostPart:$defaultPort$path")
-        } else {
-          candidates.add("http://$clean")
         }
       }
       candidates.distinct()
@@ -164,7 +171,12 @@ object ServerUrlUtils {
       return "HTTP will be tried first for local IPs, HTTPS for domains"
     }
     if (trimmed.startsWith("http://", ignoreCase = true)) {
-      return "Using HTTP connection"
+      val host = runCatching { URI(trimmed).host.orEmpty() }.getOrDefault("")
+      return if (host.isNotBlank() && !isLocalOrPrivateHost(host)) {
+        "Public HTTP blocked: HTTPS is required for non-local hosts"
+      } else {
+        "Using local HTTP connection"
+      }
     }
     if (trimmed.startsWith("https://", ignoreCase = true)) {
       return "Using secure HTTPS connection"
@@ -176,7 +188,7 @@ object ServerUrlUtils {
     return if (isLocalOrPrivateHost(host)) {
       "Local address detected: HTTP will be tried first"
     } else {
-      "Domain detected: HTTPS will be tried first"
+      "Domain detected: HTTPS will be used"
     }
   }
 }

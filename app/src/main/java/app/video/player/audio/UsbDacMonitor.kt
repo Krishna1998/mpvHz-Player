@@ -28,19 +28,25 @@ class UsbDacMonitor(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val _isUsbDacConnected = MutableStateFlow(false)
   val isUsbDacConnected: StateFlow<Boolean> = _isUsbDacConnected.asStateFlow()
+  @Volatile private var autoEnabledByMonitor = false
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
       if (addedDevices.any { it.isUsbDacSink() }) {
+        val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
-        audioPreferences.bitPerfectAudio.set(true)
+        if (!wasConnected && !audioPreferences.bitPerfectAudio.get()) {
+          autoEnabledByMonitor = true
+          audioPreferences.bitPerfectAudio.set(true)
+        }
       }
     }
 
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
-      if (!stillConnected) {
+      if (!stillConnected && autoEnabledByMonitor) {
+        autoEnabledByMonitor = false
         audioPreferences.bitPerfectAudio.set(false)
       }
     }
@@ -52,9 +58,6 @@ class UsbDacMonitor(
     scope.launch {
       val connected = hasConnectedUsbDac()
       _isUsbDacConnected.value = connected
-      if (connected) {
-        audioPreferences.bitPerfectAudio.set(true)
-      }
     }
   }
 

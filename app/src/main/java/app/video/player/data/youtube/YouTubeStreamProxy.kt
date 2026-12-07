@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Localhost loopback HTTP proxy for YouTube googlevideo CDN streams.
@@ -68,6 +69,7 @@ class YouTubeStreamProxy(
     val mimeType: String,
     val useAuthCookies: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val createdSeq: Long = 0L,
     @Volatile var cachedTextBytes: ByteArray? = null,
     @Volatile var firstProbeBytes: ByteArray? = null,
   )
@@ -106,6 +108,7 @@ class YouTubeStreamProxy(
     return "${if (useAuthCookies) '1' else '0'}|${userAgent.orEmpty()}|$url$inlineSuffix"
   }
 
+  private val streamSeq = AtomicLong(0L)
   private val streams = ConcurrentHashMap<String, RegisteredStream>()
   private val hlsLock = Any()
   private val hlsTokenByKey = HashMap<String, String>(256)
@@ -179,6 +182,13 @@ class YouTubeStreamProxy(
     if (streams.size >= MAX_REGISTERED_STREAMS) {
       val cutoff = System.currentTimeMillis() - STREAM_TTL_MS
       streams.entries.removeIf { it.value.createdAtMs < cutoff }
+      if (streams.size >= MAX_REGISTERED_STREAMS) {
+        val excess = streams.size - MAX_REGISTERED_STREAMS + 1
+        streams.entries
+          .sortedWith(compareBy({ it.value.createdAtMs }, { it.value.createdSeq }))
+          .take(excess)
+          .forEach { streams.remove(it.key, it.value) }
+      }
     }
     val cleanMime =
       mimeType
@@ -201,6 +211,7 @@ class YouTubeStreamProxy(
         userAgent = userAgent?.takeIf { it.isNotBlank() },
         mimeType = cleanMime,
         useAuthCookies = useAuthCookies,
+        createdSeq = streamSeq.incrementAndGet(),
       )
     val port = ensureStarted()
     return "http://127.0.0.1:$port/yt/$token.$ext"
@@ -651,6 +662,16 @@ class YouTubeStreamProxy(
     return header.substring(slashIdx + 1).trim().toLongOrNull() ?: -1L
   }
 
+  private fun parseRangeStart(header: String?): Long? {
+    if (header.isNullOrBlank()) return null
+    val trimmed = header.trim()
+    if (!trimmed.startsWith("bytes", ignoreCase = true)) return null
+    val bytesPart = trimmed.substring(5).trim()
+    val dashIdx = bytesPart.indexOf('-')
+    if (dashIdx <= 0) return null
+    return bytesPart.substring(0, dashIdx).trim().toLongOrNull()
+  }
+
   private fun serveUnboundedFallback(
     entry: RegisteredStream,
     rangeHeader: String?,
@@ -948,7 +969,12 @@ class YouTubeStreamProxy(
         runCatching {
           prefetchExecutor.submit<OpenedChunk?> {
             if (closed) return@submit null
-            runCatching { openChunkWithRetry(targetStart, targetEnd) }.getOrNull()
+            val opened = runCatching { openChunkWithRetry(targetStart, targetEnd) }.getOrNull()
+            if (opened != null && (closed || Thread.currentThread().isInterrupted)) {
+              opened.closeQuietly()
+              return@submit null
+            }
+            opened
           }
         }.getOrNull()
     }
@@ -986,12 +1012,25 @@ class YouTubeStreamProxy(
             val code = resp.code
             resp.close()
             val err = IOException("Upstream chunk HTTP $code for bytes=$chunkStart-$chunkEnd")
-            // Do not spin retries on terminal 403/404/410 auth/expiry failures beyond one retry.
+            // Fail fast on terminal 403/404/410 auth/expiry failures.
             if (code == 403 || code == 404 || code == 410 || attempt >= MAX_CHUNK_RETRIES) {
               throw err
             }
             lastError = err
             continue
+          }
+          if (resp.code == 200 && chunkStart > 0L) {
+            resp.close()
+            throw IOException("Upstream ignored Range header (HTTP 200) for bytes=$chunkStart-$chunkEnd")
+          }
+          if (resp.code == 206) {
+            val contentRangeStart = parseRangeStart(resp.header("Content-Range"))
+            if (contentRangeStart != null && contentRangeStart != chunkStart) {
+              resp.close()
+              throw IOException(
+                "Upstream Content-Range start $contentRangeStart != requested $chunkStart",
+              )
+            }
           }
           return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = chunkEnd)
         } catch (ioe: IOException) {

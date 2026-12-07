@@ -45,26 +45,9 @@ class BitPerfectLocalAudioPlayer(
         extractor.selectTrack(audioTrackIndex)
         val format = extractor.getTrackFormat(audioTrackIndex)
         val mime = format.getString(MediaFormat.KEY_MIME) ?: error("Missing MIME type")
-        val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        val channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        val pcmEncoding = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-          format.containsKey(MediaFormat.KEY_PCM_ENCODING)
-        ) {
-          format.getInteger(MediaFormat.KEY_PCM_ENCODING)
-        } else {
-          AudioFormat.ENCODING_PCM_16BIT
-        }
-
-        val directEncoding = when (pcmEncoding) {
-          AudioFormat.ENCODING_PCM_FLOAT -> 3 // kDirectFloat
-          AudioFormat.ENCODING_PCM_32BIT -> 2 // kDirectI32
-          AudioFormat.ENCODING_PCM_24BIT_PACKED -> 1 // kDirectI24Packed
-          else -> 0 // kDirectI16
-        }
-
-        if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
-          error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
-        }
+        var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        var directEncoding = resolveDirectEncoding(format)
 
         codec = MediaCodec.createDecoderByType(mime).apply {
           configure(format, null, null, 0)
@@ -74,6 +57,23 @@ class BitPerfectLocalAudioPlayer(
         val bufferInfo = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
+        var streamOpened = false
+        var reusableDirectBuf: ByteBuffer? = null
+
+        fun ensureDirectStreamOpen(targetFormat: MediaFormat) {
+          val newRate = targetFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+          val newChannels = targetFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+          val newEncoding = resolveDirectEncoding(targetFormat)
+          if (!streamOpened || newRate != sampleRate || newChannels != channelCount || newEncoding != directEncoding) {
+            sampleRate = newRate
+            channelCount = newChannels
+            directEncoding = newEncoding
+            if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
+              error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
+            }
+            streamOpened = true
+          }
+        }
 
         while (isActive && !outputDone) {
           if (isPaused.get()) {
@@ -97,15 +97,34 @@ class BitPerfectLocalAudioPlayer(
           }
 
           val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000)
-          if (outputIndex >= 0) {
+          if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            ensureDirectStreamOpen(codec.outputFormat)
+          } else if (outputIndex >= 0) {
+            if (!streamOpened) {
+              ensureDirectStreamOpen(runCatching { codec.outputFormat }.getOrDefault(format))
+            }
             val outputBuffer = codec.getOutputBuffer(outputIndex)
             if (outputBuffer != null && bufferInfo.size > 0) {
-              val directBuf = ByteBuffer.allocateDirect(bufferInfo.size)
+              val existing = reusableDirectBuf
+              val directBuf =
+                if (existing != null && existing.capacity() >= bufferInfo.size) {
+                  existing.clear()
+                  existing
+                } else {
+                  ByteBuffer.allocateDirect(bufferInfo.size).also { reusableDirectBuf = it }
+                }
               outputBuffer.position(bufferInfo.offset)
               outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
               directBuf.put(outputBuffer)
               directBuf.flip()
-              while (directBuf.hasRemaining() && isActive && !isPaused.get()) {
+              while (directBuf.hasRemaining() && isActive) {
+                if (isPaused.get()) {
+                  Thread.sleep(20)
+                  continue
+                }
+                if (!bitPerfectManager.isStreamAlive()) {
+                  error("Bit-perfect direct stream disconnected")
+                }
                 val written = bitPerfectManager.write(directBuf, directEncoding, channelCount)
                 if (written <= 0) Thread.sleep(2)
               }
@@ -118,6 +137,16 @@ class BitPerfectLocalAudioPlayer(
         }
 
         if (outputDone) {
+          // Wait for the native lock-free ring buffer to finish draining before closing the stream.
+          val drainDeadlineMs = System.currentTimeMillis() + 1_500L
+          while (
+            isActive &&
+            bitPerfectManager.isStreamAlive() &&
+            bitPerfectManager.bufferedFrames() > 0L &&
+            System.currentTimeMillis() < drainDeadlineMs
+          ) {
+            Thread.sleep(10)
+          }
           onCompleted()
         }
       } catch (t: Throwable) {
@@ -145,5 +174,22 @@ class BitPerfectLocalAudioPlayer(
     playbackJob?.cancel()
     playbackJob = null
     bitPerfectManager.close()
+  }
+
+  private fun resolveDirectEncoding(format: MediaFormat): Int {
+    val pcmEncoding =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+        format.containsKey(MediaFormat.KEY_PCM_ENCODING)
+      ) {
+        format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+      } else {
+        AudioFormat.ENCODING_PCM_16BIT
+      }
+    return when (pcmEncoding) {
+      AudioFormat.ENCODING_PCM_FLOAT -> InternalDirectStream.ENC_FLOAT
+      AudioFormat.ENCODING_PCM_32BIT -> InternalDirectStream.ENC_I32
+      AudioFormat.ENCODING_PCM_24BIT_PACKED -> InternalDirectStream.ENC_I24
+      else -> InternalDirectStream.ENC_I16
+    }
   }
 }

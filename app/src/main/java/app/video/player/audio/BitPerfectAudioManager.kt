@@ -66,6 +66,20 @@ class BitPerfectAudioManager {
 
   fun isActive(): Boolean = activeStream != null
 
+  /** Returns true while the underlying native AAudio stream is open and not disconnected. */
+  fun isStreamAlive(): Boolean {
+    val stream = activeStream ?: return false
+    val counters = stream.counters()
+    return counters.size >= 4 && counters[3] == 1L
+  }
+
+  /** Returns the number of frames currently buffered in the native ring buffer. */
+  fun bufferedFrames(): Long {
+    val stream = activeStream ?: return 0L
+    val counters = stream.counters()
+    return if (counters.size >= 2) counters[1].coerceAtLeast(0L) else 0L
+  }
+
   fun close() {
     activeStream?.close()
     activeStream = null
