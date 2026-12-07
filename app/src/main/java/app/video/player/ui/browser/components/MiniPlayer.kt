@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,8 +88,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -860,40 +863,19 @@ private fun MiniPlayerContent(
         }
       }
     } else {
-      // Audio Mini Player View
+      // Option C: Compact Audio Mini Player Bar (~50dp) with Progress-Ring Play Button
+      val ringTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+      val ringFillBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .drawBehind {
-            val progressFraction = progressFraction()
-            if (progressFraction > 0f) {
-              val playedWidth = size.width * progressFraction
-              drawRect(
-                color = progressColor.copy(alpha = 0.22f),
-                size = Size(
-                  width = playedWidth,
-                  height = size.height,
-                ),
-              )
-              // Blur and vibrancy wash out a flat fill, so mark the played boundary explicitly.
-              val edgeWidth = 2.dp.toPx().coerceAtMost(playedWidth)
-              drawRect(
-                color = progressColor.copy(alpha = 0.85f),
-                topLeft = Offset(x = playedWidth - edgeWidth, y = 0f),
-                size = Size(
-                  width = edgeWidth,
-                  height = size.height,
-                ),
-              )
-            }
-          }
-          .padding(horizontal = 12.dp, vertical = 8.dp),
+          .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        // Music Cover Art
+        // Music Cover Art (compact 38dp)
         Box(
           modifier = Modifier
-            .size(48.dp)
+            .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
           contentAlignment = Alignment.Center,
@@ -924,16 +906,16 @@ private fun MiniPlayerContent(
                   imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
                   contentDescription = null,
                   tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(24.dp),
+                  modifier = Modifier.size(20.dp),
                 )
               }
             }
           }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
-        // Title & Track Status
+        // Title & Artist/Status
         Column(
           modifier = Modifier.weight(1f).then(tvOpenPlayer),
           verticalArrangement = Arrangement.Center,
@@ -943,6 +925,8 @@ private fun MiniPlayerContent(
             title = title,
             reduceMotion = reduceMotion,
           )
+          val artistName = currentItem?.artist?.takeIf { it.isNotBlank() }
+          val stateLabel = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
           val statusText = when {
             audiobook != null -> {
               val author = audiobook.book.author.takeIf { it.isNotBlank() }
@@ -952,11 +936,11 @@ private fun MiniPlayerContent(
               if (author != null) "$author • $timeInfo" else timeInfo
             }
             !isAudioOnlyItem -> {
-              val backgroundLabel = stringResource(R.string.btn_label_background_playback)
-              val stateLabel = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
-              "$backgroundLabel • $stateLabel"
+              val prefix = artistName ?: stringResource(R.string.btn_label_background_playback)
+              "$prefix • $stateLabel"
             }
-            else -> stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
+            artistName != null -> "$artistName • $stateLabel"
+            else -> stateLabel
           }
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -967,13 +951,13 @@ private fun MiniPlayerContent(
                 imageVector = Icons.RoundedFilled.Videocam,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(13.dp),
               )
             }
             if (isLoopASet || isLoopBSet) {
               val loopDescription = stringResource(R.string.btn_label_ab_loop)
               AbLoopIcon(
-                modifier = Modifier.size(20.dp).semantics { contentDescription = loopDescription },
+                modifier = Modifier.size(18.dp).semantics { contentDescription = loopDescription },
                 tint = MaterialTheme.colorScheme.primary,
                 isASet = isLoopASet,
                 isBSet = isLoopBSet,
@@ -990,69 +974,106 @@ private fun MiniPlayerContent(
           }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
 
-        // Play / Pause Action Button
-        val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-        AppTooltipIconButton(
-          tooltipTitle = audioPlayLabel,
-          tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
-          onClick = {
-            actionHaptics.selection(true)
-             context.startService(
-              Intent(context, MediaPlaybackService::class.java).setAction(
-                MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-              ),
+        // Compact Controls: Play/Pause with Circular Progress Ring + Next + Close
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+          AppTooltipIconButton(
+            tooltipTitle = audioPlayLabel,
+            tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
+            onClick = {
+              actionHaptics.selection(true)
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+                ),
+              )
+            },
+            modifier = Modifier.size(40.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(ringFillBg)
+                .drawBehind {
+                  val strokePx = 2.4.dp.toPx()
+                  val inset = strokePx / 2f
+                  val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                  drawArc(
+                    color = ringTrackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx),
+                  )
+                  val fraction = progressFraction()
+                  if (fraction > 0f) {
+                    drawArc(
+                      color = progressColor,
+                      startAngle = -90f,
+                      sweepAngle = 360f * fraction,
+                      useCenter = false,
+                      topLeft = Offset(inset, inset),
+                      size = arcSize,
+                      style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                  }
+                },
+              contentAlignment = Alignment.Center,
+            ) {
+              AnimatedIcon(
+                imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                contentDescription = audioPlayLabel,
+                tint = progressColor,
+                modifier = Modifier.size(20.dp),
+                reduceMotion = reduceMotion,
+              )
+            }
+          }
+
+          val nextLabel = stringResource(R.string.pref_gesture_media_next)
+          AppTooltipIconButton(
+            tooltipTitle = nextLabel,
+            tooltipDescription = "Skip to next item in queue",
+            onClick = {
+              actionHaptics.tick()
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
+                ),
+              )
+            },
+            modifier = Modifier.size(36.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.SkipNext,
+              contentDescription = nextLabel,
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(22.dp),
             )
-          },
-          modifier = Modifier.size(48.dp),
-        ) {
-          AnimatedIcon(
-            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-            contentDescription = audioPlayLabel,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(26.dp),
-            reduceMotion = reduceMotion,
-          )
-        }
+          }
 
-        // Next Track Action Button
-        val nextLabel = stringResource(R.string.pref_gesture_media_next)
-        AppTooltipIconButton(
-          tooltipTitle = nextLabel,
-          tooltipDescription = "Skip to next item in queue",
-          onClick = {
-            actionHaptics.tick()
-             context.startService(
-              Intent(context, MediaPlaybackService::class.java).setAction(
-                MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
-              ),
+          val audioCloseLabel = stringResource(R.string.ui_close)
+          AppTooltipIconButton(
+            tooltipTitle = audioCloseLabel,
+            tooltipDescription = "Dismiss mini player and stop playback",
+            onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
+            modifier = Modifier.size(32.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Close,
+              contentDescription = audioCloseLabel,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(17.dp),
             )
-          },
-          modifier = Modifier.size(48.dp),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.SkipNext,
-            contentDescription = nextLabel,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp),
-          )
-        }
-
-        // Close Action Button
-        val audioCloseLabel = stringResource(R.string.ui_close)
-        AppTooltipIconButton(
-          tooltipTitle = audioCloseLabel,
-          tooltipDescription = "Dismiss mini player and stop playback",
-          onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-          modifier = Modifier.size(48.dp),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = audioCloseLabel,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
+          }
         }
       }
     }

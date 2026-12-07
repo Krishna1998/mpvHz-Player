@@ -2219,110 +2219,45 @@ private fun YouTubePlaylistsOverviewContent(
         YouTubePlaylistFilter.CUSTOM -> playlists.filter { !it.isFromAccount }
       }
     }
-  val totalEpisodes =
-    remember(playlists) {
-      playlists.sumOf { pl ->
-        val parsed = PLAYLIST_DIGIT_REGEX.find(pl.videoCountText)?.value?.toIntOrNull() ?: 0
-        maxOf(parsed, pl.videos.size)
-      }
-    }
   val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
   val isGrid = viewMode == YouTubeViewMode.GRID
 
   val headerSection: @Composable () -> Unit = {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       if (!statusBanner.isNullOrBlank()) {
         YouTubeStatusBanner(banner = statusBanner, onDismiss = onDismissBanner)
       }
 
-      val heroShape = RoundedCornerShape(22.dp)
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .clip(heroShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-            .background(
-              Brush.radialGradient(
-                colors =
-                  listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.1f),
-                    Color.Transparent,
-                  ),
-              ),
-            ).border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f), heroShape)
-            .padding(14.dp),
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-              modifier = Modifier.size(44.dp),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.PlaylistPlay,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(26.dp),
-                )
-              }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                text = "PLAYLIST VAULT",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-              )
-              Text(
-                text = "${playlists.size} playlists • $totalEpisodes items",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            if (isSyncing) {
-              CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            }
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            MeeTubeGlassPillButton(
-              text = "New Playlist",
-              icon = Icons.RoundedFilled.Add,
-              highlighted = true,
-              onClick = onCreatePlaylist,
-            )
-            MeeTubeGlassPillButton(
-              text = if (isSyncing) "Syncing..." else if (hasYouTubeSession) "Sync YouTube" else "Sign in to Sync",
-              icon = Icons.RoundedFilled.Refresh,
-              onClick = onSyncAccountPlaylists,
-            )
-            MeeTubeGlassPillButton(
-              text = "Import",
-              icon = Icons.RoundedFilled.FileUpload,
-              onClick = onImportPlaylists,
-            )
-            if (playlists.isNotEmpty()) {
-              MeeTubeGlassPillButton(
-                text = "Export",
-                icon = Icons.RoundedFilled.FileDownload,
-                onClick = onExportPlaylists,
-              )
-            }
-          }
+        MeeTubeGlassPillButton(
+          text = "New",
+          icon = Icons.RoundedFilled.Add,
+          highlighted = true,
+          onClick = onCreatePlaylist,
+        )
+        MeeTubeGlassPillButton(
+          text = if (isSyncing) "Syncing..." else if (hasYouTubeSession) "Sync" else "Sign in",
+          icon = Icons.RoundedFilled.Refresh,
+          onClick = onSyncAccountPlaylists,
+        )
+        MeeTubeGlassPillButton(
+          text = "Import",
+          icon = Icons.RoundedFilled.FileUpload,
+          onClick = onImportPlaylists,
+        )
+        if (playlists.isNotEmpty()) {
+          MeeTubeGlassPillButton(
+            text = "Export",
+            icon = Icons.RoundedFilled.FileDownload,
+            onClick = onExportPlaylists,
+          )
+        }
+        if (isSyncing) {
+          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         }
       }
 
@@ -3218,94 +3153,27 @@ private fun YouTubeDownloadsContent(
       ),
     verticalArrangement = Arrangement.spacedBy(if (viewMode == YouTubeViewMode.CARD) 14.dp else 10.dp),
   ) {
-    item(key = "downloads_hero") {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!statusBanner.isNullOrBlank()) {
-          YouTubeStatusBanner(banner = statusBanner, onDismiss = onDismissBanner)
-        }
-        val heroShape = RoundedCornerShape(22.dp)
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clip(heroShape)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-              .background(
-                Brush.radialGradient(
-                  colors =
-                    listOf(
-                      MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                      MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                      Color.Transparent,
-                    ),
-                ),
-              ).border(0.75.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.34f), heroShape)
-              .padding(14.dp),
-        ) {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
-                modifier = Modifier.size(44.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Download,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(24.dp),
-                  )
-                }
-              }
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                  text = "OFFLINE VAULT",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.secondary,
-                )
-                val summary =
-                  buildString {
-                    append("$readyCount offline ready")
-                    if (activeCount > 0) append(" • $activeCount active")
-                    if (pausedCount > 0) append(" • $pausedCount paused")
-                    if (totalStoredBytes > 0L) append(" • ${formatBytes(totalStoredBytes)}")
-                  }
-                Text(
-                  text = summary,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.FolderOpen,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
-              )
-              Text(
-                text = "Download/HorizonPlayer/YouTube",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
+    if (!statusBanner.isNullOrBlank()) {
+      item(key = "downloads_banner") {
+        YouTubeStatusBanner(banner = statusBanner, onDismiss = onDismissBanner)
+      }
+    }
+    if (downloads.isNotEmpty()) {
+      item(key = "downloads_summary") {
+        val summary =
+          buildString {
+            append("$readyCount offline ready")
+            if (activeCount > 0) append(" • $activeCount active")
+            if (pausedCount > 0) append(" • $pausedCount paused")
+            if (totalStoredBytes > 0L) append(" • ${formatBytes(totalStoredBytes)}")
           }
-        }
+        Text(
+          text = summary,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
     }
 

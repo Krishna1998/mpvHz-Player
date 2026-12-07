@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -156,15 +157,12 @@ internal fun MeeTubeSubscriptionsStrip(
 ) {
   if (subscriptions.isEmpty()) return
   val isCompactPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
-  val avatarSize = if (isCompactPhone) 44.dp else 48.dp
-  val itemWidth = if (isCompactPhone) 56.dp else 64.dp
-  val dockShape = RoundedCornerShape(18.dp)
 
   // Keep the strip where the user scrolled; only nudge if the selected channel is off-screen or clipped.
   LaunchedEffect(selectedChannelId) {
     val targetId = selectedChannelId ?: return@LaunchedEffect
     val targetIndex =
-      subscriptions.indexOfFirst { it.channelId == targetId }.takeIf { it >= 0 }?.plus(1)
+      subscriptions.indexOfFirst { it.channelId == targetId }.takeIf { it >= 0 }
         ?: return@LaunchedEffect
     val layoutInfo =
       if (listState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
@@ -190,132 +188,140 @@ internal fun MeeTubeSubscriptionsStrip(
     }
   }
 
-  Surface(
-    shape = dockShape,
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
-    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)),
+  val allSelected = selectedChannelId == null
+  Row(
     modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    Surface(
+      shape = CircleShape,
+      color =
+        if (allSelected) {
+          MaterialTheme.colorScheme.primary
+        } else {
+          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+        },
+      border =
+        BorderStroke(
+          width = if (allSelected) 1.dp else 0.75.dp,
+          color =
+            if (allSelected) {
+              MaterialTheme.colorScheme.primary
+            } else {
+              MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+            },
+        ),
+      modifier =
+        Modifier
+          .height(34.dp)
+          .clip(CircleShape)
+          .clickable { onSelectChannel(null) },
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "All (${subscriptions.size})",
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.SemiBold,
+          color =
+            if (allSelected) {
+              MaterialTheme.colorScheme.onPrimary
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
+          maxLines = 1,
+        )
+      }
+    }
+
     LazyRow(
       state = listState,
-      modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-      contentPadding = PaddingValues(horizontal = if (isCompactPhone) 10.dp else 14.dp),
-      horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 10.dp else 14.dp),
+      modifier = Modifier.weight(1f),
+      contentPadding = PaddingValues(end = if (isCompactPhone) 4.dp else 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-        item(key = "all_subs") {
-          val selected = selectedChannelId == null
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-              Modifier
-                .width(itemWidth)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onSelectChannel(null) }
-                .padding(vertical = 2.dp),
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(avatarSize)
-                  .clip(CircleShape)
-                  .background(
-                    if (selected) {
-                      MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                      MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                  ).border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color =
-                      if (selected) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                      },
-                    shape = CircleShape,
-                  ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Subscriptions,
-                contentDescription = "All",
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp),
-              )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-              text = "All (${subscriptions.size})",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
-        items(subscriptions, key = { it.channelId }, contentType = { "yt_sub_channel" }) { sub ->
-          val selected = selectedChannelId == sub.channelId
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-              Modifier
-                .width(itemWidth)
-                .clip(RoundedCornerShape(12.dp))
-                .then(
-                  if (selected) {
-                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                  } else {
-                    Modifier
-                  },
-                ).clickable { onSelectChannel(sub.channelId) }
-                .padding(vertical = 2.dp, horizontal = 2.dp),
-          ) {
-            Box {
-              MeeTubeChannelAvatar(
-                name = sub.name,
-                channelId = sub.channelId,
-                avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,
-                size = avatarSize,
-                highlighted = selected,
-              )
-              if (selected) {
-                Box(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopEnd)
-                      .size(18.dp)
-                      .clip(CircleShape)
-                      .background(MaterialTheme.colorScheme.surface)
-                      .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f), CircleShape)
-                      .clickable { onRemoveChannel(sub.channelId) },
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Close,
-                    contentDescription = "Unsubscribe",
-                    modifier = Modifier.size(11.dp),
-                  )
-                }
-              }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-              text = sub.name,
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+      items(subscriptions, key = { it.channelId }, contentType = { "yt_sub_channel" }) { sub ->
+        val selected = selectedChannelId == sub.channelId
+        Surface(
+          shape = CircleShape,
+          color =
+            if (selected) {
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+            } else {
+              MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f)
+            },
+          border =
+            BorderStroke(
+              width = if (selected) 1.dp else 0.75.dp,
               color =
                 if (selected) {
-                  MaterialTheme.colorScheme.primary
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                } else {
+                  MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                },
+            ),
+          modifier =
+            Modifier
+              .height(34.dp)
+              .clip(CircleShape)
+              .clickable { onSelectChannel(sub.channelId) },
+        ) {
+          Row(
+            modifier =
+              Modifier.padding(
+                start = 4.dp,
+                end = if (selected) 6.dp else 11.dp,
+              ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            MeeTubeChannelAvatar(
+              name = sub.name,
+              channelId = sub.channelId,
+              avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,
+              size = 24.dp,
+              highlighted = selected,
+            )
+            Text(
+              text = sub.name,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+              color =
+                if (selected) {
+                  MaterialTheme.colorScheme.onSurface
                 } else {
                   MaterialTheme.colorScheme.onSurfaceVariant
                 },
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.widthIn(max = if (isCompactPhone) 120.dp else 156.dp),
             )
+            if (selected) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                    .clickable { onRemoveChannel(sub.channelId) },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Close,
+                  contentDescription = "Unsubscribe",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(12.dp),
+                )
+              }
+            }
           }
         }
       }
+    }
   }
 }
 
