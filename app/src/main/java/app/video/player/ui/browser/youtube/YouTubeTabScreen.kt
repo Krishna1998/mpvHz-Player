@@ -1416,7 +1416,7 @@ fun YouTubeTabScreen(
       config = config,
       resolveAutoQualityOption = viewModel::resolveAutoQualityOption,
       onDismiss = viewModel::closeVideoSheet,
-      onRetry = { viewModel.openVideoSheet(selected) },
+      onRetry = { viewModel.retryVideoStream(selected) },
       onVerifyClick = { viewModel.openVerificationDialog(selected.videoId) },
       onPlayQuality = { video, option ->
         val streamSnapshot = uiState.resolvedStream

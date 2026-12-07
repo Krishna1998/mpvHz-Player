@@ -165,32 +165,38 @@ class YouTubeBotGuardHelper(
 
   @Volatile private var cachedToken: String? = null
   @Volatile private var cachedIdentifier: String? = null
+  @Volatile private var cachedGl: String? = null
   @Volatile private var cachedAtMs: Long = 0L
 
   fun invalidate() {
     cachedToken = null
     cachedIdentifier = null
+    cachedGl = null
     cachedAtMs = 0L
   }
 
-  suspend fun getOrMintPoToken(identifier: String): String? {
+  suspend fun getOrMintPoToken(
+    identifier: String,
+    gl: String = "US",
+  ): String? {
     val appContext = context?.applicationContext ?: return null
+    val normalizedGl = gl.trim().uppercase().ifBlank { "US" }
     val now = System.currentTimeMillis()
     val existing = cachedToken
-    if (!existing.isNullOrBlank() && cachedIdentifier == identifier && (now - cachedAtMs) < CACHE_TTL_MS) {
+    if (!existing.isNullOrBlank() && cachedIdentifier == identifier && cachedGl == normalizedGl && (now - cachedAtMs) < CACHE_TTL_MS) {
       return existing
     }
 
     return mutex.withLock {
       val recheckNow = System.currentTimeMillis()
       val recheckExisting = cachedToken
-      if (!recheckExisting.isNullOrBlank() && cachedIdentifier == identifier && (recheckNow - cachedAtMs) < CACHE_TTL_MS) {
+      if (!recheckExisting.isNullOrBlank() && cachedIdentifier == identifier && cachedGl == normalizedGl && (recheckNow - cachedAtMs) < CACHE_TTL_MS) {
         return@withLock recheckExisting
       }
       val minted =
         try {
           withTimeout(12_000L) {
-            mintInternal(appContext, identifier)
+            mintInternal(appContext, identifier, normalizedGl)
           }
         } catch (cancel: CancellationException) {
           throw cancel
@@ -201,6 +207,7 @@ class YouTubeBotGuardHelper(
       if (!minted.isNullOrBlank()) {
         cachedToken = minted
         cachedIdentifier = identifier
+        cachedGl = normalizedGl
         cachedAtMs = System.currentTimeMillis()
       }
       minted
@@ -210,10 +217,11 @@ class YouTubeBotGuardHelper(
   private suspend fun mintInternal(
     appContext: Context,
     identifier: String,
+    gl: String,
   ): String? {
     // 1. Request BotGuard challenge from InnerTube /att/get
     val attReqJson =
-      """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250312.04.00","hl":"en","gl":"US"}},"engagementType":"ENGAGEMENT_TYPE_UNBOUND"}"""
+      """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250312.04.00","hl":"en","gl":"$gl"}},"engagementType":"ENGAGEMENT_TYPE_UNBOUND"}"""
     val attReqBuilder =
       Request
         .Builder()

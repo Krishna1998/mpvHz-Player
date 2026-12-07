@@ -1840,6 +1840,17 @@ class YouTubeViewModel(
     app.startActivity(intent)
   }
 
+  fun retryVideoStream(video: YouTubeVideoItem) {
+    if (_uiState.value.requiresBotVerification) {
+      YouTubeAuthHelper.flushCookies()
+      repository.invalidateSessionCaches()
+      _uiState.update {
+        it.copy(hasYouTubeSession = YouTubeAuthHelper.hasAuthenticatedSession())
+      }
+    }
+    openVideoSheet(video)
+  }
+
   fun openVideoSheet(video: YouTubeVideoItem) {
     streamJob?.cancel()
     _uiState.update {
