@@ -128,6 +128,9 @@ object Icons {
     ) { AppIcon(MaterialSymbols.RoundedFilled.Format_color_reset) }
     val FormatColorText by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Format_color_text) }
     val FormatItalic by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Format_italic) }
+    val FormatLineSpacing by lazy(
+      LazyThreadSafetyMode.NONE,
+    ) { AppIcon(MaterialSymbols.RoundedFilled.Format_line_spacing) }
     val FormatSize by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Format_size) }
     val FrameInspect by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Frame_inspect) }
     val Gesture by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Gesture) }
@@ -384,6 +387,7 @@ object Icons {
     val FormatColorReset get() = Shared.FormatColorReset
     val FormatColorText get() = Shared.FormatColorText
     val FormatItalic get() = Shared.FormatItalic
+    val FormatLineSpacing get() = Shared.FormatLineSpacing
     val FormatSize get() = Shared.FormatSize
     val FrameInspect get() = Shared.FrameInspect
     val Gesture get() = Shared.Gesture

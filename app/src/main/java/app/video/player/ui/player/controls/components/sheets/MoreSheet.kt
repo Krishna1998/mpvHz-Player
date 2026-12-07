@@ -86,7 +86,6 @@ fun MoreSheet(
   onEnterFiltersPanel: () -> Unit,
   onEnterLuaScriptsPanel: (() -> Unit)? = null,
   onEnterEqualizerSheet: (() -> Unit)? = null,
-  onEnterLyricsSheet: (() -> Unit)? = null,
   onEnterChaptersSheet: (() -> Unit)? = null,
   onEnterSettingsPanel: (() -> Unit)? = null,
   anime4KUiState: Anime4KUiState,
@@ -174,22 +173,6 @@ fun MoreSheet(
                   onExtendTimer = onExtendTimer,
                   remainingTrackSeconds = remainingTrackSeconds,
                 )
-              }
-            }
-          }
-          if (onEnterLyricsSheet != null) {
-            TextButton(onClick = onEnterLyricsSheet) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Lyrics,
-                  contentDescription = stringResource(id = R.string.player_lyrics_title),
-                )
-                if (showActionLabels) {
-                  Text(text = stringResource(id = R.string.player_lyrics_title))
-                }
               }
             }
           }

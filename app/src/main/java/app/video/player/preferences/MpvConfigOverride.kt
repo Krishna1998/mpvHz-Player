@@ -140,6 +140,8 @@ enum class MpvConfigOverride(
         "sub-outline-size",
         "sub-border-style",
         "sub-shadow-offset",
+        "sub-line-spacing",
+        "sub-ass-line-spacing",
         "sub-scale",
         "sub-pos",
         "sub-margin-x",

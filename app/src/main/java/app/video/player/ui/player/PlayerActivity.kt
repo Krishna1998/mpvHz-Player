@@ -3964,10 +3964,13 @@ class PlayerActivity :
     if (!isInPictureInPictureMode && hasWindowFocus()) completePipExpansion()
     restoreForegroundVideoAndAmbientIfUnlocked()
     val resumedItem = PlaybackSession.state.value.currentItem
+    val ytConfig = youTubeTabStore.config.value
     if (!isCurrentPlaybackAudio() &&
       resumedItem != null &&
+      YouTubePlaybackResolver.isYouTubeItem(resumedItem) &&
+      !ytConfig.disableSubtitles &&
       resumedItem.youtubeCaptions.isNotEmpty() &&
-      youTubeTabStore.config.value.autoShowSubtitles &&
+      ytConfig.autoShowSubtitles &&
       (PlaybackSession.getPropertyInt("sid") ?: 0) > 0
     ) {
       PlaybackSession.setPropertyBoolean("sub-visibility", true)
@@ -5183,15 +5186,18 @@ class PlayerActivity :
     setIntentExtras(intent.extras)
 
     val adaptiveAudioUrl = loadedPlaybackItem.externalAudioUrl
+    val ytConfig = youTubeTabStore.config.value
+    val ytDisableSubtitles = ytConfig.disableSubtitles && YouTubePlaybackResolver.isYouTubeItem(loadedPlaybackItem)
     val ytCaptions = loadedPlaybackItem.youtubeCaptions
     val autoSelectYtCaptions =
       ytCaptions.isNotEmpty() &&
         !isCurrentPlaybackAudio() &&
-        (
-          youTubeTabStore.config.value.autoShowSubtitles ||
-            (!subtitlesPreferences.disableSubtitlesByDefault.get() && subtitlesPreferences.autoEnableSubtitles.get())
-        )
-    if (autoSelectYtCaptions) {
+        !ytDisableSubtitles &&
+        ytConfig.autoShowSubtitles
+    if (ytDisableSubtitles) {
+      PlaybackSession.setPropertyInt("sid", 0)
+      PlaybackSession.setPropertyBoolean("sub-visibility", false)
+    } else if (autoSelectYtCaptions) {
       PlaybackSession.setPropertyBoolean("sub-visibility", true)
     }
 
@@ -5527,6 +5533,7 @@ class PlayerActivity :
     val borderStyle = subtitlesPreferences.borderStyle.get().value
     val borderSize = subtitlesPreferences.borderSize.get()
     val shadowOffset = subtitlesPreferences.shadowOffset.get()
+    val lineSpacing = subtitlesPreferences.lineSpacing.get()
 
     // Color settings
     val textColor = subtitlesPreferences.textColor.get().toColorHexString()
@@ -5548,6 +5555,7 @@ class PlayerActivity :
     PlaybackSession.setPropertyInt("sub-border-size", borderSize)
     PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
     PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
+    PlaybackSession.setPropertyInt("sub-line-spacing", lineSpacing)
     PlaybackSession.setPropertyString("sub-color", textColor)
     PlaybackSession.setPropertyString("sub-border-color", borderColor)
     PlaybackSession.setPropertyString("sub-back-color", backgroundColor)
@@ -5825,6 +5833,9 @@ class PlayerActivity :
     }
     if (selectFirst && PlaybackSession.isCurrentGeneration(loadGeneration)) {
       PlaybackSession.setPropertyBoolean("sub-visibility", true)
+    } else if (!selectFirst && youTubeTabStore.config.value.disableSubtitles && PlaybackSession.isCurrentGeneration(loadGeneration)) {
+      PlaybackSession.setPropertyInt("sid", 0)
+      PlaybackSession.setPropertyBoolean("sub-visibility", false)
     }
   }
 

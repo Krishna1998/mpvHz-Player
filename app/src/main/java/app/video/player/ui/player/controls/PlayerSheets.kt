@@ -466,7 +466,6 @@ fun PlayerSheets(
         onEnterSettingsPanel =
           if (!isTelevision && !isAudioOnly) ({ onOpenPanel(Panels.PlayerSettings) }) else null,
         onEnterEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
-        onEnterLyricsSheet = { onShowSheet(Sheets.Lyrics) },
         onEnterChaptersSheet = if (chapters.isNotEmpty()) ({ onShowSheet(Sheets.Chapters) }) else null,
         anime4KUiState = anime4KUiState,
         onAnime4KModeSelected = viewModel::selectAnime4KMode,

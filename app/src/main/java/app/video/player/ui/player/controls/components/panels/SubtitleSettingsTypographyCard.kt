@@ -94,9 +94,10 @@ fun SubtitleSettingsTypographyCard(
   val borderSizeOptions =
     setOf("sub-border-size", "sub-outline-size")
   val shadowOffsetOptions = setOf("sub-shadow-offset")
+  val lineSpacingOptions = setOf("sub-line-spacing", "sub-ass-line-spacing")
   val typographyOptions =
     boldOptions + italicOptions + justifyOptions + fontOptions + fontSizeOptions +
-      borderStyleOptions + borderSizeOptions + shadowOffsetOptions
+      borderStyleOptions + borderSizeOptions + shadowOffsetOptions + lineSpacingOptions
   var isExpanded by remember { mutableStateOf(true) }
   val effectiveDefaultFont = DEFAULT_SUBTITLE_FONT_FAMILY
   var fonts by remember { mutableStateOf(listOf("Default")) }
@@ -161,7 +162,11 @@ fun SubtitleSettingsTypographyCard(
       var localShadowOffset by remember(shadowOffset) {
         mutableStateOf(shadowOffset ?: preferences.shadowOffset.get())
       }
-      PanelConnectedTile(index = 0, itemCount = 6) {
+      val lineSpacing by PlaybackSession.propInt["sub-line-spacing"].collectAsState()
+      var localLineSpacing by remember(lineSpacing) {
+        mutableStateOf(lineSpacing ?: preferences.lineSpacing.get())
+      }
+      PanelConnectedTile(index = 0, itemCount = 7) {
         Row(
           Modifier
           .fillMaxWidth()
@@ -236,7 +241,7 @@ fun SubtitleSettingsTypographyCard(
         }
       }
       }
-      PanelConnectedTile(index = 1, itemCount = 6) {
+      PanelConnectedTile(index = 1, itemCount = 7) {
         Row(
         modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
@@ -272,7 +277,7 @@ fun SubtitleSettingsTypographyCard(
         )
       }
       }
-      PanelConnectedTile(index = 2, itemCount = 6) {
+      PanelConnectedTile(index = 2, itemCount = 7) {
         SliderItem(
           label = stringResource(R.string.player_sheets_sub_typography_font_size),
           max = 100,
@@ -288,7 +293,7 @@ fun SubtitleSettingsTypographyCard(
           Icon(Icons.RoundedFilled.FormatSize, null)
         }
       }
-      PanelConnectedTile(index = 3, itemCount = 6) {
+      PanelConnectedTile(index = 3, itemCount = 7) {
         Row(
           modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.small),
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
@@ -312,7 +317,7 @@ fun SubtitleSettingsTypographyCard(
           )
         }
       }
-      PanelConnectedTile(index = 4, itemCount = 6) {
+      PanelConnectedTile(index = 4, itemCount = 7) {
         SliderItem(
           stringResource(R.string.player_sheets_sub_typography_border_size),
           value = borderSize ?: preferences.borderSize.get(),
@@ -327,7 +332,7 @@ fun SubtitleSettingsTypographyCard(
           icon = { Icon(Icons.RoundedFilled.BorderColor, null) },
         )
       }
-      PanelConnectedTile(index = 5, itemCount = 6) {
+      PanelConnectedTile(index = 5, itemCount = 7) {
         SliderItem(
           stringResource(R.string.player_sheets_subtitles_shadow_offset),
           value = localShadowOffset.coerceIn(-20, 20),
@@ -346,6 +351,25 @@ fun SubtitleSettingsTypographyCard(
           icon = { Icon(Icons.RoundedFilled.Shadow, null) },
         )
       }
+      PanelConnectedTile(index = 6, itemCount = 7) {
+        SliderItem(
+          stringResource(R.string.player_sheets_subtitles_line_spacing),
+          value = localLineSpacing.coerceIn(-40, 40),
+          valueText =
+            localLineSpacing.coerceIn(-40, 40).let {
+              if (it > 0) "+$it" else it.toString()
+            },
+          onChange = {
+            localLineSpacing = it
+            preferences.lineSpacing.set(it)
+            PlaybackSession.setPropertyInt("sub-line-spacing", it)
+          },
+          min = -40,
+          max = 40,
+          enabled = !ownsAny(lineSpacingOptions),
+          icon = { Icon(Icons.RoundedFilled.FormatLineSpacing, null) },
+        )
+      }
     }
   }
 }
@@ -361,6 +385,7 @@ fun resetTypography(
   val fontSize = preferences.fontSize.deleteAndGet()
   val borderSize = preferences.borderSize.deleteAndGet()
   val shadowOffset = preferences.shadowOffset.deleteAndGet()
+  val lineSpacing = preferences.lineSpacing.deleteAndGet()
   val borderStyle = preferences.borderStyle.deleteAndGet().value
 
   PlaybackSession.setPropertyInt("sub-font-size", fontSize)
@@ -373,6 +398,7 @@ fun resetTypography(
   PlaybackSession.setPropertyInt("sub-border-size", borderSize)
   PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
   PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
+  PlaybackSession.setPropertyInt("sub-line-spacing", lineSpacing)
   PlaybackSession.setPropertyString("sub-border-style", borderStyle)
   PlaybackSession.setPropertyBoolean("sub-ass-justify", false)
 }

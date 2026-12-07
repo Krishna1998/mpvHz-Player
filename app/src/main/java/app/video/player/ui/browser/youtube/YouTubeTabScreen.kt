@@ -1768,11 +1768,20 @@ private fun YouTubeOptionsBottomSheet(
             onCheckedChange = { remember -> onUpdateConfig { it.copy(rememberQuality = remember) } },
           )
         }
+        item(key = "disable_subtitles", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Disable YouTube subtitles",
+            subtitle = "Keep subtitles off by default on YouTube videos (you can still enable them manually in the player)",
+            checked = config.disableSubtitles,
+            onCheckedChange = { disable -> onUpdateConfig { it.copy(disableSubtitles = disable) } },
+          )
+        }
         item(key = "auto_subtitles", contentType = "toggle") {
           YouTubeToggleRow(
             title = "Auto-show video subtitles",
             subtitle = "Automatically display captions when a YouTube video has subtitles",
-            checked = config.autoShowSubtitles,
+            checked = config.autoShowSubtitles && !config.disableSubtitles,
+            enabled = !config.disableSubtitles,
             onCheckedChange = { show -> onUpdateConfig { it.copy(autoShowSubtitles = show) } },
           )
         }

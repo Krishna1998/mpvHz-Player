@@ -10,9 +10,13 @@ These notes are written in plain English and focus on what changed for real use.
 - **Download Resolution Picker & Pause/Resume:** Added a direct quality/resolution picker popup when tapping the download button on video cards, plus **Pause / Resume** controls for active YouTube downloads.
 - **Sticky Subscriptions Strip & Clear Subscriptions:** Fixed the Subscriptions channel bar jumping back to `All` when filtering a channel (keeping it mounted during loading/errors alongside a one-tap **All** pill), and added a **Clear Subscriptions** button with confirmation inside **YouTube Options**.
 
+### 💬 Subtitles & YouTube Playback
+- **Disable YouTube Subtitles Toggle:** Added a **Disable YouTube subtitles** switch in **YouTube Options** to keep YouTube subtitles turned off by default while keeping caption tracks attached so you can still turn them on manually from the player's **Subtitles** sheet (preserving manual selections across pause/resume).
+- **Tighter Subtitle Line Spacing & Slider:** Tightened the default vertical gap between wrapped subtitle lines (`sub-line-spacing` default `-8`), added a live **Line spacing** slider (`-40` to `+40`) in **Subtitle Settings → Typography** (respecting `mpv.conf` overrides and typography Reset), and stripped spurious blank/invisible spacer lines from YouTube VTT/XML subtitle cues.
+
 ### 🧭 Press-and-Hold Tooltips & UI Fixes
 - **App-Wide Hold Tooltips:** Added press-and-hold tooltip bubbles across player controls, top bars, sheets, and library screens showing what each button taps and long-presses do.
-- **Audio Player Bar Layout & Control Cleanup:** Fixed `TooltipBox` layout weight forwarding so **Repeat**, **Speed**, **Sleep Timer**, **Next**, and **Dislike** stay balanced inside `AudioPlayerControls` (both local and YouTube audio), and removed the duplicate inline chapter pill in video controls.
+- **Audio Player Bar Layout & Control Cleanup:** Fixed `TooltipBox` layout weight forwarding so **Repeat**, **Speed**, **Sleep Timer**, **Next**, and **Dislike** stay balanced inside `AudioPlayerControls` (both local and YouTube audio), removed the duplicate inline chapter pill in video controls, and removed the **Lyrics** button from the video player's **More** sheet.
 
 ### ⚡ Stream Resolution, Bit-Perfect Audio & Optimization
 - **Resilient YouTube Stream Resolution:** Added `base.js` `signatureTimestamp`/`signatureCipher` decoding (`YouTubePlayerCipherHelper`), `&pot=` PoToken propagation onto CDN URLs, `WEB_EMBEDDED_PLAYER` / Safari HLS / `ANDROID_VR` fallbacks, and stale session/PoToken reset on **Retry** after network verification checks.

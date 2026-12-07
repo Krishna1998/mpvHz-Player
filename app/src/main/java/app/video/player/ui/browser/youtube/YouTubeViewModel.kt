@@ -2515,7 +2515,16 @@ class YouTubeViewModel(
   }
 
   fun updateConfig(transform: (YouTubeTabConfig) -> YouTubeTabConfig) {
+    val previous = store.config.value
     store.updateConfig(transform)
+    val updated = store.config.value
+    if (!previous.disableSubtitles && updated.disableSubtitles) {
+      val currentItem = PlaybackSession.state.value.currentItem
+      if (currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)) {
+        PlaybackSession.setPropertyInt("sid", 0)
+        PlaybackSession.setPropertyBoolean("sub-visibility", false)
+      }
+    }
   }
 
   fun clearHistory() {

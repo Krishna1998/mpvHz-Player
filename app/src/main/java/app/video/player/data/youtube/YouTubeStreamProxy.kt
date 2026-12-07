@@ -736,6 +736,8 @@ class YouTubeStreamProxy(
         val normalized =
           if (rawText.trimStart().startsWith("<")) {
             convertTimedTextXmlToVtt(rawText) ?: rawText
+          } else if (entry.mimeType.contains("vtt")) {
+            normalizeVttCueWhitespace(rawText)
           } else {
             rawText
           }
@@ -798,10 +800,11 @@ class YouTubeStreamProxy(
             if ((tag == "p" || tag == "text") && inCue) {
               inCue = false
               val plain =
-                Html
-                  .fromHtml(cueText.toString(), Html.FROM_HTML_MODE_LEGACY)
-                  .toString()
-                  .trim()
+                normalizeCueLines(
+                  Html
+                    .fromHtml(cueText.toString(), Html.FROM_HTML_MODE_LEGACY)
+                    .toString(),
+                )
               if (startMs >= 0L && endMs > startMs && plain.isNotEmpty()) {
                 out
                   .append(formatVttTimestamp(startMs))
@@ -818,6 +821,36 @@ class YouTubeStreamProxy(
       }
       out.toString().takeIf { it.length > 10 }
     }.getOrNull()
+
+  private fun isBlankOrInvisibleSubtitleLine(line: String): Boolean =
+    line.all { ch -> ch.isWhitespace() || ch == '\u00A0' || ch == '\u200B' || ch == '\uFEFF' }
+
+  private fun normalizeCueLines(text: String): String =
+    text
+      .replace("\r\n", "\n")
+      .replace('\r', '\n')
+      .lineSequence()
+      .map { it.trimEnd() }
+      .filterNot(::isBlankOrInvisibleSubtitleLine)
+      .joinToString("\n")
+      .trim()
+
+  private fun normalizeVttCueWhitespace(vttText: String): String {
+    val lines = vttText.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+    var inCuePayload = false
+    return buildList(lines.size) {
+      for (line in lines) {
+        if (line.isEmpty()) {
+          inCuePayload = false
+          add(line)
+          continue
+        }
+        if (inCuePayload && isBlankOrInvisibleSubtitleLine(line)) continue
+        if (line.contains("-->")) inCuePayload = true
+        add(line)
+      }
+    }.joinToString("\n")
+  }
 
   private fun formatVttTimestamp(ms: Long): String {
     val safe = ms.coerceAtLeast(0L)
