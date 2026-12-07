@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.playlist
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -315,7 +318,9 @@ object PlaylistScreen : Screen {
               Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_cancel),
+                tooltipDescription = "Close playlist search",
                 onClick = {
                   internalIsSearching = false
                   internalSearchQuery = ""
@@ -354,14 +359,19 @@ object PlaylistScreen : Screen {
           } else {
             FabPlacement.scaffoldBottomPadding()
           }
-          ExtendedFloatingActionButton(
-            onClick = {
-              if (libraryType == MediaLibraryType.Audio) showCreateAudioDialog = true else showPlaylistActionSheet = true
-            },
-            icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
-            text = { Text(stringResource(R.string.ui_create_playlist)) },
-            modifier = Modifier.padding(bottom = bottomPad),
-          )
+          AppActionTooltipBox(
+            title = stringResource(R.string.ui_create_playlist),
+            description = "Create a new playlist or import M3U / Xtream",
+          ) {
+            ExtendedFloatingActionButton(
+              onClick = {
+                if (libraryType == MediaLibraryType.Audio) showCreateAudioDialog = true else showPlaylistActionSheet = true
+              },
+              icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
+              text = { Text(stringResource(R.string.ui_create_playlist)) },
+              modifier = Modifier.padding(bottom = bottomPad),
+            )
+          }
         }
       },
     ) { paddingValues ->

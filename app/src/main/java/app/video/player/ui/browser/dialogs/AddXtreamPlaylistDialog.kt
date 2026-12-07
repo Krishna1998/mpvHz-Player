@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.components.AppToast as Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,7 +188,20 @@ fun AddXtreamPlaylistDialog(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             trailingIcon = {
-              IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !isLoading) {
+              val pwLabel =
+                stringResource(
+                  if (passwordVisible) {
+                    R.string.playlist_xtream_hide_password
+                  } else {
+                    R.string.playlist_xtream_show_password
+                  },
+                )
+              AppTooltipIconButton(
+                tooltipTitle = pwLabel,
+                tooltipDescription = "Toggle password visibility",
+                onClick = { passwordVisible = !passwordVisible },
+                enabled = !isLoading,
+              ) {
                 Icon(
                   imageVector =
                     if (passwordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import android.content.Context
 import android.os.Environment
 import androidx.activity.compose.BackHandler
@@ -435,7 +437,10 @@ private fun NavigationButtons(
   iconSize: Dp,
 ) {
   if (selectedPath != null) {
-    FilledTonalIconButton(
+    val backTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_back)
+    AppTooltipFilledTonalIconButton(
+      tooltipTitle = backTitle,
+      tooltipDescription = "Go up one directory",
       onClick = onBack,
       modifier = Modifier.size(buttonSize),
       colors =
@@ -446,13 +451,16 @@ private fun NavigationButtons(
     ) {
       Icon(
         Icons.RoundedFilled.ArrowBack,
-        androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_back),
+        backTitle,
         modifier = Modifier.size(iconSize),
       )
     }
   }
 
-  FilledTonalIconButton(
+  val homeTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_home)
+  AppTooltipFilledTonalIconButton(
+    tooltipTitle = homeTitle,
+    tooltipDescription = "Jump to internal storage root",
     onClick = onHome,
     modifier = Modifier.size(buttonSize),
     colors =
@@ -463,12 +471,15 @@ private fun NavigationButtons(
   ) {
     Icon(
       Icons.RoundedFilled.Home,
-      androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_home),
+      homeTitle,
       modifier = Modifier.size(iconSize),
     )
   }
 
-  FilledTonalIconButton(
+  val sysTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_system_picker)
+  AppTooltipFilledTonalIconButton(
+    tooltipTitle = sysTitle,
+    tooltipDescription = "Open Android system file picker",
     onClick = onSystemPicker,
     modifier = Modifier.size(buttonSize),
     colors =

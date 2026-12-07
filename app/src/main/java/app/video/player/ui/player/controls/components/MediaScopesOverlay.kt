@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
@@ -248,10 +250,18 @@ fun MediaScopesOverlay(
                 modifier = Modifier.weight(1f),
               )
             }
-            IconButton(onClick = viewModel::toggleMediaScopesExpanded) {
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.scopes_expand),
+              tooltipDescription = "Expand or shrink scopes panel",
+              onClick = viewModel::toggleMediaScopesExpanded,
+            ) {
               Icon(Icons.RoundedFilled.ZoomOutMap, stringResource(R.string.scopes_expand))
             }
-            IconButton(onClick = { viewModel.setMediaScopesOverlayVisible(false) }) {
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.ui_close),
+              tooltipDescription = "Hide media scopes overlay",
+              onClick = { viewModel.setMediaScopesOverlayVisible(false) },
+            ) {
               Icon(Icons.RoundedFilled.Close, stringResource(R.string.ui_close))
             }
           }

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.framecapture
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -227,7 +229,11 @@ data class SnapshotFolderScreen(val folderId: Long) : Screen {
               onInvertSelection = { selection = selection.invertSelection(displayIds) },
               onDeselectAll = { selection = selection.clear() },
               additionalActions = {
-                IconButton(onClick = { moveDialogOpen = true }) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.snapshot_move_to_folder),
+                  tooltipDescription = "Move selected snapshots to another folder",
+                  onClick = { moveDialogOpen = true },
+                ) {
                   Icon(
                     Icons.RoundedFilled.DriveFileMove,
                     contentDescription = stringResource(R.string.snapshot_move_to_folder),
@@ -251,7 +257,9 @@ data class SnapshotFolderScreen(val folderId: Long) : Screen {
                 )
               },
               trailingIcon = {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.generic_cancel),
+                  tooltipDescription = "Close folder search",
                   onClick = {
                     isSearching = false
                     searchQuery = ""

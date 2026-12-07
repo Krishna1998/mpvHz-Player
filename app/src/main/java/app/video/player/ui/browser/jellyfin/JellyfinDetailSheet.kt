@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.jellyfin
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.video.player.ui.player.controls.components.tvInitialFocus
 import app.video.player.ui.player.controls.components.tvFocusGroup
@@ -349,18 +352,17 @@ fun JellyfinDetailSheet(
         )
 
         // Close button
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = "Close",
+          tooltipDescription = "Close details sheet",
           onClick = onDismiss,
           colors =
             IconButtonDefaults.iconButtonColors(
               containerColor = Color.Black.copy(alpha = 0.6f),
               contentColor = Color.White,
             ),
-          modifier =
-            Modifier
-              .align(Alignment.TopEnd)
-              .padding(16.dp)
-              .tvFocusHighlight(CircleShape),
+          boxModifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+          modifier = Modifier.tvFocusHighlight(CircleShape),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.Close,
@@ -706,17 +708,22 @@ fun JellyfinDetailSheet(
 
             // Play from Beginning icon button if in progress
             if (isResumeMode) {
-              FilledTonalIconButton(
-                onClick = { onPlay(targetItem, true) },
-                shape = CircleShape,
-                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              AppActionTooltipBox(
+                title = "Play from Beginning",
+                description = "Restart playback from 00:00",
               ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Refresh,
-                  contentDescription = "Play from Beginning",
-                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                  modifier = Modifier.size(22.dp),
-                )
+                FilledTonalIconButton(
+                  onClick = { onPlay(targetItem, true) },
+                  shape = CircleShape,
+                  modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Refresh,
+                    contentDescription = "Play from Beginning",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(22.dp),
+                  )
+                }
               }
             }
           }
@@ -728,33 +735,38 @@ fun JellyfinDetailSheet(
           ) {
           // Trailer Button for Movies & Series
           if (item.type == "Movie" || item.isSeries || item.type == "Series") {
-            FilledTonalIconButton(
-              onClick = {
-                val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
-                val trailerUrl = if (!rawUrl.isNullOrBlank()) {
-                  if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl
-                  else "https://www.youtube.com/watch?v=$rawUrl"
-                } else {
-                  "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode("${item.name} trailer", "UTF-8")}"
-                }
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
-                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                  context.startActivity(intent)
-                } catch (_: ActivityNotFoundException) {
-                  Toast.makeText(context, R.string.jellyfin_open_trailer_error, Toast.LENGTH_LONG).show()
-                }
-              },
-              shape = CircleShape,
-              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+            AppActionTooltipBox(
+              title = stringResource(R.string.jellyfin_trailer),
+              description = "Watch trailer video",
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Movie,
-                contentDescription = stringResource(R.string.jellyfin_trailer),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-              )
+              FilledTonalIconButton(
+                onClick = {
+                  val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
+                  val trailerUrl = if (!rawUrl.isNullOrBlank()) {
+                    if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl
+                    else "https://www.youtube.com/watch?v=$rawUrl"
+                  } else {
+                    "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode("${item.name} trailer", "UTF-8")}"
+                  }
+                  val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                  try {
+                    context.startActivity(intent)
+                  } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, R.string.jellyfin_open_trailer_error, Toast.LENGTH_LONG).show()
+                  }
+                },
+                shape = CircleShape,
+                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Movie,
+                  contentDescription = stringResource(R.string.jellyfin_trailer),
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
             }
           }
 
@@ -765,7 +777,21 @@ fun JellyfinDetailSheet(
             val isItemDownloading = if (item.isSeries) isSeriesDownloading else item.id in activeDownloadItemIds
             val currentProgress = if (item.isSeries) seriesProgress else (downloadProgressMap[item.id] ?: 0f)
             Box {
-              FilledTonalIconButton(
+              val dlTitle =
+                when {
+                  isItemDownloading -> stringResource(R.string.downloads_cancel)
+                  isItemDownloaded -> stringResource(R.string.downloads_downloaded)
+                  else -> stringResource(R.string.downloads_download)
+                }
+              val dlDesc =
+                when {
+                  item.isSeries -> "Choose season or full series to download"
+                  isItemDownloading -> "Cancel offline download"
+                  isItemDownloaded -> "Downloaded for offline viewing"
+                  else -> "Download video for offline viewing"
+                }
+              AppActionTooltipBox(title = dlTitle, description = dlDesc) {
+                FilledTonalIconButton(
                 onClick = {
                   when {
                     item.isSeries -> isDownloadMenuOpen = true
@@ -800,6 +826,7 @@ fun JellyfinDetailSheet(
                     )
                 }
               }
+              }
 
               DropdownMenu(
                 expanded = isDownloadMenuOpen,
@@ -826,51 +853,66 @@ fun JellyfinDetailSheet(
           }
 
           // Favorite Toggle Button
-          FilledTonalIconButton(
-            onClick = { onToggleFavorite(item) },
-            shape = CircleShape,
-            modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+          AppActionTooltipBox(
+            title = if (item.isFavorite) "Remove favorite" else "Favorite",
+            description = "Toggle favorite status on Jellyfin server",
           ) {
-            Icon(
-              imageVector = if (item.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-              contentDescription = "Favorite",
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.size(22.dp),
-            )
+            FilledTonalIconButton(
+              onClick = { onToggleFavorite(item) },
+              shape = CircleShape,
+              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+            ) {
+              Icon(
+                imageVector = if (item.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+                contentDescription = "Favorite",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
+              )
+            }
           }
 
           // Mark Watched Toggle Button
-          FilledTonalIconButton(
-            onClick = { onTogglePlayed(item) },
-            shape = CircleShape,
-            modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+          AppActionTooltipBox(
+            title = if (item.isPlayed) "Mark unwatched" else "Mark watched",
+            description = "Toggle watched status on Jellyfin server",
           ) {
-            Icon(
-              imageVector = if (item.isPlayed) Icons.RoundedFilled.Check else Icons.RoundedFilled.Visibility,
-              contentDescription = "Watched",
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.size(22.dp),
-            )
+            FilledTonalIconButton(
+              onClick = { onTogglePlayed(item) },
+              shape = CircleShape,
+              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+            ) {
+              Icon(
+                imageVector = if (item.isPlayed) Icons.RoundedFilled.Check else Icons.RoundedFilled.Visibility,
+                contentDescription = "Watched",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
+              )
+            }
           }
 
           // Delete Media Button (Allowed if user/item has deletion permissions)
           if (onDeleteItem != null && item.canDelete) {
             var showDeleteDialog by remember { mutableStateOf(false) }
-            FilledTonalIconButton(
-              onClick = { showDeleteDialog = true },
-              shape = CircleShape,
-              colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                contentColor = MaterialTheme.colorScheme.error,
-              ),
-              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+            AppActionTooltipBox(
+              title = "Delete Item",
+              description = "Permanently delete media from Jellyfin server",
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Delete,
-                contentDescription = "Delete Item",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(22.dp),
-              )
+              FilledTonalIconButton(
+                onClick = { showDeleteDialog = true },
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                  contentColor = MaterialTheme.colorScheme.error,
+                ),
+                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Delete,
+                  contentDescription = "Delete Item",
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
             }
 
             if (showDeleteDialog) {

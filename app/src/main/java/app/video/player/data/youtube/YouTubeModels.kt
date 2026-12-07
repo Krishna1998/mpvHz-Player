@@ -365,9 +365,21 @@ data class YouTubeTabConfig(
   val showShorts: Boolean = false,
   val autoPlayNext: Boolean = true,
   val viewMode: YouTubeViewMode = YouTubeViewMode.GRID,
+  val pageViewModes: Map<YouTubeFeedCategory, YouTubeViewMode> = emptyMap(),
   val countryCode: String = "IN",
   val backButtonExitMode: Boolean = true,
 ) {
+  fun viewModeFor(category: YouTubeFeedCategory): YouTubeViewMode =
+    pageViewModes[category] ?: viewMode
+
+  fun withViewModeFor(
+    category: YouTubeFeedCategory,
+    mode: YouTubeViewMode,
+  ): YouTubeTabConfig =
+    copy(
+      viewMode = if (category == YouTubeFeedCategory.SUBSCRIPTIONS) mode else viewMode,
+      pageViewModes = pageViewModes + (category to mode),
+    )
   fun enabledCategories(): List<String> =
     buildList {
       if (skipSponsor) add("sponsor")
@@ -636,6 +648,14 @@ class YouTubeTabStore(
       .putBoolean(KEY_SHOW_SHORTS, updated.showShorts)
       .putBoolean(KEY_AUTO_PLAY_NEXT, updated.autoPlayNext)
       .putString(KEY_VIEW_MODE, updated.viewMode.name)
+      .apply {
+        YouTubeFeedCategory.entries.forEach { cat ->
+          val mode = updated.pageViewModes[cat]
+          if (mode != null) {
+            putString("$KEY_PAGE_VIEW_MODE_PREFIX${cat.name}", mode.name)
+          }
+        }
+      }
       .putString(KEY_COUNTRY_CODE, updated.countryCode)
       .putBoolean(KEY_BACK_BUTTON_EXIT_MODE, updated.backButtonExitMode)
       .apply()
@@ -1028,6 +1048,23 @@ class YouTubeTabStore(
       }
       editor.apply()
     }
+    val baseViewMode =
+      runCatching { YouTubeViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name).orEmpty()) }
+        .getOrDefault(YouTubeViewMode.GRID)
+    val loadedPageViewModes =
+      buildMap {
+        YouTubeFeedCategory.entries.forEach { cat ->
+          val raw = prefs.getString("$KEY_PAGE_VIEW_MODE_PREFIX${cat.name}", null)
+          val parsed = raw?.let { runCatching { YouTubeViewMode.valueOf(it) }.getOrNull() }
+          if (parsed != null) {
+            put(cat, parsed)
+          } else if (cat == YouTubeFeedCategory.SUBSCRIPTIONS) {
+            put(cat, baseViewMode)
+          } else {
+            put(cat, YouTubeViewMode.GRID)
+          }
+        }
+      }
     return YouTubeTabConfig(
       sponsorBlockEnabled = prefs.getBoolean(KEY_SB_ENABLED, true),
       sponsorBlockAutoSkip = prefs.getBoolean(KEY_SB_AUTO_SKIP, true),
@@ -1049,9 +1086,8 @@ class YouTubeTabStore(
       askQualityOnPlay = prefs.getBoolean(KEY_OPEN_DETAILS_ON_TAP, true),
       showShorts = prefs.getBoolean(KEY_SHOW_SHORTS, false),
       autoPlayNext = prefs.getBoolean(KEY_AUTO_PLAY_NEXT, true),
-      viewMode =
-        runCatching { YouTubeViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name).orEmpty()) }
-          .getOrDefault(YouTubeViewMode.GRID),
+      viewMode = baseViewMode,
+      pageViewModes = loadedPageViewModes,
       countryCode = prefs.getString(KEY_COUNTRY_CODE, "IN")?.ifBlank { "IN" } ?: "IN",
       backButtonExitMode = prefs.getBoolean(KEY_BACK_BUTTON_EXIT_MODE, true),
     )
@@ -1095,6 +1131,7 @@ class YouTubeTabStore(
     private const val KEY_SHORTS_DEFAULT_MIGRATED_V2 = "shorts_default_migrated_v2"
     private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"
     private const val KEY_VIEW_MODE = "view_mode"
+    private const val KEY_PAGE_VIEW_MODE_PREFIX = "page_view_mode_"
     private const val KEY_VIEW_MODE_GRID_MIGRATED_V1 = "view_mode_grid_migrated_v1"
     private const val KEY_COUNTRY_CODE = "country_code"
     private const val KEY_BACK_BUTTON_EXIT_MODE = "back_button_exit_mode"

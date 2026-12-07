@@ -9,6 +9,9 @@
 
 package app.video.player.ui.securefolder
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.components.AppToast as Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -235,7 +238,10 @@ data object SecureFolderGateScreen : Screen {
           additionalActions = {
             // Once the settings row is hidden from Preferences, this icon is the way back to it.
             if (isSettingsEntryHidden) {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.secure_folder_settings_title),
+                tooltipDescription = "Configure Secure Folder lock & hiding options",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = {
                   keyboardController?.hide()
                   backstack.navigateTo(SecureFolderSettingsScreen)
@@ -967,7 +973,17 @@ internal fun PinField(
     keyboardActions = KeyboardActions(onDone = { onDone() }),
     visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
     trailingIcon = {
-      IconButton(onClick = onToggleShowPin) {
+      val pinLabel =
+        if (showPin) {
+          stringResource(R.string.secure_folder_hide_pin)
+        } else {
+          stringResource(R.string.secure_folder_show_pin)
+        }
+      AppTooltipIconButton(
+        tooltipTitle = pinLabel,
+        tooltipDescription = "Toggle PIN visibility",
+        onClick = onToggleShowPin,
+      ) {
         Icon(
           if (showPin) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
           contentDescription = if (showPin) {

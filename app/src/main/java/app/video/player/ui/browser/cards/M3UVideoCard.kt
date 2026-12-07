@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.cards
 
+import app.video.player.ui.components.AppActionTooltipBox
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -73,15 +75,21 @@ internal fun PlaylistBookmarkButton(
   onToggle: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  androidx.compose.material3.FilledTonalIconToggleButton(
-    checked = isFavorite,
-    onCheckedChange = { onToggle() },
-    modifier = modifier.size(48.dp),
+  val bookmarkLabel = stringResource(if (isFavorite) R.string.audiobook_delete_bookmark else R.string.audiobook_add_bookmark)
+  AppActionTooltipBox(
+    title = bookmarkLabel,
+    description = if (isFavorite) "Remove bookmark from this channel" else "Bookmark this playlist channel",
   ) {
-    Icon(
-      imageVector = Icons.RoundedFilled.Bookmarks,
-      contentDescription = stringResource(if (isFavorite) R.string.audiobook_delete_bookmark else R.string.audiobook_add_bookmark),
-    )
+    androidx.compose.material3.FilledTonalIconToggleButton(
+      checked = isFavorite,
+      onCheckedChange = { onToggle() },
+      modifier = modifier.size(48.dp),
+    ) {
+      Icon(
+        imageVector = Icons.RoundedFilled.Bookmarks,
+        contentDescription = bookmarkLabel,
+      )
+    }
   }
 }
 

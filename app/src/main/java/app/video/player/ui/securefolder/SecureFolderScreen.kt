@@ -9,6 +9,8 @@
 
 package app.video.player.ui.securefolder
 
+import app.video.player.ui.components.AppActionTooltipBox
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -304,12 +306,17 @@ data object SecureFolderScreen : Screen {
       floatingActionButton = {
         if (!isInSelectionMode) {
           // The mini player stays on screen here, so the FAB must clear it like the browser FABs do.
-          ExtendedFloatingActionButton(
-            onClick = { backstack.navigateTo(SecureFolderAddFilesScreen) },
-            icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
-            text = { Text(stringResource(R.string.secure_folder_add_files)) },
-            modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
-          )
+          AppActionTooltipBox(
+            title = stringResource(R.string.secure_folder_add_files),
+            description = "Move private videos into protected Secure Folder",
+          ) {
+            ExtendedFloatingActionButton(
+              onClick = { backstack.navigateTo(SecureFolderAddFilesScreen) },
+              icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
+              text = { Text(stringResource(R.string.secure_folder_add_files)) },
+              modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
+            )
+          }
         }
       },
     ) { padding ->

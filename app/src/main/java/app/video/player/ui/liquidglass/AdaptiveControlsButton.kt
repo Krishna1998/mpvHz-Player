@@ -25,6 +25,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.ripple
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.AnimatedIcon
 import app.video.player.ui.player.controls.LocalPlayerButtonsClickEvent
@@ -74,10 +77,22 @@ fun AdaptiveControlsButton(
   enabled: Boolean = true,
   onLongClickLabel: String? = null,
   borderless: Boolean? = null,
+  tooltipDescription: String? = null,
+  tooltipAnchorPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
 ) {
   val scale = LocalPlayerButtonScale.current.coerceIn(0.7f, 1.4f)
   val effectiveButtonSize = if (buttonSize == PlayerLiquidTokens.ButtonSize) buttonSize * scale else buttonSize
   val effectiveIconSize = PlayerLiquidTokens.IconSize * scale
+  val resolvedTooltipTitle = title ?: if (tooltipDescription != null) text else null
+  val resolvedTooltipDesc =
+    when {
+      tooltipDescription != null && !onLongClickLabel.isNullOrBlank() ->
+        actionTooltipDescription(tooltipDescription, onLongClickLabel)
+      tooltipDescription != null -> tooltipDescription
+      !onLongClickLabel.isNullOrBlank() && resolvedTooltipTitle != null ->
+        actionTooltipDescription(resolvedTooltipTitle, onLongClickLabel)
+      else -> null
+    }
   AdaptiveControlsContainer(
     onClick = onClick,
     modifier = modifier.widthIn(min = effectiveButtonSize),
@@ -92,6 +107,9 @@ fun AdaptiveControlsButton(
     backdrop = backdrop,
     enabled = enabled,
     onLongClickLabel = onLongClickLabel,
+    tooltipTitle = resolvedTooltipTitle,
+    tooltipDescription = resolvedTooltipDesc,
+    tooltipAnchorPosition = tooltipAnchorPosition,
   ) {
     if (icon != null) {
       AnimatedIcon(
@@ -130,6 +148,9 @@ fun AdaptiveControlsContainer(
   backdrop: Backdrop? = LocalKyantPlayerBackdrop.current,
   enabled: Boolean = true,
   onLongClickLabel: String? = null,
+  tooltipTitle: String? = null,
+  tooltipDescription: String? = null,
+  tooltipAnchorPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
   content: @Composable RowScope.() -> Unit,
 ) {
   val liquidGlassEnabled = liquidGlassActive()
@@ -177,6 +198,13 @@ fun AdaptiveControlsContainer(
       .tvFocusHighlight(buttonShape, isInteractive && enabled, clipToShape = !renderLiquidGlass)
       .then(if (isInteractive) Modifier.minimumInteractiveComponentSize() else Modifier)
 
+  val tooltipTitleText = tooltipTitle.orEmpty()
+  AppActionTooltipBox(
+    title = tooltipTitleText,
+    description = tooltipDescription,
+    enabled = isInteractive && tooltipTitleText.isNotBlank(),
+    anchorPosition = tooltipAnchorPosition,
+  ) {
   if (renderLiquidGlass) {
     CompositionLocalProvider(LocalContentColor provides contentTint) {
       LiquidButton(
@@ -275,5 +303,6 @@ fun AdaptiveControlsContainer(
         )
       }
     }
+  }
   }
 }

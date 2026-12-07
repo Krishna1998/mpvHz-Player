@@ -146,6 +146,8 @@ import app.video.player.preferences.PlayerButton
 import app.video.player.preferences.VolumeAndBrightnessHudStyle
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.allPlayerButtons
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.preferences.preference.deleteAndGet
 import app.video.player.preferences.preference.minusAssign
@@ -2007,6 +2009,7 @@ fun PlayerControls(
                 icon = Icons.RoundedFilled.LockOpen,
                 onClick = viewModel::unlockControls,
                 title = stringResource(R.string.ui_unlock_controls),
+                tooltipDescription = "Show playback controls again",
                 color = playerButtonContentColor(),
                 modifier = Modifier.size(48.dp * playerButtonsScale.coerceIn(0.7f, 1.4f)),
               )
@@ -2177,6 +2180,7 @@ fun PlayerControls(
                 ),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                val previousLabel = stringResource(R.string.pref_gesture_media_previous)
                 AdaptiveControlsContainer(
                   onClick = {
                     if (viewModel.hasPrevious()) {
@@ -2197,13 +2201,12 @@ fun PlayerControls(
                   isInteractive = viewModel.hasPrevious(),
                   buttonSize = skipButtonSize,
                   horizontalPadding = 0.dp,
+                  tooltipTitle = previousLabel,
+                  tooltipDescription = "Play previous video in queue",
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.SkipPrevious,
-                    contentDescription =
-                      androidx.compose.ui.res.stringResource(
-                        app.video.player.R.string.pref_gesture_media_previous,
-                      ),
+                    contentDescription = previousLabel,
                     tint = LocalContentColor.current,
                     modifier =
                       Modifier
@@ -2225,6 +2228,8 @@ fun PlayerControls(
                   color = playerButtonContentColor(),
                   buttonSize = playPauseSize,
                   horizontalPadding = 0.dp,
+                  tooltipTitle = if (paused == false) stringResource(R.string.audiobook_pause) else stringResource(R.string.ui_play),
+                  tooltipDescription = "Toggle play or pause playback",
                 ) {
                   AnimatedPlayPauseIcon(
                     isPlaying = paused == false,
@@ -2236,6 +2241,7 @@ fun PlayerControls(
                   )
                 }
 
+                val nextLabel = stringResource(R.string.pref_gesture_media_next)
                 AdaptiveControlsContainer(
                   onClick = {
                     if (viewModel.hasNext()) {
@@ -2256,13 +2262,12 @@ fun PlayerControls(
                   isInteractive = viewModel.hasNext(),
                   buttonSize = skipButtonSize,
                   horizontalPadding = 0.dp,
+                  tooltipTitle = nextLabel,
+                  tooltipDescription = "Skip to next video in queue",
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.SkipNext,
-                    contentDescription =
-                      androidx.compose.ui.res.stringResource(
-                        app.video.player.R.string.pref_gesture_media_next,
-                      ),
+                    contentDescription = nextLabel,
                     tint = LocalContentColor.current,
                     modifier =
                       Modifier
@@ -2285,6 +2290,8 @@ fun PlayerControls(
                 color = playerButtonContentColor(),
                 buttonSize = playPauseSize,
                 horizontalPadding = 0.dp,
+                tooltipTitle = if (paused == false) stringResource(R.string.audiobook_pause) else stringResource(R.string.ui_play),
+                tooltipDescription = "Toggle play or pause playback",
               ) {
                 AnimatedPlayPauseIcon(
                   isPlaying = paused == false,
@@ -3176,12 +3183,15 @@ private fun CustomControlButton(
   onClick: () -> Unit,
   onLongClick: () -> Unit,
 ) {
+  val customDesc = actionTooltipDescription("Run primary script", "Run long-press script")
   if (liquidGlass) {
     LiquidPillButton(
       onClick = onClick,
       onLongClick = onLongClick,
       height = 36.dp,
       horizontalPadding = 12.dp,
+      tooltipTitle = label,
+      tooltipDescription = customDesc,
     ) {
       Text(
         text = label,
@@ -3193,31 +3203,36 @@ private fun CustomControlButton(
     }
   } else {
     val buttonInteractionSource = remember { MutableInteractionSource() }
-    Surface(
-      shape = CircleShape,
-      color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f).asPlayerButtonBackground(),
-      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f).asPlayerButtonBackground()),
-      modifier =
-        Modifier
-          .clip(CircleShape)
-          .combinedClickable(
-            interactionSource = buttonInteractionSource,
-            indication = ripple(),
-            onClick = onClick,
-            onLongClick = onLongClick,
-          ),
+    AppActionTooltipBox(
+      title = label,
+      description = customDesc,
     ) {
-      Text(
-        text = label,
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f).asPlayerButtonBackground(),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f).asPlayerButtonBackground()),
         modifier =
           Modifier
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .basicMarquee(),
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        maxLines = 1,
-        softWrap = false,
-      )
+            .clip(CircleShape)
+            .combinedClickable(
+              interactionSource = buttonInteractionSource,
+              indication = ripple(),
+              onClick = onClick,
+              onLongClick = onLongClick,
+            ),
+      ) {
+        Text(
+          text = label,
+          modifier =
+            Modifier
+              .padding(horizontal = 12.dp, vertical = 6.dp)
+              .basicMarquee(),
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
     }
   }
 }

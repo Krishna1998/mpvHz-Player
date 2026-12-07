@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.jellyfin.seerr
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.video.player.ui.player.controls.components.tvInitialFocus
 import app.video.player.ui.player.controls.components.tvFocusGroup
@@ -281,12 +283,13 @@ fun SeerrDetailSheet(
         )
 
         // Close button top-right
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.generic_cancel),
+          tooltipDescription = "Close media details",
           onClick = onDismiss,
           colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.5f)),
+          boxModifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
           modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(12.dp)
             .size(36.dp)
             .tvFocusHighlight(CircleShape, clipToShape = false),
         ) {

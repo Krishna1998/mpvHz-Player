@@ -129,6 +129,8 @@ fun PlaybackSpeedSheet(
         RepeatingIconButton(
           onClick = { adjustSpeed((speed - 0.05f).coerceAtLeast(0.05f)) },
           enabled = speedControlEnabled,
+          tooltipTitle = stringResource(R.string.generic_decrease),
+          tooltipDescription = "Tap or hold to slow playback speed by 0.05x",
           modifier = Modifier.size(48.dp),
         ) {
           Icon(Icons.RoundedFilled.Remove, null, modifier = Modifier.size(24.dp))
@@ -152,6 +154,8 @@ fun PlaybackSpeedSheet(
         RepeatingIconButton(
           onClick = { adjustSpeed((speed + 0.05f).coerceAtMost(4.0f)) },
           enabled = speedControlEnabled,
+          tooltipTitle = stringResource(R.string.generic_increase),
+          tooltipDescription = "Tap or hold to speed up playback by 0.05x",
           modifier = Modifier.size(48.dp),
         ) {
           Icon(Icons.RoundedFilled.Add, null, modifier = Modifier.size(24.dp))

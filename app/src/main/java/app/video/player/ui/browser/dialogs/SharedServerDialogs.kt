@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -165,7 +167,9 @@ fun SharedAddServerDialog(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.ui_close),
+          tooltipDescription = "Close server connection dialog",
           onClick = { if (!isLoading) onDismiss() },
           enabled = !isLoading,
         ) {
@@ -192,7 +196,11 @@ fun SharedAddServerDialog(
         },
         trailingIcon = {
           if (serverUrl.isNotEmpty()) {
-            IconButton(onClick = { onServerUrlChange("") }) {
+            AppTooltipIconButton(
+              tooltipTitle = "Clear",
+              tooltipDescription = "Clear server URL",
+              onClick = { onServerUrlChange("") },
+            ) {
               Icon(
                 imageVector = Icons.RoundedFilled.Close,
                 contentDescription = "Clear",
@@ -322,7 +330,12 @@ fun SharedAddServerDialog(
             ),
           keyboardActions = KeyboardActions(onDone = { onSubmit() }),
           trailingIcon = {
-            IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+            val pwTitle = if (isPasswordVisible) "Hide password" else "Show password"
+            AppTooltipIconButton(
+              tooltipTitle = pwTitle,
+              tooltipDescription = "Toggle password visibility",
+              onClick = { isPasswordVisible = !isPasswordVisible },
+            ) {
               Icon(
                 imageVector = if (isPasswordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
                 contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
@@ -682,7 +695,9 @@ fun <T> SharedManageServersDialog(
                   }
                 }
 
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.delete),
+                  tooltipDescription = "Remove saved server",
                   onClick = { onDeleteServer(server) },
                   modifier = Modifier.size(48.dp),
                 ) {

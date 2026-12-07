@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.medialibrary
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -856,7 +858,9 @@ fun MediaLibraryContent(
             )
           },
           trailingIcon = {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_cancel),
+              tooltipDescription = "Close media search",
               onClick = {
                 isSearching = false
                 searchQuery = ""

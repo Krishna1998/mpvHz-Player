@@ -9,6 +9,9 @@
 
 package app.video.player.presentation.crash
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -501,15 +504,30 @@ class CrashActivity : AppCompatActivity() {
           TopAppBar(
             title = { Text(stringResource(R.string.crash_screen_details)) },
             navigationIcon = {
-              IconButton(onClick = onDismiss) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.ui_close),
+                tooltipDescription = "Close crash report details",
+                onClick = onDismiss,
+                anchorPosition = TooltipAnchorPosition.Below,
+              ) {
                 Icon(Icons.RoundedFilled.ArrowBack, stringResource(R.string.ui_close))
               }
             },
             actions = {
-              IconButton(onClick = ::copyReport) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.ui_copy_all),
+                tooltipDescription = "Copy crash stack trace to clipboard",
+                onClick = ::copyReport,
+                anchorPosition = TooltipAnchorPosition.Below,
+              ) {
                 Icon(Icons.RoundedFilled.ContentCopy, stringResource(R.string.ui_copy_all))
               }
-              IconButton(onClick = ::shareReport) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.crash_screen_share),
+                tooltipDescription = "Share full crash report file",
+                onClick = ::shareReport,
+                anchorPosition = TooltipAnchorPosition.Below,
+              ) {
                 Icon(Icons.RoundedFilled.Share, stringResource(R.string.crash_screen_share))
               }
             },

@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -560,7 +561,9 @@ object AppearancePreferencesScreen : Screen {
                                 .padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                           ) {
-                            IconButton(
+                            AppTooltipIconButton(
+                              tooltipTitle = stringResource(R.string.generic_decrease),
+                              tooltipDescription = "Decrease app font scale",
                               onClick = {
                                 val newScale = ((appFontScale - 0.05f) * 100).roundToInt() / 100f
                                 preferences.appFontScale.set(newScale.coerceIn(0.75f, 1.40f))
@@ -588,7 +591,9 @@ object AppearancePreferencesScreen : Screen {
                               valueRange = 0.75f..1.40f,
                               steps = 12,
                             )
-                            IconButton(
+                            AppTooltipIconButton(
+                              tooltipTitle = stringResource(R.string.generic_increase),
+                              tooltipDescription = "Increase app font scale",
                               onClick = {
                                 val newScale = ((appFontScale + 0.05f) * 100).roundToInt() / 100f
                                 preferences.appFontScale.set(newScale.coerceIn(0.75f, 1.40f))
@@ -664,7 +669,9 @@ object AppearancePreferencesScreen : Screen {
                                 .padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                           ) {
-                            IconButton(
+                            AppTooltipIconButton(
+                              tooltipTitle = stringResource(R.string.generic_decrease),
+                              tooltipDescription = "Make animations faster",
                               onClick = {
                                 val newSpeed = ((animSpeed - 0.1f) * 10).roundToInt() / 10f
                                 playerPreferences.animationSpeed.set(newSpeed.coerceIn(0.25f, 2.5f))
@@ -692,7 +699,9 @@ object AppearancePreferencesScreen : Screen {
                               valueRange = 0.25f..2.5f,
                               steps = 21,
                             )
-                            IconButton(
+                            AppTooltipIconButton(
+                              tooltipTitle = stringResource(R.string.generic_increase),
+                              tooltipDescription = "Make animations slower",
                               onClick = {
                                 val newSpeed = ((animSpeed + 0.1f) * 10).roundToInt() / 10f
                                 playerPreferences.animationSpeed.set(newSpeed.coerceIn(0.25f, 2.5f))

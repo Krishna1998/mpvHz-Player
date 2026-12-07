@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -291,7 +293,12 @@ object PreferencesScreen : Screen {
               )
             },
             navigationIcon = {
-              IconButton(onClick = { backstack.popSafely() }) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.back),
+                tooltipDescription = "Close Settings",
+                onClick = { backstack.popSafely() },
+                anchorPosition = TooltipAnchorPosition.Below,
+              ) {
                 Icon(
                   Icons.RoundedFilled.ArrowBack,
                   contentDescription = stringResource(R.string.back),

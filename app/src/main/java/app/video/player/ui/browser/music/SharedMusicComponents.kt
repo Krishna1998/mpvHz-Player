@@ -4,6 +4,8 @@
 
 package app.video.player.ui.browser.music
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
@@ -323,8 +325,14 @@ fun SharedMusicTrackListItem(
       }
 
       if (onFavoriteClick != null) {
+        val favTitle =
+          stringResource(
+            if (isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites,
+          )
         Spacer(modifier = Modifier.width(4.dp))
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = favTitle,
+          tooltipDescription = if (isFavorite) "Remove track from Favorites" else "Add track to Favorites",
           onClick = onFavoriteClick,
           modifier = Modifier.size(48.dp).tvFocusHighlight(CircleShape, clipToShape = false),
         ) {

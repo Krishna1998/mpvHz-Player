@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.playlist
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Intent
 import android.net.Uri
 import app.video.player.ui.components.AppToast as Toast
@@ -477,7 +480,9 @@ data class PlaylistDetailScreen(
               )
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_cancel),
+                tooltipDescription = "Close playlist search",
                 onClick = {
                   isSearching = false
                   searchQuery = ""
@@ -610,12 +615,18 @@ data class PlaylistDetailScreen(
       floatingActionButton = {
         if (!isSearching && !isReorderMode && !selectionManager.isInSelectionMode && playlist?.isZipPlaylist != true) {
           val isAudioPlaylist = playlist?.isAudio == true || videoItems.any { it.video.isAudio }
-          ExtendedFloatingActionButton(
-            modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
-            onClick = { backStack.navigateTo(PlaylistAddVideosScreen(playlistId, isAudio = isAudioPlaylist)) },
-            icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
-              text = { Text(stringResource(if (isAudioPlaylist) R.string.playlist_add_songs else R.string.playlist_add_videos)) },
-          )
+          val addTitle = stringResource(if (isAudioPlaylist) R.string.playlist_add_songs else R.string.playlist_add_videos)
+          AppActionTooltipBox(
+            title = addTitle,
+            description = "Pick media files to add to this playlist",
+          ) {
+            ExtendedFloatingActionButton(
+              modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
+              onClick = { backStack.navigateTo(PlaylistAddVideosScreen(playlistId, isAudio = isAudioPlaylist)) },
+              icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
+              text = { Text(addTitle) },
+            )
+          }
         }
       },
     ) { padding ->
@@ -1190,7 +1201,9 @@ private fun PlaylistVideoListContent(
                     onMoveDown = { onReorder(index, index + 1) },
                   )
                 } else if (isReorderMode) {
-                  IconButton(
+                  AppTooltipIconButton(
+                    tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_drag_to_reorder),
+                    tooltipDescription = "Drag handle to reorder playlist item",
                     onClick = { },
                     modifier =
                       Modifier

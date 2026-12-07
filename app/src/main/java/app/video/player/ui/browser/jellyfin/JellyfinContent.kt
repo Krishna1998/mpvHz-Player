@@ -9,6 +9,10 @@
 
 package app.video.player.ui.browser.jellyfin
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -990,7 +994,9 @@ fun JellyfinContent(
               )
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_cancel),
+                tooltipDescription = if (uiState.searchQuery.isNotEmpty()) "Clear search query" else "Close Jellyfin search",
                 modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                 onClick = {
                   if (uiState.searchQuery.isNotEmpty()) {
@@ -1070,7 +1076,10 @@ fun JellyfinContent(
           } else null,
           postSearchActions = {
             if (!selectionManager.isInSelectionMode && !isMusicOnlyMode) {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.downloads_open_downloads),
+                tooltipDescription = "Open offline downloads manager",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = { backstack.navigateTo(app.video.player.ui.downloads.DownloadsScreen) },
                 modifier = Modifier.padding(horizontal = 2.dp).tvFocusHighlight(CircleShape, clipToShape = false),
               ) {
@@ -1186,7 +1195,9 @@ fun JellyfinContent(
               horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
               if (playableCount > 0) {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.ui_play),
+                  tooltipDescription = "Play selected items",
                   modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                   onClick = {
                     viewModel.playSelected(context, selectedItems)
@@ -1202,7 +1213,9 @@ fun JellyfinContent(
                 }
               }
 
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.video_action_mark_watched),
+                tooltipDescription = "Mark selected items as watched",
                 modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                 onClick = {
                   viewModel.markSelectedPlayed(selectedItems, true)
@@ -1217,7 +1230,9 @@ fun JellyfinContent(
                 )
               }
 
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.video_action_mark_unwatched),
+                tooltipDescription = "Mark selected items as unwatched",
                 modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                 onClick = {
                   viewModel.markSelectedPlayed(selectedItems, false)
@@ -1233,7 +1248,9 @@ fun JellyfinContent(
               }
 
               if (selectedItems.size == 1) {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.jellyfin_details),
+                  tooltipDescription = "Open item details & episodes",
                   modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                   onClick = { viewModel.openDetail(selectedItems.first()) },
                 ) {
@@ -1273,35 +1290,40 @@ fun JellyfinContent(
             .padding(end = FabPlacement.ScaffoldFabSpacing, bottom = FabPlacement.overlayBottomPadding()),
         expanded = isFabExpanded && !quickPlayFabDirect,
         button = {
-          ToggleFloatingActionButton(
-            modifier =
-              Modifier.animateFloatingActionButton(
-                visible = isFabShouldBeVisible,
-                alignment = Alignment.BottomEnd,
-              ).focusableWhen(isFabShouldBeVisible)
-                .tvFocusHighlight(MaterialTheme.shapes.large, clipToShape = false),
-            checked = isFabExpanded && !quickPlayFabDirect,
-              onCheckedChange = {
-                if (quickPlayFabDirect) {
-                  viewModel.resumeLastPlayed(context)
-                } else {
-                  isFabExpanded = !isFabExpanded
+          AppActionTooltipBox(
+            title = if (quickPlayFabDirect) stringResource(R.string.ui_quick_play) else stringResource(R.string.ui_toggle_menu),
+            description = if (quickPlayFabDirect) "Resume last played Jellyfin item" else "Open quick playback & library menu",
+          ) {
+            ToggleFloatingActionButton(
+              modifier =
+                Modifier.animateFloatingActionButton(
+                  visible = isFabShouldBeVisible,
+                  alignment = Alignment.BottomEnd,
+                ).focusableWhen(isFabShouldBeVisible)
+                  .tvFocusHighlight(MaterialTheme.shapes.large, clipToShape = false),
+              checked = isFabExpanded && !quickPlayFabDirect,
+                onCheckedChange = {
+                  if (quickPlayFabDirect) {
+                    viewModel.resumeLastPlayed(context)
+                  } else {
+                    isFabExpanded = !isFabExpanded
+                  }
+                },
+              ) {
+                // The scope's animated checkedProgress drives the icon; a local val here
+                // shadowed it before, freezing the FAB on the play icon while expanded.
+                val imageVector by remember(quickPlayFabDirect) {
+                  derivedStateOf {
+                    if (checkedProgress > 0.5f && !quickPlayFabDirect) Icons.RoundedFilled.Close else Icons.RoundedFilled.PlayArrow
+                  }
                 }
-              },
-            ) {
-              // The scope's animated checkedProgress drives the icon; a local val here
-              // shadowed it before, freezing the FAB on the play icon while expanded.
-              val imageVector by remember(quickPlayFabDirect) {
-                derivedStateOf {
-                  if (checkedProgress > 0.5f && !quickPlayFabDirect) Icons.RoundedFilled.Close else Icons.RoundedFilled.PlayArrow
-                }
+                Icon(
+                  imageVector = imageVector,
+                  contentDescription = stringResource(R.string.ui_quick_play),
+                  modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }),
+                )
               }
-              Icon(
-                imageVector = imageVector,
-                contentDescription = stringResource(R.string.ui_quick_play),
-                modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }),
-              )
-            }
+          }
           },
         ) {
           if (!quickPlayFabDirect) {

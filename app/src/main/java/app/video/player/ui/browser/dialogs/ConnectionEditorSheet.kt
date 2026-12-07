@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -317,7 +319,17 @@ internal fun ConnectionEditorSheet(
         enabled = !isAnonymous && !clearPassword,
         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
-          IconButton(
+          val pwdTitle =
+            stringResource(
+              if (passwordVisible) {
+                R.string.playlist_xtream_hide_password
+              } else {
+                R.string.playlist_xtream_show_password
+              },
+            )
+          AppTooltipIconButton(
+            tooltipTitle = pwdTitle,
+            tooltipDescription = "Toggle password visibility",
             onClick = { passwordVisible = !passwordVisible },
             enabled = !isAnonymous && !clearPassword,
           ) {

@@ -6,6 +6,9 @@
  */
 package app.video.player.ui.editor
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -252,7 +255,12 @@ private fun ExternalTextEditorScreen(
       TopAppBar(
         title = { Text(fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-          IconButton(onClick = ::requestClose) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.back),
+            tooltipDescription = "Close text editor",
+            onClick = ::requestClose,
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(Icons.RoundedFilled.ArrowBack, contentDescription = stringResource(R.string.back))
           }
         },

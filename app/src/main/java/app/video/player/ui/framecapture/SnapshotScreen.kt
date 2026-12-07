@@ -9,6 +9,8 @@
 
 package app.video.player.ui.framecapture
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -315,7 +317,11 @@ object SnapshotScreen : Screen {
               onInvertSelection = { captureSelection = captureSelection.invertSelection(captureIds) },
               onDeselectAll = { captureSelection = captureSelection.clear() },
               additionalActions = {
-                IconButton(onClick = { moveDialogOpen = true }) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.snapshot_move_to_folder),
+                  tooltipDescription = "Move selected snapshots into a folder",
+                  onClick = { moveDialogOpen = true },
+                ) {
                   Icon(
                     Icons.RoundedFilled.DriveFileMove,
                     contentDescription = stringResource(R.string.snapshot_move_to_folder),
@@ -339,7 +345,9 @@ object SnapshotScreen : Screen {
                 )
               },
               trailingIcon = {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.generic_cancel),
+                  tooltipDescription = "Close snapshot search",
                   onClick = {
                     isSearching = false
                     searchQuery = ""
@@ -369,7 +377,9 @@ object SnapshotScreen : Screen {
                 backStack.navigateTo(app.video.player.ui.preferences.PreferencesScreen)
               },
               additionalActions = {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.snapshot_new_folder),
+                  tooltipDescription = "Create a new snapshot folder",
                   onClick = {
                     nameError = null
                     nameDialog = NameDialogState(folderId = null, initialName = "")

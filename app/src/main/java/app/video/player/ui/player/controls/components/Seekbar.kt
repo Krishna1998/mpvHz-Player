@@ -9,6 +9,9 @@
 
 package app.video.player.ui.player.controls.components
 
+import app.video.player.ui.components.AppTooltipFilledIconButton
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -2415,10 +2418,20 @@ fun SeekbarStyleLivePreview(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      FilledTonalIconButton(onClick = { position = 0f }, modifier = Modifier.size(48.dp)) {
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = stringResource(R.string.player_restart_action),
+        tooltipDescription = "Restart seekbar preview from beginning",
+        onClick = { position = 0f },
+        modifier = Modifier.size(48.dp),
+      ) {
         Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.player_restart_action))
       }
-      FilledIconButton(onClick = { paused = !paused }, modifier = Modifier.size(48.dp)) {
+      AppTooltipFilledIconButton(
+        tooltipTitle = stringResource(if (paused) R.string.ui_play else R.string.audiobook_pause),
+        tooltipDescription = "Toggle seekbar preview animation",
+        onClick = { paused = !paused },
+        modifier = Modifier.size(48.dp),
+      ) {
         Icon(
           if (paused) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.Pause,
           contentDescription = stringResource(if (paused) R.string.ui_play else R.string.audiobook_pause),

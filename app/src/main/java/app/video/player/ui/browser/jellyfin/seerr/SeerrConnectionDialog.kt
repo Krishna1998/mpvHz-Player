@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.jellyfin.seerr
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import androidx.compose.animation.AnimatedVisibility
 import app.video.player.data.network.ServerUrlUtils
@@ -193,7 +195,12 @@ fun SeerrConnectionDialog(
           }
         }
 
-        IconButton(modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false), onClick = onDismiss) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.generic_cancel),
+          tooltipDescription = "Close Jellyseerr settings dialog",
+          modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+          onClick = onDismiss,
+        ) {
           Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
         }
       }
@@ -280,7 +287,9 @@ fun SeerrConnectionDialog(
               }
             }
 
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = "Reconfigure Server",
+              tooltipDescription = "Edit or switch Jellyseerr server URL and credentials",
               onClick = { isEditingServer = !isEditingServer },
               modifier = Modifier.size(36.dp).tvFocusHighlight(CircleShape, clipToShape = false),
             ) {
@@ -437,7 +446,12 @@ fun SeerrConnectionDialog(
             Icon(Icons.RoundedFilled.Lock, contentDescription = null)
           },
           trailingIcon = {
-            IconButton(modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false), onClick = { isPasswordVisible = !isPasswordVisible }) {
+            AppTooltipIconButton(
+              tooltipTitle = if (isPasswordVisible) "Hide password" else "Show password",
+              tooltipDescription = "Toggle password visibility",
+              modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+              onClick = { isPasswordVisible = !isPasswordVisible },
+            ) {
               Icon(
                 if (isPasswordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
                 contentDescription = null,

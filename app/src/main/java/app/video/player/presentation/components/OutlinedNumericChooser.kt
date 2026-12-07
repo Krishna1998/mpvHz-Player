@@ -57,6 +57,8 @@ fun OutlinedNumericChooser(
     RepeatingIconButton(
       onClick = { onChange(value - step) },
       enabled = enabled,
+      tooltipTitle = stringResource(R.string.generic_decrease),
+      tooltipDescription = "Tap or hold to decrease value",
       modifier = Modifier.size(48.dp),
     ) {
       Icon(decreaseIcon, stringResource(R.string.generic_decrease))
@@ -94,6 +96,8 @@ fun OutlinedNumericChooser(
     RepeatingIconButton(
       onClick = { onChange(value + step) },
       enabled = enabled,
+      tooltipTitle = stringResource(R.string.generic_increase),
+      tooltipDescription = "Tap or hold to increase value",
       modifier = Modifier.size(48.dp),
     ) {
       Icon(increaseIcon, stringResource(R.string.generic_increase))
@@ -125,6 +129,8 @@ fun OutlinedNumericChooser(
     RepeatingIconButton(
       onClick = { onChange(value - step) },
       enabled = enabled,
+      tooltipTitle = stringResource(R.string.generic_decrease),
+      tooltipDescription = "Tap or hold to decrease value",
       modifier = Modifier.size(48.dp),
     ) {
       Icon(decreaseIcon, stringResource(R.string.generic_decrease))
@@ -164,6 +170,8 @@ fun OutlinedNumericChooser(
     RepeatingIconButton(
       onClick = { onChange(value + step) },
       enabled = enabled,
+      tooltipTitle = stringResource(R.string.generic_increase),
+      tooltipDescription = "Tap or hold to increase value",
       modifier = Modifier.size(48.dp),
     ) {
       Icon(increaseIcon, stringResource(R.string.generic_increase))

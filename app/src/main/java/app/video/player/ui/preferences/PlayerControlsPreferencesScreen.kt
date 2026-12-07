@@ -28,6 +28,7 @@ import app.video.player.presentation.components.AppAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import app.video.player.presentation.components.AppTextField as OutlinedTextField
@@ -696,7 +697,11 @@ object PlayerControlsPreferencesScreen : Screen {
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.weight(1f), // Text takes all available space, pushing button to end
       )
-      IconButton(onClick = onClick) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.pref_edit_region_content_desc, title),
+        tooltipDescription = "Customize which buttons appear in $title",
+        onClick = onClick,
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.Edit,
           contentDescription = stringResource(R.string.pref_edit_region_content_desc, title),

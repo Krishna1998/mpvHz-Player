@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.sheets
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -170,7 +172,9 @@ private fun ZoomVideoSheet(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
     ) {
-      FilledTonalIconButton(
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_decrease_zoom),
+        tooltipDescription = "Zoom out video by 1%",
         onClick = {
           val newZoom = (zoom - 0.01f).coerceAtLeast(-1f)
           onZoomChange(newZoom)
@@ -205,7 +209,9 @@ private fun ZoomVideoSheet(
           .tvFocusHighlight(MaterialTheme.shapes.small, enabled = zoomControlEnabled),
       )
 
-      FilledTonalIconButton(
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_increase_zoom),
+        tooltipDescription = "Zoom in video by 1%",
         onClick = {
           val newZoom = (zoom + 0.01f).coerceAtMost(3f)
           onZoomChange(newZoom)

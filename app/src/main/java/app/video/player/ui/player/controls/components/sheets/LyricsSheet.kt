@@ -4,6 +4,8 @@
 
 package app.video.player.ui.player.controls.components.sheets
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.player.PlaybackSession
 import app.video.player.ui.player.Sheets
 
@@ -140,7 +142,11 @@ fun LyricsSheet(
           }
         }
 
-        IconButton(onClick = onDismiss) {
+        AppTooltipIconButton(
+          tooltipTitle = "Close",
+          tooltipDescription = "Close lyrics sheet",
+          onClick = onDismiss,
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.Close,
             contentDescription = "Close",

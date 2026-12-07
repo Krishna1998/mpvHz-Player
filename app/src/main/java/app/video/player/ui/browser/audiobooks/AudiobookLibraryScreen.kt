@@ -9,6 +9,10 @@
 
 package app.video.player.ui.browser.audiobooks
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -1397,19 +1401,18 @@ internal fun AudiobookIconButton(
   modifier: Modifier = Modifier.padding(horizontal = 2.dp),
   onClick: () -> Unit,
 ) {
-  TooltipBox(
-    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-    tooltip = { PlainTooltip { Text(label) } },
-    state = rememberTooltipState(),
+  AppTooltipIconButton(
+    tooltipTitle = label,
+    onClick = onClick,
+    enabled = enabled,
+    modifier = modifier,
   ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
-      Icon(
-        imageVector = icon,
-        contentDescription = label,
-        modifier = Modifier.size(24.dp),
-        tint = MaterialTheme.colorScheme.secondary,
-      )
-    }
+    Icon(
+      imageVector = icon,
+      contentDescription = label,
+      modifier = Modifier.size(24.dp),
+      tint = MaterialTheme.colorScheme.secondary,
+    )
   }
 }
 
@@ -1499,14 +1502,17 @@ private fun AudiobookGridCard(
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f, fill = false),
         )
-        FilledTonalIconButton(
+        val gridPlayTitle = stringResource(if (isFinished) R.string.audiobook_start_over else R.string.audiobook_continue)
+        AppTooltipFilledTonalIconButton(
+          tooltipTitle = gridPlayTitle,
+          tooltipDescription = if (isFinished) "Restart audiobook from beginning" else "Resume listening",
           onClick = onPlay,
           enabled = !opening,
           modifier = Modifier.size(48.dp),
         ) {
           Icon(
             Icons.RoundedFilled.PlayArrow,
-            contentDescription = stringResource(if (isFinished) R.string.audiobook_start_over else R.string.audiobook_continue),
+            contentDescription = gridPlayTitle,
             modifier = Modifier.size(20.dp),
           )
         }
@@ -1557,10 +1563,17 @@ private fun AudiobookListRow(
         )
         LinearProgressIndicator(progress = { progressPercent }, modifier = Modifier.fillMaxWidth().height(3.dp))
       }
-      FilledTonalIconButton(onClick = onPlay, enabled = !opening, modifier = Modifier.size(48.dp)) {
+      val rowPlayTitle = stringResource(if (isFinished) R.string.audiobook_start_over else R.string.audiobook_continue)
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = rowPlayTitle,
+        tooltipDescription = if (isFinished) "Restart audiobook from beginning" else "Resume listening",
+        onClick = onPlay,
+        enabled = !opening,
+        modifier = Modifier.size(48.dp),
+      ) {
         Icon(
           Icons.RoundedFilled.PlayArrow,
-          contentDescription = stringResource(if (isFinished) R.string.audiobook_start_over else R.string.audiobook_continue),
+          contentDescription = rowPlayTitle,
           modifier = Modifier.size(24.dp),
         )
       }

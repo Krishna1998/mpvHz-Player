@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.filesystem
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -604,7 +606,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
               )
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_cancel),
+                tooltipDescription = "Close folder search",
                 onClick = {
                   isSearching = false
                   searchQuery = ""

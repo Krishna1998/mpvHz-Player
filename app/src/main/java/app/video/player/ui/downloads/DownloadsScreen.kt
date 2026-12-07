@@ -9,6 +9,10 @@
 
 package app.video.player.ui.downloads
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -182,7 +186,12 @@ object DownloadsScreen : Screen {
             )
           },
           navigationIcon = {
-            IconButton(onClick = { backStack.popSafely() }) {
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.back),
+              tooltipDescription = "Close Downloads manager",
+              anchorPosition = TooltipAnchorPosition.Below,
+              onClick = { backStack.popSafely() },
+            ) {
               Icon(Icons.RoundedFilled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
           },
@@ -207,7 +216,11 @@ object DownloadsScreen : Screen {
             leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = null) },
             trailingIcon = {
               if (query.isNotEmpty()) {
-                IconButton(onClick = { query = "" }) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.search_clear_query),
+                  tooltipDescription = "Clear downloads filter",
+                  onClick = { query = "" },
+                ) {
                   Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.search_clear_query))
                 }
               }
@@ -538,7 +551,11 @@ private fun DownloadLocationCard(
         )
       }
       if (isCustom) {
-        IconButton(onClick = onReset) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.downloads_location_reset),
+          tooltipDescription = "Reset download folder to default",
+          onClick = onReset,
+        ) {
           Icon(
             Icons.RoundedFilled.Close,
             contentDescription = stringResource(R.string.downloads_location_reset),
@@ -546,7 +563,11 @@ private fun DownloadLocationCard(
           )
         }
       }
-      IconButton(onClick = onPick) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.downloads_location),
+        tooltipDescription = "Choose download save folder",
+        onClick = onPick,
+      ) {
         Icon(
           Icons.RoundedFilled.Edit,
           contentDescription = stringResource(R.string.downloads_location),
@@ -696,11 +717,20 @@ private fun ActiveDownloadRow(
       status == AppDownloadStatus.RUNNING && download.entity.totalBytes <= 0,
   ) {
     if (status == AppDownloadStatus.FAILED || status == AppDownloadStatus.CANCELLED || status == AppDownloadStatus.PAUSED) {
-      FilledTonalIconButton(onClick = onRetry) {
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = stringResource(R.string.downloads_retry),
+        tooltipDescription = "Resume or retry download",
+        onClick = onRetry,
+      ) {
         Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.downloads_retry))
       }
     }
-    IconButton(onClick = onCancel) {
+    val cancelRemoveTitle = stringResource(if (download.isActive) R.string.downloads_cancel else R.string.downloads_remove_entry)
+    AppTooltipIconButton(
+      tooltipTitle = cancelRemoveTitle,
+      tooltipDescription = if (download.isActive) "Stop download" else "Remove from list",
+      onClick = onCancel,
+    ) {
       Icon(
         Icons.RoundedFilled.Close,
         contentDescription = stringResource(if (download.isActive) R.string.downloads_cancel else R.string.downloads_remove_entry),
@@ -729,15 +759,27 @@ private fun YtdlpJobRow(
   ) {
     when (job.state) {
       YtdlpDownloadEngine.JobState.FAILED, YtdlpDownloadEngine.JobState.CANCELLED -> {
-        FilledTonalIconButton(onClick = onRetry) {
+        AppTooltipFilledTonalIconButton(
+          tooltipTitle = stringResource(R.string.downloads_retry),
+          tooltipDescription = "Retry video download",
+          onClick = onRetry,
+        ) {
           Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.downloads_retry))
         }
-        IconButton(onClick = onRemove) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.downloads_remove_entry),
+          tooltipDescription = "Remove failed download entry",
+          onClick = onRemove,
+        ) {
           Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.downloads_remove_entry))
         }
       }
       else -> {
-        IconButton(onClick = onCancel) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.downloads_cancel),
+          tooltipDescription = "Cancel active download",
+          onClick = onCancel,
+        ) {
           Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.downloads_cancel))
         }
       }
@@ -763,14 +805,23 @@ private fun CompletedRow(
     posterUrl = posterUrl,
     mediaPath = mediaPath,
   ) {
-    FilledTonalIconButton(onClick = onPlay, enabled = playable) {
+    AppTooltipFilledTonalIconButton(
+      tooltipTitle = stringResource(R.string.downloads_play),
+      tooltipDescription = "Open downloaded file",
+      onClick = onPlay,
+      enabled = playable,
+    ) {
       Icon(
         Icons.RoundedFilled.PlayArrow,
         contentDescription = stringResource(R.string.downloads_play),
         tint = if (playable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
       )
     }
-    IconButton(onClick = onDelete) {
+    AppTooltipIconButton(
+      tooltipTitle = stringResource(R.string.downloads_delete_file),
+      tooltipDescription = "Delete downloaded file from storage",
+      onClick = onDelete,
+    ) {
       Icon(Icons.RoundedFilled.Delete, contentDescription = stringResource(R.string.downloads_delete_file))
     }
   }

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.profile
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -671,7 +673,11 @@ private fun ProfileAvatarCropDialog(
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
           )
-          IconButton(onClick = onDismiss) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.generic_cancel),
+            tooltipDescription = "Cancel avatar crop",
+            onClick = onDismiss,
+          ) {
             Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
           }
         }

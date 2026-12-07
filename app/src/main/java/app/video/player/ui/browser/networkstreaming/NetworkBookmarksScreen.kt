@@ -1,5 +1,7 @@
 package app.video.player.ui.browser.networkstreaming
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,7 +95,11 @@ internal fun NetworkBookmarkSection(
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.weight(1f),
       )
-      IconButton(onClick = onManage) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.network_bookmarks_manage),
+        tooltipDescription = "View and manage all bookmarked network folders",
+        onClick = onManage,
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.ChevronRight,
           contentDescription = stringResource(R.string.network_bookmarks_manage),
@@ -264,7 +270,11 @@ private fun BookmarkManageCard(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      IconButton(onClick = onRemove) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.network_bookmark_remove),
+        tooltipDescription = "Remove network folder bookmark",
+        onClick = onRemove,
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.Delete,
           contentDescription = stringResource(R.string.network_bookmark_remove),

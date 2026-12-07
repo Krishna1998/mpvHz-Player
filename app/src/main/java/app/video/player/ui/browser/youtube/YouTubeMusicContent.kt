@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -69,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.video.player.data.youtube.YouTubeMusicChip
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.data.youtube.YouTubeMusicCollection
 import app.video.player.data.youtube.YouTubeMusicCollectionDetail
 import app.video.player.data.youtube.YouTubeMusicSearchFilter
@@ -117,7 +117,6 @@ internal fun YouTubeMusicHubContent(
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
   val playbackState by PlaybackSession.state.collectAsStateWithLifecycle()
-  val playbackQueue by PlaybackSession.queue.collectAsStateWithLifecycle()
   val activePlaybackItem = playbackState.currentItem
   val activeVideoId =
     remember(activePlaybackItem, playbackState.phase) {
@@ -127,8 +126,6 @@ internal fun YouTubeMusicHubContent(
         activePlaybackItem?.let(YouTubePlaybackResolver::extractVideoId)
       }
     }
-  val isSessionPlaying = activeVideoId != null && !playbackState.paused
-  val queueCount = playbackQueue.items.size
   val activeCollection = uiState.activeMusicCollection
   if (activeCollection != null) {
     BackHandler(enabled = true) { onCloseCollection() }
@@ -252,27 +249,6 @@ internal fun YouTubeMusicHubContent(
         val horizontalPad = if (isCompactPhone) 12.dp else 16.dp
         val likedSongs = home?.likedSongs.orEmpty()
         val shelves = home?.shelves.orEmpty()
-        val allHomeTracks =
-          remember(likedSongs, shelves) {
-            buildList {
-              shelves.forEach { shelf ->
-                shelf.items.forEach { entry ->
-                  if (entry is YouTubeMusicShelfItem.Track) add(entry.video)
-                }
-              }
-              addAll(likedSongs)
-            }.distinctBy { it.videoId }
-          }
-        val spotlightTrack =
-          remember(activeVideoId, activePlaybackItem, allHomeTracks) {
-            if (activeVideoId != null && activePlaybackItem != null) {
-              YouTubePlaybackResolver.toYouTubeVideoItem(activePlaybackItem)
-                ?: allHomeTracks.firstOrNull { it.videoId == activeVideoId }
-                ?: allHomeTracks.firstOrNull()
-            } else {
-              allHomeTracks.firstOrNull()
-            }
-          }
         LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxSize(),
@@ -356,43 +332,6 @@ internal fun YouTubeMusicHubContent(
                   }
                 }
               }
-            }
-          }
-
-          if (spotlightTrack != null || likedSongs.isNotEmpty() || dislikedCount > 0) {
-            item(key = "music_hero_spotlight", contentType = "music_hero_spotlight") {
-              MusicHeroSpotlightSection(
-                spotlightTrack = spotlightTrack,
-                isLiveActiveTrack = activeVideoId != null && spotlightTrack?.videoId == activeVideoId,
-                isSessionPlaying = isSessionPlaying,
-                likedCount = likedSongs.size,
-                queueCount = queueCount,
-                dislikedCount = dislikedCount,
-                hasAllTracks = allHomeTracks.isNotEmpty(),
-                onPlaySpotlightOrToggle = {
-                  val target = spotlightTrack ?: return@MusicHeroSpotlightSection
-                  if (activeVideoId != null && target.videoId == activeVideoId) {
-                    PlaybackSession.setPropertyBoolean("pause", isSessionPlaying)
-                  } else {
-                    val idx = allHomeTracks.indexOfFirst { it.videoId == target.videoId }.coerceAtLeast(0)
-                    onPlayTracks(allHomeTracks.ifEmpty { listOf(target) }, idx, false)
-                  }
-                },
-                onShuffleAll = {
-                  if (allHomeTracks.isNotEmpty()) {
-                    onPlayTracks(allHomeTracks, 0, true)
-                  }
-                },
-                onShuffleLiked = {
-                  if (likedSongs.isNotEmpty()) {
-                    onPlayTracks(likedSongs, 0, true)
-                  } else {
-                    onOpenLikedMusic()
-                  }
-                },
-                onOpenLiked = onOpenLikedMusic,
-                onOpenDisliked = onOpenDisliked,
-              )
             }
           }
 
@@ -699,394 +638,6 @@ private fun MusicCarouselShelfBlock(
   }
 }
 
-@Composable
-private fun MusicHeroSpotlightSection(
-  spotlightTrack: YouTubeVideoItem?,
-  isLiveActiveTrack: Boolean,
-  isSessionPlaying: Boolean,
-  likedCount: Int,
-  queueCount: Int,
-  dislikedCount: Int,
-  hasAllTracks: Boolean,
-  onPlaySpotlightOrToggle: () -> Unit,
-  onShuffleAll: () -> Unit,
-  onShuffleLiked: () -> Unit,
-  onOpenLiked: () -> Unit,
-  onOpenDisliked: () -> Unit,
-) {
-  val isWide = LocalConfiguration.current.screenWidthDp >= 600
-  val heroCard: @Composable (Modifier) -> Unit = { mod ->
-    val heroShape = RoundedCornerShape(22.dp)
-    val glowBrush =
-      Brush.radialGradient(
-        colors =
-          listOf(
-            MaterialTheme.colorScheme.primary.copy(alpha = if (isLiveActiveTrack) 0.28f else 0.20f),
-            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f),
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.66f),
-          ),
-      )
-    Box(
-      modifier =
-        mod
-          .clip(heroShape)
-          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.60f))
-          .background(glowBrush)
-          .border(
-            width = if (isLiveActiveTrack) 1.dp else 0.75.dp,
-            color =
-              if (isLiveActiveTrack) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-              } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-              },
-            shape = heroShape,
-          )
-          .clickable(enabled = spotlightTrack != null, onClick = onPlaySpotlightOrToggle)
-          .padding(14.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .size(if (isWide) 84.dp else 72.dp)
-              .clip(RoundedCornerShape(16.dp))
-              .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-          contentAlignment = Alignment.Center,
-        ) {
-          val thumbUrl = spotlightTrack?.thumbnailUrl.orEmpty()
-          if (thumbUrl.isNotBlank()) {
-            RemoteImage(
-              url = thumbUrl,
-              contentDescription = spotlightTrack?.title ?: "Spotlight",
-              contentScale = ContentScale.Crop,
-              maxDimensionPx = 280,
-              modifier = Modifier.fillMaxSize(),
-            )
-          } else {
-            Icon(
-              imageVector = Icons.RoundedFilled.Audiotrack,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(30.dp),
-            )
-          }
-          if (isLiveActiveTrack) {
-            Box(
-              modifier =
-                Modifier
-                  .align(Alignment.BottomEnd)
-                  .padding(5.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.primary)
-                  .padding(4.dp),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Equalizer,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(13.dp),
-              )
-            }
-          }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(6.dp)
-                  .clip(CircleShape)
-                  .background(
-                    if (isSessionPlaying) {
-                      Color(0xFF4ADE80)
-                    } else {
-                      MaterialTheme.colorScheme.primary
-                    },
-                  ),
-            )
-            Text(
-              text =
-                when {
-                  isSessionPlaying -> "NOW PLAYING • HI-RES AUDIO"
-                  isLiveActiveTrack -> "PAUSED IN QUEUE • TAP TO RESUME"
-                  else -> "FEATURED VIBE SPOTLIGHT"
-                },
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          Text(
-            text = spotlightTrack?.title ?: "YouTube Music Hub",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Text(
-            text =
-              spotlightTrack?.channelName?.takeIf { it.isNotBlank() }
-                ?: "Ad-free instant radio mixes & personalized shelves",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Row(
-            modifier = Modifier.padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Button(
-              onClick = onPlaySpotlightOrToggle,
-              enabled = spotlightTrack != null,
-              shape = CircleShape,
-              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.primary,
-                  contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-              modifier = Modifier.heightIn(min = 34.dp),
-            ) {
-              Icon(
-                imageVector =
-                  if (isLiveActiveTrack && isSessionPlaying) {
-                    Icons.RoundedFilled.Pause
-                  } else {
-                    Icons.RoundedFilled.PlayArrow
-                  },
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(Modifier.width(4.dp))
-              Text(
-                text =
-                  when {
-                    isLiveActiveTrack && isSessionPlaying -> "Pause"
-                    isLiveActiveTrack -> "Resume"
-                    else -> "Start Radio"
-                  },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-              )
-            }
-            if (hasAllTracks) {
-              OutlinedButton(
-                onClick = onShuffleAll,
-                shape = CircleShape,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.heightIn(min = 34.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Shuffle,
-                  contentDescription = null,
-                  modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                  text = "Shuffle",
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  if (isWide) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      heroCard(Modifier.weight(1.55f))
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          MusicBentoActionTile(
-            icon = Icons.RoundedFilled.Favorite,
-            badgeText = if (likedCount > 0) "$likedCount" else "Mix",
-            title = "Liked Mix",
-            subtitle = if (likedCount > 0) "Shuffle favorites" else "Open Liked",
-            accented = true,
-            onClick = onShuffleLiked,
-            modifier = Modifier.weight(1f),
-          )
-          MusicBentoActionTile(
-            icon = Icons.RoundedFilled.QueueMusic,
-            badgeText = queueCount.toString(),
-            title = "Live Queue",
-            subtitle = if (queueCount > 0) "Active tracks" else "Use + Next",
-            accented = false,
-            onClick = onOpenLiked,
-            modifier = Modifier.weight(1f),
-          )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          MusicBentoActionTile(
-            icon = Icons.RoundedFilled.Shuffle,
-            badgeText = "All",
-            title = "Instant Mix",
-            subtitle = "Shuffle all shelves",
-            accented = false,
-            onClick = onShuffleAll,
-            modifier = Modifier.weight(1f),
-          )
-          MusicBentoActionTile(
-            icon = Icons.RoundedFilled.ThumbDown,
-            badgeText = dislikedCount.toString(),
-            title = "Disliked",
-            subtitle = "Review & restore",
-            accented = false,
-            onClick = onOpenDisliked,
-            modifier = Modifier.weight(1f),
-          )
-        }
-      }
-    }
-  } else {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      heroCard(Modifier.fillMaxWidth())
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        MusicBentoActionTile(
-          icon = Icons.RoundedFilled.Favorite,
-          badgeText = if (likedCount > 0) "$likedCount" else "",
-          title = "Liked Mix",
-          subtitle = "Shuffle",
-          accented = true,
-          onClick = onShuffleLiked,
-          modifier = Modifier.weight(1f),
-        )
-        MusicBentoActionTile(
-          icon = Icons.RoundedFilled.QueueMusic,
-          badgeText = queueCount.toString(),
-          title = "Queue",
-          subtitle = "Up next",
-          accented = false,
-          onClick = onOpenLiked,
-          modifier = Modifier.weight(1f),
-        )
-        MusicBentoActionTile(
-          icon = Icons.RoundedFilled.ThumbDown,
-          badgeText = dislikedCount.toString(),
-          title = "Disliked",
-          subtitle = "Manage",
-          accented = false,
-          onClick = onOpenDisliked,
-          modifier = Modifier.weight(1f),
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun MusicBentoActionTile(
-  icon: app.video.player.ui.icons.AppIcon,
-  badgeText: String,
-  title: String,
-  subtitle: String,
-  accented: Boolean,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val tileShape = RoundedCornerShape(16.dp)
-  Surface(
-    onClick = onClick,
-    modifier = modifier,
-    shape = tileShape,
-    color =
-      if (accented) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-      } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.54f)
-      },
-    border =
-      BorderStroke(
-        width = 0.75.dp,
-        color =
-          if (accented) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-          } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-          },
-      ),
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint =
-            if (accented) {
-              MaterialTheme.colorScheme.primary
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            },
-          modifier = Modifier.size(16.dp),
-        )
-        if (badgeText.isNotBlank()) {
-          Text(
-            text = badgeText,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color =
-              if (accented) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-          )
-        }
-      }
-      Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-  }
-}
-
 private fun musicMoodGlyph(title: String): String =
   when {
     title.contains("podcast", ignoreCase = true) -> "🎧"
@@ -1349,7 +900,12 @@ private fun MusicTrackRow(
         }
       }
       if (onQueueNext != null) {
-        IconButton(onClick = onQueueNext, modifier = Modifier.size(34.dp)) {
+        AppTooltipIconButton(
+          tooltipTitle = "Play next",
+          tooltipDescription = "Insert track right after current song in queue",
+          onClick = onQueueNext,
+          modifier = Modifier.size(34.dp),
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.AddToQueue,
             contentDescription = "Play next",
@@ -1358,7 +914,12 @@ private fun MusicTrackRow(
           )
         }
       }
-      IconButton(onClick = onMoreClick, modifier = Modifier.size(34.dp)) {
+      AppTooltipIconButton(
+        tooltipTitle = "Track options",
+        tooltipDescription = "Download, save, view radio, or manage song",
+        onClick = onMoreClick,
+        modifier = Modifier.size(34.dp),
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.MoreVert,
           contentDescription = "Track options",
@@ -1637,7 +1198,11 @@ private fun MusicCollectionDetailView(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(onClick = onBack) {
+          AppTooltipIconButton(
+            tooltipTitle = "Back",
+            tooltipDescription = "Return to Music hub",
+            onClick = onBack,
+          ) {
             Icon(imageVector = Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
           }
           Text(

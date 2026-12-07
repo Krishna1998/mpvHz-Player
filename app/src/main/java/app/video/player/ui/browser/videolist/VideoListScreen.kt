@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.videolist
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Intent
 import android.os.Environment
 import app.video.player.ui.components.AppToast as Toast
@@ -402,7 +404,9 @@ data class VideoListScreen(
               Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_cancel),
+                tooltipDescription = "Close video search",
                 onClick = {
                   internalIsSearching = false
                   internalSearchQuery = ""

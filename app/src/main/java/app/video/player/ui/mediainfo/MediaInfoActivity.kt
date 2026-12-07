@@ -9,6 +9,9 @@
 
 package app.video.player.ui.mediainfo
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -222,7 +225,11 @@ class MediaInfoActivity : AppCompatActivity() {
             }
           },
           navigationIcon = {
-            IconButton(onClick = onBack) {
+            AppTooltipIconButton(
+              tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.back),
+              tooltipDescription = "Close media info screen",
+              onClick = onBack,
+            ) {
               Icon(
                 Icons.RoundedFilled.ArrowBack,
                 contentDescription =
@@ -234,7 +241,9 @@ class MediaInfoActivity : AppCompatActivity() {
           actions = {
             if (loaded != null) {
               Row(modifier = Modifier.padding(end = 12.dp)) {
-                FilledTonalIconButton(
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_copy),
+                  tooltipDescription = "Copy full media info report",
                   onClick = {
                     scope.launch {
                       SafeClipboard.copyPlainText(context, "Media Info - $fileName", loaded.rawText)
@@ -256,7 +265,9 @@ class MediaInfoActivity : AppCompatActivity() {
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                FilledTonalIconButton(
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.generic_share),
+                  tooltipDescription = "Share media info report",
                   onClick = {
                     scope.launch {
                       shareMediaInfo(loaded.rawText, fileName)

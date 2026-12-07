@@ -9,6 +9,9 @@
 
 package app.video.player.ui.imageviewer
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -74,7 +77,12 @@ fun ImageViewerOverlay(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          IconButton(onClick = onCloseClick) {
+          AppTooltipIconButton(
+            tooltipTitle = "Back",
+            tooltipDescription = "Close image viewer",
+            onClick = onCloseClick,
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(
               imageVector = Icons.RoundedFilled.ArrowBack,
               contentDescription = "Back",
@@ -92,7 +100,12 @@ fun ImageViewerOverlay(
             overflow = TextOverflow.Ellipsis,
           )
 
-          IconButton(onClick = onRotateClick) {
+          AppTooltipIconButton(
+            tooltipTitle = "Rotate",
+            tooltipDescription = "Rotate image orientation",
+            onClick = onRotateClick,
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(
               imageVector = Icons.RoundedFilled.ScreenRotation,
               contentDescription = "Rotate",

@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.jellyfin
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -277,27 +280,37 @@ fun JellyfinHeroBanner(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        FilledTonalIconButton(
-          modifier = Modifier.tvFocusHighlight(CircleShape),
-          onClick = { scope.launch { carouselState.animateScrollToItem((currentItem - 1 + items.size) % items.size) } },
+        AppActionTooltipBox(
+          title = stringResource(R.string.pref_gesture_media_previous),
+          description = "Show previous featured title",
         ) {
-          Icon(
-            if (isRtl) Icons.RoundedFilled.ChevronRight else Icons.RoundedFilled.ChevronLeft,
-            stringResource(R.string.pref_gesture_media_previous),
-          )
+          FilledTonalIconButton(
+            modifier = Modifier.tvFocusHighlight(CircleShape),
+            onClick = { scope.launch { carouselState.animateScrollToItem((currentItem - 1 + items.size) % items.size) } },
+          ) {
+            Icon(
+              if (isRtl) Icons.RoundedFilled.ChevronRight else Icons.RoundedFilled.ChevronLeft,
+              stringResource(R.string.pref_gesture_media_previous),
+            )
+          }
         }
         SlidingWormDotsIndicator(
           selectedItem = currentItem,
           pageCount = items.size,
         )
-        FilledTonalIconButton(
-          modifier = Modifier.tvFocusHighlight(CircleShape),
-          onClick = { scope.launch { carouselState.animateScrollToItem((currentItem + 1) % items.size) } },
+        AppActionTooltipBox(
+          title = stringResource(R.string.pref_gesture_media_next),
+          description = "Show next featured title",
         ) {
-          Icon(
-            if (isRtl) Icons.RoundedFilled.ChevronLeft else Icons.RoundedFilled.ChevronRight,
-            stringResource(R.string.pref_gesture_media_next),
-          )
+          FilledTonalIconButton(
+            modifier = Modifier.tvFocusHighlight(CircleShape),
+            onClick = { scope.launch { carouselState.animateScrollToItem((currentItem + 1) % items.size) } },
+          ) {
+            Icon(
+              if (isRtl) Icons.RoundedFilled.ChevronLeft else Icons.RoundedFilled.ChevronRight,
+              stringResource(R.string.pref_gesture_media_next),
+            )
+          }
         }
       }
     }
@@ -614,23 +627,32 @@ private fun CarouselItemScope.JellyfinHeroSlide(
             )
           }
 
-          FilledTonalIconButton(
-            onClick = onDetails,
-            enabled = isCurrent,
-            modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
-            shape = CircleShape,
-            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-              containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White,
-            ),
+          AppActionTooltipBox(
+            title = stringResource(R.string.jellyfin_details),
+            description = "View synopsis, cast, and episodes",
           ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Info,
-              contentDescription = stringResource(R.string.jellyfin_details),
-              modifier = Modifier.size(24.dp),
-            )
+            FilledTonalIconButton(
+              onClick = onDetails,
+              enabled = isCurrent,
+              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              shape = CircleShape,
+              colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White,
+              ),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Info,
+                contentDescription = stringResource(R.string.jellyfin_details),
+                modifier = Modifier.size(24.dp),
+              )
+            }
           }
 
-          FilledTonalIconButton(
+          AppActionTooltipBox(
+            title = stringResource(R.string.jellyfin_trailer),
+            description = "Watch trailer video",
+          ) {
+            FilledTonalIconButton(
             onClick = {
               val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
               val trailerUrl = if (!rawUrl.isNullOrBlank()) {
@@ -660,6 +682,7 @@ private fun CarouselItemScope.JellyfinHeroSlide(
               contentDescription = stringResource(R.string.jellyfin_trailer),
               modifier = Modifier.size(24.dp),
             )
+          }
           }
         }
       }
@@ -1849,7 +1872,12 @@ fun JellyfinEpisodeCard(
 
       when (downloadState) {
         EpisodeDownloadState.NOT_DOWNLOADED ->
-          IconButton(onClick = { onDownload?.invoke() }, modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false)) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.downloads_download),
+            tooltipDescription = "Download episode for offline playback",
+            onClick = { onDownload?.invoke() },
+            modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+          ) {
             Icon(
               imageVector = Icons.RoundedFilled.Download,
               contentDescription = stringResource(R.string.downloads_download),
@@ -1858,7 +1886,12 @@ fun JellyfinEpisodeCard(
             )
           }
         EpisodeDownloadState.ACTIVE ->
-          IconButton(onClick = { onCancelDownload?.invoke() }, modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false)) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.downloads_cancel),
+            tooltipDescription = "Cancel episode download",
+            onClick = { onCancelDownload?.invoke() },
+            modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+          ) {
             HotstarDownloadProgressCircle(
               progress = downloadProgress ?: 0f,
               modifier = Modifier.size(22.dp),
@@ -1866,7 +1899,12 @@ fun JellyfinEpisodeCard(
             )
           }
         EpisodeDownloadState.DOWNLOADED ->
-          IconButton(onClick = {}, modifier = Modifier.focusableWhen(!DeviceFormFactor.isTelevision(LocalContext.current)).tvFocusHighlight(CircleShape, clipToShape = false)) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.downloads_downloaded),
+            tooltipDescription = "Episode saved offline",
+            onClick = {},
+            modifier = Modifier.focusableWhen(!DeviceFormFactor.isTelevision(LocalContext.current)).tvFocusHighlight(CircleShape, clipToShape = false),
+          ) {
             Icon(
               imageVector = Icons.RoundedFilled.CheckCircle,
               contentDescription = stringResource(R.string.downloads_downloaded),
@@ -1877,7 +1915,12 @@ fun JellyfinEpisodeCard(
         null -> {}
       }
 
-      IconButton(onClick = onPlay, modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false)) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.ui_play),
+        tooltipDescription = "Stream episode now",
+        onClick = onPlay,
+        modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.PlayArrow,
           contentDescription = stringResource(R.string.ui_play),

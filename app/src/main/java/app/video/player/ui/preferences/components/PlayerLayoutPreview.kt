@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -129,10 +130,15 @@ internal fun PlayerLayoutPreview(
           label = { Text(stringResource(R.string.ui_playlist)) },
         )
         if (onExpandedChange != null) {
-          IconButton(onClick = onExpandedChange) {
+          val expandTitle = stringResource(if (expanded) R.string.generic_collapse else R.string.generic_expand)
+          AppTooltipIconButton(
+            tooltipTitle = expandTitle,
+            tooltipDescription = if (expanded) "Collapse player layout preview" else "Expand player layout preview",
+            onClick = onExpandedChange,
+          ) {
             Icon(
               if (expanded) Icons.RoundedFilled.ExpandLess else Icons.RoundedFilled.ExpandMore,
-              contentDescription = stringResource(if (expanded) R.string.generic_collapse else R.string.generic_expand),
+              contentDescription = expandTitle,
             )
           }
         }

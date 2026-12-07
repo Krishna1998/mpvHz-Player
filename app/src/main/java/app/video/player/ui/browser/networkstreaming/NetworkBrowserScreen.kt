@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.networkstreaming
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -297,7 +300,9 @@ data class NetworkBrowserScreen(
               )
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_cancel),
+                tooltipDescription = "Close search bar",
                 onClick = {
                   isSearching = false
                   searchQuery = ""
@@ -347,7 +352,18 @@ data class NetworkBrowserScreen(
             onDeselectAll = { selectionManager.clear() },
             additionalActions = {
               if (canBookmarkCurrentFolder) {
-                IconButton(
+                val starTitle =
+                  stringResource(
+                    if (isCurrentFolderBookmarked) {
+                      R.string.network_bookmark_remove
+                    } else {
+                      R.string.network_bookmark_add
+                    },
+                  )
+                AppTooltipIconButton(
+                  tooltipTitle = starTitle,
+                  tooltipDescription = if (isCurrentFolderBookmarked) "Remove folder from bookmarks" else "Pin folder to network bookmarks",
+                  anchorPosition = TooltipAnchorPosition.Below,
                   onClick = {
                     bookmarkPreferences.toggle(
                       NetworkFolderBookmark(

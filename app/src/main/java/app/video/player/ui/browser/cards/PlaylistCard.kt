@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.cards
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -592,7 +594,9 @@ private fun YouTubePlaylistGridCard(
       }
 
       Box {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.ui_playlist_options),
+          tooltipDescription = "Open, rename, or manage playlist",
           onClick = { menuExpanded = true },
           modifier = Modifier.size(32.dp),
         ) {

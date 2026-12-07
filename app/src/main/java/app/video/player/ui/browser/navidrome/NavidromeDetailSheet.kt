@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.navidrome
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,10 +116,16 @@ fun NavidromeDetailSheet(
               onShuffle = { viewModel.shufflePlay(context, album.songs) },
               playbackEnabled = album.songs.isNotEmpty(),
               trailingAction = {
-                FilledTonalIconButton(onClick = { viewModel.toggleAlbumFavorite(album) }, modifier = Modifier.size(48.dp)) {
+                val albumFavTitle = stringResource(if (album.isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites)
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = albumFavTitle,
+                  tooltipDescription = "Toggle album favorite on Navidrome server",
+                  onClick = { viewModel.toggleAlbumFavorite(album) },
+                  modifier = Modifier.size(48.dp),
+                ) {
                   Icon(
                     imageVector = if (album.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                    contentDescription = stringResource(if (album.isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites),
+                    contentDescription = albumFavTitle,
                     tint = if (album.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
@@ -232,10 +240,16 @@ fun NavidromeDetailSheet(
               fallbackIcon = Icons.RoundedFilled.Person,
               isCircular = true,
               trailingAction = {
-                FilledTonalIconButton(onClick = { viewModel.toggleArtistFavorite(artist) }, modifier = Modifier.size(48.dp)) {
+                val artistFavTitle = stringResource(if (artist.isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites)
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = artistFavTitle,
+                  tooltipDescription = "Toggle artist favorite on Navidrome server",
+                  onClick = { viewModel.toggleArtistFavorite(artist) },
+                  modifier = Modifier.size(48.dp),
+                ) {
                   Icon(
                     imageVector = if (artist.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                    contentDescription = stringResource(if (artist.isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites),
+                    contentDescription = artistFavTitle,
                     tint = if (artist.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }

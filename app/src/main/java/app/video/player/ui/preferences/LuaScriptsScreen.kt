@@ -28,6 +28,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -170,7 +173,12 @@ object LuaScriptsScreen : Screen {
             )
           },
           navigationIcon = {
-            IconButton(onClick = { backStack.popSafely() }) {
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.back),
+              tooltipDescription = "Return to previous settings page",
+              onClick = { backStack.popSafely() },
+              anchorPosition = TooltipAnchorPosition.Below,
+            ) {
               Icon(
                 imageVector = Icons.RoundedFilled.ArrowBack,
                 contentDescription =
@@ -182,19 +190,24 @@ object LuaScriptsScreen : Screen {
         )
       },
       floatingActionButton = {
-        FloatingActionButton(
-          onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = null)) },
-          containerColor = MaterialTheme.colorScheme.primaryContainer,
-          modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
+        AppActionTooltipBox(
+          title = stringResource(R.string.ui_create_new_script),
+          description = "Create a new MPV Lua or JS script",
         ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Add,
-            contentDescription =
-              androidx.compose.ui.res.stringResource(
-                app.video.player.R.string.ui_create_new_script,
-              ),
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-          )
+          FloatingActionButton(
+            onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = null)) },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Add,
+              contentDescription =
+                androidx.compose.ui.res.stringResource(
+                  app.video.player.R.string.ui_create_new_script,
+                ),
+              tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+          }
         }
       },
     ) { padding ->
@@ -256,7 +269,11 @@ object LuaScriptsScreen : Screen {
                 controlsEnabled = scriptsListEnabled,
                 onToggle = { toggleScriptSelection(scriptName) },
                 trailingContent = {
-                  IconButton(onClick = { shareScript(scriptName) }) {
+                  AppTooltipIconButton(
+                    tooltipTitle = stringResource(R.string.generic_share),
+                    tooltipDescription = "Share script file",
+                    onClick = { shareScript(scriptName) },
+                  ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Share,
                       contentDescription =
@@ -266,7 +283,11 @@ object LuaScriptsScreen : Screen {
                       tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
-                  IconButton(onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = scriptName)) }) {
+                  AppTooltipIconButton(
+                    tooltipTitle = stringResource(R.string.ui_edit),
+                    tooltipDescription = "Open script in code editor",
+                    onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = scriptName)) },
+                  ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Edit,
                       contentDescription =

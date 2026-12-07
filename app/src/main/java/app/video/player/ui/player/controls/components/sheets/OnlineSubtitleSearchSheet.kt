@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.sheets
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.components.AppToast as Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -202,20 +204,28 @@ fun OnlineSubtitleSearchSheet(
             modifier = Modifier.weight(1f),
             placeholder = { Text(stringResource(R.string.pref_subtitles_search_online)) },
             leadingIcon = {
-              IconButton(onClick = {
-                searchQuery = mediaInfo.title
-                onSearchMedia(mediaInfo.title)
-              }) {
+              AppTooltipIconButton(
+                tooltipTitle = "Auto-fill title",
+                tooltipDescription = "Use video title as search query",
+                onClick = {
+                  searchQuery = mediaInfo.title
+                  onSearchMedia(mediaInfo.title)
+                },
+              ) {
                 Icon(Icons.RoundedFilled.AutoFixHigh, null, tint = MaterialTheme.colorScheme.primary)
               }
             },
             trailingIcon = {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (searchQuery.isNotEmpty()) {
-                  IconButton(onClick = {
-                    searchQuery = ""
-                    onClearMediaSelection()
-                  }) {
+                  AppTooltipIconButton(
+                    tooltipTitle = "Clear",
+                    tooltipDescription = "Clear subtitle search query",
+                    onClick = {
+                      searchQuery = ""
+                      onClearMediaSelection()
+                    },
+                  ) {
                     Icon(Icons.RoundedFilled.Close, null)
                   }
                 }
@@ -223,7 +233,11 @@ fun OnlineSubtitleSearchSheet(
                   CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                   Spacer(Modifier.width(8.dp))
                 }
-                IconButton(onClick = { runSearch() }) {
+                AppTooltipIconButton(
+                  tooltipTitle = "Search subtitles",
+                  tooltipDescription = "Search online subtitle providers",
+                  onClick = { runSearch() },
+                ) {
                   Icon(Icons.RoundedFilled.Search, null, tint = MaterialTheme.colorScheme.primary)
                 }
               }
@@ -546,7 +560,9 @@ fun OnlineSubtitleRow(
       }
 
       // Download button
-      IconButton(
+      AppTooltipIconButton(
+        tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_download),
+        tooltipDescription = "Download and apply this subtitle file",
         onClick = { onDownload(subtitleForDownload) },
         modifier = Modifier.size(32.dp),
       ) {
@@ -729,7 +745,9 @@ private fun SeriesSelectionControls(
         },
     )
 
-    IconButton(
+    AppTooltipIconButton(
+      tooltipTitle = "Close series picker",
+      tooltipDescription = "Clear selected TV series",
       onClick = onClose,
       modifier = Modifier.size(40.dp),
     ) {

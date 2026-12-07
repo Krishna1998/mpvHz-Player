@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import app.video.player.presentation.components.AppTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -124,7 +125,11 @@ object LibrariesScreen : Screen {
             leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = null) },
             trailingIcon = {
               if (query.isNotEmpty()) {
-                IconButton(onClick = { query = "" }) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.search_clear_query),
+                  tooltipDescription = "Clear library search filter",
+                  onClick = { query = "" },
+                ) {
                   Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.search_clear_query))
                 }
               }

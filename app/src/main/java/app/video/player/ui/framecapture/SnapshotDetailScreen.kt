@@ -9,6 +9,9 @@
 
 package app.video.player.ui.framecapture
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.app.Application
 import app.video.player.ui.components.AppToast as Toast
 import androidx.activity.compose.BackHandler
@@ -321,7 +324,12 @@ private fun SnapshotDetailOverlay(
             .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        IconButton(onClick = onCloseClick) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.back),
+          tooltipDescription = "Close snapshot preview",
+          onClick = onCloseClick,
+          anchorPosition = TooltipAnchorPosition.Below,
+        ) {
           Icon(
             Icons.RoundedFilled.ArrowBack,
             contentDescription = stringResource(R.string.back),
@@ -349,7 +357,12 @@ private fun SnapshotDetailOverlay(
           )
         }
 
-        IconButton(onClick = onRotateClick) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.snapshot_rotate),
+          tooltipDescription = "Rotate snapshot display",
+          onClick = onRotateClick,
+          anchorPosition = TooltipAnchorPosition.Below,
+        ) {
           Icon(
             Icons.RoundedFilled.ScreenRotation,
             contentDescription = stringResource(R.string.snapshot_rotate),

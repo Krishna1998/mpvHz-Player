@@ -9,6 +9,9 @@
 
 package app.video.player.ui.editor
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.components.AppToast as Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -152,7 +155,12 @@ data class MpvHelpScreen(
             )
           },
           navigationIcon = {
-            IconButton(onClick = { backstack.popSafely() }) {
+            AppTooltipIconButton(
+              tooltipTitle = "Back",
+              tooltipDescription = "Close MPV documentation",
+              onClick = { backstack.popSafely() },
+              anchorPosition = TooltipAnchorPosition.Below,
+            ) {
               Icon(
                 Icons.RoundedFilled.ArrowBack,
                 contentDescription = null,
@@ -161,9 +169,12 @@ data class MpvHelpScreen(
             }
           },
           actions = {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = "Refresh documentation",
+              tooltipDescription = "Update official MPV commands & options cache",
               onClick = { MpvDocumentationRepository.ensureLoaded(context, forceRefresh = true) },
               enabled = !documentation.isRefreshing,
+              anchorPosition = TooltipAnchorPosition.Below,
             ) {
               Icon(
                 Icons.RoundedFilled.Refresh,
@@ -231,7 +242,11 @@ data class MpvHelpScreen(
               enter = fadeIn(),
               exit = fadeOut(),
             ) {
-              IconButton(onClick = { searchQuery = "" }) {
+              AppTooltipIconButton(
+                tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.pref_clear_content_desc),
+                tooltipDescription = "Clear documentation search",
+                onClick = { searchQuery = "" },
+              ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Clear,
                   contentDescription =

@@ -58,6 +58,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -467,19 +468,13 @@ fun PlayerSheetAction(
   onClick: () -> Unit,
   enabled: Boolean = true,
 ) {
-  TooltipBox(
-    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-    tooltip = { PlainTooltip { Text(label) } },
-    state = rememberTooltipState(),
+  AppTooltipIconButton(
+    tooltipTitle = label,
+    onClick = onClick,
+    enabled = enabled,
+    modifier = Modifier.size(48.dp),
   ) {
-    IconButton(
-      onClick = onClick,
-      enabled = enabled,
-      shapes = IconButtonDefaults.shapes(),
-      modifier = Modifier.size(48.dp),
-    ) {
-      Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
-    }
+    Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
   }
 }
 

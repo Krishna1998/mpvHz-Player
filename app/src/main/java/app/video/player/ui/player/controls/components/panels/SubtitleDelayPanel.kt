@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppActionTooltipBox
+
 import app.video.player.ui.player.PlaybackSession
 
 import androidx.compose.animation.animateContentSize
@@ -263,13 +265,18 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
       ) {
         Text(stringResource(R.string.player_sheets_delay_set_as_default))
       }
-      FilledIconButton(
-        onClick = onReset,
-        modifier = Modifier.size(48.dp),
-        shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
-        enabled = actionsEnabled && isDirectionPositive == null,
+      AppActionTooltipBox(
+        title = stringResource(R.string.generic_reset),
+        description = "Reset delay back to 0.0 s",
       ) {
-        Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.generic_reset))
+        FilledIconButton(
+          onClick = onReset,
+          modifier = Modifier.size(48.dp),
+          shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+          enabled = actionsEnabled && isDirectionPositive == null,
+        ) {
+          Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.generic_reset))
+        }
       }
     }
   }

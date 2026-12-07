@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.sp
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.icons.Icon
@@ -147,12 +149,15 @@ private fun SeasonalTitleIcon(event: SeasonalEvent, modifier: Modifier = Modifie
   DisposableEffect(toast) {
     onDispose { toast.cancel() }
   }
-  IconButton(
+  AppTooltipIconButton(
+    tooltipTitle = greeting,
+    tooltipDescription = "Tap to view seasonal greeting",
     onClick = {
       toast.setText(greeting)
       toast.withIcon(event.icon)
       toast.show()
     },
+    anchorPosition = TooltipAnchorPosition.Below,
     modifier = modifier.size(32.dp).browserTopBarFocus().semantics { contentDescription = greeting },
   ) {
     Text(
@@ -175,9 +180,13 @@ fun BrowserTopBarActionButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   tint: Color = MaterialTheme.colorScheme.secondary.onWallpaper(),
+  tooltipDescription: String? = null,
 ) {
-  IconButton(
+  AppTooltipIconButton(
+    tooltipTitle = contentDescription ?: "",
+    tooltipDescription = tooltipDescription,
     onClick = onClick,
+    anchorPosition = TooltipAnchorPosition.Below,
     modifier = modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
   ) {
     Icon(
@@ -709,8 +718,11 @@ private fun NormalTopBar(
     },
     navigationIcon = {
       if (onBackClick != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.back),
+          tooltipDescription = "Return to previous view",
           onClick = onBackClick,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -725,32 +737,34 @@ private fun NormalTopBar(
     actions = {
       preSearchActions()
       if (onRequestClick != null) {
-        IconButton(
+        val discoverLabel = stringResource(R.string.seerr_discover)
+        AppTooltipIconButton(
+          tooltipTitle = discoverLabel,
+          tooltipDescription = "Browse and request movies & shows",
           onClick = onRequestClick,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Seerr,
-            contentDescription =
-              androidx.compose.ui.res.stringResource(
-                app.video.player.R.string.seerr_discover,
-              ),
+            contentDescription = discoverLabel,
             modifier = Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
       if (onSearchClick != null && showTopBarSearch) {
-        IconButton(
+        val searchLabel = stringResource(R.string.settings_search_title)
+        AppTooltipIconButton(
+          tooltipTitle = searchLabel,
+          tooltipDescription = "Search titles in this view",
           onClick = onSearchClick,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Search,
-            contentDescription =
-              androidx.compose.ui.res.stringResource(
-                app.video.player.R.string.settings_search_title,
-              ),
+            contentDescription = searchLabel,
             modifier = Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
@@ -758,8 +772,11 @@ private fun NormalTopBar(
       }
       postSearchActions()
       if (onSortClick != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.sort),
+          tooltipDescription = "Change sorting and layout options",
           onClick = onSortClick,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -772,8 +789,12 @@ private fun NormalTopBar(
       }
       additionalActions()
       if (onSettingsClick != null) {
-        IconButton(
+        val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
+        AppTooltipIconButton(
+          tooltipTitle = settingsTitle,
+          tooltipDescription = "Open settings and preferences",
           onClick = onSettingsClick,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           if (showProfilePictureInSettings) {
@@ -967,8 +988,11 @@ private fun SelectionTopBar(
     actions = {
       additionalActions()
       if (onRestore != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.secure_folder_restore),
+          tooltipDescription = "Restore selected items from secure folder",
           onClick = onRestore,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -981,15 +1005,17 @@ private fun SelectionTopBar(
       }
       // Play icon
       if (onPlay != null) {
-        IconButton(
+        val playLabel = stringResource(R.string.ui_play)
+        AppTooltipIconButton(
+          tooltipTitle = playLabel,
+          tooltipDescription = "Play selected items",
           onClick = onPlay,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.PlayArrow,
-            contentDescription =
-              androidx.compose.ui.res
-                .stringResource(app.video.player.R.string.ui_play),
+            contentDescription = playLabel,
             modifier = Modifier.size(28.dp),
             tint = MaterialTheme.colorScheme.primary.onWallpaper(),
           )
@@ -998,9 +1024,12 @@ private fun SelectionTopBar(
 
       // Rename icon
       if (onRename != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.rename),
+          tooltipDescription = "Rename selected item",
           onClick = onRename,
           enabled = isSingleSelection,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = isSingleSelection),
         ) {
           Icon(
@@ -1019,9 +1048,12 @@ private fun SelectionTopBar(
 
       if (onInfo != null) {
         val infoEnabled = selectedCount > 0
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.info),
+          tooltipDescription = "View details and media info",
           onClick = onInfo,
           enabled = infoEnabled,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = infoEnabled),
         ) {
           Icon(
@@ -1040,8 +1072,11 @@ private fun SelectionTopBar(
 
       // Share icon
       if (onShare != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.generic_share),
+          tooltipDescription = "Share selected items",
           onClick = onShare,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -1055,8 +1090,11 @@ private fun SelectionTopBar(
 
       // Move to Secure Folder icon
       if (onMoveToSecure != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.secure_folder_move_to),
+          tooltipDescription = "Move selected items to protected Secure Folder",
           onClick = onMoveToSecure,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -1070,8 +1108,11 @@ private fun SelectionTopBar(
 
       // Blacklist icon
       if (onBlacklist != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.pref_folders_blacklist),
+          tooltipDescription = "Hide selected folders from library scans",
           onClick = onBlacklist,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
@@ -1085,8 +1126,11 @@ private fun SelectionTopBar(
 
       // Delete/Remove icon
       if (onDelete != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.delete),
+          tooltipDescription = if (useRemoveIcon) "Remove selected items from list" else "Delete selected items",
           onClick = onDelete,
+          anchorPosition = TooltipAnchorPosition.Below,
           modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(

@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.ui.components.InlineSearchBar
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
@@ -52,10 +53,11 @@ fun PlayerSheetSearchField(
     placeholder = { Text(placeholder) },
     leadingIcon = {
       if (onSubmit != null) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.generic_search),
+          tooltipDescription = "Run search query",
           onClick = submit,
           enabled = query.isNotBlank(),
-          shapes = IconButtonDefaults.shapes(),
           modifier = Modifier.size(48.dp),
         ) {
           Icon(
@@ -75,12 +77,13 @@ fun PlayerSheetSearchField(
     trailingIcon =
       if (query.isNotEmpty()) {
         {
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.generic_clear),
+            tooltipDescription = "Clear search text",
             onClick = {
               onQueryChange("")
               focusManager.clearFocus()
             },
-            shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.size(48.dp),
           ) {
             Icon(

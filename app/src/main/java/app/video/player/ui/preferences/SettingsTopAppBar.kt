@@ -14,6 +14,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.appGlassSurface
@@ -87,7 +89,12 @@ internal fun SettingsTopAppBar(
     },
     navigationIcon = {
       if (onClose == null && LocalShowSettingsBackArrow.current) {
-        IconButton(onClick = onBack) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.back),
+          tooltipDescription = "Go back to previous settings page",
+          onClick = onBack,
+          anchorPosition = TooltipAnchorPosition.Below,
+        ) {
           Icon(
             Icons.RoundedFilled.ArrowBack,
             contentDescription = stringResource(R.string.back),
@@ -99,7 +106,12 @@ internal fun SettingsTopAppBar(
     actions = {
       actions()
       if (onClose != null) {
-        IconButton(onClick = onClose) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.ui_close),
+          tooltipDescription = "Close settings panel",
+          onClick = onClose,
+          anchorPosition = TooltipAnchorPosition.Below,
+        ) {
           Icon(
             Icons.RoundedFilled.Close,
             contentDescription = stringResource(R.string.ui_close),

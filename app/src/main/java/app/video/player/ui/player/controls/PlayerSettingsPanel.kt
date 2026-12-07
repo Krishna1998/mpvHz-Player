@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 package app.video.player.ui.player.controls
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -268,7 +271,12 @@ private fun SettingsPanelHeader(
 ) {
   Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     if (canGoBack) {
-      IconButton(onClick = onBack) { Icon(Icons.RoundedFilled.ArrowBack, stringResource(R.string.back)) }
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.back),
+        tooltipDescription = "Return to previous settings page",
+        onClick = onBack,
+        anchorPosition = TooltipAnchorPosition.Below,
+      ) { Icon(Icons.RoundedFilled.ArrowBack, stringResource(R.string.back)) }
     } else {
       Icon(Icons.RoundedFilled.Settings, null, Modifier.padding(12.dp).size(24.dp))
     }
@@ -276,8 +284,18 @@ private fun SettingsPanelHeader(
       title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
       maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    IconButton(onClick = onSearch) { Icon(Icons.RoundedFilled.Search, stringResource(R.string.settings_search_title)) }
-    IconButton(onClick = onClose) { Icon(Icons.RoundedFilled.Close, stringResource(R.string.player_settings_close)) }
+    AppTooltipIconButton(
+      tooltipTitle = stringResource(R.string.settings_search_title),
+      tooltipDescription = "Search player settings",
+      onClick = onSearch,
+      anchorPosition = TooltipAnchorPosition.Below,
+    ) { Icon(Icons.RoundedFilled.Search, stringResource(R.string.settings_search_title)) }
+    AppTooltipIconButton(
+      tooltipTitle = stringResource(R.string.player_settings_close),
+      tooltipDescription = "Close quick settings drawer",
+      onClick = onClose,
+      anchorPosition = TooltipAnchorPosition.Below,
+    ) { Icon(Icons.RoundedFilled.Close, stringResource(R.string.player_settings_close)) }
   }
 }
 
@@ -358,7 +376,11 @@ private fun SettingsPanelHome(
       leadingIcon = { Icon(Icons.RoundedFilled.Search, null) },
       trailingIcon = {
         if (query.isNotEmpty()) {
-          IconButton(onClick = { onQueryChange("") }) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.player_settings_clear_search),
+            tooltipDescription = "Clear search text",
+            onClick = { onQueryChange("") },
+          ) {
             Icon(Icons.RoundedFilled.Close, stringResource(R.string.player_settings_clear_search))
           }
         }
@@ -465,7 +487,12 @@ private fun SettingsResultRow(
         Text(stringResource(searchCategoryTitleRes(entry.category)),
           style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      IconButton(onClick = onFavorite, modifier = Modifier.semantics { stateDescription = pinLabel }) {
+      AppTooltipIconButton(
+        tooltipTitle = pinLabel,
+        tooltipDescription = if (favorite) "Unpin from favorites" else "Pin to quick settings home",
+        onClick = onFavorite,
+        modifier = Modifier.semantics { stateDescription = pinLabel },
+      ) {
         Icon(if (favorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder, pinLabel,
           tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
       }

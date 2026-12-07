@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -78,6 +79,8 @@ fun ControlsButton(
   color: Color? = null,
   enabled: Boolean = true,
   onLongClickLabel: String? = null,
+  tooltipDescription: String? = null,
+  tooltipAnchorPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
 ) {
   val scale = LocalPlayerButtonScale.current.coerceIn(0.7f, 1.4f)
   AdaptiveControlsButton(
@@ -92,6 +95,8 @@ fun ControlsButton(
     borderless = LocalBorderlessPlayerControls.current,
     useGlass = true,
     buttonSize = PlayerLiquidTokens.ButtonSize * scale,
+    tooltipDescription = tooltipDescription,
+    tooltipAnchorPosition = tooltipAnchorPosition,
   )
 }
 

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppTooltipIconToggleButton
+
 import app.video.player.ui.player.PlaybackSession
 
 import androidx.compose.foundation.horizontalScroll
@@ -91,7 +93,10 @@ fun VideoSettingsDebandCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Debanding.entries.forEach { mode ->
-            IconToggleButton(
+            val modeTitle = stringResource(mode.titleRes)
+            AppTooltipIconToggleButton(
+              tooltipTitle = "Deband: $modeTitle",
+              tooltipDescription = "Reduce color banding artifacts using $modeTitle",
               checked = deband == mode,
               enabled = modeEnabled,
               onCheckedChange = { _ ->

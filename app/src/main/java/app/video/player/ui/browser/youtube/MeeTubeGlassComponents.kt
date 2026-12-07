@@ -105,6 +105,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.video.player.R
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.data.youtube.YouTubeChannelSubscription
 import app.video.player.data.youtube.YouTubeComment
 import app.video.player.data.youtube.YouTubeFeedCategory
@@ -531,53 +533,59 @@ internal fun MeeTubeCardActionPill(
   accentTint: Color = MaterialTheme.colorScheme.primary,
   active: Boolean = false,
   compact: Boolean = true,
+  tooltipDescription: String? = null,
   onClick: () -> Unit,
 ) {
   val pillHeight = if (compact) 28.dp else 30.dp
-  Surface(
-    onClick = onClick,
-    shape = CircleShape,
-    color =
-      if (active) {
-        accentTint.copy(alpha = 0.22f)
-      } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-      },
-    border =
-      BorderStroke(
-        width = 0.75.dp,
-        color =
-          if (active) {
-            accentTint.copy(alpha = 0.55f)
-          } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-          },
-      ),
-    modifier = Modifier.heightIn(min = pillHeight),
+  AppActionTooltipBox(
+    title = label?.takeIf { it.isNotBlank() } ?: contentDescription,
+    description = tooltipDescription ?: if (!label.isNullOrBlank()) contentDescription else null,
   ) {
-    Row(
-      modifier =
-        Modifier.padding(
-          horizontal = if (label != null) 9.dp else if (compact) 10.dp else 9.dp,
-          vertical = 4.dp,
+    Surface(
+      onClick = onClick,
+      shape = CircleShape,
+      color =
+        if (active) {
+          accentTint.copy(alpha = 0.22f)
+        } else {
+          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        },
+      border =
+        BorderStroke(
+          width = 0.75.dp,
+          color =
+            if (active) {
+              accentTint.copy(alpha = 0.55f)
+            } else {
+              MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            },
         ),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.heightIn(min = pillHeight),
     ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = contentDescription,
-        tint = if (active) accentTint else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(if (compact) 14.dp else 15.dp),
-      )
-      if (!label.isNullOrBlank()) {
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = if (active) accentTint else MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
+      Row(
+        modifier =
+          Modifier.padding(
+            horizontal = if (label != null) 9.dp else if (compact) 10.dp else 9.dp,
+            vertical = 4.dp,
+          ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = contentDescription,
+          tint = if (active) accentTint else MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(if (compact) 14.dp else 15.dp),
         )
+        if (!label.isNullOrBlank()) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) accentTint else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+          )
+        }
       }
     }
   }
@@ -588,8 +596,10 @@ internal fun MeeTubePlaylistGridCard(
   playlist: YouTubePlaylist,
   onClick: () -> Unit,
   onPlayClick: (() -> Unit)? = null,
+  onDeleteClick: (() -> Unit)? = null,
+  compact: Boolean = true,
 ) {
-  val shape = RoundedCornerShape(18.dp)
+  val shape = if (compact) RoundedCornerShape(18.dp) else RoundedCornerShape(22.dp)
   val cardAccent =
     if (playlist.isFromAccount) {
       MaterialTheme.colorScheme.primary
@@ -604,8 +614,8 @@ internal fun MeeTubePlaylistGridCard(
     Box(
       modifier =
         Modifier
-          .fillMaxWidth(0.86f)
-          .height(5.dp)
+          .fillMaxWidth(if (compact) 0.86f else 0.90f)
+          .height(if (compact) 5.dp else 6.dp)
           .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
           .background(cardAccent.copy(alpha = 0.28f)),
     )
@@ -614,10 +624,10 @@ internal fun MeeTubePlaylistGridCard(
         Modifier
           .fillMaxWidth()
           .clip(shape)
-          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f))
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (compact) 0.58f else 0.62f))
           .border(
             width = 0.75.dp,
-            color = cardAccent.copy(alpha = 0.24f),
+            color = cardAccent.copy(alpha = 0.26f),
             shape = shape,
           ).clickable(onClick = onClick),
     ) {
@@ -630,7 +640,7 @@ internal fun MeeTubePlaylistGridCard(
             url = cover,
             contentDescription = playlist.title,
             contentScale = ContentScale.Crop,
-            maxDimensionPx = 512,
+            maxDimensionPx = if (compact) 512 else 720,
             modifier = Modifier.fillMaxSize(),
           )
         } else {
@@ -652,7 +662,7 @@ internal fun MeeTubePlaylistGridCard(
               imageVector = Icons.RoundedFilled.PlaylistPlay,
               contentDescription = null,
               tint = cardAccent,
-              modifier = Modifier.size(36.dp),
+              modifier = Modifier.size(if (compact) 36.dp else 44.dp),
             )
           }
         }
@@ -682,7 +692,7 @@ internal fun MeeTubePlaylistGridCard(
             fontWeight = FontWeight.Bold,
           )
         }
-        if (onPlayClick != null && playlist.videos.isNotEmpty()) {
+        if (compact && onPlayClick != null && playlist.videos.isNotEmpty()) {
           Surface(
             onClick = onPlayClick,
             shape = CircleShape,
@@ -719,7 +729,7 @@ internal fun MeeTubePlaylistGridCard(
               modifier = Modifier.size(14.dp),
             )
             Text(
-              text = playlist.videoCountText.ifBlank { "${playlist.videos.size}" },
+              text = playlist.videoCountText.ifBlank { "${playlist.videos.size} videos" },
               color = Color.White,
               fontSize = 11.sp,
               fontWeight = FontWeight.Medium,
@@ -729,28 +739,73 @@ internal fun MeeTubePlaylistGridCard(
       }
 
       Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 10.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp),
       ) {
         Text(
           text = playlist.title,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
+          style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+          fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
-        val meta =
-          listOf(
-            playlist.channelName,
-            playlist.videoCountText.takeIf { it.isNotBlank() } ?: "View playlist",
-          ).filter { it.isNotBlank() }.joinToString(" • ")
+        val countText =
+          playlist.videoCountText.ifBlank {
+            if (playlist.videos.size == 1) "1 video" else "${playlist.videos.size} videos"
+          }
+        val sourceText =
+          if (playlist.channelName.isNotBlank()) playlist.channelName else if (playlist.isFromAccount) "YouTube" else "Custom"
         Text(
-          text = meta,
+          text = "$sourceText • $countText",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
+        if (!compact) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              if (onPlayClick != null && playlist.videos.isNotEmpty()) {
+                MeeTubeCardActionPill(
+                  icon = Icons.RoundedFilled.PlayArrow,
+                  label = "Play All",
+                  contentDescription = "Play All",
+                  accentTint = MaterialTheme.colorScheme.primary,
+                  active = true,
+                  compact = false,
+                  onClick = onPlayClick,
+                )
+              }
+              MeeTubeCardActionPill(
+                icon = Icons.RoundedFilled.PlaylistPlay,
+                label = "Open Playlist",
+                contentDescription = "Open Playlist",
+                accentTint = MaterialTheme.colorScheme.secondary,
+                active = false,
+                compact = false,
+                onClick = onClick,
+              )
+            }
+            if (onDeleteClick != null) {
+              MeeTubeCardActionPill(
+                icon = Icons.RoundedFilled.Delete,
+                label = "Delete",
+                contentDescription = "Delete playlist",
+                accentTint = MaterialTheme.colorScheme.error,
+                active = false,
+                compact = false,
+                onClick = onDeleteClick,
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -854,7 +909,12 @@ internal fun MeeTubeVideoListRow(
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
       if (onDownloadClick != null) {
-        IconButton(onClick = onDownloadClick, modifier = Modifier.size(32.dp)) {
+        AppTooltipIconButton(
+          tooltipTitle = "Download",
+          tooltipDescription = "Choose resolution or audio format to save offline",
+          onClick = onDownloadClick,
+          modifier = Modifier.size(32.dp),
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.Download,
             contentDescription = "Download",
@@ -863,7 +923,12 @@ internal fun MeeTubeVideoListRow(
           )
         }
       }
-      IconButton(onClick = onToggleSave, modifier = Modifier.size(32.dp)) {
+      AppTooltipIconButton(
+        tooltipTitle = if (isSaved) "Remove from Saved" else "Save video",
+        tooltipDescription = "Bookmark video in your Saved list",
+        onClick = onToggleSave,
+        modifier = Modifier.size(32.dp),
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.Bookmark,
           contentDescription = "Save",
@@ -871,7 +936,12 @@ internal fun MeeTubeVideoListRow(
           modifier = Modifier.size(17.dp),
         )
       }
-      IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+      AppTooltipIconButton(
+        tooltipTitle = "Watch details & quality",
+        tooltipDescription = "Open description, chapters, comments, or stream quality",
+        onClick = onMoreClick,
+        modifier = Modifier.size(32.dp),
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.MoreVert,
           contentDescription = "Watch details & quality",
@@ -1907,7 +1977,11 @@ internal fun MeeTubeVerifyWebViewDialog(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(onClick = onDismiss) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.generic_cancel),
+            tooltipDescription = "Close verification window",
+            onClick = onDismiss,
+          ) {
             Icon(imageVector = Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
           }
           Column(modifier = Modifier.weight(1f)) {

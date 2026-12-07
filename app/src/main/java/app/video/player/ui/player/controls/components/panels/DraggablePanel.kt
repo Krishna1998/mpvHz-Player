@@ -11,6 +11,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import app.video.player.ui.liquidglass.liquidGlassActive
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -219,7 +221,11 @@ fun DraggablePanelHeader(
       modifier = Modifier.weight(1f),
       maxLines = 2,
     )
-    FilledTonalIconButton(onClick = onDismissRequest) {
+    AppTooltipFilledTonalIconButton(
+      tooltipTitle = stringResource(R.string.generic_cancel),
+      tooltipDescription = "Close this panel",
+      onClick = onDismissRequest,
+    ) {
       Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
     }
   }

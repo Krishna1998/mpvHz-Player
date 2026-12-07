@@ -4,6 +4,9 @@
 
 package app.video.player.ui.browser.music
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -511,17 +514,25 @@ fun MusicLibraryContent(
             inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
             placeholder = { Text(if (selectedTab == MusicTab.FOLDERS) "Search folders & songs..." else "Search songs, albums, artists...") },
             leadingIcon = {
-              IconButton(onClick = {
-                isSearchActive = false
-                musicViewModel.setSearchQuery("")
-                NavigationBarState.clearMusicSearchTrigger()
-              }) {
+              AppTooltipIconButton(
+                tooltipTitle = "Back",
+                tooltipDescription = "Close music search",
+                onClick = {
+                  isSearchActive = false
+                  musicViewModel.setSearchQuery("")
+                  NavigationBarState.clearMusicSearchTrigger()
+                },
+              ) {
                 Icon(imageVector = Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
               }
             },
             trailingIcon = {
               if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { musicViewModel.setSearchQuery("") }) {
+                AppTooltipIconButton(
+                  tooltipTitle = "Clear search",
+                  tooltipDescription = "Clear search text",
+                  onClick = { musicViewModel.setSearchQuery("") },
+                ) {
                   Icon(imageVector = Icons.RoundedFilled.Close, contentDescription = "Clear search")
                 }
               }
@@ -746,19 +757,24 @@ fun MusicLibraryContent(
           modifier = Modifier.padding(bottom = FabPlacement.scaffoldBottomPadding()),
           expanded = false,
           button = {
-            ToggleFloatingActionButton(
-              modifier =
-                Modifier.animateFloatingActionButton(
-                  visible = isFabShouldBeVisible,
-                  alignment = Alignment.BottomEnd,
-                ).focusableWhen(isFabShouldBeVisible),
-              checked = false,
-              onCheckedChange = { showCreatePlaylistDialog = true },
+            AppActionTooltipBox(
+              title = "New Playlist",
+              description = "Create a new audio playlist",
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Add,
-                contentDescription = "New Playlist",
-              )
+              ToggleFloatingActionButton(
+                modifier =
+                  Modifier.animateFloatingActionButton(
+                    visible = isFabShouldBeVisible,
+                    alignment = Alignment.BottomEnd,
+                  ).focusableWhen(isFabShouldBeVisible),
+                checked = false,
+                onCheckedChange = { showCreatePlaylistDialog = true },
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Add,
+                  contentDescription = "New Playlist",
+                )
+              }
             }
           },
         ) { }
@@ -2049,10 +2065,16 @@ private fun SongGridCard(
         }
         SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
         if (onFavoriteClick != null) {
-          IconButton(
+          val favTitle =
+            stringResource(
+              if (isFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites,
+            )
+          AppTooltipIconButton(
+            tooltipTitle = favTitle,
+            tooltipDescription = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
             onClick = onFavoriteClick,
+            boxModifier = Modifier.align(Alignment.TopStart),
             modifier = Modifier
-              .align(Alignment.TopStart)
               .padding(4.dp)
               .size(28.dp),
           ) {

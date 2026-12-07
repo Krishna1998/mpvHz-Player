@@ -2,6 +2,8 @@
 
 package app.video.player.ui.player.controls.components
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -43,7 +45,11 @@ internal fun PlayerTitlePill(
     modifier = modifier,
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = { clickEvent(); onOpenInfo() }) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.ui_media_info),
+        tooltipDescription = "View detailed codec and stream metadata",
+        onClick = { clickEvent(); onOpenInfo() },
+      ) {
         Icon(
           imageVector = Icons.RoundedFilled.Info,
           contentDescription = stringResource(R.string.ui_media_info),

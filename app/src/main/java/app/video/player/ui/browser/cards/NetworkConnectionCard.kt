@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.cards
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
@@ -122,7 +124,11 @@ fun NetworkConnectionCard(
         }
 
         Row {
-          IconButton(onClick = { onEdit(connection) }) {
+          AppTooltipIconButton(
+            tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_edit),
+            tooltipDescription = "Edit network server connection",
+            onClick = { onEdit(connection) },
+          ) {
             Icon(
               Icons.RoundedFilled.Edit,
               contentDescription =
@@ -131,7 +137,11 @@ fun NetworkConnectionCard(
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          IconButton(onClick = { onDelete(connection) }) {
+          AppTooltipIconButton(
+            tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.delete),
+            tooltipDescription = "Remove saved network connection",
+            onClick = { onDelete(connection) },
+          ) {
             Icon(
               Icons.RoundedFilled.Delete,
               contentDescription =

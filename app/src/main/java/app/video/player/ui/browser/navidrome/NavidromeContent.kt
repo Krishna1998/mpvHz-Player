@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.navidrome
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -180,10 +182,14 @@ fun NavidromeContent(
             onSearch = { },
             placeholder = { Text(stringResource(R.string.settings_search_title)) },
             leadingIcon = {
-              IconButton(onClick = {
-                isSearching = false
-                viewModel.onSearchQueryChanged("")
-              }) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.back),
+                tooltipDescription = "Close Navidrome search",
+                onClick = {
+                  isSearching = false
+                  viewModel.onSearchQueryChanged("")
+                },
+              ) {
                 Icon(
                   Icons.RoundedFilled.ArrowBack,
                   contentDescription = stringResource(R.string.back),
@@ -193,7 +199,11 @@ fun NavidromeContent(
             },
             trailingIcon = {
               if (uiState.searchQuery.isNotEmpty()) {
-                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.pref_clear_content_desc),
+                  tooltipDescription = "Clear search query",
+                  onClick = { viewModel.onSearchQueryChanged("") },
+                ) {
                   Icon(
                     Icons.RoundedFilled.Close,
                     contentDescription = stringResource(R.string.pref_clear_content_desc),

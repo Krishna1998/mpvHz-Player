@@ -23,6 +23,7 @@ import app.video.player.presentation.components.AppAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -371,7 +372,12 @@ private fun AppFontRow(
         }
       }
       if (onDelete != null) {
-        IconButton(onClick = onDelete, enabled = enabled) {
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.app_font_delete_title),
+          tooltipDescription = "Remove imported custom font",
+          onClick = onDelete,
+          enabled = enabled,
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.Delete,
             contentDescription = stringResource(R.string.app_font_delete_title),

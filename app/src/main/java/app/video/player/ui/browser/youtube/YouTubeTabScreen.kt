@@ -84,6 +84,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -127,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.data.youtube.YouTubeBackgroundBehavior
 import app.video.player.data.youtube.YouTubeChannelContentMode
 import app.video.player.data.youtube.YouTubeCountries
@@ -298,8 +300,11 @@ fun YouTubeTabScreen(
     runCatching { listState.scrollToItem(0) }
   }
 
+  val activeCategory = uiState.selectedCategory
+  val activeViewMode = config.viewModeFor(activeCategory)
+
   LaunchedEffect(
-    config.viewMode,
+    activeViewMode,
     uiState.channelContinuationToken,
     uiState.channelPlaylistsContinuationToken,
     uiState.channelContentMode,
@@ -316,7 +321,7 @@ fun YouTubeTabScreen(
       }
     if (activeToken == null || uiState.isLoadingMore) return@LaunchedEffect
     snapshotFlow {
-      when (config.viewMode) {
+      when (activeViewMode) {
         YouTubeViewMode.GRID -> {
           val info = gridState.layoutInfo
           val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -402,19 +407,19 @@ fun YouTubeTabScreen(
   }
 
   val viewModeIcon =
-    when (config.viewMode) {
+    when (activeViewMode) {
       YouTubeViewMode.CARD -> Icons.RoundedFilled.ViewAgenda
       YouTubeViewMode.GRID -> Icons.RoundedFilled.ViewModule
       YouTubeViewMode.LIST -> Icons.RoundedFilled.ViewList
     }
   val cycleViewMode = {
     val next =
-      when (config.viewMode) {
+      when (activeViewMode) {
         YouTubeViewMode.CARD -> YouTubeViewMode.GRID
         YouTubeViewMode.GRID -> YouTubeViewMode.LIST
         YouTubeViewMode.LIST -> YouTubeViewMode.CARD
       }
-    viewModel.updateConfig { it.copy(viewMode = next) }
+    viewModel.updateConfig { it.withViewModeFor(activeCategory, next) }
   }
 
   val bottomClearance = maxOf(LocalNavigationBarHeight.current, NavigationBarState.miniPlayerClearance) + 16.dp
@@ -462,7 +467,9 @@ fun YouTubeTabScreen(
                   )
                 },
                 trailingIcon = {
-                  IconButton(
+                  AppTooltipIconButton(
+                    tooltipTitle = stringResource(R.string.generic_cancel),
+                    tooltipDescription = "Close search bar",
                     onClick = {
                       keyboardController?.hide()
                       isSearching = false
@@ -473,6 +480,7 @@ fun YouTubeTabScreen(
                         )
                       }
                     },
+                    anchorPosition = TooltipAnchorPosition.Below,
                   ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Close,
@@ -508,10 +516,13 @@ fun YouTubeTabScreen(
               onCancelSelection = {},
               onSearchClick = { isSearching = true },
               postSearchActions = {
-                if (uiState.selectedCategory != YouTubeFeedCategory.MUSIC) {
+                if (activeCategory != YouTubeFeedCategory.MUSIC &&
+                  activeCategory != YouTubeFeedCategory.DISLIKED
+                ) {
                   BrowserTopBarActionButton(
                     icon = viewModeIcon,
-                    contentDescription = "Layout: ${config.viewMode.title}",
+                    contentDescription = "Layout: ${activeViewMode.title}",
+                    tooltipDescription = "Switch Card, Grid, or List layout for ${activeCategory.title}",
                     onClick = cycleViewMode,
                   )
                 }
@@ -648,6 +659,7 @@ fun YouTubeTabScreen(
                   watchProgress = uiState.watchProgress,
                   channelAvatars = uiState.channelAvatars,
                   isLoading = uiState.isLoadingPlaylist,
+                  viewMode = activeViewMode,
                   topClearance = contentTopClearance,
                   bottomClearance = bottomClearance,
                   onBack = viewModel::closeChannelPlaylist,
@@ -664,7 +676,7 @@ fun YouTubeTabScreen(
               } else {
               val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
               val horizontalPad = if (isTablet) 14.dp else 12.dp
-              if (config.viewMode == YouTubeViewMode.GRID) {
+              if (activeViewMode == YouTubeViewMode.GRID) {
                 LazyVerticalGrid(
                   state = gridState,
                   columns = GridCells.Adaptive(minSize = if (isTablet) 245.dp else 160.dp),
@@ -814,14 +826,23 @@ fun YouTubeTabScreen(
                       items(
                         uiState.channelPlaylists,
                         key = { "ch_pl_${it.playlistId}" },
-                        contentType = { "yt_channel_pl_row" },
+                        contentType = { if (activeViewMode == YouTubeViewMode.CARD) "yt_channel_pl_card" else "yt_channel_pl_row" },
                       ) { playlist ->
-                        YouTubePlaylistRowCard(
-                          playlist = playlist,
-                          onOpen = { viewModel.openChannelPlaylist(playlist) },
-                          onPlay = if (playlist.videos.isNotEmpty()) ({ viewModel.playPlaylist(playlist, 0) }) else null,
-                          onDelete = null,
-                        )
+                        if (activeViewMode == YouTubeViewMode.CARD) {
+                          MeeTubePlaylistGridCard(
+                            playlist = playlist,
+                            compact = false,
+                            onClick = { viewModel.openChannelPlaylist(playlist) },
+                            onPlayClick = if (playlist.videos.isNotEmpty()) ({ viewModel.playPlaylist(playlist, 0) }) else null,
+                          )
+                        } else {
+                          YouTubePlaylistRowCard(
+                            playlist = playlist,
+                            onOpen = { viewModel.openChannelPlaylist(playlist) },
+                            onPlay = if (playlist.videos.isNotEmpty()) ({ viewModel.playPlaylist(playlist, 0) }) else null,
+                            onDelete = null,
+                          )
+                        }
                       }
                       if (uiState.isLoadingMore || uiState.channelPlaylistsContinuationToken != null) {
                         item(key = "channel_pl_more") {
@@ -989,6 +1010,7 @@ fun YouTubeTabScreen(
                   watchProgress = uiState.watchProgress,
                   channelAvatars = uiState.channelAvatars,
                   isLoading = uiState.isLoadingPlaylist,
+                  viewMode = activeViewMode,
                   topClearance = contentTopClearance,
                   bottomClearance = bottomClearance,
                   onBack = viewModel::closePlaylist,
@@ -1010,7 +1032,7 @@ fun YouTubeTabScreen(
                   hasYouTubeSession = uiState.hasYouTubeSession,
                   isSyncing = uiState.isLoadingPlaylist,
                   statusBanner = uiState.statusBanner,
-                  config = config,
+                  viewMode = activeViewMode,
                   topClearance = contentTopClearance,
                   bottomClearance = bottomClearance,
                   onDismissBanner = viewModel::dismissStatusBanner,
@@ -1035,6 +1057,7 @@ fun YouTubeTabScreen(
             YouTubeDownloadsContent(
               downloads = downloadedVideos,
               statusBanner = uiState.statusBanner,
+              viewMode = activeViewMode,
               listState = listState,
               topClearance = contentTopClearance,
               bottomClearance = bottomClearance,
@@ -1127,7 +1150,7 @@ fun YouTubeTabScreen(
               )
             }
 
-            when (config.viewMode) {
+            when (activeViewMode) {
               YouTubeViewMode.GRID -> {
                 LazyVerticalGrid(
                   state = gridState,
@@ -1520,13 +1543,15 @@ private fun YouTubeSearchSuggestionsList(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
           )
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = "Insert suggestion",
+            tooltipDescription = "Copy suggestion into search box",
             onClick = { onSuggestionFill(suggestion) },
             modifier = Modifier.size(34.dp),
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.ArrowBackClassic,
-              contentDescription = null,
+              contentDescription = "Insert suggestion",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = 45f },
             )
@@ -2007,7 +2032,7 @@ private fun YouTubePlaylistsOverviewContent(
   hasYouTubeSession: Boolean,
   isSyncing: Boolean,
   statusBanner: String?,
-  config: app.video.player.data.youtube.YouTubeTabConfig,
+  viewMode: YouTubeViewMode,
   topClearance: androidx.compose.ui.unit.Dp,
   bottomClearance: androidx.compose.ui.unit.Dp,
   onDismissBanner: () -> Unit,
@@ -2035,7 +2060,7 @@ private fun YouTubePlaylistsOverviewContent(
       }
     }
   val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-  val isGrid = config.viewMode == YouTubeViewMode.GRID
+  val isGrid = viewMode == YouTubeViewMode.GRID
 
   val headerSection: @Composable () -> Unit = {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2216,6 +2241,7 @@ private fun YouTubePlaylistsOverviewContent(
       gridItems(filteredPlaylists, key = { it.playlistId }, contentType = { "yt_playlist_grid" }) { playlist ->
         MeeTubePlaylistGridCard(
           playlist = playlist,
+          compact = true,
           onClick = { onOpenPlaylist(playlist) },
           onPlayClick = if (playlist.videos.isNotEmpty()) ({ onPlayPlaylist(playlist) }) else null,
         )
@@ -2231,7 +2257,7 @@ private fun YouTubePlaylistsOverviewContent(
           top = topClearance + 8.dp,
           bottom = bottomClearance,
         ),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(if (viewMode == YouTubeViewMode.CARD) 14.dp else 10.dp),
     ) {
       item(key = "playlist_header") {
         headerSection()
@@ -2241,13 +2267,27 @@ private fun YouTubePlaylistsOverviewContent(
           emptySection()
         }
       } else {
-        items(filteredPlaylists, key = { it.playlistId }, contentType = { "yt_playlist_row" }) { playlist ->
-          YouTubePlaylistRowCard(
-            playlist = playlist,
-            onOpen = { onOpenPlaylist(playlist) },
-            onPlay = if (playlist.videos.isNotEmpty()) ({ onPlayPlaylist(playlist) }) else null,
-            onDelete = if (!playlist.isFromAccount) ({ onDeletePlaylist(playlist.playlistId) }) else null,
-          )
+        items(
+          filteredPlaylists,
+          key = { it.playlistId },
+          contentType = { if (viewMode == YouTubeViewMode.CARD) "yt_playlist_card" else "yt_playlist_row" },
+        ) { playlist ->
+          if (viewMode == YouTubeViewMode.CARD) {
+            MeeTubePlaylistGridCard(
+              playlist = playlist,
+              compact = false,
+              onClick = { onOpenPlaylist(playlist) },
+              onPlayClick = if (playlist.videos.isNotEmpty()) ({ onPlayPlaylist(playlist) }) else null,
+              onDeleteClick = if (!playlist.isFromAccount) ({ onDeletePlaylist(playlist.playlistId) }) else null,
+            )
+          } else {
+            YouTubePlaylistRowCard(
+              playlist = playlist,
+              onOpen = { onOpenPlaylist(playlist) },
+              onPlay = if (playlist.videos.isNotEmpty()) ({ onPlayPlaylist(playlist) }) else null,
+              onDelete = if (!playlist.isFromAccount) ({ onDeletePlaylist(playlist.playlistId) }) else null,
+            )
+          }
         }
       }
     }
@@ -2411,7 +2451,12 @@ private fun YouTubePlaylistRowCard(
           }
         }
         if (onDelete != null) {
-          IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+          AppTooltipIconButton(
+            tooltipTitle = "Delete playlist",
+            tooltipDescription = "Remove this custom playlist",
+            onClick = onDelete,
+            modifier = Modifier.size(32.dp),
+          ) {
             Icon(
               imageVector = Icons.RoundedFilled.Delete,
               contentDescription = "Delete playlist",
@@ -2432,6 +2477,7 @@ private fun YouTubePlaylistDetailContent(
   watchProgress: Map<String, app.video.player.data.youtube.YouTubeWatchProgress>,
   channelAvatars: Map<String, String>,
   isLoading: Boolean,
+  viewMode: YouTubeViewMode = YouTubeViewMode.LIST,
   topClearance: androidx.compose.ui.unit.Dp,
   bottomClearance: androidx.compose.ui.unit.Dp,
   onBack: () -> Unit,
@@ -2464,239 +2510,311 @@ private fun YouTubePlaylistDetailContent(
       if (playlist.videos.size == 1) "1 video" else "${playlist.videos.size} videos"
     }
   val heroShape = RoundedCornerShape(22.dp)
+  val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+  val isGrid = viewMode == YouTubeViewMode.GRID
 
-  LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding =
-      PaddingValues(
-        start = 14.dp,
-        end = 14.dp,
-        top = topClearance + 8.dp,
-        bottom = bottomClearance,
-      ),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    item(key = "playlist_detail_header") {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clip(heroShape)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f))
-              .background(
-                Brush.radialGradient(
-                  colors =
-                    listOf(
-                      MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                      MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f),
-                      Color.Transparent,
-                    ),
-                ),
-              ).border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f), heroShape)
-              .padding(14.dp),
-        ) {
-          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+  val detailHeaderSection: @Composable () -> Unit = {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(heroShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f))
+            .background(
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f),
+                    Color.Transparent,
+                  ),
+              ),
+            ).border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f), heroShape)
+            .padding(14.dp),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Surface(
+              onClick = onBack,
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+              border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+              modifier = Modifier.size(34.dp),
             ) {
-              Surface(
-                onClick = onBack,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
-                modifier = Modifier.size(34.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
-              }
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-              ) {
-                Text(
-                  text = if (playlist.isFromAccount) "YOUTUBE • $countText" else "CUSTOM • $countText",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.ArrowBack,
+                  contentDescription = stringResource(R.string.back),
+                  modifier = Modifier.size(18.dp),
                 )
-              }
-              Spacer(Modifier.weight(1f))
-              if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
               }
             }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
             ) {
-              Box(
-                modifier =
-                  Modifier
-                    .width(120.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-              ) {
-                if (cover.isNotBlank()) {
-                  RemoteImage(
-                    url = cover,
-                    contentDescription = playlist.title,
-                    contentScale = ContentScale.Crop,
-                    maxDimensionPx = 420,
-                    modifier = Modifier.fillMaxSize(),
-                  )
-                } else {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.PlaylistPlay,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                  )
-                }
-              }
-
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = playlist.title,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                if (playlist.channelName.isNotBlank()) {
-                  Text(
-                    text = playlist.channelName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
+              Text(
+                text = if (playlist.isFromAccount) "YOUTUBE • $countText" else "CUSTOM • $countText",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              )
             }
+            Spacer(Modifier.weight(1f))
+            if (isLoading) {
+              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+          }
 
-            Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically,
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .width(120.dp)
+                  .aspectRatio(16f / 9f)
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                  .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+              contentAlignment = Alignment.Center,
             ) {
-              if (playlist.videos.isNotEmpty()) {
-                Button(
-                  onClick = { onPlayAll(0) },
-                  shape = CircleShape,
-                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                  colors =
-                    ButtonDefaults.buttonColors(
-                      containerColor = MaterialTheme.colorScheme.primary,
-                      contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                  modifier = Modifier.heightIn(min = 36.dp),
-                ) {
-                  Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(4.dp))
-                  Text("Play All", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-                MeeTubeGlassPillButton(
-                  text = "Shuffle",
-                  icon = Icons.RoundedFilled.Shuffle,
-                  onClick = onShufflePlay,
-                )
-              }
-              if (playlist.isFromAccount) {
-                MeeTubeGlassPillButton(
-                  text = "Refresh",
-                  icon = Icons.RoundedFilled.Refresh,
-                  onClick = onRefresh,
+              if (cover.isNotBlank()) {
+                RemoteImage(
+                  url = cover,
+                  contentDescription = playlist.title,
+                  contentScale = ContentScale.Crop,
+                  maxDimensionPx = 420,
+                  modifier = Modifier.fillMaxSize(),
                 )
               } else {
-                MeeTubeGlassPillButton(
-                  text = "Delete Playlist",
-                  icon = Icons.RoundedFilled.Delete,
-                  onClick = onDeletePlaylist,
+                Icon(
+                  imageVector = Icons.RoundedFilled.PlaylistPlay,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(32.dp),
+                )
+              }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text = playlist.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (playlist.channelName.isNotBlank()) {
+                Text(
+                  text = playlist.channelName,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
           }
-        }
 
-        if (playlist.videos.size > 4) {
-          OutlinedTextField(
-            value = episodeQuery,
-            onValueChange = { episodeQuery = it },
-            placeholder = { Text("Filter episodes or titles…") },
-            leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = {
-              if (episodeQuery.isNotEmpty()) {
-                IconButton(onClick = { episodeQuery = "" }) {
-                  Icon(Icons.RoundedFilled.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
-                }
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (playlist.videos.isNotEmpty()) {
+              Button(
+                onClick = { onPlayAll(0) },
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                  ),
+                modifier = Modifier.heightIn(min = 36.dp),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Play All", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
               }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            modifier = Modifier.fillMaxWidth(),
-          )
+              MeeTubeGlassPillButton(
+                text = "Shuffle",
+                icon = Icons.RoundedFilled.Shuffle,
+                onClick = onShufflePlay,
+              )
+            }
+            if (playlist.isFromAccount) {
+              MeeTubeGlassPillButton(
+                text = "Refresh",
+                icon = Icons.RoundedFilled.Refresh,
+                onClick = onRefresh,
+              )
+            } else {
+              MeeTubeGlassPillButton(
+                text = "Delete Playlist",
+                icon = Icons.RoundedFilled.Delete,
+                onClick = onDeletePlaylist,
+              )
+            }
+          }
         }
+      }
+
+      if (playlist.videos.size > 4) {
+        OutlinedTextField(
+          value = episodeQuery,
+          onValueChange = { episodeQuery = it },
+          placeholder = { Text("Filter episodes or titles…") },
+          leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+          trailingIcon = {
+            if (episodeQuery.isNotEmpty()) {
+              AppTooltipIconButton(
+                tooltipTitle = "Clear filter",
+                tooltipDescription = "Reset episode filter search",
+                onClick = { episodeQuery = "" },
+              ) {
+                Icon(Icons.RoundedFilled.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
+              }
+            }
+          },
+          singleLine = true,
+          shape = CircleShape,
+          modifier = Modifier.fillMaxWidth(),
+        )
       }
     }
+  }
 
-    if (isLoading && playlist.videos.isEmpty()) {
-      item(key = "playlist_loading") {
-        Box(
-          modifier = Modifier.fillMaxWidth().padding(32.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          CircularProgressIndicator()
-        }
+  val loadingBlock: @Composable () -> Unit = {
+    Box(
+      modifier = Modifier.fillMaxWidth().padding(32.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      CircularProgressIndicator()
+    }
+  }
+
+  val emptyBlock: @Composable () -> Unit = {
+    Text(
+      text =
+        when {
+          episodeQuery.isNotBlank() -> "No episodes matched \"$episodeQuery\"."
+          playlist.isFromAccount -> "No playable videos loaded for this YouTube playlist."
+          else -> "No videos added yet. Open any video and tap Playlist to add it here."
+        },
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(16.dp),
+    )
+  }
+
+  if (isGrid && filteredItems.isNotEmpty()) {
+    LazyVerticalGrid(
+      columns = if (isTablet) GridCells.Adaptive(minSize = 245.dp) else GridCells.Fixed(2),
+      modifier = Modifier.fillMaxSize(),
+      contentPadding =
+        PaddingValues(
+          start = 12.dp,
+          end = 12.dp,
+          top = topClearance + 8.dp,
+          bottom = bottomClearance,
+        ),
+      horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 10.dp),
+      verticalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 10.dp),
+    ) {
+      item(span = { GridItemSpan(maxLineSpan) }, key = "playlist_detail_header") {
+        detailHeaderSection()
       }
-    } else if (filteredItems.isEmpty()) {
-      item(key = "playlist_detail_empty") {
-        Text(
-          text =
-            when {
-              episodeQuery.isNotBlank() -> "No episodes matched \"$episodeQuery\"."
-              playlist.isFromAccount -> "No playable videos loaded for this YouTube playlist."
-              else -> "No videos added yet. Open any video and tap Playlist to add it here."
-            },
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(16.dp),
-        )
-      }
-    } else {
-      items(
+      gridItems(
         items = filteredItems,
         key = { (idx, video) -> "${playlist.playlistId}_${video.videoId}_$idx" },
-        contentType = { "playlist_video_row" },
+        contentType = { "playlist_video_grid" },
       ) { (idx, video) ->
         val isSaved = savedVideos.any { it.videoId == video.videoId }
-        YouTubePlaylistEpisodeCard(
-          index = idx,
+        MeeTubeVideoCard(
           video = video,
           isSaved = isSaved,
+          compact = true,
           channelAvatarUrl = channelAvatars[video.channelId],
           watchProgress = watchProgress[video.videoId],
-          canRemove = !playlist.isFromAccount,
-          onPlay = { onPlayAll(idx) },
-          onDownload = { onDownloadVideo(video) },
-          onAudio = { onAudioVideo(video) },
+          onClick = { onPlayAll(idx) },
+          onMoreClick = { onMoreVideo(video) },
           onToggleSave = { onToggleSave(video) },
-          onMore = { onMoreVideo(video) },
-          onRemove = { onRemoveVideo(video) },
+          onDownloadClick = { onDownloadVideo(video) },
+          onAudioClick = { onAudioVideo(video) },
         )
+      }
+    }
+  } else {
+    LazyColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentPadding =
+        PaddingValues(
+          start = 14.dp,
+          end = 14.dp,
+          top = topClearance + 8.dp,
+          bottom = bottomClearance,
+        ),
+      verticalArrangement = Arrangement.spacedBy(if (viewMode == YouTubeViewMode.CARD) 14.dp else 10.dp),
+    ) {
+      item(key = "playlist_detail_header") {
+        detailHeaderSection()
+      }
+
+      if (isLoading && playlist.videos.isEmpty()) {
+        item(key = "playlist_loading") {
+          loadingBlock()
+        }
+      } else if (filteredItems.isEmpty()) {
+        item(key = "playlist_detail_empty") {
+          emptyBlock()
+        }
+      } else {
+        items(
+          items = filteredItems,
+          key = { (idx, video) -> "${playlist.playlistId}_${video.videoId}_$idx" },
+          contentType = { if (viewMode == YouTubeViewMode.CARD) "playlist_video_card" else "playlist_video_row" },
+        ) { (idx, video) ->
+          val isSaved = savedVideos.any { it.videoId == video.videoId }
+          if (viewMode == YouTubeViewMode.CARD) {
+            MeeTubeVideoCard(
+              video = video,
+              isSaved = isSaved,
+              compact = false,
+              channelAvatarUrl = channelAvatars[video.channelId],
+              watchProgress = watchProgress[video.videoId],
+              onClick = { onPlayAll(idx) },
+              onMoreClick = { onMoreVideo(video) },
+              onToggleSave = { onToggleSave(video) },
+              onDownloadClick = { onDownloadVideo(video) },
+              onAudioClick = { onAudioVideo(video) },
+            )
+          } else {
+            YouTubePlaylistEpisodeCard(
+              index = idx,
+              video = video,
+              isSaved = isSaved,
+              channelAvatarUrl = channelAvatars[video.channelId],
+              watchProgress = watchProgress[video.videoId],
+              canRemove = !playlist.isFromAccount,
+              onPlay = { onPlayAll(idx) },
+              onDownload = { onDownloadVideo(video) },
+              onAudio = { onAudioVideo(video) },
+              onToggleSave = { onToggleSave(video) },
+              onMore = { onMoreVideo(video) },
+              onRemove = { onRemoveVideo(video) },
+            )
+          }
+        }
       }
     }
   }
@@ -2892,6 +3010,7 @@ private fun YouTubePlaylistEpisodeCard(
 private fun YouTubeDownloadsContent(
   downloads: List<AppDownload>,
   statusBanner: String?,
+  viewMode: YouTubeViewMode = YouTubeViewMode.LIST,
   listState: androidx.compose.foundation.lazy.LazyListState,
   topClearance: androidx.compose.ui.unit.Dp,
   bottomClearance: androidx.compose.ui.unit.Dp,
@@ -2918,7 +3037,7 @@ private fun YouTubeDownloadsContent(
         top = topClearance + 8.dp,
         bottom = bottomClearance,
       ),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(if (viewMode == YouTubeViewMode.CARD) 14.dp else 10.dp),
   ) {
     item(key = "downloads_hero") {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3219,7 +3338,11 @@ private fun YouTubeDislikedRow(
         overflow = TextOverflow.Ellipsis,
       )
     }
-    IconButton(onClick = onLike) {
+    AppTooltipIconButton(
+      tooltipTitle = "Recommend next time",
+      tooltipDescription = "Restore and mark song as liked in recommendations",
+      onClick = onLike,
+    ) {
       Icon(
         imageVector = Icons.RoundedFilled.ThumbUp,
         contentDescription = "Recommend next time",

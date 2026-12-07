@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.domain.thumbnail.EmbeddedArtworkResolver
 import app.video.player.domain.thumbnail.getArtwork
 import app.video.player.domain.thumbnail.isLocalArtworkSource
@@ -819,7 +820,10 @@ private fun MiniPlayerContent(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          IconButton(
+          val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+          AppTooltipIconButton(
+            tooltipTitle = videoPlayLabel,
+            tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
             onClick = {
               actionHaptics.selection(true)
              context.startService(
@@ -832,20 +836,23 @@ private fun MiniPlayerContent(
           ) {
             AnimatedIcon(
               imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-              contentDescription = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
+              contentDescription = videoPlayLabel,
               tint = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size(26.dp),
               reduceMotion = reduceMotion,
             )
           }
 
-          IconButton(
+          val closeLabel = stringResource(R.string.ui_close)
+          AppTooltipIconButton(
+            tooltipTitle = closeLabel,
+            tooltipDescription = "Dismiss mini player and stop background playback",
             onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
             modifier = Modifier.size(48.dp),
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.Close,
-              contentDescription = stringResource(R.string.ui_close),
+              contentDescription = closeLabel,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(18.dp),
             )
@@ -986,7 +993,10 @@ private fun MiniPlayerContent(
         Spacer(modifier = Modifier.width(8.dp))
 
         // Play / Pause Action Button
-        IconButton(
+        val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+        AppTooltipIconButton(
+          tooltipTitle = audioPlayLabel,
+          tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
           onClick = {
             actionHaptics.selection(true)
              context.startService(
@@ -999,7 +1009,7 @@ private fun MiniPlayerContent(
         ) {
           AnimatedIcon(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-            contentDescription = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
+            contentDescription = audioPlayLabel,
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(26.dp),
             reduceMotion = reduceMotion,
@@ -1007,7 +1017,10 @@ private fun MiniPlayerContent(
         }
 
         // Next Track Action Button
-        IconButton(
+        val nextLabel = stringResource(R.string.pref_gesture_media_next)
+        AppTooltipIconButton(
+          tooltipTitle = nextLabel,
+          tooltipDescription = "Skip to next item in queue",
           onClick = {
             actionHaptics.tick()
              context.startService(
@@ -1020,20 +1033,23 @@ private fun MiniPlayerContent(
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
-            contentDescription = stringResource(R.string.pref_gesture_media_next),
+            contentDescription = nextLabel,
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(24.dp),
           )
         }
 
         // Close Action Button
-        IconButton(
+        val audioCloseLabel = stringResource(R.string.ui_close)
+        AppTooltipIconButton(
+          tooltipTitle = audioCloseLabel,
+          tooltipDescription = "Dismiss mini player and stop playback",
           onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
           modifier = Modifier.size(48.dp),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.Close,
-            contentDescription = stringResource(R.string.ui_close),
+            contentDescription = audioCloseLabel,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
           )

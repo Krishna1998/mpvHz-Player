@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -305,7 +307,9 @@ fun VideoSettingsFilterPresetsCard(
               },
               trailingIcon = {
                 Box {
-                  IconButton(
+                  AppTooltipIconButton(
+                    tooltipTitle = stringResource(R.string.filter_preset_menu_description),
+                    tooltipDescription = "Rename, update, or delete custom filter preset",
                     onClick = { presetMenuOwner = if (menuExpanded) null else preset },
                     modifier = Modifier.size(24.dp),
                   ) {

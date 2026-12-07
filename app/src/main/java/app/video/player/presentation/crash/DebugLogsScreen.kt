@@ -9,6 +9,10 @@
 
 package app.video.player.presentation.crash
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import android.content.Intent
 import android.os.Process
@@ -244,19 +248,35 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
           }
         },
         navigationIcon = {
-          IconButton(onClick = onNavigateBack) {
+          AppTooltipIconButton(
+            tooltipTitle = "Back",
+            tooltipDescription = "Close debug logs viewer",
+            onClick = onNavigateBack,
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
           }
         },
         actions = {
-          IconButton(onClick = ::togglePause) {
+          val pauseTitle = if (isPaused) "Resume logs" else "Pause logs"
+          AppTooltipIconButton(
+            tooltipTitle = pauseTitle,
+            tooltipDescription = if (isPaused) "Resume live log stream" else "Freeze log output",
+            onClick = ::togglePause,
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(
               imageVector = if (isPaused) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.Pause,
-              contentDescription = if (isPaused) "Resume logs" else "Pause logs",
+              contentDescription = pauseTitle,
             )
           }
           Box {
-            IconButton(onClick = { menuExpanded = true }) {
+            AppTooltipIconButton(
+              tooltipTitle = "Log options",
+              tooltipDescription = "Share, save, copy, or clear captured logs",
+              onClick = { menuExpanded = true },
+              anchorPosition = TooltipAnchorPosition.Below,
+            ) {
               Icon(Icons.RoundedFilled.MoreVert, contentDescription = "Log options")
             }
             DropdownMenu(
@@ -341,17 +361,22 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
         visible = showJumpToLatest,
         modifier = Modifier.padding(bottom = app.video.player.ui.browser.fab.FabPlacement.scaffoldBottomPadding()),
       ) {
-        SmallFloatingActionButton(
-          onClick = {
-            autoScrollEnabled = true
-            scope.launch {
-              if (filteredEntries.isNotEmpty()) {
-                listState.animateScrollToItem(filteredEntries.lastIndex)
-              }
-            }
-          },
+        AppActionTooltipBox(
+          title = "Jump to latest log",
+          description = "Scroll down to newest log entries",
         ) {
-          Icon(Icons.RoundedFilled.KeyboardArrowDown, contentDescription = "Jump to latest log")
+          SmallFloatingActionButton(
+            onClick = {
+              autoScrollEnabled = true
+              scope.launch {
+                if (filteredEntries.isNotEmpty()) {
+                  listState.animateScrollToItem(filteredEntries.lastIndex)
+                }
+              }
+            },
+          ) {
+            Icon(Icons.RoundedFilled.KeyboardArrowDown, contentDescription = "Jump to latest log")
+          }
         }
       }
     },
@@ -379,7 +404,11 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
           leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = null) },
           trailingIcon = {
             if (query.isNotEmpty()) {
-              IconButton(onClick = { query = "" }) {
+              AppTooltipIconButton(
+                tooltipTitle = "Clear search",
+                tooltipDescription = "Clear log search filter",
+                onClick = { query = "" },
+              ) {
                 Icon(Icons.RoundedFilled.Close, contentDescription = "Clear search")
               }
             }

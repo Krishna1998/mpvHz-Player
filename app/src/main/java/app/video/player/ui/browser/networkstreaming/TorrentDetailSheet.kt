@@ -9,6 +9,10 @@
 
 package app.video.player.ui.browser.networkstreaming
 
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -209,24 +213,26 @@ fun TorrentDetailSheet(
           )
 
           // Close button at top right
-          FilledTonalIconButton(
-            onClick = onDismiss,
-            modifier =
-              Modifier
-                .align(Alignment.TopEnd)
-                .padding(16.dp)
-                .size(36.dp),
-            colors =
-              IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = Color.Black.copy(alpha = 0.5f),
-                contentColor = Color.White,
-              ),
+          AppActionTooltipBox(
+            title = "Close",
+            description = "Dismiss details sheet",
+            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
           ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Close,
-              contentDescription = "Close",
-              modifier = Modifier.size(20.dp),
-            )
+            FilledTonalIconButton(
+              onClick = onDismiss,
+              modifier = Modifier.size(36.dp),
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = Color.Black.copy(alpha = 0.5f),
+                  contentColor = Color.White,
+                ),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Close,
+                contentDescription = "Close",
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
 
           // Floating Poster at bottom left
@@ -411,43 +417,53 @@ fun TorrentDetailSheet(
             }
 
             // Copy Magnet Action
-            FilledTonalIconButton(
-              onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Magnet URI", group.canonicalSourceUri)
-                clipboard.setPrimaryClip(clip)
-                Toast.makeText(context, "Magnet URL copied to clipboard", Toast.LENGTH_SHORT).show()
-              },
-              modifier = Modifier.size(48.dp),
-              shape = RoundedCornerShape(14.dp),
+            AppActionTooltipBox(
+              title = "Copy Magnet",
+              description = "Copy magnet or stream link to clipboard",
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Share,
-                contentDescription = "Copy Magnet",
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              FilledTonalIconButton(
+                onClick = {
+                  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  val clip = ClipData.newPlainText("Magnet URI", group.canonicalSourceUri)
+                  clipboard.setPrimaryClip(clip)
+                  Toast.makeText(context, "Magnet URL copied to clipboard", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(14.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Share,
+                  contentDescription = "Copy Magnet",
+                  modifier = Modifier.size(20.dp),
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
 
             // Delete Group Action
-            FilledTonalIconButton(
-              onClick = {
-                onDeleteGroup(group)
-                onDismiss()
-              },
-              modifier = Modifier.size(48.dp),
-              shape = RoundedCornerShape(14.dp),
-              colors =
-                IconButtonDefaults.filledTonalIconButtonColors(
-                  containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                  contentColor = MaterialTheme.colorScheme.error,
-                ),
+            AppActionTooltipBox(
+              title = "Delete",
+              description = "Remove torrent group from list",
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Delete,
-                contentDescription = "Delete",
-                modifier = Modifier.size(20.dp),
-              )
+              FilledTonalIconButton(
+                onClick = {
+                  onDeleteGroup(group)
+                  onDismiss()
+                },
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors =
+                  IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                    contentColor = MaterialTheme.colorScheme.error,
+                  ),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Delete,
+                  contentDescription = "Delete",
+                  modifier = Modifier.size(20.dp),
+                )
+              }
             }
           }
 
@@ -541,14 +557,22 @@ fun TorrentDetailSheet(
 
             if (group.files.size > 1) {
               Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = { isSearchOpen = !isSearchOpen }) {
+                AppTooltipIconButton(
+                  tooltipTitle = "Search files",
+                  tooltipDescription = "Filter episodes or files in this torrent",
+                  onClick = { isSearchOpen = !isSearchOpen },
+                ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Search,
                     contentDescription = "Search files",
                     tint = if (isSearchOpen || searchQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                IconButton(onClick = { sortDescending = !sortDescending }) {
+                AppTooltipIconButton(
+                  tooltipTitle = "Sort",
+                  tooltipDescription = "Reverse file order",
+                  onClick = { sortDescending = !sortDescending },
+                ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.SwapVert,
                     contentDescription = "Sort",
@@ -577,7 +601,11 @@ fun TorrentDetailSheet(
               },
               trailingIcon = {
                 if (searchQuery.isNotBlank()) {
-                  IconButton(onClick = { searchQuery = "" }) {
+                  AppTooltipIconButton(
+                    tooltipTitle = "Clear",
+                    tooltipDescription = "Clear episode filter",
+                    onClick = { searchQuery = "" },
+                  ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Close,
                       contentDescription = "Clear",
@@ -679,7 +707,9 @@ fun TorrentDetailSheet(
               }
 
               // Play Icon Button
-              FilledTonalIconButton(
+              AppTooltipFilledTonalIconButton(
+                tooltipTitle = "Play",
+                tooltipDescription = "Stream this file",
                 onClick = { onPlayFile(file) },
                 modifier = Modifier.size(36.dp),
               ) {
@@ -692,7 +722,9 @@ fun TorrentDetailSheet(
               }
 
               // Remove File Icon Button
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = "Remove from Media",
+                tooltipDescription = "Remove file from list",
                 onClick = { onDeleteFile(file.stableKey) },
                 modifier = Modifier.size(36.dp),
               ) {

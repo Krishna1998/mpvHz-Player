@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.ui.liquidglass.LiquidPillButton
 import app.video.player.ui.theme.AppShapeScale
 import app.video.player.ui.theme.controlColor
@@ -115,6 +117,8 @@ fun CurrentChapter(
     }
   }
 
+  val chapterTitle = stringResource(R.string.btn_label_chapter)
+  val chapterDesc = actionTooltipDescription("Open chapters & bookmarks", stringResource(R.string.audiobook_add_bookmark))
   if (enableLiquidGlass) {
     LiquidPillButton(
       onClick = onClick,
@@ -122,28 +126,35 @@ fun CurrentChapter(
       height = 45.dp,
       modifier = modifier.widthIn(max = 220.dp),
       horizontalPadding = MaterialTheme.spacing.medium,
+      tooltipTitle = chapterTitle,
+      tooltipDescription = chapterDesc,
     ) {
       chapterContent()
     }
   } else {
-    Surface(
-      modifier =
-        modifier
-          .height(45.dp)
-          .widthIn(max = 220.dp)
-          .clip(AppShapeScale.full)
-          .combinedClickable(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            onLongClickLabel = stringResource(R.string.audiobook_add_bookmark),
-          ),
-      shape = AppShapeScale.full,
-      color = if (borderless) Color.Transparent else playerButtonContainerColor(),
-      contentColor = chapterContentColor,
-      tonalElevation = 0.dp,
-      border = if (borderless) null else BorderStroke(1.dp, playerButtonBorderColor()),
+    AppActionTooltipBox(
+      title = chapterTitle,
+      description = chapterDesc,
     ) {
-      chapterContent()
+      Surface(
+        modifier =
+          modifier
+            .height(45.dp)
+            .widthIn(max = 220.dp)
+            .clip(AppShapeScale.full)
+            .combinedClickable(
+              onClick = onClick,
+              onLongClick = onLongClick,
+              onLongClickLabel = stringResource(R.string.audiobook_add_bookmark),
+            ),
+        shape = AppShapeScale.full,
+        color = if (borderless) Color.Transparent else playerButtonContainerColor(),
+        contentColor = chapterContentColor,
+        tonalElevation = 0.dp,
+        border = if (borderless) null else BorderStroke(1.dp, playerButtonBorderColor()),
+      ) {
+        chapterContent()
+      }
     }
   }
 }

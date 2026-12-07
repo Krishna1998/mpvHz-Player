@@ -203,6 +203,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.collect
 import kotlin.math.roundToInt
 import app.video.player.R
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.utils.media.HttpUtils
 import app.video.player.preferences.BrowserPreferences
 import app.video.player.domain.thumbnail.EmbeddedArtworkResolver
@@ -1481,6 +1483,7 @@ fun AudioPlayerControls(
     val headerBar = @Composable {
       Box(modifier = Modifier.fillMaxWidth()) {
         if (!isTabletLandscape || showInPlaceLyrics || isLyricsFullscreen) {
+          val headerBackLabel = stringResource(if (showInPlaceLyrics || isLyricsFullscreen) R.string.back else R.string.ui_close)
           ReactiveIconButton(
             onClick = {
               if (isLyricsFullscreen) {
@@ -1491,9 +1494,17 @@ fun AudioPlayerControls(
                 onBackPress()
               }
             },
+            boxModifier = Modifier.align(Alignment.CenterStart),
+            tooltipTitle = headerBackLabel,
+            tooltipDescription =
+              when {
+                isLyricsFullscreen -> "Exit full-screen lyrics"
+                showInPlaceLyrics -> "Hide lyrics view"
+                else -> "Minimize audio player"
+              },
+            tooltipAnchorPosition = TooltipAnchorPosition.Below,
             modifier =
               Modifier
-                .align(Alignment.CenterStart)
                 .audioGlassSurface(
                   shape = CircleShape,
                   containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
@@ -1504,7 +1515,7 @@ fun AudioPlayerControls(
           ) {
             Icon(
               imageVector = if (showInPlaceLyrics || isLyricsFullscreen) Icons.RoundedFilled.ArrowBack else Icons.RoundedFilled.ExpandMore,
-              contentDescription = stringResource(if (showInPlaceLyrics || isLyricsFullscreen) R.string.back else R.string.ui_close),
+              contentDescription = headerBackLabel,
               tint = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size((if (showInPlaceLyrics || isLyricsFullscreen) 24.dp else 28.dp) * audioButtonScale),
             )
@@ -1562,8 +1573,12 @@ fun AudioPlayerControls(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           if (canSwitchToVideo) {
+            val switchVideoTitle = stringResource(R.string.player_switch_to_video)
             ReactiveIconButton(
               onClick = { viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet) },
+              tooltipTitle = switchVideoTitle,
+              tooltipDescription = "Switch back to full video player",
+              tooltipAnchorPosition = TooltipAnchorPosition.Below,
               modifier =
                 Modifier
                   .audioGlassSurface(
@@ -1576,7 +1591,7 @@ fun AudioPlayerControls(
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.Videocam,
-                contentDescription = stringResource(R.string.player_switch_to_video),
+                contentDescription = switchVideoTitle,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(22.dp * audioButtonScale),
               )
@@ -1604,6 +1619,9 @@ fun AudioPlayerControls(
           }
           ReactiveIconButton(
             onClick = { onOpenSheet(Sheets.AudioProperties) },
+            tooltipTitle = stringResource(R.string.player_sheets_more_title),
+            tooltipDescription = "View audio stream info, bitrate, and track options",
+            tooltipAnchorPosition = TooltipAnchorPosition.Below,
             modifier =
               Modifier
                 .audioGlassSurface(
@@ -2186,6 +2204,7 @@ fun AudioPlayerControls(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             if (isPortrait && !isAudiobook) {
+              val bgTitle = stringResource(R.string.btn_label_background_playback)
               ReactiveIconButton(
                 onClick = {
                   val act = context as? PlayerActivity
@@ -2195,6 +2214,8 @@ fun AudioPlayerControls(
                     audioPreferences.audioBackgroundPlayback.set(!backgroundPlaybackEnabled)
                   }
                 },
+                tooltipTitle = bgTitle,
+                tooltipDescription = if (backgroundPlaybackEnabled) "Background audio is On" else "Keep playing when switching apps",
                 modifier =
                   Modifier
                     .audioGlassSurface(
@@ -2207,7 +2228,7 @@ fun AudioPlayerControls(
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Headset,
-                  contentDescription = stringResource(R.string.btn_label_background_playback),
+                  contentDescription = bgTitle,
                   tint = if (backgroundPlaybackEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.size(20.dp * audioButtonScale),
                 )
@@ -2226,6 +2247,10 @@ fun AudioPlayerControls(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
+                  AppActionTooltipBox(
+                    title = "Set Loop Start (A)",
+                    description = "Mark A point for A-B repeat",
+                  ) {
                   Surface(
                     shape = CircleShape,
                     color =
@@ -2253,6 +2278,11 @@ fun AudioPlayerControls(
                       )
                     }
                   }
+                  }
+                  AppActionTooltipBox(
+                    title = "Clear A-B Loop",
+                    description = "Clear loop markers and collapse",
+                  ) {
                   Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -2271,6 +2301,11 @@ fun AudioPlayerControls(
                       )
                     }
                   }
+                  }
+                  AppActionTooltipBox(
+                    title = "Set Loop End (B)",
+                    description = "Mark B point for A-B repeat",
+                  ) {
                   Surface(
                     shape = CircleShape,
                     color =
@@ -2298,8 +2333,13 @@ fun AudioPlayerControls(
                       )
                     }
                   }
+                  }
                 }
               } else {
+                AppActionTooltipBox(
+                  title = stringResource(R.string.btn_label_ab_loop),
+                  description = "Loop playback between two points A and B",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = Color.Transparent,
@@ -2319,6 +2359,7 @@ fun AudioPlayerControls(
                     isBSet = abLoopB != null,
                   )
                 }
+                }
               }
             }
             if (currentItem != null || !currentMediaSource.isNullOrBlank() || !mediaPath.isNullOrBlank()) {
@@ -2332,6 +2373,8 @@ fun AudioPlayerControls(
                     fallbackTitle = displayTitle,
                   )
                 },
+                tooltipTitle = "Share",
+                tooltipDescription = "Share track file or link",
                 modifier =
                   Modifier
                     .audioGlassSurface(
@@ -2362,6 +2405,8 @@ fun AudioPlayerControls(
                   actionHaptics.confirm()
                   youtubeDownloadController.triggerDownload(currentItem)
                 },
+                tooltipTitle = "Download",
+                tooltipDescription = "Save audio or video offline",
                 modifier =
                   Modifier
                     .audioGlassSurface(
@@ -2381,7 +2426,10 @@ fun AudioPlayerControls(
               }
             }
 
-            // Favorite Button (right before Add to Playlist)
+            val favTitle =
+              stringResource(
+                if (isCurrentTrackFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites,
+              )
             ReactiveIconButton(
               onClick = {
                 val ytVideo = currentYouTubeVideo
@@ -2422,6 +2470,8 @@ fun AudioPlayerControls(
                   }
                 }
               },
+              tooltipTitle = favTitle,
+              tooltipDescription = if (currentYouTubeVideo != null) "Save or unsave in YouTube Saved" else "Mark or unmark track as Favorite",
               modifier =
                 Modifier
                   .audioGlassSurface(
@@ -2439,17 +2489,18 @@ fun AudioPlayerControls(
             ) {
               AnimatedIcon(
                 imageVector = if (isCurrentTrackFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                contentDescription = stringResource(
-                  if (isCurrentTrackFavorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites,
-                ),
+                contentDescription = favTitle,
                 tint = if (isCurrentTrackFavorite) Color(0xFFFF4081) else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
               )
             }
 
+            val addPlaylistTitle = stringResource(R.string.ui_add_to_playlist)
             ReactiveIconButton(
               onClick = { addToPlaylistDialogOpen = true },
+              tooltipTitle = addPlaylistTitle,
+              tooltipDescription = "Add current track to a playlist",
               modifier =
                 Modifier
                   .audioGlassSurface(
@@ -2462,7 +2513,7 @@ fun AudioPlayerControls(
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.PlaylistAdd,
-                contentDescription = stringResource(R.string.ui_add_to_playlist),
+                contentDescription = addPlaylistTitle,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp * audioButtonScale),
               )
@@ -2907,6 +2958,8 @@ fun AudioPlayerControls(
                 android.widget.Toast.LENGTH_SHORT,
               ).show()
             },
+            tooltipTitle = if (isLiked) "Liked" else "Like song",
+            tooltipDescription = "Recommend similar songs next time",
             modifier =
               Modifier
                 .audioGlassSurface(
@@ -2931,12 +2984,17 @@ fun AudioPlayerControls(
           }
         }
 
+        val prevTrackTitle =
+          if (isAudiobook) stringResource(R.string.audiobook_previous_chapter)
+          else stringResource(R.string.pref_gesture_media_previous)
         ReactiveIconButton(
           onClick = {
             skipDirection = -1
             if (isAudiobook) viewModel.stepPlaybackChapter(-1) else viewModel.playPrevious()
           },
           enabled = prevEnabled,
+          tooltipTitle = prevTrackTitle,
+          tooltipDescription = if (isAudiobook) "Jump to previous chapter" else "Play previous track",
           modifier =
             Modifier
               .audioGlassSurface(
@@ -2975,6 +3033,14 @@ fun AudioPlayerControls(
           onClick = { viewModel.pauseUnpause() },
           shape = playPillShape,
           color = MaterialTheme.colorScheme.primary,
+          boxModifier =
+            if (useWeightedPortraitControls) {
+              Modifier.weight(1.85f)
+            } else {
+              Modifier
+            },
+          tooltipTitle = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
+          tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
           modifier =
             Modifier
               .tvInitialFocus(tvPlayFocusRequester)
@@ -2992,7 +3058,7 @@ fun AudioPlayerControls(
               )
               .then(
                 if (useWeightedPortraitControls) {
-                  Modifier.weight(1.85f)
+                  Modifier.fillMaxWidth()
                 } else {
                   Modifier.width(
                     when {
@@ -3027,12 +3093,17 @@ fun AudioPlayerControls(
             actionHaptics.confirm()
           }
         }
+        val nextTrackTitle =
+          if (isAudiobook) stringResource(R.string.audiobook_next_chapter)
+          else stringResource(R.string.pref_gesture_media_next)
         ReactiveIconButton(
           onClick = {
             skipDirection = 1
             if (isAudiobook) viewModel.stepPlaybackChapter(1) else viewModel.playNext()
           },
           enabled = nextEnabled,
+          tooltipTitle = nextTrackTitle,
+          tooltipDescription = if (isAudiobook) "Jump to next chapter" else "Play next track",
           modifier =
             Modifier
               .audioGlassSurface(
@@ -3066,6 +3137,8 @@ fun AudioPlayerControls(
                 pendingDislikeVideo = ytFeedbackVideo
               }
             },
+            tooltipTitle = if (isDisliked) "Disliked" else "Dislike song",
+            tooltipDescription = "Skip and avoid recommending this song",
             modifier =
               Modifier
                 .audioGlassSurface(
@@ -3098,7 +3171,7 @@ fun AudioPlayerControls(
       val chipHeight = 44.dp * audioButtonScale
       val chipGlass =
         Modifier
-          .weight(1f)
+          .fillMaxWidth()
           .height(chipHeight)
           .audioGlassSurface(
             shape = chipShape,
@@ -3107,26 +3180,42 @@ fun AudioPlayerControls(
             elevation = 6.dp,
           )
       if (isAudiobook) {
-        ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudiobookRewind) }, modifier = chipGlass) {
-          Icon(Icons.RoundedFilled.Replay, stringResource(R.string.audiobook_smart_rewind), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        val rewindTitle = stringResource(R.string.audiobook_smart_rewind)
+        ReactiveIconButton(
+          onClick = { onOpenSheet(Sheets.AudiobookRewind) },
+          boxModifier = Modifier.weight(1f),
+          tooltipTitle = rewindTitle,
+          tooltipDescription = "Configure automatic rewind on resume",
+          modifier = chipGlass,
+        ) {
+          Icon(Icons.RoundedFilled.Replay, rewindTitle, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       } else {
         ReactiveIconButton(
           onClick = { viewModel.toggleShuffle(); actionHaptics.selection(!shuffleEnabled) },
           enabled = playlistModeEnabled,
+          boxModifier = Modifier.weight(1f),
+          tooltipTitle = stringResource(R.string.btn_label_shuffle),
+          tooltipDescription = "Shuffle playlist playback order",
           modifier = chipGlass,
         ) {
-          AnimatedIcon(if (shuffleEnabled) Icons.RoundedFilled.ShuffleOn else Icons.RoundedFilled.Shuffle, null,
+          AnimatedIcon(if (shuffleEnabled) Icons.RoundedFilled.ShuffleOn else Icons.RoundedFilled.Shuffle, stringResource(R.string.btn_label_shuffle),
             tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             reduceMotion = AppMotion.playerReducedMotion())
         }
         if (isPortrait) {
-          ReactiveIconButton(onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() }, modifier = chipGlass) {
+          ReactiveIconButton(
+            onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
+            boxModifier = Modifier.weight(1f),
+            tooltipTitle = stringResource(R.string.btn_label_repeat_mode),
+            tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
+            modifier = chipGlass,
+          ) {
             AnimatedIcon(when (repeatMode) {
               RepeatMode.OFF -> Icons.RoundedFilled.Repeat
               RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
               RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
-            }, null, tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            }, stringResource(R.string.btn_label_repeat_mode), tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
               reduceMotion = AppMotion.playerReducedMotion())
           }
         } else {
@@ -3139,6 +3228,9 @@ fun AudioPlayerControls(
                 audioPreferences.audioBackgroundPlayback.set(!backgroundPlaybackEnabled)
               }
             },
+            boxModifier = Modifier.weight(1f),
+            tooltipTitle = stringResource(R.string.btn_label_background_playback),
+            tooltipDescription = "Keep playing when switching apps",
             modifier = chipGlass,
           ) {
             Icon(
@@ -3154,12 +3246,18 @@ fun AudioPlayerControls(
     val bottomActionRow = @Composable {
       val speedButton: @Composable RowScope.() -> Unit = {
         val chipShape = RoundedCornerShape(14.dp)
+        AppActionTooltipBox(
+          title = stringResource(R.string.ui_playback_speed),
+          description = actionTooltipDescription("Cycle speed", "Open Speed sheet"),
+          modifier = Modifier.weight(1f),
+          enabled = !speedConfigOwned,
+        ) {
         Surface(
           shape = chipShape,
           color = Color.Transparent,
           modifier =
             Modifier
-              .weight(1f)
+              .fillMaxWidth()
               .height(44.dp * audioButtonScale)
               .audioGlassSurface(
                 shape = chipShape,
@@ -3210,6 +3308,7 @@ fun AudioPlayerControls(
             )
           }
         }
+        }
       }
 
       Row(
@@ -3219,6 +3318,8 @@ fun AudioPlayerControls(
         ReactiveIconButton(
           onClick = { onOpenSheet(Sheets.Equalizer) },
           enabled = !audioFiltersConfigOwned,
+          tooltipTitle = stringResource(R.string.btn_label_equalizer),
+          tooltipDescription = "Open audio equalizer & sound effects",
           modifier =
             Modifier
               .audioGlassSurface(
@@ -3289,9 +3390,12 @@ fun AudioPlayerControls(
               } else {
                 ReactiveIconButton(
                   onClick = { onOpenSheet(Sheets.SleepTimer) },
+                  boxModifier = Modifier.weight(1f),
+                  tooltipTitle = "Sleep Timer",
+                  tooltipDescription = "Set countdown timer to stop playback",
                   modifier =
                     Modifier
-                      .weight(1f)
+                      .fillMaxWidth()
                       .height(44.dp * audioButtonScale)
                       .audioGlassSurface(
                         shape = RoundedCornerShape(14.dp),
@@ -3313,8 +3417,11 @@ fun AudioPlayerControls(
         }
         if (isPortrait) {
           Spacer(modifier = Modifier.width(12.dp))
+          val queueTitle = if (isAudiobook) stringResource(R.string.audiobook_chapters) else stringResource(R.string.player_up_next_title)
           ReactiveIconButton(
             onClick = { onOpenSheet(Sheets.Playlist) },
+            tooltipTitle = queueTitle,
+            tooltipDescription = if (isAudiobook) "Browse and jump to audiobook chapters" else "Open Up Next playlist queue",
             modifier =
               Modifier
                 .audioGlassSurface(
@@ -3328,7 +3435,7 @@ fun AudioPlayerControls(
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
               Icon(
                 imageVector = Icons.RoundedFilled.QueueMusic,
-                contentDescription = if (isAudiobook) stringResource(R.string.audiobook_chapters) else stringResource(R.string.player_up_next_title),
+                contentDescription = queueTitle,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp * audioButtonScale),
               )
@@ -3338,6 +3445,8 @@ fun AudioPlayerControls(
           Spacer(modifier = Modifier.width(12.dp))
           ReactiveIconButton(
             onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
+            tooltipTitle = stringResource(R.string.btn_label_repeat_mode),
+            tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
             modifier =
               Modifier
                 .audioGlassSurface(
@@ -3355,7 +3464,7 @@ fun AudioPlayerControls(
                   RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
                   RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
                 },
-                contentDescription = null,
+                contentDescription = stringResource(R.string.btn_label_repeat_mode),
                 tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(24.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
@@ -3489,9 +3598,11 @@ fun AudioPlayerControls(
         }
         ReactiveIconButton(
           onClick = { onBackPress() },
+          boxModifier = Modifier.align(Alignment.BottomEnd),
+          tooltipTitle = stringResource(R.string.ui_close),
+          tooltipDescription = "Minimize audio player",
           modifier =
             Modifier
-              .align(Alignment.BottomEnd)
               .padding(end = 16.dp, bottom = 76.dp)
               .audioGlassSurface(
                 shape = CircleShape,
@@ -4144,19 +4255,19 @@ private fun AudioSeekButton(
     } else {
       MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
-  TooltipBox(
-    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-    tooltip = { PlainTooltip { Text(label) } },
-    state = rememberTooltipState(),
+  ReactiveIconButton(
+    onClick = onClick,
+    enabled = enabled,
+    tooltipTitle = label,
+    tooltipDescription = if (forward) "Jump forward $duration" else "Jump back $duration",
+    modifier = modifier,
   ) {
-    ReactiveIconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
-      Icon(
-        imageVector = if (forward) Icons.RoundedFilled.FastForward else Icons.RoundedFilled.FastRewind,
-        contentDescription = label,
-        tint = tint,
-        modifier = Modifier.size(28.dp),
-      )
-    }
+    Icon(
+      imageVector = if (forward) Icons.RoundedFilled.FastForward else Icons.RoundedFilled.FastRewind,
+      contentDescription = label,
+      tint = tint,
+      modifier = Modifier.size(28.dp),
+    )
   }
 }
 
@@ -4165,45 +4276,66 @@ private fun AudioSeekButton(
 private fun ReactiveIconButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  boxModifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
   enabled: Boolean = true,
   onLongClickLabel: String? = null,
+  tooltipTitle: String? = null,
+  tooltipDescription: String? = null,
+  tooltipAnchorPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
   content: @Composable () -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val reducedMotion = app.video.player.ui.theme.AppMotion.playerReducedMotion()
-
-  if (onLongClick != null) {
-    Box(
-      modifier =
-        modifier
-          .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.08f)
-          .appPressFeedback(interactionSource, enabled, pressedScale = 0.96f, reduceMotion = reducedMotion)
-          .clip(CircleShape)
-          .combinedClickable(
-            interactionSource = interactionSource,
-            indication = ripple(bounded = false, radius = 24.dp),
-            enabled = enabled,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            onLongClickLabel = onLongClickLabel,
-          )
-          .padding(8.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      content()
+  val resolvedDesc =
+    when {
+      tooltipDescription != null && !onLongClickLabel.isNullOrBlank() ->
+        actionTooltipDescription(tooltipDescription, onLongClickLabel)
+      tooltipDescription != null -> tooltipDescription
+      !onLongClickLabel.isNullOrBlank() && !tooltipTitle.isNullOrBlank() ->
+        actionTooltipDescription(tooltipTitle, onLongClickLabel)
+      else -> null
     }
-  } else {
-    IconButton(
-      onClick = onClick,
-      enabled = enabled,
-      interactionSource = interactionSource,
-      modifier =
-        modifier
-          .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.08f)
-          .appPressFeedback(interactionSource, enabled, pressedScale = 0.96f, reduceMotion = reducedMotion),
-    ) {
-      content()
+
+  AppActionTooltipBox(
+    title = tooltipTitle.orEmpty(),
+    description = resolvedDesc,
+    modifier = boxModifier,
+    enabled = !tooltipTitle.isNullOrBlank(),
+    anchorPosition = tooltipAnchorPosition,
+  ) {
+    if (onLongClick != null) {
+      Box(
+        modifier =
+          modifier
+            .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.08f)
+            .appPressFeedback(interactionSource, enabled, pressedScale = 0.96f, reduceMotion = reducedMotion)
+            .clip(CircleShape)
+            .combinedClickable(
+              interactionSource = interactionSource,
+              indication = ripple(bounded = false, radius = 24.dp),
+              enabled = enabled,
+              onClick = onClick,
+              onLongClick = onLongClick,
+              onLongClickLabel = onLongClickLabel,
+            )
+            .padding(8.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        content()
+      }
+    } else {
+      IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier =
+          modifier
+            .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.08f)
+            .appPressFeedback(interactionSource, enabled, pressedScale = 0.96f, reduceMotion = reducedMotion),
+      ) {
+        content()
+      }
     }
   }
 }
@@ -4212,28 +4344,38 @@ private fun ReactiveIconButton(
 private fun ReactiveSurfaceButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  boxModifier: Modifier = Modifier,
   shape: Shape = CircleShape,
   color: Color = MaterialTheme.colorScheme.primary,
   shadowElevation: Dp = 0.dp,
   enabled: Boolean = true,
+  tooltipTitle: String? = null,
+  tooltipDescription: String? = null,
   content: @Composable () -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val reducedMotion = app.video.player.ui.theme.AppMotion.playerReducedMotion()
 
-  Surface(
-    onClick = onClick,
-    shape = shape,
-    color = color,
-    shadowElevation = shadowElevation,
-    enabled = enabled,
-    interactionSource = interactionSource,
-    modifier =
-      modifier
-        .tvFocusHighlight(shape, enabled = enabled, focusedScale = 1.06f)
-        .appPressFeedback(interactionSource, enabled, pressedScale = 0.95f, reduceMotion = reducedMotion),
+  AppActionTooltipBox(
+    title = tooltipTitle.orEmpty(),
+    description = tooltipDescription,
+    modifier = boxModifier,
+    enabled = !tooltipTitle.isNullOrBlank(),
   ) {
-    content()
+    Surface(
+      onClick = onClick,
+      shape = shape,
+      color = color,
+      shadowElevation = shadowElevation,
+      enabled = enabled,
+      interactionSource = interactionSource,
+      modifier =
+        modifier
+          .tvFocusHighlight(shape, enabled = enabled, focusedScale = 1.06f)
+          .appPressFeedback(interactionSource, enabled, pressedScale = 0.95f, reduceMotion = reducedMotion),
+    ) {
+      content()
+    }
   }
 }
 

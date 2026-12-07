@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -432,7 +434,12 @@ data class LuaScriptEditorScreen(
           }
         },
         navigationIcon = {
-          IconButton(onClick = { backStack.popSafely() }) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.back),
+            tooltipDescription = "Return to scripts list",
+            onClick = { backStack.popSafely() },
+            anchorPosition = TooltipAnchorPosition.Below,
+          ) {
             Icon(
               Icons.RoundedFilled.ArrowBack,
               contentDescription =
@@ -444,8 +451,11 @@ data class LuaScriptEditorScreen(
         },
         actions = {
           // Help button
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.ui_help),
+            tooltipDescription = "Open MPV scripting reference guide",
             onClick = { backStack.navigateTo(MpvHelpScreen()) },
+            anchorPosition = TooltipAnchorPosition.Below,
             modifier = Modifier.padding(end = 4.dp).size(40.dp),
             colors =
               IconButtonDefaults.iconButtonColors(
@@ -462,8 +472,11 @@ data class LuaScriptEditorScreen(
 
           // Share button (only for existing scripts)
           if (!isNewScript) {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.generic_share),
+              tooltipDescription = "Share script file",
               onClick = { shareScript() },
+              anchorPosition = TooltipAnchorPosition.Below,
               modifier =
                 Modifier
                   .padding(horizontal = 4.dp)
@@ -473,7 +486,6 @@ data class LuaScriptEditorScreen(
                   containerColor = MaterialTheme.colorScheme.surfaceVariant,
                   contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-              shape = MaterialTheme.shapes.largeIncreased,
             ) {
               Icon(
                 Icons.RoundedFilled.Share,
@@ -486,8 +498,11 @@ data class LuaScriptEditorScreen(
 
           // Delete button (only for existing scripts)
           if (!isNewScript) {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.delete),
+              tooltipDescription = "Delete this script file",
               onClick = { showDeleteDialog = true },
+              anchorPosition = TooltipAnchorPosition.Below,
               modifier =
                 Modifier
                   .padding(horizontal = 4.dp)
@@ -497,7 +512,6 @@ data class LuaScriptEditorScreen(
                   containerColor = MaterialTheme.colorScheme.errorContainer,
                   contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
-              shape = MaterialTheme.shapes.largeIncreased,
             ) {
               Icon(
                 Icons.RoundedFilled.Delete,
@@ -509,9 +523,12 @@ data class LuaScriptEditorScreen(
           }
 
           // Save button
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.ui_save),
+            tooltipDescription = "Save changes to script file",
             onClick = { saveScript() },
             enabled = hasUnsavedChanges && fileName.isNotBlank(),
+            anchorPosition = TooltipAnchorPosition.Below,
             modifier =
               Modifier
                 .padding(horizontal = 4.dp)
@@ -533,7 +550,6 @@ data class LuaScriptEditorScreen(
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
                 disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
               ),
-            shape = MaterialTheme.shapes.largeIncreased,
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.Check,

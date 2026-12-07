@@ -25,6 +25,8 @@ import app.video.player.presentation.components.AppDialogTextButton as TextButto
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -279,10 +281,13 @@ data class ConfigEditorScreen(
           }
         },
         navigationIcon = {
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.back),
+            tooltipDescription = "Close config editor",
             onClick = {
               requestClose()
             },
+            anchorPosition = TooltipAnchorPosition.Below,
           ) {
             Icon(
               Icons.RoundedFilled.ArrowBack,
@@ -294,7 +299,9 @@ data class ConfigEditorScreen(
           }
         },
         actions = {
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_help),
+            tooltipDescription = "Browse MPV options and command reference",
             onClick = {
               backStack.navigateTo(
                 MpvHelpScreen(
@@ -306,6 +313,7 @@ data class ConfigEditorScreen(
                 ),
               )
             },
+            anchorPosition = TooltipAnchorPosition.Below,
             modifier = Modifier.padding(end = 4.dp).size(40.dp),
             colors =
               IconButtonDefaults.iconButtonColors(
@@ -319,9 +327,12 @@ data class ConfigEditorScreen(
                   .stringResource(app.video.player.R.string.ui_help),
             )
           }
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = "Save config",
+            tooltipDescription = "Write edits to configuration file",
             onClick = { saveConfig() },
             enabled = hasUnsavedChanges,
+            anchorPosition = TooltipAnchorPosition.Below,
             modifier = Modifier.padding(horizontal = 6.dp).size(40.dp),
             colors =
               IconButtonDefaults.iconButtonColors(
@@ -340,7 +351,6 @@ data class ConfigEditorScreen(
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
                 disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
               ),
-            shape = RoundedCornerShape(8.dp),
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.Check,

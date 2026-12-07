@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.jellyfin.seerr
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.components.AppToast as Toast
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
@@ -146,7 +149,9 @@ fun SeerrContent(
               )
             },
             trailingIcon = {
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_cancel),
+                tooltipDescription = if (uiState.searchQuery.isNotEmpty()) "Clear search query" else "Close search",
                 modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                 onClick = {
                   if (uiState.searchQuery.isNotEmpty()) {
@@ -179,7 +184,10 @@ fun SeerrContent(
           onBackClick = onBackClick,
           onSearchClick = { isSearching = true },
           additionalActions = {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.seerr_connect_server),
+              tooltipDescription = "Manage Jellyseerr server connection & account",
+              anchorPosition = TooltipAnchorPosition.Below,
               onClick = { viewModel.openConnectionDialog() },
               modifier = Modifier.padding(horizontal = 2.dp).tvFocusHighlight(CircleShape, clipToShape = false),
             ) {

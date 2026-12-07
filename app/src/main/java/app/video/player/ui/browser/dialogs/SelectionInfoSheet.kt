@@ -4,6 +4,9 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.ClipData
 import android.content.Intent
 import android.util.Log
@@ -359,7 +362,11 @@ private fun SelectionInfoPage(
             }
           },
           navigationIcon = {
-            IconButton(onClick = onDismiss) {
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.back),
+              tooltipDescription = "Close selection info",
+              onClick = onDismiss,
+            ) {
               Icon(Icons.RoundedFilled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
           },
@@ -369,7 +376,9 @@ private fun SelectionInfoPage(
                 modifier = Modifier.padding(end = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                FilledTonalIconButton(
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = stringResource(R.string.selection_info_copy_summary),
+                  tooltipDescription = "Copy media summary report",
                   onClick = {
                     SafeClipboard.copyPlainText(context, title, summaryText())
                   },
@@ -379,7 +388,9 @@ private fun SelectionInfoPage(
                     contentDescription = stringResource(R.string.selection_info_copy_summary),
                   )
                 }
-                FilledTonalIconButton(
+                AppTooltipFilledTonalIconButton(
+                  tooltipTitle = "Share",
+                  tooltipDescription = "Share summary text file",
                   enabled = !isSharing,
                   onClick = {
                     isSharing = true

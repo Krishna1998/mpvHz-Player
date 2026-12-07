@@ -13,6 +13,7 @@ package app.video.player.ui.preferences
 
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import android.app.Application
+import app.video.player.ui.components.AppTooltipIconButton
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -956,7 +957,9 @@ private fun WhitelistedFolderItem(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      IconButton(
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.delete),
+        tooltipDescription = "Remove folder from list",
         onClick = onRemove,
         modifier = Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.06f),
       ) {
@@ -1120,7 +1123,11 @@ private fun PlayStoreLockedFoldersSection(
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
           }
         } else {
-          IconButton(onClick = onRefresh) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.pref_playstore_hidden_refresh),
+            tooltipDescription = "Rescan storage for protected hidden folders",
+            onClick = onRefresh,
+          ) {
             Icon(
               Icons.RoundedFilled.Refresh,
               contentDescription = stringResource(R.string.pref_playstore_hidden_refresh),
@@ -1213,7 +1220,11 @@ private fun PlayStoreGrantedFolderRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
-      IconButton(onClick = onRemove) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.pref_playstore_hidden_remove),
+        tooltipDescription = "Revoke folder access permission",
+        onClick = onRemove,
+      ) {
         Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.pref_playstore_hidden_remove))
       }
     }
@@ -1465,9 +1476,11 @@ private fun HiddenScanSettingsCard(
             onClick = { onIndividualMarkerChanged(marker, marker in ignoredMarkers) },
             label = { Text(marker, maxLines = 1) },
             trailingIcon = {
-              IconButton(
-                modifier = Modifier.size(24.dp),
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.pref_folders_remove_marker, marker),
+                tooltipDescription = "Remove folder exclusion marker",
                 onClick = { onMarkerNamesChanged(markerNames - marker) },
+                modifier = Modifier.size(24.dp),
               ) {
                 Icon(
                   Icons.RoundedFilled.Close,
@@ -1483,7 +1496,9 @@ private fun HiddenScanSettingsCard(
           )
         }
         item(key = "add-marker") {
-          IconButton(
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.pref_folders_add_marker),
+            tooltipDescription = "Add new marker filename to ignore folders",
             onClick = {
               markerInput = ""
               showAddMarkerDialog = true
@@ -1622,7 +1637,9 @@ private fun BlacklistedFolderItem(
         }
       }
       if (!isInSelectionMode) {
-        IconButton(
+        AppTooltipIconButton(
+          tooltipTitle = stringResource(R.string.delete),
+          tooltipDescription = "Remove folder from blacklist",
           onClick = onRemove,
           modifier = Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.06f),
         ) {
@@ -1684,7 +1701,11 @@ private fun AddFolderDialog(
     actions = {
       if (!isLoading && availableFolders.isNotEmpty()) {
         Box {
-          IconButton(onClick = { showDropdown = true }) {
+          AppTooltipIconButton(
+            tooltipTitle = stringResource(R.string.selection_options),
+            tooltipDescription = "Open Select All, Invert, or Deselect options",
+            onClick = { showDropdown = true },
+          ) {
             Icon(
               Icons.RoundedFilled.MoreVert,
               contentDescription = stringResource(R.string.selection_options),

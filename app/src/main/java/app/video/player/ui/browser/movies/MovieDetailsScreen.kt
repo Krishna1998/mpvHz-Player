@@ -9,6 +9,9 @@
 
 package app.video.player.ui.browser.movies
 
+import androidx.compose.material3.TooltipAnchorPosition
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -396,13 +399,15 @@ data class MovieDetailsScreen(
                 .size(42.dp)
                 .align(Alignment.Center),
             )
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = "Back",
+              tooltipDescription = "Return to Movies & Shows",
               onClick = { backStack.popSafely() },
+              boxModifier = Modifier.align(Alignment.TopStart).padding(top = topInset + 4.dp, start = 8.dp),
+              anchorPosition = TooltipAnchorPosition.Below,
               modifier = Modifier
-                .padding(top = topInset + 4.dp, start = 8.dp)
                 .size(40.dp)
-                .background(Color.Black.copy(alpha = 0.35f), CircleShape)
-                .align(Alignment.TopStart),
+                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.ArrowBack,
@@ -867,7 +872,9 @@ data class MovieDetailsScreen(
                               }
                             }
 
-                            IconButton(
+                            AppTooltipIconButton(
+                              tooltipTitle = stringResource(R.string.delete),
+                              tooltipDescription = "Delete episode file from storage",
                               onClick = {
                                 coroutineScope.launch {
                                   PermissionUtils.StorageOps.deleteVideos(context, listOf(epVideo))
@@ -903,8 +910,11 @@ data class MovieDetailsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = "Back",
+              tooltipDescription = "Return to Movies & Shows",
               onClick = { backStack.popSafely() },
+              anchorPosition = TooltipAnchorPosition.Below,
               modifier = Modifier
                 .size(40.dp)
                 .background(Color.Black.copy(alpha = 0.35f), CircleShape),
@@ -921,7 +931,10 @@ data class MovieDetailsScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               // Refresh / Re-scrape TMDB + Cinemeta metadata including all seasons
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.movie_details_refresh),
+                tooltipDescription = "Re-fetch poster, cast, and episode details",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = {
                   coroutineScope.launch {
                     isRefreshing = true
@@ -949,7 +962,10 @@ data class MovieDetailsScreen(
               }
 
               // Edit metadata
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.movie_details_edit),
+                tooltipDescription = "Edit title, year, or match TMDB info",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = { showEditDialog = true },
                 modifier = Modifier
                   .size(40.dp)
@@ -963,7 +979,16 @@ data class MovieDetailsScreen(
               }
 
               // Watched / Unwatched toggle (marks all episodes if series)
-              IconButton(
+              val watchedTitle =
+                if (isWatched) {
+                  stringResource(R.string.movie_details_mark_unwatched)
+                } else {
+                  stringResource(R.string.movie_details_mark_watched)
+                }
+              AppTooltipIconButton(
+                tooltipTitle = watchedTitle,
+                tooltipDescription = if (seriesEpisodes.isNotEmpty()) "Update watched status for all episodes" else "Toggle watched status",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = {
                   val newWatched = !isWatched
                   val targets = if (seriesEpisodes.isNotEmpty()) seriesEpisodes.map { it.first } else listOf(currentVideo)
@@ -981,17 +1006,16 @@ data class MovieDetailsScreen(
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.CheckCircle,
-                  contentDescription = if (isWatched) {
-                    stringResource(R.string.movie_details_mark_unwatched)
-                  } else {
-                    stringResource(R.string.movie_details_mark_watched)
-                  },
+                  contentDescription = watchedTitle,
                   tint = if (isWatched) Color(0xFF4CAF50) else Color.White,
                 )
               }
 
               // Delete button
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.movie_details_delete),
+                tooltipDescription = "Delete media from device storage",
+                anchorPosition = TooltipAnchorPosition.Below,
                 onClick = { showDeleteDialog = true },
                 modifier = Modifier
                   .size(40.dp)

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppTooltipIconToggleButton
+
 import app.video.player.ui.player.PlaybackSession
 
 import androidx.annotation.StringRes
@@ -167,7 +169,9 @@ fun SubtitleSettingsTypographyCard(
           .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        IconToggleButton(
+        AppTooltipIconToggleButton(
+          tooltipTitle = "Bold subtitles",
+          tooltipDescription = "Toggle bold font style for subtitles",
           checked = isBold == true,
           enabled = !ownsAny(boldOptions),
           onCheckedChange = {
@@ -181,7 +185,9 @@ fun SubtitleSettingsTypographyCard(
             modifier = Modifier.size(32.dp),
           )
         }
-        IconToggleButton(
+        AppTooltipIconToggleButton(
+          tooltipTitle = "Italic subtitles",
+          tooltipDescription = "Toggle italic font style for subtitles",
           checked = isItalic == true,
           enabled = !ownsAny(italicOptions),
           onCheckedChange = {
@@ -196,7 +202,9 @@ fun SubtitleSettingsTypographyCard(
           )
         }
         SubtitleJustification.entries.minus(SubtitleJustification.Auto).forEach { justification ->
-          IconToggleButton(
+          AppTooltipIconToggleButton(
+            tooltipTitle = "Align ${justification.name.lowercase()}",
+            tooltipDescription = "Set subtitle text alignment to ${justification.name.lowercase()}",
             checked = justify == justification,
             enabled = !ownsAny(justifyOptions),
             onCheckedChange = {

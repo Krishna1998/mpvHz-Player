@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.dialogs
 
+import app.video.player.ui.components.AppActionTooltipBox
+
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -152,8 +154,29 @@ fun FolderPickerDialog(
     scrollContent = false,
     headerActions = {
       if (selectedPath != null) {
+        val goBackTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_go_back)
+        AppActionTooltipBox(title = goBackTitle, description = "Navigate up one folder") {
+          FilledTonalIconButton(
+            onClick = { selectedPath = currentDir?.parent },
+            modifier = Modifier.size(40.dp),
+            colors =
+              IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+              ),
+            shape = MaterialTheme.shapes.extraLarge,
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.ArrowBack,
+              contentDescription = goBackTitle,
+            )
+          }
+        }
+      }
+      val homeTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_go_to_internal_storage)
+      AppActionTooltipBox(title = homeTitle, description = "Jump to internal storage root") {
         FilledTonalIconButton(
-          onClick = { selectedPath = currentDir?.parent },
+          onClick = { selectedPath = Environment.getExternalStorageDirectory().absolutePath },
           modifier = Modifier.size(40.dp),
           colors =
             IconButtonDefaults.filledTonalIconButtonColors(
@@ -163,48 +186,29 @@ fun FolderPickerDialog(
           shape = MaterialTheme.shapes.extraLarge,
         ) {
           Icon(
-            imageVector = Icons.RoundedFilled.ArrowBack,
-            contentDescription =
-              androidx.compose.ui.res
-                .stringResource(app.video.player.R.string.ui_go_back),
+            imageVector = Icons.RoundedFilled.Home,
+            contentDescription = homeTitle,
           )
         }
       }
-      FilledTonalIconButton(
-        onClick = { selectedPath = Environment.getExternalStorageDirectory().absolutePath },
-        modifier = Modifier.size(40.dp),
-        colors =
-          IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-          ),
-        shape = MaterialTheme.shapes.extraLarge,
-      ) {
-        Icon(
-          imageVector = Icons.RoundedFilled.Home,
-          contentDescription =
-            androidx.compose.ui.res.stringResource(
-              app.video.player.R.string.ui_go_to_internal_storage,
+      val createFolderTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_create_folder)
+      AppActionTooltipBox(title = createFolderTitle, description = "Create a new folder here") {
+        FilledTonalIconButton(
+          onClick = { showCreateFolderDialog = true },
+          enabled = selectedPath != null,
+          modifier = Modifier.size(40.dp),
+          colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ),
-        )
-      }
-      FilledTonalIconButton(
-        onClick = { showCreateFolderDialog = true },
-        enabled = selectedPath != null,
-        modifier = Modifier.size(40.dp),
-        colors =
-          IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          ),
-        shape = MaterialTheme.shapes.extraLarge,
-      ) {
-        Icon(
-          imageVector = Icons.RoundedFilled.CreateNewFolder,
-          contentDescription =
-            androidx.compose.ui.res
-              .stringResource(app.video.player.R.string.ui_create_folder),
-        )
+          shape = MaterialTheme.shapes.extraLarge,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.CreateNewFolder,
+            contentDescription = createFolderTitle,
+          )
+        }
       }
     },
     actions = {

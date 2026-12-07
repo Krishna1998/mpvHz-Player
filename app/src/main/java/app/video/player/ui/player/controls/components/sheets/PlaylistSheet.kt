@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.sheets
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -407,7 +409,9 @@ fun PlaylistSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            IconButton(
+            AppTooltipIconButton(
+              tooltipTitle = stringResource(R.string.save_queue_as_playlist),
+              tooltipDescription = "Save current Up Next queue as a reusable playlist",
               onClick = { showAddToPlaylistDialog = true },
             ) {
               Icon(
@@ -419,12 +423,15 @@ fun PlaylistSheet(
 
             // Toggle button for list/grid view (only in landscape) — v2.5.0 behavior
             if (!isPortrait) {
-              IconButton(
+              val viewModeTitle = if (isListMode) "Switch to Grid View" else "Switch to List View"
+              AppTooltipIconButton(
+                tooltipTitle = viewModeTitle,
+                tooltipDescription = "Toggle queue layout between List and Grid",
                 onClick = { isListMode = !isListMode },
               ) {
                 Icon(
                   imageVector = if (isListMode) Icons.RoundedFilled.GridView else Icons.RoundedFilled.ViewList,
-                  contentDescription = if (isListMode) "Switch to Grid View" else "Switch to List View",
+                  contentDescription = viewModeTitle,
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }

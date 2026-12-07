@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.MpvConfigControlledFeatures
@@ -160,6 +162,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = Icons.RoundedFilled.ArrowBack,
         onClick = onBackPress,
+        title = stringResource(R.string.btn_label_back),
+        tooltipDescription = "Exit video player",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -288,6 +292,7 @@ fun RenderPlayerButton(
         onClick = { onOpenSheet(Sheets.Playlist) },
         enabled = viewModel.hasPlaylistSupport(),
         title = stringResource(R.string.ui_playlist),
+        tooltipDescription = "View and switch items in playback queue",
         modifier = Modifier.size(buttonSize),
       )
     }
@@ -299,6 +304,7 @@ fun RenderPlayerButton(
         onLongClick = addPlaybackBookmark,
         onLongClickLabel = stringResource(R.string.audiobook_add_bookmark),
         title = stringResource(R.string.btn_label_bookmarks),
+        tooltipDescription = "Open chapters & bookmarks",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -350,6 +356,8 @@ fun RenderPlayerButton(
         label = "SpeedButtonTransition",
       ) { speedNonOne ->
         if (speedNonOne) {
+          val speedTitle = stringResource(R.string.ui_playback_speed)
+          val speedDesc = actionTooltipDescription("Cycle speed", "Open Speed sheet")
           if (enableLiquidGlass) {
             LiquidPillButton(
               onClick = onCycleSpeed,
@@ -358,6 +366,8 @@ fun RenderPlayerButton(
               isInteractive = !configOwned,
               height = buttonSize,
               horizontalPadding = MaterialTheme.spacing.small,
+              tooltipTitle = speedTitle,
+              tooltipDescription = speedDesc,
               modifier = speedAnimModifier,
             ) {
               AppSymbolIcon(
@@ -394,6 +404,13 @@ fun RenderPlayerButton(
                 ),
               )
             }
+            val speedTitle = stringResource(R.string.ui_playback_speed)
+            val speedDesc = actionTooltipDescription("Cycle speed", "Open Speed sheet")
+            AppActionTooltipBox(
+              title = speedTitle,
+              description = speedDesc,
+              enabled = !configOwned,
+            ) {
             Box(
               modifier =
                 speedAnimModifier
@@ -425,9 +442,7 @@ fun RenderPlayerButton(
               ) {
                 AppSymbolIcon(
                   imageVector = Icons.RoundedFilled.Speed,
-                  contentDescription =
-                    androidx.compose.ui.res
-                      .stringResource(app.video.player.R.string.ui_playback_speed),
+                  contentDescription = speedTitle,
                   tint = if (configOwned) disabledColor else MaterialTheme.colorScheme.primary,
                   modifier = Modifier.size(20.dp),
                 )
@@ -439,6 +454,7 @@ fun RenderPlayerButton(
                 )
               }
             }
+            }
           }
         } else {
           if (enableLiquidGlass) {
@@ -447,6 +463,8 @@ fun RenderPlayerButton(
               onClick = onCycleSpeed,
               onLongClick = onOpenSpeedSheet,
               title = stringResource(R.string.btn_label_speed),
+              tooltipDescription = "Cycle speed",
+              onLongClickLabel = "Open Speed sheet",
               tint = if (configOwned) disabledColor else if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
               size = buttonSize,
             )
@@ -455,8 +473,9 @@ fun RenderPlayerButton(
               icon = Icons.RoundedFilled.Speed,
               onClick = onCycleSpeed,
               onLongClick = onOpenSpeedSheet,
-              onLongClickLabel = stringResource(R.string.btn_label_speed),
+              onLongClickLabel = "Open Speed sheet",
               title = stringResource(R.string.btn_label_speed),
+              tooltipDescription = "Cycle speed",
               color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
               enabled = !configOwned,
               modifier = Modifier.size(buttonSize),
@@ -468,11 +487,14 @@ fun RenderPlayerButton(
 
     PlayerButton.DECODER -> {
       val configOwned = isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.HARDWARE_DECODER)
+      val decoderTitle = stringResource(R.string.btn_label_decoder)
       if (compact) {
         if (enableLiquidGlass) {
           LiquidIconButton(
             icon = Icons.RoundedFilled.DeveloperBoard,
             onClick = { onOpenSheet(Sheets.Decoders) },
+            title = decoderTitle,
+            tooltipDescription = "Select hardware or software decoder",
             tint = if (configOwned) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
             size = buttonSize,
           )
@@ -480,6 +502,8 @@ fun RenderPlayerButton(
           ControlsButton(
             icon = Icons.RoundedFilled.DeveloperBoard,
             onClick = { onOpenSheet(Sheets.Decoders) },
+            title = decoderTitle,
+            tooltipDescription = "Select hardware or software decoder",
             enabled = !configOwned,
             modifier = Modifier.size(buttonSize),
           )
@@ -496,6 +520,8 @@ fun RenderPlayerButton(
             isInteractive = !configOwned,
             height = buttonSize,
             horizontalPadding = MaterialTheme.spacing.medium,
+            tooltipTitle = decoderTitle,
+            tooltipDescription = "Select hardware or software video decoder",
           ) {
             Text(
               text = decoder.title,
@@ -505,6 +531,11 @@ fun RenderPlayerButton(
             )
           }
         } else {
+          AppActionTooltipBox(
+            title = decoderTitle,
+            description = "Select hardware or software video decoder",
+            enabled = !configOwned,
+          ) {
           Surface(
             shape = CircleShape,
             color =
@@ -563,6 +594,7 @@ fun RenderPlayerButton(
               )
             }
           }
+          }
         }
       }
     }
@@ -574,6 +606,9 @@ fun RenderPlayerButton(
         icon = if (isHdrEnabled) Icons.RoundedFilled.HdrOn else Icons.RoundedFilled.HdrOff,
         onClick = viewModel::toggleHdrScreenOutput,
         onLongClick = { onOpenPanel(Panels.HdrScreenOutput) },
+        title = stringResource(R.string.btn_label_hdr),
+        tooltipDescription = "Toggle HDR screen output",
+        onLongClickLabel = "HDR settings",
         color =
           if (borderless) {
             if (isHdrEnabled) MaterialTheme.colorScheme.primary else controlColor
@@ -589,6 +624,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = Icons.RoundedFilled.ScreenRotation,
         onClick = viewModel::cycleScreenRotations,
+        title = stringResource(R.string.btn_label_rotation),
+        tooltipDescription = "Cycle screen orientation",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -622,6 +659,8 @@ fun RenderPlayerButton(
                   viewModel.frameStepBackward()
                   viewModel.resetFrameNavigationTimer()
                 },
+                title = stringResource(R.string.ui_previous_frame),
+                tooltipDescription = "Step back one frame",
                 tint = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
                 size = buttonSize - 4.dp,
               )
@@ -631,6 +670,8 @@ fun RenderPlayerButton(
                   viewModel.frameStepForward()
                   viewModel.resetFrameNavigationTimer()
                 },
+                title = stringResource(R.string.ui_next_frame),
+                tooltipDescription = "Step forward one frame",
                 tint = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
                 size = buttonSize - 4.dp,
               )
@@ -656,6 +697,10 @@ fun RenderPlayerButton(
                 modifier = Modifier.padding(horizontal = 4.dp),
               ) {
                 // Previous frame button
+                AppActionTooltipBox(
+                  title = stringResource(R.string.ui_previous_frame),
+                  description = "Step back one frame",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = Color.Transparent,
@@ -680,10 +725,15 @@ fun RenderPlayerButton(
                     )
                   }
                 }
+                }
 
 
 
                 // Next frame button
+                AppActionTooltipBox(
+                  title = stringResource(R.string.ui_next_frame),
+                  description = "Step forward one frame",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = Color.Transparent,
@@ -708,11 +758,13 @@ fun RenderPlayerButton(
                     )
                   }
                 }
+                }
               }
             }
           }
         } else {
           // Collapsed: Show camera icon button
+          val frameNavTitle = stringResource(R.string.btn_label_frame_nav)
           if (enableLiquidGlass) {
             LiquidIconButton(
               icon = Icons.RoundedFilled.CameraAlt,
@@ -724,6 +776,9 @@ fun RenderPlayerButton(
                 }
               },
               onLongClick = { onOpenSheet(Sheets.FrameNavigation) },
+              title = frameNavTitle,
+              tooltipDescription = "Toggle frame step bar",
+              onLongClickLabel = "Open Frame & snapshot sheet",
               tint = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
               size = buttonSize,
             )
@@ -738,6 +793,9 @@ fun RenderPlayerButton(
                 }
               },
               onLongClick = { onOpenSheet(Sheets.FrameNavigation) },
+              title = frameNavTitle,
+              tooltipDescription = "Toggle frame step bar",
+              onLongClickLabel = "Open Frame & snapshot sheet",
               color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size(buttonSize),
             )
@@ -751,6 +809,8 @@ fun RenderPlayerButton(
       val panXConfigOwned = isMpvOptionOwnedByConfig("video-pan-x")
       val panYConfigOwned = isMpvOptionOwnedByConfig("video-pan-y")
       val geometryControlsAvailable = !zoomConfigOwned || !panXConfigOwned || !panYConfigOwned
+      val zoomTitle = stringResource(R.string.btn_label_zoom)
+      val zoomDesc = actionTooltipDescription("Adjust zoom & pan", "Reset zoom")
       if (kotlin.math.abs(currentZoom) >= 0.005f && !compact) {
         if (enableLiquidGlass) {
           LiquidPillButton(
@@ -769,6 +829,8 @@ fun RenderPlayerButton(
             isInteractive = geometryControlsAvailable,
             height = buttonSize,
             horizontalPadding = MaterialTheme.spacing.small,
+            tooltipTitle = zoomTitle,
+            tooltipDescription = zoomDesc,
           ) {
             AppSymbolIcon(
               imageVector = Icons.RoundedFilled.ZoomIn,
@@ -794,6 +856,11 @@ fun RenderPlayerButton(
           }
         } else {
           @OptIn(ExperimentalFoundationApi::class)
+          AppActionTooltipBox(
+            title = zoomTitle,
+            description = zoomDesc,
+            enabled = geometryControlsAvailable,
+          ) {
           Surface(
             shape = CircleShape,
             color =
@@ -864,6 +931,7 @@ fun RenderPlayerButton(
               )
             }
           }
+          }
         }
       } else {
         if (enableLiquidGlass) {
@@ -874,6 +942,9 @@ fun RenderPlayerButton(
               onOpenSheet(Sheets.VideoZoom)
             },
             onLongClick = { viewModel.resetVideoZoom() },
+            title = zoomTitle,
+            tooltipDescription = "Adjust zoom & pan",
+            onLongClickLabel = "Reset zoom",
             tint = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
             size = buttonSize,
           )
@@ -885,6 +956,9 @@ fun RenderPlayerButton(
               onOpenSheet(Sheets.VideoZoom)
             },
             onLongClick = { viewModel.resetVideoZoom() },
+            title = zoomTitle,
+            tooltipDescription = "Adjust zoom & pan",
+            onLongClickLabel = "Reset zoom",
             color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
             enabled = geometryControlsAvailable,
             modifier = Modifier.size(buttonSize),
@@ -899,6 +973,8 @@ fun RenderPlayerButton(
         ControlsButton(
           Icons.RoundedFilled.PictureInPictureAlt,
           onClick = { activity.enterPipModeHidingOverlay() },
+          title = stringResource(R.string.btn_label_pip),
+          tooltipDescription = "Shrink video into floating Picture-in-Picture window",
           color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(buttonSize),
         )
@@ -922,6 +998,9 @@ fun RenderPlayerButton(
           }
         },
         onLongClick = { onOpenSheet(Sheets.AspectRatios) },
+        title = "${stringResource(R.string.btn_label_aspect)} (${aspect.name})",
+        tooltipDescription = "Cycle Fit, Stretch, or Crop",
+        onLongClickLabel = "All aspect ratios",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         enabled = !configOwned,
         modifier = Modifier.size(buttonSize),
@@ -932,6 +1011,8 @@ fun RenderPlayerButton(
       ControlsButton(
         Icons.RoundedFilled.LockOpen,
         onClick = viewModel::lockControls,
+        title = stringResource(R.string.btn_label_lock),
+        tooltipDescription = "Lock screen to prevent accidental taps",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -944,6 +1025,7 @@ fun RenderPlayerButton(
           icon = button.icon,
           onClick = { onOpenSheet(Sheets.VideoQuality) },
           title = stringResource(R.string.player_video_quality_button),
+          tooltipDescription = "Switch video stream resolution",
           color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(buttonSize),
         )
@@ -956,6 +1038,9 @@ fun RenderPlayerButton(
         Icons.RoundedFilled.Audiotrack,
         onClick = { onOpenSheet(Sheets.AudioTracks) },
         onLongClick = { if (!outputConfigOwned) onOpenPanel(Panels.AudioDelay) },
+        title = stringResource(R.string.btn_label_audio),
+        tooltipDescription = "Choose audio track or language",
+        onLongClickLabel = if (!outputConfigOwned) "Audio delay" else null,
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -968,6 +1053,9 @@ fun RenderPlayerButton(
         Icons.RoundedFilled.Subtitles,
         onClick = { onOpenSheet(Sheets.SubtitleTracks) },
         onLongClick = { if (!timingConfigOwned) onOpenPanel(Panels.SubtitleDelay) },
+        title = stringResource(R.string.btn_label_subtitles),
+        tooltipDescription = "Choose or search subtitles",
+        onLongClickLabel = if (!timingConfigOwned) "Subtitle delay" else null,
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -978,6 +1066,9 @@ fun RenderPlayerButton(
         Icons.RoundedFilled.MoreVert,
         onClick = { onOpenSheet(Sheets.More) },
         onLongClick = { onOpenPanel(Panels.VideoFilters) },
+        title = stringResource(R.string.btn_label_more),
+        tooltipDescription = "Open more playback options",
+        onLongClickLabel = "Video filters",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -988,6 +1079,8 @@ fun RenderPlayerButton(
       ControlsButton(
         Icons.RoundedFilled.Equalizer,
         onClick = { onOpenSheet(Sheets.Equalizer) },
+        title = stringResource(R.string.btn_label_equalizer),
+        tooltipDescription = "Open audio equalizer & sound effects",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         enabled = !configOwned,
         modifier = Modifier.size(buttonSize),
@@ -999,6 +1092,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = button.icon,
         onClick = { onOpenSheet(Sheets.Scopes) },
+        title = stringResource(R.string.btn_label_scopes),
+        tooltipDescription = "Toggle waveform & color scopes overlay",
         color =
           if (scopeState.overlayVisible) {
             MaterialTheme.colorScheme.primary
@@ -1027,6 +1122,7 @@ fun RenderPlayerButton(
           onLongClick = addPlaybackBookmark,
           onLongClickLabel = stringResource(R.string.audiobook_add_bookmark),
           title = stringResource(R.string.btn_label_bookmarks),
+          tooltipDescription = "Open chapters & bookmarks",
           modifier = Modifier.size(buttonSize),
         )
       }
@@ -1044,6 +1140,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = icon,
         onClick = viewModel::cycleRepeatMode,
+        title = stringResource(R.string.btn_label_repeat_mode),
+        tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
         color =
           if (borderless) {
             when (repeatMode) {
@@ -1065,6 +1163,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = Icons.RoundedFilled.FastForward,
         onClick = { viewModel.seekBy(playerPreferences.customSkipDuration.get()) },
+        title = stringResource(R.string.btn_label_custom_skip),
+        tooltipDescription = "Jump forward by custom skip duration",
         color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(buttonSize),
       )
@@ -1077,6 +1177,8 @@ fun RenderPlayerButton(
         ControlsButton(
           icon = if (shuffleEnabled) Icons.RoundedFilled.ShuffleOn else Icons.RoundedFilled.Shuffle,
           onClick = viewModel::toggleShuffle,
+          title = stringResource(R.string.btn_label_shuffle),
+          tooltipDescription = "Shuffle playlist playback order",
           color =
             if (borderless) {
               if (shuffleEnabled) MaterialTheme.colorScheme.primary else controlColor
@@ -1094,6 +1196,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = Icons.RoundedFilled.Flip,
         onClick = viewModel::toggleMirroring,
+        title = stringResource(R.string.btn_label_mirror),
+        tooltipDescription = "Flip video horizontally (mirror)",
         color =
           if (borderless) {
             if (transform.isMirrored) MaterialTheme.colorScheme.primary else controlColor
@@ -1109,6 +1213,7 @@ fun RenderPlayerButton(
       val transform by viewModel.transformState.collectAsState()
       val configOwned = isMpvOptionOwnedByConfig("vf")
       val isVerticalFlipped = transform.isVerticalFlipped
+      val vFlipTitle = stringResource(R.string.ui_vertical_flip)
       val vFlipColor =
         if (borderless) {
           if (isVerticalFlipped) MaterialTheme.colorScheme.primary else controlColor
@@ -1124,11 +1229,18 @@ fun RenderPlayerButton(
               viewModel.toggleVerticalFlip()
             }
           },
+          title = vFlipTitle,
+          tooltipDescription = "Flip video upside down",
           tint = if (configOwned) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else vFlipColor,
           size = buttonSize,
           modifier = Modifier.rotate(90f),
         )
       } else {
+        AppActionTooltipBox(
+          title = vFlipTitle,
+          description = "Flip video upside down",
+          enabled = !configOwned,
+        ) {
         Surface(
           shape = CircleShape,
           color =
@@ -1174,6 +1286,7 @@ fun RenderPlayerButton(
             )
           }
         }
+        }
       }
     }
 
@@ -1210,6 +1323,8 @@ fun RenderPlayerButton(
                 height = buttonSize - 4.dp,
                 horizontalPadding = if (loopA != null) 8.dp else 4.dp,
                 surfaceColor = if (loopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+                tooltipTitle = "Set Loop Start (A)",
+                tooltipDescription = "Mark A point for A-B loop",
               ) {
                 Text(
                   text = if (loopA != null) viewModel.formatTimestamp(loopA) else "A",
@@ -1223,6 +1338,8 @@ fun RenderPlayerButton(
                   viewModel.clearABLoop()
                   viewModel.toggleABLoopExpanded()
                 },
+                title = stringResource(R.string.ui_clear_loop),
+                tooltipDescription = "Clear A-B loop and collapse",
                 size = buttonSize - 4.dp,
                 iconSize = 16.dp,
               )
@@ -1234,6 +1351,8 @@ fun RenderPlayerButton(
                 height = buttonSize - 4.dp,
                 horizontalPadding = if (loopB != null) 8.dp else 4.dp,
                 surfaceColor = if (loopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+                tooltipTitle = "Set Loop End (B)",
+                tooltipDescription = "Mark B point for A-B loop",
               ) {
                 Text(
                   text = if (loopB != null) viewModel.formatTimestamp(loopB) else "B",
@@ -1263,6 +1382,10 @@ fun RenderPlayerButton(
                 modifier = Modifier.padding(horizontal = 4.dp),
               ) {
                 // Point A Button - always transparent background
+                AppActionTooltipBox(
+                  title = "Set Loop Start (A)",
+                  description = "Mark A point for A-B loop",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = if (loopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
@@ -1287,8 +1410,13 @@ fun RenderPlayerButton(
                     )
                   }
                 }
+                }
 
                 // Clear/Close Button - always has background
+                AppActionTooltipBox(
+                  title = stringResource(R.string.ui_clear_loop),
+                  description = "Clear A-B loop and collapse",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = playerButtonContainerColor(),
@@ -1314,8 +1442,13 @@ fun RenderPlayerButton(
                     )
                   }
                 }
+                }
 
                 // Point B Button - always transparent background
+                AppActionTooltipBox(
+                  title = "Set Loop End (B)",
+                  description = "Mark B point for A-B loop",
+                ) {
                 Surface(
                   shape = CircleShape,
                   color = if (loopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
@@ -1340,6 +1473,7 @@ fun RenderPlayerButton(
                     )
                   }
                 }
+                }
               }
             }
           }
@@ -1357,11 +1491,14 @@ fun RenderPlayerButton(
               viewModel.toggleABLoopExpanded()
             }
           }
+          val loopTitle = stringResource(R.string.btn_label_ab_loop)
           if (enableLiquidGlass) {
             LiquidPillButton(
               onClick = onLoopClick,
               height = buttonSize,
               horizontalPadding = 0.dp,
+              tooltipTitle = loopTitle,
+              tooltipDescription = "Repeat playback between two points A and B",
               modifier = Modifier.size(buttonSize),
             ) {
               AbLoopIcon(
@@ -1379,6 +1516,10 @@ fun RenderPlayerButton(
               )
             }
           } else {
+            AppActionTooltipBox(
+              title = loopTitle,
+              description = "Repeat playback between two points A and B",
+            ) {
             Surface(
               shape = CircleShape,
               color =
@@ -1418,6 +1559,7 @@ fun RenderPlayerButton(
                 )
               }
             }
+            }
           }
         }
       }
@@ -1445,6 +1587,8 @@ fun RenderPlayerButton(
       ControlsButton(
         icon = button.icon,
         onClick = { activity.toggleBackgroundPlayback() },
+        title = stringResource(R.string.btn_label_background_playback),
+        tooltipDescription = "Keep playing audio when switching apps",
         color =
           if (backgroundPlaybackEnabled) {
             MaterialTheme.colorScheme.primary
@@ -1479,6 +1623,7 @@ fun RenderPlayerButton(
             stringResource(
               if (isAudioOnly) R.string.player_switch_to_video else R.string.player_switch_to_audio,
             ),
+          tooltipDescription = if (isAudioOnly) "Switch back to video player" else "Switch to audio-only mode",
           color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(buttonSize),
         )
@@ -1488,6 +1633,8 @@ fun RenderPlayerButton(
     PlayerButton.AMBIENT_MODE -> {
       val isAmbientEnabled by viewModel.isAmbientEnabled.collectAsState()
       val configOwned = isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.AMBIENT)
+      val ambientTitle = stringResource(R.string.ui_ambience_mode)
+      val ambientDesc = actionTooltipDescription("Toggle ambient glow", "Ambient settings")
       val ambientColor =
         if (configOwned) {
           MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -1513,12 +1660,20 @@ fun RenderPlayerButton(
               onOpenSheet(Sheets.AmbientConfig)
             }
           },
+          title = ambientTitle,
+          tooltipDescription = "Toggle ambient glow",
+          onLongClickLabel = "Ambient settings",
           tint = ambientColor,
           size = buttonSize,
           iconSize = 24.dp,
         )
       } else {
         @OptIn(ExperimentalFoundationApi::class)
+        AppActionTooltipBox(
+          title = ambientTitle,
+          description = ambientDesc,
+          enabled = !configOwned,
+        ) {
         Surface(
           shape = CircleShape,
           color =
@@ -1580,11 +1735,14 @@ fun RenderPlayerButton(
             )
           }
         }
+        }
       }
     }
 
     PlayerButton.POST_PROCESSING -> {
       val isPostProcessingEnabled by viewModel.isPostProcessingEnabled.collectAsState()
+      val postProcTitle = stringResource(R.string.btn_label_post_processing)
+      val postProcDesc = actionTooltipDescription("Toggle post-processing", "Configure effects")
       val postProcColor =
         if (isPostProcessingEnabled) {
           MaterialTheme.colorScheme.primary
@@ -1604,12 +1762,19 @@ fun RenderPlayerButton(
             clickEvent()
             onOpenSheet(Sheets.PostProcessingConfig)
           },
+          title = postProcTitle,
+          tooltipDescription = "Toggle post-processing",
+          onLongClickLabel = "Configure effects",
           tint = postProcColor,
           size = buttonSize,
           iconSize = 24.dp,
         )
       } else {
         @OptIn(ExperimentalFoundationApi::class)
+        AppActionTooltipBox(
+          title = postProcTitle,
+          description = postProcDesc,
+        ) {
         Surface(
           shape = CircleShape,
           color =
@@ -1668,6 +1833,7 @@ fun RenderPlayerButton(
             )
           }
         }
+        }
       }
     }
 
@@ -1687,6 +1853,8 @@ fun RenderPlayerButton(
           clickEvent()
           viewModel.toggleBatterySaver()
         },
+        title = stringResource(R.string.btn_label_battery_saver),
+        tooltipDescription = "Reduce visual shaders & motion to save battery",
         color = batterySaverColor,
         modifier = Modifier.size(buttonSize),
       )
@@ -1695,6 +1863,7 @@ fun RenderPlayerButton(
     PlayerButton.TIME_NETWORK -> {
       val clockFormat by playerPreferences.clockFormat.collectAsState()
       val stat by rememberTimeAndNetworkStat(clockFormat)
+      val timeNetTitle = stringResource(R.string.ui_time_and_network)
       val toggleTimeAndNetwork = {
         if (PlaybackSession.getPropertyBoolean("user-data/mpv/console/open") == true) {
           PlaybackSession.command("script-message-to", "console", "disable")
@@ -1714,12 +1883,16 @@ fun RenderPlayerButton(
           LiquidIconButton(
             icon = Icons.RoundedFilled.AccessTime,
             onClick = toggleTimeAndNetwork,
+            title = timeNetTitle,
+            tooltipDescription = "Toggle clock, speed & battery HUD",
             size = buttonSize,
           )
         } else {
           ControlsButton(
             icon = Icons.RoundedFilled.AccessTime,
             onClick = toggleTimeAndNetwork,
+            title = timeNetTitle,
+            tooltipDescription = "Toggle clock, speed & battery HUD",
             modifier = Modifier.size(buttonSize),
           )
         }
@@ -1732,6 +1905,8 @@ fun RenderPlayerButton(
             },
             height = buttonSize,
             horizontalPadding = MaterialTheme.spacing.small,
+            tooltipTitle = timeNetTitle,
+            tooltipDescription = "Toggle stats HUD overlay",
             modifier = Modifier.widthIn(min = 176.dp),
           ) {
             AppSymbolIcon(
@@ -1820,6 +1995,7 @@ fun RenderPlayerButton(
               sharePlaybackItem(shareCtx, currentItem)
             },
             title = "Share",
+            tooltipDescription = "Share media file or link",
             color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(buttonSize),
           )
@@ -1840,6 +2016,7 @@ fun RenderPlayerButton(
               downloadController.triggerDownload(currentItem)
             },
             title = "Download",
+            tooltipDescription = "Save current YouTube video or audio offline",
             color = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(buttonSize),
           )

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -264,7 +265,12 @@ private fun LiquidGlassPreview(enabled: Boolean, height: Dp = 200.dp, compact: B
             )
           }
         } else {
-          IconButton(onClick = { playing = !playing }, modifier = Modifier.size(48.dp)) {
+          AppTooltipIconButton(
+            tooltipTitle = playLabel,
+            tooltipDescription = "Preview liquid glass playback button state",
+            onClick = { playing = !playing },
+            modifier = Modifier.size(48.dp),
+          ) {
             Icon(
               if (playing) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
               contentDescription = playLabel,

@@ -9,6 +9,8 @@
 
 package app.video.player.ui.browser.networkstreaming
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Context
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -280,7 +282,9 @@ object NetworkStreamingScreen : Screen {
                 )
               },
               trailingIcon = {
-                IconButton(
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.generic_cancel),
+                  tooltipDescription = "Close network search",
                   onClick = {
                     isSearching = false
                     searchQuery = ""
@@ -693,7 +697,12 @@ private fun StreamLinkSection(
             Row(
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              IconButton(onClick = { pasteFromClipboard() }, enabled = !isPreparing) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.ui_paste_stream_url),
+                tooltipDescription = "Paste stream or magnet URL from clipboard",
+                onClick = { pasteFromClipboard() },
+                enabled = !isPreparing,
+              ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.ContentPaste,
                   contentDescription = stringResource(R.string.ui_paste_stream_url),
@@ -701,7 +710,12 @@ private fun StreamLinkSection(
                 )
               }
               if (linkUrl.isNotBlank()) {
-                IconButton(onClick = { linkUrl = "" }, enabled = !isPreparing) {
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.ui_clear_stream_url),
+                  tooltipDescription = "Clear stream URL field",
+                  onClick = { linkUrl = "" },
+                  enabled = !isPreparing,
+                ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Close,
                     contentDescription = stringResource(R.string.ui_clear_stream_url),
@@ -966,7 +980,9 @@ private fun StreamLinkSection(
                   overflow = TextOverflow.Ellipsis,
                 )
               }
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.rename),
+                tooltipDescription = "Rename recent stream entry",
                 onClick = { onRenameRecent(entry) },
                 modifier = Modifier.size(32.dp),
               ) {
@@ -977,7 +993,9 @@ private fun StreamLinkSection(
                   modifier = Modifier.size(18.dp),
                 )
               }
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.delete),
+                tooltipDescription = "Remove recent stream entry",
                 onClick = { onDeleteRecent(entry.stableKey) },
                 modifier = Modifier.size(32.dp),
               ) {
@@ -988,7 +1006,9 @@ private fun StreamLinkSection(
                   modifier = Modifier.size(16.dp),
                 )
               }
-              IconButton(
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.ui_play),
+                tooltipDescription = "Play stream URL",
                 onClick = { onPlayRecent(entry) },
                 modifier = Modifier.size(32.dp),
               ) {

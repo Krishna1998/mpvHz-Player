@@ -12,6 +12,7 @@ package app.video.player.ui.tv
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
+import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,7 +60,9 @@ private fun TvReorderButton(
   active: Boolean,
   onClick: () -> Unit,
 ) {
-  IconButton(
+  AppTooltipIconButton(
+    tooltipTitle = description,
+    tooltipDescription = if (active) "Reorder row position" else null,
     onClick = { if (active) onClick() },
     modifier = Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.08f),
   ) {

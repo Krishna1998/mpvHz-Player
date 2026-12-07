@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls
 
+import app.video.player.ui.components.AppTooltipIconButton
+
 import android.content.Intent
 import android.net.Uri
 import app.video.player.ui.components.AppToast as Toast
@@ -811,28 +813,38 @@ private fun ChaptersSheetWithBookmarks(
     isLoadingChapters = isYouTubeVideo && youtubeChapters.isEmpty() && isHydratingYouTubeChapters,
     itemActions = { segment ->
       bookmarks.firstOrNull { it.mediaId == mediaId && it.title == segment.name && viewModel.bookmarkPositionMs(it) / 1000f == segment.start }?.let { bookmark ->
-        androidx.compose.material3.IconButton(enabled = !deleting, onClick = {
-          if (viewModel.preparePlaybackBookmark(bookmark)) onShowSheet(Sheets.BookmarkEditor)
-        }) {
-          app.video.player.ui.icons.Icon(app.video.player.ui.icons.Icons.RoundedFilled.Edit,
-            androidx.compose.ui.res.stringResource(R.string.audiobook_bookmark_name))
+        val editBookmarkTitle = androidx.compose.ui.res.stringResource(R.string.audiobook_bookmark_name)
+        AppTooltipIconButton(
+          tooltipTitle = editBookmarkTitle,
+          tooltipDescription = "Rename playback bookmark",
+          enabled = !deleting,
+          onClick = {
+            if (viewModel.preparePlaybackBookmark(bookmark)) onShowSheet(Sheets.BookmarkEditor)
+          },
+        ) {
+          app.video.player.ui.icons.Icon(app.video.player.ui.icons.Icons.RoundedFilled.Edit, editBookmarkTitle)
         }
-        androidx.compose.material3.IconButton(enabled = !deleting, onClick = {
-          deleting = true
-          scope.launch {
-            try {
-              viewModel.deletePlaybackBookmark(bookmark)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-              throw cancelled
-            } catch (_: Exception) {
-              Toast.makeText(context, R.string.playback_bookmark_update_failed, Toast.LENGTH_SHORT).show()
-            } finally {
-              deleting = false
+        val deleteBookmarkTitle = androidx.compose.ui.res.stringResource(R.string.audiobook_delete_bookmark)
+        AppTooltipIconButton(
+          tooltipTitle = deleteBookmarkTitle,
+          tooltipDescription = "Delete playback bookmark",
+          enabled = !deleting,
+          onClick = {
+            deleting = true
+            scope.launch {
+              try {
+                viewModel.deletePlaybackBookmark(bookmark)
+              } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+              } catch (_: Exception) {
+                Toast.makeText(context, R.string.playback_bookmark_update_failed, Toast.LENGTH_SHORT).show()
+              } finally {
+                deleting = false
+              }
             }
-          }
-        }) {
-          app.video.player.ui.icons.Icon(app.video.player.ui.icons.Icons.RoundedFilled.Delete,
-            androidx.compose.ui.res.stringResource(R.string.audiobook_delete_bookmark))
+          },
+        ) {
+          app.video.player.ui.icons.Icon(app.video.player.ui.icons.Icons.RoundedFilled.Delete, deleteBookmarkTitle)
         }
       }
     },

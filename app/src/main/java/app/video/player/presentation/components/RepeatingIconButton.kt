@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import app.video.player.ui.components.AppActionTooltipBox
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import kotlinx.coroutines.delay
 
@@ -32,6 +33,8 @@ fun RepeatingIconButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  tooltipTitle: String? = null,
+  tooltipDescription: String? = null,
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
   maxDelayMillis: Long = 300,
   minDelayMillis: Long = 20,
@@ -41,25 +44,31 @@ fun RepeatingIconButton(
   val currentClickListener by rememberUpdatedState(onClick)
   var pressed by remember { mutableStateOf(false) }
 
-  FilledTonalIconButton(
-    modifier =
-      modifier
-        .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.06f)
-        .pointerInteropFilter {
-          pressed =
-            when (it.action) {
-              MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> true
-              MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
-              else -> pressed
-            }
+  AppActionTooltipBox(
+    title = tooltipTitle.orEmpty(),
+    description = tooltipDescription,
+    enabled = !tooltipTitle.isNullOrBlank(),
+  ) {
+    FilledTonalIconButton(
+      modifier =
+        modifier
+          .tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.06f)
+          .pointerInteropFilter {
+            pressed =
+              when (it.action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+                else -> pressed
+              }
 
-          true
-        },
-    onClick = { currentClickListener() },
-    enabled = enabled,
-    interactionSource = interactionSource,
-    content = content,
-  )
+            true
+          },
+      onClick = { currentClickListener() },
+      enabled = enabled,
+      interactionSource = interactionSource,
+      content = content,
+    )
+  }
 
   LaunchedEffect(pressed, enabled) {
     var currentDelayMillis = maxDelayMillis

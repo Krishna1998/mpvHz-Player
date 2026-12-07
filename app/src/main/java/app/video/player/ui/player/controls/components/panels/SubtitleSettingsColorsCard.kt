@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.panels
 
+import app.video.player.ui.components.AppTooltipIconToggleButton
+
 import app.video.player.ui.player.PlaybackSession
 
 import androidx.annotation.StringRes
@@ -107,7 +109,10 @@ fun SubtitleSettingsColorsCard(
             .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
       ) {
         SubColorType.entries.forEach { type ->
-          IconToggleButton(
+          val typeLabel = stringResource(type.titleRes)
+          AppTooltipIconToggleButton(
+            tooltipTitle = typeLabel,
+            tooltipDescription = "Customize subtitle $typeLabel color",
             checked = currentColorType == type,
             onCheckedChange = { currentColorType = type },
           ) {

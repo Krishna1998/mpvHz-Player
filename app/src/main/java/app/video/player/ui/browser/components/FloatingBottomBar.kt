@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.LiquidGlassBackdrop
@@ -423,7 +424,8 @@ private fun BrowserBottomBarButton(
   tint: Color = MaterialTheme.colorScheme.primary,
 ) {
   if (show) {
-    IconButton(
+    AppTooltipIconButton(
+      tooltipTitle = contentDescription,
       onClick = onClick,
       modifier =
         Modifier

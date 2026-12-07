@@ -9,6 +9,8 @@
 
 package app.video.player.ui.player.controls.components.sheets
 
+import app.video.player.ui.components.AppTooltipFilledTonalIconButton
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -269,7 +271,9 @@ private fun AddCustomRatioRow(
       )
 
       // Add button
-      FilledTonalIconButton(
+      AppTooltipFilledTonalIconButton(
+        tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_add),
+        tooltipDescription = "Save custom aspect ratio preset",
         onClick = {
           val result = calculateRatio(widthText, heightText)
           if (result != null) {
