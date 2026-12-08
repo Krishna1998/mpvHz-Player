@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -728,14 +729,15 @@ private fun MiniPlayerContent(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 10.dp, vertical = 6.dp),
+          .heightIn(min = 66.dp)
+          .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        // Music Cover Art (compact 38dp)
+        // Music Cover Art (44dp)
         Box(
           modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(44.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
           contentAlignment = Alignment.Center,
         ) {
@@ -846,8 +848,8 @@ private fun MiniPlayerContent(
         }
         val playPauseButton: @Composable () -> Unit = {
           val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-          val buttonSize = if (isTablet) 42.dp else 40.dp
-          val ringSize = if (isTablet) 36.dp else 34.dp
+          val buttonSize = if (isTablet) 48.dp else 46.dp
+          val ringSize = if (isTablet) 44.dp else 42.dp
           val centerBg =
             if (isTablet) progressColor.copy(alpha = if (isPlaying) 0.20f else 0.12f)
             else ringFillBg
@@ -866,7 +868,7 @@ private fun MiniPlayerContent(
                 .clip(CircleShape)
                 .background(centerBg)
                 .drawBehind {
-                  val strokePx = (if (isTablet) 2.6.dp else 2.4.dp).toPx()
+                  val strokePx = (if (isTablet) 2.8.dp else 2.6.dp).toPx()
                   val inset = strokePx / 2f
                   val arcSize = Size(size.width - strokePx, size.height - strokePx)
                   drawArc(
@@ -897,7 +899,7 @@ private fun MiniPlayerContent(
                 imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
                 contentDescription = audioPlayLabel,
                 tint = progressColor,
-                modifier = Modifier.size(if (isTablet) 21.dp else 20.dp),
+                modifier = Modifier.size(if (isTablet) 24.dp else 23.dp),
                 reduceMotion = reduceMotion,
               )
             }
@@ -912,13 +914,13 @@ private fun MiniPlayerContent(
               actionHaptics.tick()
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
             },
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(42.dp),
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.SkipNext,
               contentDescription = nextLabel,
               tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(if (isTablet) 21.dp else 22.dp),
+              modifier = Modifier.size(if (isTablet) 25.dp else 24.dp),
             )
           }
         }
@@ -930,7 +932,7 @@ private fun MiniPlayerContent(
             onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
             modifier =
               Modifier
-                .size(if (isTablet) 34.dp else 32.dp)
+                .size(if (isTablet) 38.dp else 36.dp)
                 .then(
                   if (isTablet) {
                     Modifier
@@ -946,14 +948,14 @@ private fun MiniPlayerContent(
               imageVector = Icons.RoundedFilled.Close,
               contentDescription = audioCloseLabel,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(17.dp),
+              modifier = Modifier.size(20.dp),
             )
           }
         }
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(if (isTablet) 6.dp else 2.dp),
+          horizontalArrangement = Arrangement.spacedBy(if (isTablet) 8.dp else 6.dp),
         ) {
           if (isTablet) {
             Row(
@@ -962,9 +964,9 @@ private fun MiniPlayerContent(
                   .clip(CircleShape)
                   .background(pillContainerColor)
                   .border(1.dp, pillBorderColor, CircleShape)
-                  .padding(horizontal = 4.dp, vertical = 2.dp),
+                  .padding(horizontal = 6.dp, vertical = 2.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               val prevLabel = stringResource(R.string.pref_gesture_media_previous)
               AppTooltipIconButton(
@@ -974,13 +976,13 @@ private fun MiniPlayerContent(
                   actionHaptics.tick()
                   sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
                 },
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(42.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.SkipPrevious,
                   contentDescription = prevLabel,
                   tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(21.dp),
+                  modifier = Modifier.size(25.dp),
                 )
               }
               playPauseButton()

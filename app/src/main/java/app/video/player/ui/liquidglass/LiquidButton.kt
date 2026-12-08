@@ -7,6 +7,7 @@ package app.video.player.ui.liquidglass
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +65,7 @@ fun LiquidButton(
   onClick: () -> Unit,
   backdrop: Backdrop?,
   modifier: Modifier = Modifier,
-  onLongClick: () -> Unit = {},
+  onLongClick: (() -> Unit)? = null,
   enabled: Boolean = true,
   tint: Color = Color.Unspecified,
   surfaceColor: Color = Color.Unspecified,
@@ -183,9 +184,9 @@ fun LiquidButton(
         )
     }
 
-  val interactionModifier =
-    Modifier
-      .combinedClickable(
+  val clickModifier =
+    if (onLongClick != null) {
+      Modifier.combinedClickable(
         enabled = enabled,
         interactionSource = interactionSource,
         indication = if (animatePress) null else ripple(),
@@ -193,15 +194,26 @@ fun LiquidButton(
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = onLongClickLabel,
-      ).then(
-        if (animatePress) {
-          Modifier
-            .then(interactiveHighlight.modifier)
-            .then(interactiveHighlight.gestureModifier)
-        } else {
-          Modifier
-        },
       )
+    } else {
+      Modifier.clickable(
+        enabled = enabled,
+        interactionSource = interactionSource,
+        indication = if (animatePress) null else ripple(),
+        role = Role.Button,
+        onClick = onClick,
+      )
+    }
+  val interactionModifier =
+    clickModifier.then(
+      if (animatePress) {
+        Modifier
+          .then(interactiveHighlight.modifier)
+          .then(interactiveHighlight.gestureModifier)
+      } else {
+        Modifier
+      },
+    )
 
   if (backgroundAlpha >= 1f) {
     Row(

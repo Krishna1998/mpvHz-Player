@@ -49,7 +49,7 @@ fun LiquidIconButton(
   icon: AppIcon,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  onLongClick: () -> Unit = {},
+  onLongClick: (() -> Unit)? = null,
   title: String? = null,
   tint: Color = Color.Unspecified,
   surfaceColor: Color = Color.Unspecified,
@@ -104,7 +104,7 @@ fun LiquidIconButton(
 fun LiquidPillButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  onLongClick: () -> Unit = {},
+  onLongClick: (() -> Unit)? = null,
   isInteractive: Boolean = true,
   tint: Color = Color.Unspecified,
   surfaceColor: Color = Color.Unspecified,

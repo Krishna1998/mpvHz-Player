@@ -790,12 +790,13 @@ open class MainActivity : AppCompatActivity() {
           // Follow the measured navigation edge directly, including its alignment animation.
           val startInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) leftInset else rightInset
           val endInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) rightInset else leftInset
-          val matchNavWidth = isNavBarVisible && !besideNavigation && !isDualPane && NavigationBarState.navbarWidth > 0.dp
+          val matchNavWidth = isNavBarVisible && !besideNavigation && !isDualPane
+          val mobilePillMargin = (NavigationBarState.navigationPillMaxMargin - 34.dp).coerceAtLeast(spacing)
           val standaloneStart =
-            if (matchNavWidth) dockStart.coerceAtLeast(startInset + spacing)
+            if (matchNavWidth) startInset + mobilePillMargin
             else startInset + if (besideNavigation) besideStartSpacing else spacing
           val standaloneEnd =
-            if (matchNavWidth) (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(endInset + spacing)
+            if (matchNavWidth) endInset + mobilePillMargin
             else endInset + spacing
           val dockEnd = (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(0.dp)
           val startSpacing = standaloneStart * (1f - dockFraction) + dockStart.coerceAtLeast(0.dp) * dockFraction

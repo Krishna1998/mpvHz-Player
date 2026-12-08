@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +67,7 @@ fun AdaptiveControlsButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   icon: AppIcon? = null,
-  onLongClick: () -> Unit = {},
+  onLongClick: (() -> Unit)? = null,
   text: String? = null,
   title: String? = null,
   color: Color? = null,
@@ -136,7 +137,7 @@ fun AdaptiveControlsButton(
 fun AdaptiveControlsContainer(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  onLongClick: () -> Unit = {},
+  onLongClick: (() -> Unit)? = null,
   color: Color = Color.Unspecified,
   surfaceColor: Color = Color.Unspecified,
   isInteractive: Boolean = true,
@@ -212,10 +213,13 @@ fun AdaptiveControlsContainer(
           clickEvent()
           onClick()
         },
-        onLongClick = {
-          clickEvent()
-          onLongClick()
-        },
+        onLongClick =
+          onLongClick?.let { longClick ->
+            {
+              clickEvent()
+              longClick()
+            }
+          },
         onLongClickLabel = onLongClickLabel,
         modifier = controlModifier,
         enabled = isInteractive && enabled,
@@ -274,21 +278,34 @@ fun AdaptiveControlsContainer(
             )
             .then(
               if (isInteractive) {
-                Modifier.combinedClickable(
-                  enabled = enabled,
-                  role = Role.Button,
-                  interactionSource = interactionSource,
-                  indication = ripple(bounded = true),
-                  onClick = {
-                    clickEvent()
-                    onClick()
-                  },
-                  onLongClick = {
-                    clickEvent()
-                    onLongClick()
-                  },
-                  onLongClickLabel = onLongClickLabel,
-                )
+                if (onLongClick != null) {
+                  Modifier.combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true),
+                    onClick = {
+                      clickEvent()
+                      onClick()
+                    },
+                    onLongClick = {
+                      clickEvent()
+                      onLongClick()
+                    },
+                    onLongClickLabel = onLongClickLabel,
+                  )
+                } else {
+                  Modifier.clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true),
+                    onClick = {
+                      clickEvent()
+                      onClick()
+                    },
+                  )
+                }
               } else {
                 Modifier
               },
