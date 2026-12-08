@@ -1181,6 +1181,7 @@ class YouTubeRepository(
     videoId: String,
     forceRefresh: Boolean = false,
     includeMetadata: Boolean = true,
+    preferHighBitrateAudio: Boolean = false,
   ): Result<YouTubeStreamResult> {
     if (forceRefresh) {
       streamCache.remove(videoId)
@@ -1217,7 +1218,11 @@ class YouTubeRepository(
 
     val deferred =
       streamResolveScope.async {
-        resolveStreamUncached(videoId, includeMetadata = includeMetadata)
+        resolveStreamUncached(
+          videoId,
+          includeMetadata = includeMetadata,
+          preferHighBitrateAudio = preferHighBitrateAudio,
+        )
       }
     inFlightStreamResolutions[videoId] = deferred
     return try {
@@ -1241,6 +1246,7 @@ class YouTubeRepository(
   private suspend fun resolveStreamUncached(
     videoId: String,
     includeMetadata: Boolean = true,
+    preferHighBitrateAudio: Boolean = false,
   ): Result<YouTubeStreamResult> =
     coroutineScope {
       var metaDeferred: Deferred<YouTubeNextMetadata>? = null
@@ -1297,6 +1303,38 @@ class YouTubeRepository(
         // 1. Fast tokenless VISIONOS 1.02 (un-gated adaptive streams up to 4K 2160p60 + HLS + Audio)
         var playerResult =
           tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", vData = warmVisitorData)
+
+        // When high-bitrate non-premium YouTube audio is requested, if VISIONOS didn't return an
+        // Opus/WebM audio stream (itag 251), probe ANDROID_VR to pick up Opus ~130-160 kbps VBR.
+        if (preferHighBitrateAudio && playerResult != null) {
+          val hasOpus =
+            playerResult.audioTracks.any {
+              it.mimeType?.contains("opus", ignoreCase = true) == true ||
+                it.mimeType?.contains("webm", ignoreCase = true) == true
+            }
+          if (!hasOpus) {
+            val vrResult =
+              tryClient("ANDROID_VR", "1.60.19", ANDROID_VR_UA, "28", vData = warmVisitorData)
+            val vrHasOpus =
+              vrResult?.audioTracks?.any {
+                it.mimeType?.contains("opus", ignoreCase = true) == true ||
+                  it.mimeType?.contains("webm", ignoreCase = true) == true
+              } == true
+            if (vrResult != null && vrHasOpus) {
+              val existingVideoQualities = playerResult.qualities.filterNot { it.isAudioOnly }
+              val vrAudioQualities = vrResult.qualities.filter { it.isAudioOnly }
+              playerResult =
+                if (existingVideoQualities.isNotEmpty() && vrAudioQualities.isNotEmpty()) {
+                  playerResult.copy(
+                    qualities = existingVideoQualities + vrAudioQualities,
+                    audioTracks = vrResult.audioTracks,
+                  )
+                } else {
+                  vrResult
+                }
+            }
+          }
+        }
 
         var mintedPoToken: String? = null
         var cachedPlayerData: YouTubePlayerCipherHelper.PlayerData? = null

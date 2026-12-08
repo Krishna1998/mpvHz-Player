@@ -7,10 +7,14 @@ package app.video.player.ui.player
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import app.video.player.data.youtube.JioSaavnAudioMatcher
+import app.video.player.data.youtube.JioSaavnMatchedStream
+import app.video.player.data.youtube.YouTubeAudioTrack
 import app.video.player.data.youtube.YouTubeQualityOption
 import app.video.player.data.youtube.YouTubeQualityPicker
 import app.video.player.data.youtube.YouTubeRepository
 import app.video.player.data.youtube.YouTubeStreamProxy
+import app.video.player.data.youtube.YouTubeStreamResult
 import app.video.player.data.youtube.YouTubeTabStore
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.utils.media.HttpUtils
@@ -120,6 +124,7 @@ internal object YouTubePlaybackResolver {
     val repository = koin.get<YouTubeRepository>()
     val streamProxy = koin.get<YouTubeStreamProxy>()
     val tabStore = koin.get<YouTubeTabStore>()
+    val jioSaavnMatcher = koin.get<JioSaavnAudioMatcher>()
     val preferredHeight = if (item.preferAudioMode) 0 else tabStore.config.value.preferredQualityHeight
 
     // Re-use already fetched qualities when only switching Audio <-> Video mode on a cached item.
@@ -198,15 +203,70 @@ internal object YouTubePlaybackResolver {
       return YouTubePlaybackResolveResult.Unavailable("Invalid YouTube video ID")
     }
 
-    var resolvedStream = repository.resolveStream(videoId, forceRefresh = forceRefresh).getOrNull()
-    if (resolvedStream == null) {
-      delay(STREAM_RESOLVE_RETRY_DELAY_MS)
-      resolvedStream = repository.resolveStream(videoId, forceRefresh = forceRefresh).getOrNull()
-    }
-    if (resolvedStream == null) {
+    val preferHighYouTubeAudio =
+      tabStore.config.value.preferHighQualityYouTubeAudio &&
+        (item.isYouTubeMusic || item.preferAudioMode)
+    val shouldTryJioSaavn =
+      tabStore.config.value.preferJioSaavn320kbps &&
+        (item.isYouTubeMusic || item.preferAudioMode)
+    val (baseResolvedStream, jioSaavnMatch) =
+      coroutineScope {
+        val ytDeferred =
+          async {
+            var res =
+              repository.resolveStream(
+                videoId = videoId,
+                forceRefresh = forceRefresh,
+                preferHighBitrateAudio = preferHighYouTubeAudio,
+              ).getOrNull()
+            if (res == null) {
+              delay(STREAM_RESOLVE_RETRY_DELAY_MS)
+              res =
+                repository.resolveStream(
+                  videoId = videoId,
+                  forceRefresh = forceRefresh,
+                  preferHighBitrateAudio = preferHighYouTubeAudio,
+                ).getOrNull()
+            }
+            res
+          }
+        val saavnDeferred =
+          if (shouldTryJioSaavn && !item.title.isNullOrBlank()) {
+            async {
+              jioSaavnMatcher.findBestMatch(
+                videoId = videoId,
+                title = item.title.orEmpty(),
+                artist = item.artist.orEmpty(),
+                durationSeconds = item.durationSeconds ?: 0,
+              )
+            }
+          } else {
+            null
+          }
+        ytDeferred.await() to saavnDeferred?.await()
+      }
+    if (baseResolvedStream == null) {
       Log.w(TAG, "Failed to resolve YouTube stream for $videoId")
       return YouTubePlaybackResolveResult.Unavailable("Could not resolve YouTube stream for $videoId")
     }
+    val finalSaavnMatch =
+      jioSaavnMatch ?: if (shouldTryJioSaavn) {
+        jioSaavnMatcher.findBestMatch(
+          videoId = videoId,
+          title = baseResolvedStream.video.title,
+          artist = baseResolvedStream.video.channelName,
+          durationSeconds = baseResolvedStream.video.durationSeconds,
+        )
+      } else {
+        null
+      }
+    val streamWithYouTubeAudio =
+      if (finalSaavnMatch == null && preferHighYouTubeAudio) {
+        applyHighQualityYouTubeAudio(baseResolvedStream)
+      } else {
+        baseResolvedStream
+      }
+    val resolvedStream = applyJioSaavnMatch(streamWithYouTubeAudio, finalSaavnMatch)
 
     val chosenQuality =
       YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, preferredHeight)
@@ -335,6 +395,120 @@ internal object YouTubePlaybackResolver {
         }
       }.forEach { it.await() }
     }
+  }
+
+  fun applyJioSaavnMatch(
+    resolvedStream: YouTubeStreamResult,
+    match: JioSaavnMatchedStream?,
+  ): YouTubeStreamResult {
+    if (match == null) return resolvedStream
+    val kbps = (match.bitrateBps / 1000).coerceAtLeast(96)
+    val saavnQuality =
+      YouTubeQualityOption(
+        label = "Audio Only ($kbps kbps JioSaavn)",
+        height = 0,
+        videoUrl = match.streamUrl,
+        audioUrl = null,
+        mimeType = "audio/mp4",
+        isAudioOnly = true,
+        useAuthCookies = false,
+      )
+    val saavnTrack =
+      YouTubeAudioTrack(
+        trackId = "jiosaavn_$kbps",
+        languageCode = "",
+        displayName = "JioSaavn ($kbps kbps AAC)",
+        url = match.streamUrl,
+        mimeType = "audio/mp4",
+        bitrate = match.bitrateBps,
+        isOriginal = true,
+        isDefault = true,
+        useAuthCookies = false,
+      )
+    val updatedQualities =
+      listOf(saavnQuality) + resolvedStream.qualities.filterNot { it.isAudioOnly }
+    val updatedTracks =
+      listOf(saavnTrack) +
+        resolvedStream.audioTracks.map {
+          it.copy(isOriginal = false, isDefault = false)
+        }
+    return resolvedStream.copy(
+      qualities = updatedQualities,
+      audioTracks = updatedTracks,
+    )
+  }
+
+  private fun isOpusAudioTrack(track: YouTubeAudioTrack): Boolean =
+    track.mimeType?.contains("opus", ignoreCase = true) == true ||
+      track.mimeType?.contains("webm", ignoreCase = true) == true
+
+  fun applyHighQualityYouTubeAudio(resolvedStream: YouTubeStreamResult): YouTubeStreamResult {
+    val candidates = resolvedStream.audioTracks.filterNot { it.trackId.startsWith("jiosaavn_") }
+    if (candidates.isEmpty()) return resolvedStream
+    val bestTrack =
+      candidates.maxByOrNull { track ->
+        track.bitrate.toLong() + if (isOpusAudioTrack(track)) 25_000L else 0L
+      } ?: return resolvedStream
+
+    val kbps = (bestTrack.bitrate / 1000).takeIf { it > 0 }
+    val isOpus = isOpusAudioTrack(bestTrack)
+    val labelSuffix =
+      when {
+        kbps != null && isOpus -> " ($kbps kbps Opus)"
+        kbps != null -> " ($kbps kbps)"
+        isOpus -> " (Opus)"
+        else -> ""
+      }
+    val highQualityAudioOption =
+      YouTubeQualityOption(
+        label = "Audio Only$labelSuffix",
+        height = 0,
+        videoUrl = bestTrack.url,
+        audioUrl = null,
+        mimeType = bestTrack.mimeType,
+        userAgent = bestTrack.userAgent,
+        isAudioOnly = true,
+        useAuthCookies = bestTrack.useAuthCookies,
+        videoContentLength = bestTrack.contentLength,
+      )
+    val reorderedTracks =
+      listOf(bestTrack.copy(isOriginal = true, isDefault = true)) +
+        resolvedStream.audioTracks
+          .filterNot { it.url == bestTrack.url && it.trackId == bestTrack.trackId }
+          .map { it.copy(isOriginal = false, isDefault = false) }
+    val updatedQualities =
+      resolvedStream.qualities.filterNot { it.isAudioOnly } + highQualityAudioOption
+    return resolvedStream.copy(
+      qualities = updatedQualities,
+      audioTracks = reorderedTracks,
+    )
+  }
+
+  suspend fun maybeApplyJioSaavnToAudioStream(
+    resolvedStream: YouTubeStreamResult,
+    fallbackTitle: String = resolvedStream.video.title,
+    fallbackArtist: String = resolvedStream.video.channelName,
+    fallbackDurationSeconds: Int = resolvedStream.video.durationSeconds,
+  ): YouTubeStreamResult {
+    val koin = GlobalContext.get()
+    val tabStore = koin.get<YouTubeTabStore>()
+    val config = tabStore.config.value
+    val baseStream =
+      if (config.preferHighQualityYouTubeAudio) {
+        applyHighQualityYouTubeAudio(resolvedStream)
+      } else {
+        resolvedStream
+      }
+    if (!config.preferJioSaavn320kbps) return baseStream
+    val matcher = koin.get<JioSaavnAudioMatcher>()
+    val match =
+      matcher.findBestMatch(
+        videoId = baseStream.video.videoId,
+        title = fallbackTitle.ifBlank { baseStream.video.title },
+        artist = fallbackArtist.ifBlank { baseStream.video.channelName },
+        durationSeconds = if (fallbackDurationSeconds > 0) fallbackDurationSeconds else baseStream.video.durationSeconds,
+      )
+    return applyJioSaavnMatch(baseStream, match)
   }
 
   private suspend fun enrichMetadataIfMissing(item: PlaybackItem): PlaybackItem {

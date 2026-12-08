@@ -4,6 +4,12 @@ These notes are written in plain English and focus on what changed for real use.
 
 ## 1.5.0
 
+### 🎵 YouTube Music Recognition & High-Quality Audio
+- **Built-In Music Recognition (Identify Song):** Added Shazam-style acoustic audio fingerprinting (`YouTubeMusicRecognizer`) directly inside YouTube Music via the **Identify** chip and search/top-bar button (`GraphicEq`), featuring live microphone amplitude feedback, cover art + track details, and one-tap search/playback in YouTube Music.
+- **JioSaavn 320 kbps Audio Toggle:** Added a **JioSaavn 320 kbps audio (YouTube Music)** option in YouTube Settings that matches YouTube Music tracks against JioSaavn for 320 kbps AAC playback (with strict title, artist, duration, and qualifier checks) and automatically falls back to YouTube if unavailable.
+- **High-Quality YouTube Audio Without Premium:** Added a **High quality YouTube audio (Opus)** option (enabled by default) in YouTube Settings that prioritizes YouTube's highest-bitrate Opus streams (probing `ANDROID_VR` when needed) instead of defaulting to 128 kbps AAC.
+- **Compact Channel Strip, Simplified Vaults & MiniPlayer Ring:** Compacted the Subscriptions channel filter strip, simplified the **Playlist** and **Download** headers, and redesigned the floating `MiniPlayer` with an integrated progress ring.
+
 ### 📺 YouTube Chapters, Downloads & Subscriptions
 - **YouTube Chapters & Watch Sheet Upgrades:** Added visual YouTube **Chapters** support in Watch Details (`MeeTubeChaptersCard`) and the player Chapters sheet with direct chapter jump-to-play, plus full chapter hydration during playback handoff.
 - **Per-Page View Modes & Redesigned Vaults:** Made **Grid**, **List**, and **Card** layout modes independent per YouTube category (**Subscriptions**, **Playlist**, **Saved**, **History**, **Download**), redesigned **Playlist Vault** and **Offline Downloads**, added **Card** mode for Playlists, and restored the **Play next** (`+`) queue action on YouTube Music rows.

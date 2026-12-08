@@ -134,6 +134,7 @@ object Icons {
     val FormatSize by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Format_size) }
     val FrameInspect by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Frame_inspect) }
     val Gesture by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Gesture) }
+    val GraphicEq by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Graphic_eq) }
     val Gradient by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Gradient) }
     val Grain by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Grain) }
     val GridView by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Grid_view) }
@@ -391,6 +392,7 @@ object Icons {
     val FormatSize get() = Shared.FormatSize
     val FrameInspect get() = Shared.FrameInspect
     val Gesture get() = Shared.Gesture
+    val GraphicEq get() = Shared.GraphicEq
     val Gradient get() = Shared.Gradient
     val Grain get() = Shared.Grain
     val GridView get() = Shared.GridView

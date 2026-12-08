@@ -9,8 +9,11 @@
 
 package app.video.player.ui.browser.youtube
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -175,6 +178,8 @@ fun YouTubeTabScreen(
   val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
   val dislikedMusic by viewModel.dislikedMusic.collectAsStateWithLifecycle()
   val downloadedVideos by viewModel.youtubeDownloads.collectAsStateWithLifecycle()
+  val musicRecognitionState by viewModel.musicRecognitionState.collectAsStateWithLifecycle()
+  val context = androidx.compose.ui.platform.LocalContext.current
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
@@ -369,6 +374,27 @@ fun YouTubeTabScreen(
       if (uri != null) viewModel.exportPlaylistsToUri(uri)
     }
 
+  val recordAudioPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) {
+        viewModel.startMusicRecognition()
+      } else {
+        viewModel.notifyMicrophonePermissionDenied()
+      }
+    }
+
+  val launchMusicRecognition = {
+    keyboardController?.hide()
+    val granted =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    if (granted) {
+      viewModel.startMusicRecognition()
+    } else {
+      recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+
   LaunchedEffect(isSearching) {
     if (isSearching) {
       runCatching { searchFocusRequester.requestFocus() }
@@ -480,25 +506,40 @@ fun YouTubeTabScreen(
                   )
                 },
                 trailingIcon = {
-                  AppTooltipIconButton(
-                    tooltipTitle = stringResource(R.string.generic_cancel),
-                    tooltipDescription = "Close search bar",
-                    onClick = {
-                      keyboardController?.hide()
-                      isSearching = false
-                      viewModel.updateSearchQuery("")
-                      if (uiState.activeSearchLabel.isNotBlank()) {
-                        viewModel.selectCategory(
-                          if (isMusicSearch) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS,
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isMusicSearch) {
+                      AppTooltipIconButton(
+                        tooltipTitle = "Identify song",
+                        tooltipDescription = "Recognize music playing nearby",
+                        onClick = launchMusicRecognition,
+                        anchorPosition = TooltipAnchorPosition.Below,
+                      ) {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.GraphicEq,
+                          contentDescription = "Identify song",
                         )
                       }
-                    },
-                    anchorPosition = TooltipAnchorPosition.Below,
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Close,
-                      contentDescription = stringResource(R.string.generic_cancel),
-                    )
+                    }
+                    AppTooltipIconButton(
+                      tooltipTitle = stringResource(R.string.generic_cancel),
+                      tooltipDescription = "Close search bar",
+                      onClick = {
+                        keyboardController?.hide()
+                        isSearching = false
+                        viewModel.updateSearchQuery("")
+                        if (uiState.activeSearchLabel.isNotBlank()) {
+                          viewModel.selectCategory(
+                            if (isMusicSearch) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS,
+                          )
+                        }
+                      },
+                      anchorPosition = TooltipAnchorPosition.Below,
+                    ) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Close,
+                        contentDescription = stringResource(R.string.generic_cancel),
+                      )
+                    }
                   }
                 },
                 shape = RoundedCornerShape(28.dp),
@@ -529,9 +570,14 @@ fun YouTubeTabScreen(
               onCancelSelection = {},
               onSearchClick = { isSearching = true },
               postSearchActions = {
-                if (activeCategory != YouTubeFeedCategory.MUSIC &&
-                  activeCategory != YouTubeFeedCategory.DISLIKED
-                ) {
+                if (activeCategory == YouTubeFeedCategory.MUSIC) {
+                  BrowserTopBarActionButton(
+                    icon = Icons.RoundedFilled.GraphicEq,
+                    contentDescription = "Identify song",
+                    tooltipDescription = "Recognize music playing nearby",
+                    onClick = launchMusicRecognition,
+                  )
+                } else if (activeCategory != YouTubeFeedCategory.DISLIKED) {
                   BrowserTopBarActionButton(
                     icon = viewModeIcon,
                     contentDescription = "Layout: ${activeViewMode.title}",
@@ -655,6 +701,7 @@ fun YouTubeTabScreen(
               onLoadMoreSearch = viewModel::loadMoreMusicSearch,
               onLoadMoreCollectionTracks = viewModel::loadMoreMusicCollectionTracks,
               onOpenTrackMenu = viewModel::openVideoSheet,
+              onOpenMusicRecognition = launchMusicRecognition,
               onRefresh = viewModel::refreshCurrent,
             )
           }
@@ -1506,6 +1553,21 @@ fun YouTubeTabScreen(
     )
   }
 
+  if (musicRecognitionState !is MusicRecognitionUiState.Hidden) {
+    YouTubeMusicRecognizerDialog(
+      state = musicRecognitionState,
+      onRetry = launchMusicRecognition,
+      onPlayTrack = { tracks, index ->
+        viewModel.playMusicTracks(tracks = tracks, startIndex = index, shuffle = false)
+      },
+      onSearchInMusic = { track ->
+        isSearching = false
+        viewModel.searchRecognizedSongInMusic(track)
+      },
+      onDismiss = viewModel::cancelMusicRecognition,
+    )
+  }
+
   uiState.downloadPickerVideo?.let { pickerVideo ->
     YouTubeDownloadQualityDialog(
       video = pickerVideo,
@@ -1817,6 +1879,22 @@ private fun YouTubeOptionsBottomSheet(
             subtitle = "Automatically fetch and sync lyrics for YouTube songs and music videos",
             checked = config.autoSyncLyrics,
             onCheckedChange = { sync -> onUpdateConfig { it.copy(autoSyncLyrics = sync) } },
+          )
+        }
+        item(key = "prefer_jiosaavn_320kbps", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "JioSaavn 320 kbps audio (YouTube Music)",
+            subtitle = "Match YouTube Music songs on JioSaavn for 320 kbps AAC audio, with automatic YouTube fallback",
+            checked = config.preferJioSaavn320kbps,
+            onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferJioSaavn320kbps = enabled) } },
+          )
+        }
+        item(key = "prefer_high_quality_yt_audio", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "High quality YouTube audio (Opus)",
+            subtitle = "Prefer highest-bitrate Opus / audio streams for YouTube Music without a Premium account",
+            checked = config.preferHighQualityYouTubeAudio,
+            onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferHighQualityYouTubeAudio = enabled) } },
           )
         }
         item(key = "background_behavior_section", contentType = "chips") {

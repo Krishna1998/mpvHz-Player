@@ -113,6 +113,7 @@ internal fun YouTubeMusicHubContent(
   onLoadMoreSearch: () -> Unit,
   onLoadMoreCollectionTracks: () -> Unit,
   onOpenTrackMenu: (YouTubeVideoItem) -> Unit,
+  onOpenMusicRecognition: () -> Unit = {},
   onRefresh: () -> Unit,
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
@@ -269,50 +270,81 @@ internal fun YouTubeMusicHubContent(
 
           val chips = home?.chips.orEmpty()
           val showInlineLoading = uiState.isLoading && home != null
-          if (chips.isNotEmpty() || showInlineLoading) {
-            item(key = "music_mood_chips", contentType = "music_mood_chips") {
-              Column(modifier = Modifier.padding(vertical = 2.dp)) {
-                if (chips.isNotEmpty()) {
-                  CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
-                    LazyRow(
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                      items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
-                        val selected = chip.params == uiState.selectedMusicChipParams
-                        val chipGlyph = remember(chip.title) { musicMoodGlyph(chip.title) }
-                        FilterChip(
-                          selected = selected,
-                          onClick = { onSelectChip(if (selected) null else chip) },
-                          shape = CircleShape,
-                          colors =
-                            FilterChipDefaults.filterChipColors(
-                              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
-                              labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                              selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                              selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                          border =
-                            FilterChipDefaults.filterChipBorder(
-                              enabled = true,
-                              selected = selected,
-                              borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                              selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                              borderWidth = 0.75.dp,
-                              selectedBorderWidth = 1.dp,
-                            ),
-                          label = {
-                            Text(
-                              text = if (chipGlyph.isNotEmpty()) "$chipGlyph ${chip.title}" else chip.title,
-                              maxLines = 1,
-                              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            )
-                          },
+          item(key = "music_mood_chips", contentType = "music_mood_chips") {
+            Column(modifier = Modifier.padding(vertical = 2.dp)) {
+              CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  item(key = "music_identify_song", contentType = "music_identify_chip") {
+                    FilterChip(
+                      selected = true,
+                      onClick = onOpenMusicRecognition,
+                      shape = CircleShape,
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                          selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                      border =
+                        FilterChipDefaults.filterChipBorder(
+                          enabled = true,
+                          selected = true,
+                          selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                          selectedBorderWidth = 1.dp,
+                        ),
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.GraphicEq,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(16.dp),
                         )
-                      }
-                    }
+                      },
+                      label = {
+                        Text(
+                          text = "Identify",
+                          maxLines = 1,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      },
+                    )
+                  }
+                  items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
+                    val selected = chip.params == uiState.selectedMusicChipParams
+                    val chipGlyph = remember(chip.title) { musicMoodGlyph(chip.title) }
+                    FilterChip(
+                      selected = selected,
+                      onClick = { onSelectChip(if (selected) null else chip) },
+                      shape = CircleShape,
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
+                          labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                          selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                          selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                      border =
+                        FilterChipDefaults.filterChipBorder(
+                          enabled = true,
+                          selected = selected,
+                          borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                          selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                          borderWidth = 0.75.dp,
+                          selectedBorderWidth = 1.dp,
+                        ),
+                      label = {
+                        Text(
+                          text = if (chipGlyph.isNotEmpty()) "$chipGlyph ${chip.title}" else chip.title,
+                          maxLines = 1,
+                          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                      },
+                    )
                   }
                 }
-                AnimatedVisibility(
+              }
+              AnimatedVisibility(
                   visible = showInlineLoading,
                   enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(200)) + fadeIn(tween(180)),
                   exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(160)) + fadeOut(tween(140)),
@@ -333,7 +365,6 @@ internal fun YouTubeMusicHubContent(
                 }
               }
             }
-          }
 
     // Account Quick Access: Liked Music
     if (likedSongs.isNotEmpty() && uiState.selectedMusicChipParams == null) {

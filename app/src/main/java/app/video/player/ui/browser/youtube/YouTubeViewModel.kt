@@ -15,6 +15,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.video.player.data.youtube.MusicRecognitionResult
+import app.video.player.data.youtube.RecognizedMusicTrack
 import app.video.player.data.youtube.SponsorBlockRepository
 import app.video.player.data.youtube.SponsorBlockSegmentDto
 import app.video.player.data.youtube.YouTubeAuthHelper
@@ -33,6 +35,7 @@ import app.video.player.data.youtube.YouTubeMusicCollectionDetail
 import app.video.player.data.youtube.YouTubeMusicFeedbackEntry
 import app.video.player.data.youtube.YouTubeMusicFeedbackRating
 import app.video.player.data.youtube.YouTubeMusicHomeData
+import app.video.player.data.youtube.YouTubeMusicRecognizer
 import app.video.player.data.youtube.YouTubeMusicSearchData
 import app.video.player.data.youtube.YouTubeMusicSearchFilter
 import app.video.player.data.youtube.YouTubeMusicShelf
@@ -131,10 +134,31 @@ data class YouTubeUiState(
   val downloadPickerError: String? = null,
 )
 
+sealed interface MusicRecognitionUiState {
+  data object Hidden : MusicRecognitionUiState
+
+  data class Listening(
+    val elapsedSec: Int = 0,
+    val level: Float = 0f,
+    val statusText: String = "Listening for music…",
+  ) : MusicRecognitionUiState
+
+  data class Matched(
+    val recognized: RecognizedMusicTrack,
+    val youtubeMatches: List<YouTubeVideoItem> = emptyList(),
+    val isSearchingYouTube: Boolean = false,
+  ) : MusicRecognitionUiState
+
+  data class Failed(
+    val message: String,
+  ) : MusicRecognitionUiState
+}
+
 class YouTubeViewModel(
   application: Application,
 ) : AndroidViewModel(application), KoinComponent {
   private val repository: YouTubeRepository by inject()
+  private val musicRecognizer: YouTubeMusicRecognizer by inject()
   private val sponsorBlockRepository: SponsorBlockRepository by inject()
   private val store: YouTubeTabStore by inject()
   private val streamProxy: YouTubeStreamProxy by inject()
@@ -175,6 +199,9 @@ class YouTubeViewModel(
   private val _uiState = MutableStateFlow(YouTubeUiState())
   val uiState: StateFlow<YouTubeUiState> = _uiState.asStateFlow()
 
+  private val _musicRecognitionState = MutableStateFlow<MusicRecognitionUiState>(MusicRecognitionUiState.Hidden)
+  val musicRecognitionState: StateFlow<MusicRecognitionUiState> = _musicRecognitionState.asStateFlow()
+
   private var feedJob: Job? = null
   private var loadMoreJob: Job? = null
   private var streamJob: Job? = null
@@ -185,6 +212,7 @@ class YouTubeViewModel(
   private var musicCollectionJob: Job? = null
   private var musicPlayJob: Job? = null
   private var searchSuggestJob: Job? = null
+  private var recognitionJob: Job? = null
   private var rawFeedVideos: List<YouTubeVideoItem> = emptyList()
   private var cachedSubscriptionVideos: List<YouTubeVideoItem> = emptyList()
 
@@ -2445,8 +2473,19 @@ class YouTubeViewModel(
     _uiState.update { it.copy(statusBanner = "Opening \"${video.title}\" in Audio Mode...") }
     viewModelScope.launch {
       repository
-        .resolveStream(video.videoId, includeMetadata = true)
-        .onSuccess { resolved ->
+        .resolveStream(
+          video.videoId,
+          includeMetadata = true,
+          preferHighBitrateAudio = store.config.value.preferHighQualityYouTubeAudio,
+        )
+        .onSuccess { baseResolved ->
+          val resolved =
+            YouTubePlaybackResolver.maybeApplyJioSaavnToAudioStream(
+              resolvedStream = baseResolved,
+              fallbackTitle = video.title,
+              fallbackArtist = video.channelName,
+              fallbackDurationSeconds = video.durationSeconds,
+            )
           val audioOption =
             resolved.qualities.firstOrNull { it.isAudioOnly }
               ?: pickPreferredQuality(resolved.qualities, 0)
@@ -2697,4 +2736,132 @@ class YouTubeViewModel(
 
   private fun pickAutoQuality(options: List<YouTubeQualityOption>): YouTubeQualityOption? =
     YouTubeQualityPicker.pickAutoQuality(getApplication(), options)
+
+  fun startMusicRecognition() {
+    recognitionJob?.cancel()
+    recognitionJob =
+      viewModelScope.launch {
+        _musicRecognitionState.value = MusicRecognitionUiState.Listening()
+        var matchedTrack: RecognizedMusicTrack? = null
+        var errorMessage: String? = null
+        try {
+          withContext(Dispatchers.IO) {
+            musicRecognizer.recordAudioProgressive(
+              onAmplitude = { elapsedMs, level ->
+                val current = _musicRecognitionState.value
+                if (current is MusicRecognitionUiState.Listening) {
+                  _musicRecognitionState.value =
+                    current.copy(
+                      elapsedSec = (elapsedMs / 1000L).toInt().coerceIn(0, 10),
+                      level = level,
+                    )
+                }
+              },
+              onCheckpoint = { samples, elapsedMs, isFinal ->
+                _musicRecognitionState.value =
+                  MusicRecognitionUiState.Listening(
+                    elapsedSec = (elapsedMs / 1000L).toInt().coerceIn(0, 10),
+                    level = (_musicRecognitionState.value as? MusicRecognitionUiState.Listening)?.level ?: 0f,
+                    statusText = "Matching song fingerprint…",
+                  )
+                when (val outcome = musicRecognizer.recognizeSample(samples)) {
+                  is MusicRecognitionResult.Matched -> {
+                    matchedTrack = outcome.track
+                    true
+                  }
+                  is MusicRecognitionResult.Error -> {
+                    if (isFinal) errorMessage = outcome.message
+                    isFinal
+                  }
+                  is MusicRecognitionResult.NoMatch -> {
+                    if (!isFinal) {
+                      _musicRecognitionState.value =
+                        MusicRecognitionUiState.Listening(
+                          elapsedSec = (elapsedMs / 1000L).toInt().coerceIn(0, 10),
+                          level = (_musicRecognitionState.value as? MusicRecognitionUiState.Listening)?.level ?: 0f,
+                          statusText = "Listening closely…",
+                        )
+                    }
+                    false
+                  }
+                }
+              },
+            )
+          }
+        } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
+          throw cancel
+        } catch (err: Exception) {
+          errorMessage = err.message ?: "Unable to record audio"
+        }
+
+        val resolved = matchedTrack
+        if (resolved == null) {
+          _musicRecognitionState.value =
+            MusicRecognitionUiState.Failed(
+              errorMessage ?: "No matching song found. Try moving closer to the speaker.",
+            )
+          return@launch
+        }
+
+        _musicRecognitionState.value =
+          MusicRecognitionUiState.Matched(
+            recognized = resolved,
+            youtubeMatches = emptyList(),
+            isSearchingYouTube = true,
+          )
+
+        val query = listOf(resolved.title, resolved.artist).filter { it.isNotBlank() }.joinToString(" ")
+        val ytMatches =
+          repository
+            .searchYouTubeMusic(query = query, filter = YouTubeMusicSearchFilter.SONGS)
+            .map { data ->
+              buildList<YouTubeVideoItem> {
+                (data.topResult as? YouTubeMusicShelfItem.Track)?.video?.let(::add)
+                data.shelves.forEach { shelf ->
+                  shelf.items.forEach { shelfItem ->
+                    (shelfItem as? YouTubeMusicShelfItem.Track)?.video?.let(::add)
+                  }
+                }
+              }.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.take(6)
+            }.getOrDefault(emptyList())
+
+        _musicRecognitionState.value =
+          MusicRecognitionUiState.Matched(
+            recognized = resolved,
+            youtubeMatches = ytMatches,
+            isSearchingYouTube = false,
+          )
+      }
+  }
+
+  fun cancelMusicRecognition() {
+    recognitionJob?.cancel()
+    recognitionJob = null
+    _musicRecognitionState.value = MusicRecognitionUiState.Hidden
+  }
+
+  fun notifyMicrophonePermissionDenied() {
+    cancelMusicRecognition()
+    _uiState.update {
+      it.copy(statusBanner = "Microphone permission is required to identify songs")
+    }
+  }
+
+  fun searchRecognizedSongInMusic(track: RecognizedMusicTrack) {
+    val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ").trim()
+    cancelMusicRecognition()
+    if (query.isBlank()) return
+    _uiState.update {
+      it.copy(
+        selectedCategory = YouTubeFeedCategory.MUSIC,
+        musicSearchFilter = YouTubeMusicSearchFilter.SONGS,
+      )
+    }
+    search(query)
+  }
+
+  override fun onCleared() {
+    recognitionJob?.cancel()
+    super.onCleared()
+  }
 }
