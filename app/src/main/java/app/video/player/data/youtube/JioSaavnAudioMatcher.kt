@@ -52,6 +52,7 @@ class JioSaavnAudioMatcher(
   companion object {
     private const val TAG = "JioSaavnAudioMatcher"
     private const val DES_KEY = "38346591"
+    private val DES_KEY_SPEC = SecretKeySpec(DES_KEY.toByteArray(Charsets.UTF_8), "DES")
     private const val CACHE_TTL_MS = 30L * 60L * 1000L
     private const val MAX_CACHE_ENTRIES = 128
     private const val USER_AGENT =
@@ -107,6 +108,7 @@ class JioSaavnAudioMatcher(
       .cookieJar(CookieJar.NO_COOKIES)
       .connectTimeout(7, TimeUnit.SECONDS)
       .readTimeout(9, TimeUnit.SECONDS)
+      .callTimeout(10, TimeUnit.SECONDS)
       .followRedirects(true)
       .followSslRedirects(true)
       .build()
@@ -143,7 +145,11 @@ class JioSaavnAudioMatcher(
         }.getOrNull()
 
       if (cache.size >= MAX_CACHE_ENTRIES) {
-        cache.clear()
+        cache.entries.removeIf { now - it.value.timestampMs > CACHE_TTL_MS }
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+          val oldestKey = cache.entries.minByOrNull { it.value.timestampMs }?.key
+          if (oldestKey != null) cache.remove(oldestKey)
+        }
       }
       cache[cacheKey] = CachedEntry(match = match, timestampMs = now)
       match
@@ -155,7 +161,11 @@ class JioSaavnAudioMatcher(
     durationSeconds: Int,
   ): JioSaavnMatchedStream? {
     val primaryQuery =
-      if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist" else cleanTitle
+      if (cleanArtist.isNotBlank() && !cleanTitle.contains(cleanArtist, ignoreCase = true)) {
+        "$cleanTitle $cleanArtist"
+      } else {
+        cleanTitle
+      }
     var candidates = fetchCandidates(primaryQuery, cleanTitle, cleanArtist, durationSeconds)
     if (candidates.isEmpty() && cleanArtist.isNotBlank()) {
       candidates = fetchCandidates(cleanTitle, cleanTitle, cleanArtist, durationSeconds)
@@ -352,8 +362,7 @@ class JioSaavnAudioMatcher(
   private fun decryptMediaUrl(encryptedBase64: String): String? =
     runCatching {
       val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
-      val keySpec = SecretKeySpec(DES_KEY.toByteArray(Charsets.UTF_8), "DES")
-      cipher.init(Cipher.DECRYPT_MODE, keySpec)
+      cipher.init(Cipher.DECRYPT_MODE, DES_KEY_SPEC)
       val decoded = Base64.decode(encryptedBase64.trim(), Base64.DEFAULT)
       val plain = String(cipher.doFinal(decoded), Charsets.UTF_8).trim()
       when {

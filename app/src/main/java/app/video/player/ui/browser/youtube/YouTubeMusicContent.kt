@@ -113,7 +113,6 @@ internal fun YouTubeMusicHubContent(
   onLoadMoreSearch: () -> Unit,
   onLoadMoreCollectionTracks: () -> Unit,
   onOpenTrackMenu: (YouTubeVideoItem) -> Unit,
-  onOpenMusicRecognition: () -> Unit = {},
   onRefresh: () -> Unit,
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
@@ -276,40 +275,6 @@ internal fun YouTubeMusicHubContent(
                 LazyRow(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  item(key = "music_identify_song", contentType = "music_identify_chip") {
-                    FilterChip(
-                      selected = true,
-                      onClick = onOpenMusicRecognition,
-                      shape = CircleShape,
-                      colors =
-                        FilterChipDefaults.filterChipColors(
-                          selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                          selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                      border =
-                        FilterChipDefaults.filterChipBorder(
-                          enabled = true,
-                          selected = true,
-                          selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                          selectedBorderWidth = 1.dp,
-                        ),
-                      leadingIcon = {
-                        Icon(
-                          imageVector = Icons.RoundedFilled.GraphicEq,
-                          contentDescription = null,
-                          tint = MaterialTheme.colorScheme.primary,
-                          modifier = Modifier.size(16.dp),
-                        )
-                      },
-                      label = {
-                        Text(
-                          text = "Identify",
-                          maxLines = 1,
-                          fontWeight = FontWeight.SemiBold,
-                        )
-                      },
-                    )
-                  }
                   items(chips, key = { it.params }, contentType = { "music_mood_chip" }) { chip ->
                     val selected = chip.params == uiState.selectedMusicChipParams
                     val chipGlyph = remember(chip.title) { musicMoodGlyph(chip.title) }

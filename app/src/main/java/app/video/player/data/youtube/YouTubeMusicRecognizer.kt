@@ -313,6 +313,7 @@ internal class ShazamSignatureGenerator private constructor(
   private val fftOutputs = Array(256) { FloatArray(NUM_BINS) }
   private var fftOutputsIndex = 0
   private val spreadFftOutputs = Array(256) { FloatArray(NUM_BINS) }
+  private val spreadCopy = FloatArray(NUM_BINS)
   private var spreadFftOutputsIndex = 0
   private var numSpreadFftsDone = 0
   private val frequencyBandPeaks = Array(4) { ArrayList<FrequencyPeak>(64) }
@@ -373,13 +374,13 @@ internal class ShazamSignatureGenerator private constructor(
       spread[pos] = max(spread[pos], max(spread[pos + 1], spread[pos + 2]))
     }
 
-    val copy = spread.copyOf()
+    System.arraycopy(spread, 0, spreadCopy, 0, NUM_BINS)
     val offsets = intArrayOf(1, 3, 6)
     for (formerOffset in offsets) {
       val former = spreadFftOutputs[(spreadFftOutputsIndex - formerOffset) and 255]
       for (pos in 0 until NUM_BINS) {
-        if (copy[pos] > former[pos]) {
-          former[pos] = copy[pos]
+        if (spreadCopy[pos] > former[pos]) {
+          former[pos] = spreadCopy[pos]
         }
       }
     }

@@ -4,13 +4,20 @@
 
 package app.video.player.ui.browser.youtube
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import app.video.player.data.youtube.RecognizedMusicTrack
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.presentation.components.RemoteImage
@@ -69,6 +78,8 @@ internal fun YouTubeMusicRecognizerDialog(
   val reduceMotion = AppMotion.shouldReduceMotion()
   AlertDialog(
     onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+    modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp),
     title = {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -80,19 +91,42 @@ internal fun YouTubeMusicRecognizerDialog(
           tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(22.dp),
         )
-        Text(
-          text =
+        AnimatedContent(
+          targetState =
             when (state) {
               is MusicRecognitionUiState.Listening -> "Identify Song"
               is MusicRecognitionUiState.Matched -> "Song Recognized"
               is MusicRecognitionUiState.Failed -> "No Match Found"
               MusicRecognitionUiState.Hidden -> ""
             },
-        )
+          transitionSpec = {
+            if (reduceMotion) {
+              fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+              fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+            }
+          },
+          label = "music_rec_title",
+        ) { titleText ->
+          Text(text = titleText)
+        }
       }
     },
     text = {
-      when (state) {
+      AnimatedContent(
+        targetState = state,
+        contentKey = { it::class },
+        transitionSpec = {
+          if (reduceMotion) {
+            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+          } else {
+            (fadeIn(tween(220)) + expandVertically(tween(240)))
+              .togetherWith(fadeOut(tween(140)) + shrinkVertically(tween(180)))
+          }
+        },
+        label = "music_rec_body",
+      ) { currentState ->
+      when (currentState) {
         is MusicRecognitionUiState.Listening -> {
           val pulseTransition = rememberInfiniteTransition(label = "music_rec_pulse")
           val basePulse by
@@ -106,9 +140,33 @@ internal fun YouTubeMusicRecognizerDialog(
                 ),
               label = "music_rec_ring_scale",
             )
+          val outerWaveScale by
+            pulseTransition.animateFloat(
+              initialValue = 1.0f,
+              targetValue = if (reduceMotion) 1.0f else 1.55f,
+              animationSpec =
+                infiniteRepeatable(
+                  animation = tween(1400, easing = LinearEasing),
+                  repeatMode = RepeatMode.Restart,
+                  initialStartOffset = StartOffset(250),
+                ),
+              label = "music_rec_outer_wave_scale",
+            )
+          val outerWaveAlpha by
+            pulseTransition.animateFloat(
+              initialValue = if (reduceMotion) 0f else 0.30f,
+              targetValue = 0f,
+              animationSpec =
+                infiniteRepeatable(
+                  animation = tween(1400, easing = LinearEasing),
+                  repeatMode = RepeatMode.Restart,
+                  initialStartOffset = StartOffset(250),
+                ),
+              label = "music_rec_outer_wave_alpha",
+            )
           val reactiveScale by
             animateFloatAsState(
-              targetValue = if (reduceMotion) 1f else (1f + state.level * 0.35f),
+              targetValue = if (reduceMotion) 1f else (1f + currentState.level * 0.35f),
               animationSpec = tween(110),
               label = "music_rec_amp_scale",
             )
@@ -119,9 +177,20 @@ internal fun YouTubeMusicRecognizerDialog(
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             Box(
-              modifier = Modifier.size(120.dp),
+              modifier = Modifier.size(124.dp),
               contentAlignment = Alignment.Center,
             ) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(76.dp)
+                    .graphicsLayer {
+                      scaleX = outerWaveScale * reactiveScale
+                      scaleY = outerWaveScale * reactiveScale
+                      alpha = outerWaveAlpha
+                    }.clip(CircleShape)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
+              )
               Box(
                 modifier =
                   Modifier
@@ -156,14 +225,26 @@ internal fun YouTubeMusicRecognizerDialog(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+              AnimatedContent(
+                targetState = currentState.statusText,
+                transitionSpec = {
+                  if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                  } else {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                  }
+                },
+                label = "music_rec_status",
+              ) { status ->
+                Text(
+                  text = status,
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  textAlign = TextAlign.Center,
+                )
+              }
               Text(
-                text = state.statusText,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-              )
-              Text(
-                text = "Hold your device near playing music (${state.elapsedSec}s / 10s)",
+                text = "Hold your device near playing music (${currentState.elapsedSec}s / 10s)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -173,7 +254,7 @@ internal fun YouTubeMusicRecognizerDialog(
         }
 
         is MusicRecognitionUiState.Matched -> {
-          val recognized = state.recognized
+          val recognized = currentState.recognized
           Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -250,7 +331,7 @@ internal fun YouTubeMusicRecognizerDialog(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             when {
-              state.isSearchingYouTube -> {
+              currentState.isSearchingYouTube -> {
                 Row(
                   modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                   horizontalArrangement = Arrangement.Center,
@@ -265,7 +346,7 @@ internal fun YouTubeMusicRecognizerDialog(
                   )
                 }
               }
-              state.youtubeMatches.isNotEmpty() -> {
+              currentState.youtubeMatches.isNotEmpty() -> {
                 Text(
                   text = "YouTube Music Matches",
                   style = MaterialTheme.typography.labelLarge,
@@ -276,7 +357,7 @@ internal fun YouTubeMusicRecognizerDialog(
                   verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   itemsIndexed(
-                    items = state.youtubeMatches,
+                    items = currentState.youtubeMatches,
                     key = { idx, item -> "rec_${item.videoId}_$idx" },
                   ) { index, item ->
                     Row(
@@ -286,7 +367,7 @@ internal fun YouTubeMusicRecognizerDialog(
                           .clip(RoundedCornerShape(12.dp))
                           .background(MaterialTheme.colorScheme.surfaceContainerLow)
                           .clickable {
-                            onPlayTrack(state.youtubeMatches, index)
+                            onPlayTrack(currentState.youtubeMatches, index)
                             onDismiss()
                           }
                           .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -357,7 +438,7 @@ internal fun YouTubeMusicRecognizerDialog(
               modifier = Modifier.size(42.dp),
             )
             Text(
-              text = state.message,
+              text = currentState.message,
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
@@ -366,6 +447,7 @@ internal fun YouTubeMusicRecognizerDialog(
         }
 
         MusicRecognitionUiState.Hidden -> Unit
+      }
       }
     },
     confirmButton = {

@@ -701,7 +701,6 @@ fun YouTubeTabScreen(
               onLoadMoreSearch = viewModel::loadMoreMusicSearch,
               onLoadMoreCollectionTracks = viewModel::loadMoreMusicCollectionTracks,
               onOpenTrackMenu = viewModel::openVideoSheet,
-              onOpenMusicRecognition = launchMusicRecognition,
               onRefresh = viewModel::refreshCurrent,
             )
           }

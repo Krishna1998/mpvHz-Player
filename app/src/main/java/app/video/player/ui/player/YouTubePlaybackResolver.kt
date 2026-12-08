@@ -373,27 +373,53 @@ internal object YouTubePlaybackResolver {
   suspend fun prefetchUpcomingQueueItems(maxAhead: Int = 2) {
     val queueState = PlaybackSession.queue.value
     if (queueState.items.size <= 1 || maxAhead <= 0) return
-    val repository = runCatching { GlobalContext.get().get<YouTubeRepository>() }.getOrNull() ?: return
+    val koin = GlobalContext.get()
+    val repository = runCatching { koin.get<YouTubeRepository>() }.getOrNull() ?: return
+    val tabStore = runCatching { koin.get<YouTubeTabStore>() }.getOrNull()
+    val jioSaavnMatcher = runCatching { koin.get<JioSaavnAudioMatcher>() }.getOrNull()
+    val config = tabStore?.config?.value
     val expectedCurrentId = queueState.currentItem?.queueEntryId
 
     var cursor = queueState
-    val candidateIds = mutableListOf<String>()
+    val candidates = mutableListOf<Pair<String, PlaybackItem>>()
+    val seenIds = mutableSetOf<String>()
     repeat(maxAhead) {
       cursor = PlaybackQueueReducer.next(cursor) ?: return@repeat
       val item = cursor.currentItem ?: return@repeat
       val vid = extractVideoId(item)
-      if (!vid.isNullOrBlank() && vid !in candidateIds) {
-        candidateIds.add(vid)
+      if (!vid.isNullOrBlank() && seenIds.add(vid)) {
+        candidates.add(vid to item)
       }
     }
 
     coroutineScope {
-      candidateIds.map { videoId ->
+      candidates.forEach { (videoId, item) ->
+        val isAudioItem = item.isYouTubeMusic || item.preferAudioMode
         async {
           if (PlaybackSession.queue.value.currentItem?.queueEntryId != expectedCurrentId) return@async
-          runCatching { repository.resolveStream(videoId, forceRefresh = false, includeMetadata = false) }
+          runCatching {
+            repository.resolveStream(
+              videoId = videoId,
+              forceRefresh = false,
+              includeMetadata = false,
+              preferHighBitrateAudio = isAudioItem && config?.preferHighQualityYouTubeAudio == true,
+            )
+          }
         }
-      }.forEach { it.await() }
+        if (config?.preferJioSaavn320kbps == true && isAudioItem && jioSaavnMatcher != null && !item.title.isNullOrBlank()) {
+          async {
+            if (PlaybackSession.queue.value.currentItem?.queueEntryId != expectedCurrentId) return@async
+            runCatching {
+              jioSaavnMatcher.findBestMatch(
+                videoId = videoId,
+                title = item.title.orEmpty(),
+                artist = item.artist.orEmpty(),
+                durationSeconds = item.durationSeconds ?: 0,
+              )
+            }
+          }
+        }
+      }
     }
   }
 
