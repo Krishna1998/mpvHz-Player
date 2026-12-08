@@ -45,6 +45,10 @@
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/audio_lyrics.jpg" width="240" alt="Synced Lyrics" /> | <img src="docs/screenshots/movie_details.jpg" width="240" alt="Movie Details" /> | <img src="docs/screenshots/preferences.jpg" width="240" alt="Preferences" /> |
 
+| YouTube Feed & MiniPlayer | YouTube Music & Song ID |
+| :---: | :---: |
+| <img src="docs/screenshots/youtube_subscriptions.jpg" width="240" alt="YouTube Subscriptions" /> | <img src="docs/screenshots/youtube_music.jpg" width="240" alt="YouTube Music" /> |
+
 ---
 
 ### 🖥️ Tablet & Landscape Studio
@@ -66,6 +70,10 @@
 | Movie Details | Pro Video Player | About & Engine |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/7.jpg" width="100%" alt="Tablet Movie Details" /> | <img src="docs/screenshots/8.jpg" width="100%" alt="Tablet Video Player" /> | <img src="docs/screenshots/9.jpg" width="100%" alt="Tablet About" /> |
+
+| Tablet YouTube Subscriptions | Tablet YouTube Music |
+| :---: | :---: |
+| <img src="docs/screenshots/tablet_youtube_subscriptions.jpg" width="100%" alt="Tablet YouTube Subscriptions" /> | <img src="docs/screenshots/tablet_youtube_music.jpg" width="100%" alt="Tablet YouTube Music" /> |
 
 ---
 
