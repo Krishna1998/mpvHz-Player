@@ -2,12 +2,12 @@ package app.video.player.ui.components
 
 import android.os.Build
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalView
@@ -53,9 +53,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.theme.AppMotion
-import com.dokar.sonner.ToastType
-import com.dokar.sonner.Toaster
-import com.dokar.sonner.rememberToasterState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -63,8 +60,7 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -83,59 +79,57 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
   val accessibility = LocalAccessibilityManager.current
   val owner = remember { Any() }
   val messages = remember { mutableStateMapOf<Long, AppToastMessage>() }
+  val toastOrder = remember { mutableStateListOf<Long>() }
+  val dismissJobs = remember { mutableMapOf<Long, Job>() }
   val cleanupScope = rememberCoroutineScope()
-  val toaster = rememberToasterState(onToastDismissed = { toast ->
-    val id = toast.id as? Long
-    val dismissed = id?.let(messages::get)
-    if (id != null && dismissed != null) cleanupScope.launch {
-      delay(200L)
-      if (messages[id] === dismissed) messages.remove(id)
-    }
-  })
   val haze = rememberHazeState()
   val reducedMotion = AppMotion.shouldReduceMotion()
-  val sink = remember(toaster, lifecycle, activity, view, accessibility) {
+  val dismissToast = remember(messages, toastOrder, dismissJobs) {
+    { id: Long ->
+      dismissJobs.remove(id)?.cancel()
+      messages.remove(id)
+      toastOrder.remove(id)
+    }
+  }
+  val sink = remember(lifecycle, activity, view, accessibility, dismissToast) {
     object : AppToastSink {
       override fun show(message: AppToastMessage): Boolean {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !view.isAttachedToWindow ||
           activity?.isInPictureInPictureMode == true
         ) return false
         if (message.id !in messages && messages.size >= MAX_QUEUED_TOASTS) {
-          messages.keys.minOrNull()?.let { oldest ->
-            toaster.dismiss(oldest)
-            messages.remove(oldest)
-          }
+          toastOrder.firstOrNull()?.let { oldest -> dismissToast(oldest) }
         }
         messages[message.id] = message
-        val duration = if (message.type == AppToastType.Loading) {
-          Duration.INFINITE
-        } else {
+        if (message.id !in toastOrder) {
+          toastOrder.add(message.id)
+        }
+        dismissJobs.remove(message.id)?.cancel()
+        if (message.type != AppToastType.Loading) {
           val timeout = if (message.duration == AppToast.LENGTH_LONG) 6_000L else 3_500L
-          (accessibility?.calculateRecommendedTimeoutMillis(
+          val durationMs = accessibility?.calculateRecommendedTimeoutMillis(
             timeout, containsIcons = true, containsText = true, containsControls = true,
-          ) ?: timeout).milliseconds
+          ) ?: timeout
+          dismissJobs[message.id] = cleanupScope.launch {
+            delay(durationMs)
+            dismissToast(message.id)
+          }
         }
-        val type = when (message.type) {
-          AppToastType.Success -> ToastType.Success
-          AppToastType.Info -> ToastType.Info
-          AppToastType.Warning -> ToastType.Warning
-          AppToastType.Error -> ToastType.Error
-          AppToastType.Normal, AppToastType.Loading -> ToastType.Normal
-        }
-        toaster.show(message = message.text, id = message.id, type = type, duration = duration)
         return true
       }
 
       override fun dismiss(id: Long) {
-        toaster.dismiss(id)
+        dismissToast(id)
       }
     }
   }
   DisposableEffect(owner, lifecycle, sink) {
     fun deactivate() {
       AppToastRouter.unregister(owner)
-      toaster.dismissAll()
+      dismissJobs.values.forEach { it.cancel() }
+      dismissJobs.clear()
       messages.clear()
+      toastOrder.clear()
     }
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
@@ -159,36 +153,28 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
           else Modifier,
         ),
       ) { content() }
-      Toaster(
-        state = toaster,
-        modifier = Modifier.widthIn(max = 440.dp)
-          .zIndex(Float.MAX_VALUE)
-          .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
-        maxVisibleToasts = 2,
-        swipeable = false,
-        alignment = Alignment.BottomCenter,
-        contentPadding = { PaddingValues(0.dp) },
-        containerPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        elevation = 0.dp,
-        border = { BorderStroke(0.dp, Color.Transparent) },
-        background = { SolidColor(Color.Transparent) },
-        shape = { RoundedCornerShape(24.dp) },
-        enterTransitionDuration = if (reducedMotion) 0 else 180,
-        exitTransitionDuration = if (reducedMotion) 0 else 150,
-        iconSlot = {},
-        actionSlot = {},
-        closeButton = null,
-        messageSlot = { toast ->
-          val message = (toast.id as? Long)?.let(messages::get)
-          if (message != null) {
+      val visibleMessages = toastOrder.takeLast(2).mapNotNull(messages::get)
+      if (visibleMessages.isNotEmpty()) {
+        Column(
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .widthIn(max = 440.dp)
+            .zIndex(Float.MAX_VALUE)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .animateContentSize(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          visibleMessages.forEach { message ->
             androidx.compose.runtime.key(message.id) {
-              SwipeDismissibleToast(onDismiss = { toaster.dismiss(toast.id) }) {
-                AppToastContent(message, haze, reducedMotion, onDismiss = { toaster.dismiss(toast.id) })
+              SwipeDismissibleToast(onDismiss = { dismissToast(message.id) }) {
+                AppToastContent(message, haze, reducedMotion, onDismiss = { dismissToast(message.id) })
               }
             }
           }
-        },
-      )
+        }
+      }
     }
   }
 }

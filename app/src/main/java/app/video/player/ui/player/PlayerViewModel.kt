@@ -4846,7 +4846,7 @@ fun restartFromBeginning() {
 
   fun pauseUnpause() {
     PlaybackCallMonitor.clearPausedByCall()
-    viewModelScope.launch(playbackStateDispatcher) {
+    viewModelScope.launch(Dispatchers.IO) {
       val wasPaused = PlaybackSession.getPropertyBoolean("pause") ?: PlaybackSession.state.value.paused
       if (wasPaused) {
         val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }

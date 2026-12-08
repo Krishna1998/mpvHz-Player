@@ -204,6 +204,7 @@ import kotlinx.coroutines.flow.collect
 import kotlin.math.roundToInt
 import app.video.player.R
 import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.LocalAppTooltipsEnabled
 import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.utils.media.HttpUtils
 import app.video.player.preferences.BrowserPreferences
@@ -1358,6 +1359,7 @@ fun AudioPlayerControls(
   val activeAmbientBitmap = activeCoverOverride ?: albumArtBitmap
   val ambientImageBitmap = remember(activeAmbientBitmap) { activeAmbientBitmap?.asImageBitmap() }
 
+  CompositionLocalProvider(LocalAppTooltipsEnabled provides false) {
   Box(
     modifier =
       modifier
@@ -3675,6 +3677,7 @@ fun AudioPlayerControls(
       }
     }
     }
+  }
   }
 
   // A sibling of the captured controls: the sheet must never sample its own glass surface.
