@@ -2,6 +2,20 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.1
+
+### 🐛 Play/Pause & Touch Responsiveness Fixes
+- **Non-Blocking Inline Toasts:** Replaced `com.dokar.sonner.Toaster` in `AppToastHost` with an inline bottom-center overlay so switching between Video and Audio modes (or showing any toast) no longer opens a full-screen `Pop-Up Window` that intercepts taps and gestures for ~3.7 seconds.
+- **Reliable Play/Pause & Gestures:** Moved `PlayerViewModel.pauseUnpause()` off the shared single-threaded `playbackStateDispatcher` onto `Dispatchers.IO` so Play/Pause and double-tap actions never stall behind background playback state work, and disabled tooltips inside `AudioPlayerControls` (`LocalAppTooltipsEnabled = false`) alongside `PlayerControls` and `LiquidButton` tap-handling fixes.
+
+### ⚡ Compose UI & Scroll Smoothness
+- **Reduced Recomposition Scope:** Read `PlayerControls` overlay/vignette fade states inside `graphicsLayer` / `drawBehind`, moved `GestureHandler` `time-pos`/`duration`/volume/brightness reads inside gesture loops (and removed `isVerticalGestureActive` from `pointerInput` keys), isolated `MiniPlayer` audiobook elapsed-time reads, and moved `CinematicHorizonHub` VU meter updates into `Canvas`.
+- **Zero-Relayout Swipes & Cached Brushes:** Replaced `.offset` / `.absoluteOffset` with `.graphicsLayer { translationX = ... }` in `AudioPlayerControls`, `MiniPlayer`, and `HeroSpotlightCard`; hoisted/cached gradient `Brush`es and shapes in `CardOverlay`, `MainScreen`, `AudioPlayerControls`, and `AppToastHost`; added `contentType` across `MusicLibraryContent` and `UpNextPlaylistContent`; and replaced O(N) `savedVideos.any` scans in `YouTubeTabScreen` playlist details with a `HashSet`.
+
+### ✨ Added Missing Area Animations (Reduced-Motion Aware)
+- **Browser & Lists:** Added `AnimatedVisibility` to `AppToastHost` toasts, `ExpandableCard` bodies, and `PlaylistDetailScreen` FAB / M3U filter row; added `Crossfade` for `MainTab.MUSIC` provider switching, `YouTubeViewMode` switching, and `BentoMediaThumbnail` loading; wired `appPressFeedback` onto `FloatingSearchButton`, non-glass `CustomControlButton`, and `MusicLibraryContent` grid cards; and added `mediaItemMotion()` to `CinematicHorizonHub` rails, `YouTubeTabScreen`, `PlaylistDetailScreen`, and `MusicLibraryContent` carousel/detail sheets.
+- **Player & Sheets:** Added `AnimatedContent` transitions for `AudioPlayerControls` in-place lyrics/artwork switching, `DualPaneSidePanel` tabs, and `EqualizerSheet` mode switching; enabled `Modifier.animateItem()` in `UpNextPlaylistContent`; and gated `AmbientSheet`, `PostProcessingSheet`, `AudioPlayerControls`, and `YouTubeTabScreen` `topBarReveal` transitions with `AppMotion.shouldReduceMotion()` / `playerReducedMotion()`.
+
 ## 1.5.0
 
 ### 🎵 YouTube Music Recognition & High-Quality Audio

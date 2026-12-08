@@ -94,7 +94,7 @@
 - **🌐 Network & Media Servers:**
   - Stream directly from **Jellyfin**, **Audiobookshelf**, **Navidrome**, SMB/FTP/WebDAV, and custom URLs (HTTPS-enforced for non-local/public servers).
 - **🔮 Liquid Glass & Tablet Smoothness:**
-  - Floating & Full Docked navigation bar styles with per-tab glow, matching frosted translucent top & bottom bars across sub-category strips, **Android 17 Frosted Depth** preference UI, native high-refresh-rate (`90Hz`/`120Hz`) UI scheduling, OLED dark theme, squircle iconography, and gesture controls.
+  - Floating & Full Docked navigation bar styles with per-tab glow, matching frosted translucent top & bottom bars across sub-category strips, **Android 17 Frosted Depth** preference UI, native high-refresh-rate (`90Hz`/`120Hz`) UI scheduling, reduced-motion-aware `AnimatedContent`/`Crossfade`/list-item transitions, non-blocking inline toast overlays, OLED dark theme, squircle iconography, and responsive gesture controls.
 - **🛡️ 100% Private:**
   - Biometric Secure Folder, no ads, no tracking, no analytics.
 
