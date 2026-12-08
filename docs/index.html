@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Horizon Player — Quantum Media Engine (v1.5.0 RELEASE)</title>
-  <meta name="description" content="Horizon Player Quantum v1.0.8 RELEASE — Next-gen Liquid Glass OLED media player for Android phones & tablets powered by mpv HW+ Direct, Vulkan + GLES, and 384kHz/32-bit FLAC lossless audio. Available in ARM64-v8a and Universal APK builds." />
+  <meta name="description" content="Horizon Player Quantum v1.5.0 RELEASE — Next-gen Liquid Glass OLED media player for Android phones & tablets powered by mpv HW+ Direct, Vulkan + GLES, 384kHz/32-bit FLAC lossless & Bit-Perfect USB DAC audio, and ad-free YouTube & YouTube Music with Song Recognition & 320 kbps JioSaavn audio." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -198,6 +198,95 @@
       border-color: #fff;
       box-shadow: 0 0 10px currentColor;
       transform: scale(1.15);
+    }
+
+    .nav-toggle {
+      display: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--glass-strong);
+      color: var(--text);
+      font-size: 1.05rem;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      .nav-inner {
+        padding: 10px 0;
+        gap: 10px;
+      }
+      .brand {
+        font-size: 1rem;
+        gap: 8px;
+      }
+      .brand-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+      }
+      .nav-toggle {
+        display: inline-flex;
+      }
+      .nav-links {
+        display: none;
+        order: 3;
+        width: 100%;
+        padding: 10px 0 4px;
+        border-top: 1px solid var(--border);
+        gap: 8px;
+      }
+      .nav-links.open {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .nav-links a {
+        text-align: center;
+        padding: 8px 6px;
+        border-radius: 10px;
+        background: var(--glass);
+        border: 1px solid var(--border);
+        font-size: 0.84rem;
+      }
+      .nav-right {
+        gap: 8px;
+      }
+      .theme-switcher {
+        padding: 4px 8px;
+        gap: 5px;
+      }
+      .theme-dot {
+        width: 13px;
+        height: 13px;
+      }
+      .nav-github-btn {
+        display: none !important;
+      }
+      .hero {
+        padding: 36px 0 42px;
+      }
+    }
+    @media (max-width: 520px) {
+      .brand-pill {
+        display: none;
+      }
+      .hero-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .hero-actions .btn-primary {
+        grid-column: 1 / -1;
+      }
+      .lb-btn {
+        top: auto;
+        bottom: 18px;
+        transform: none;
+      }
+      .lb-prev { left: 28%; }
+      .lb-next { right: 28%; }
     }
 
     /* Buttons */
@@ -1049,7 +1138,7 @@
       <a href="#" class="brand">
         <span class="brand-icon">&#9654;</span>
         Horizon Player
-        <span class="brand-pill" id="nav-version-pill">v1.0.8 RELEASE</span>
+        <span class="brand-pill" id="nav-version-pill">v1.5.0 RELEASE</span>
       </a>
       <div class="nav-links">
         <a href="#downloads">Downloads</a>
@@ -1067,7 +1156,8 @@
           <button class="theme-dot" data-set-theme="magenta" style="background:#f472b6;color:#f472b6" aria-label="Cyber Magenta"></button>
           <button class="theme-dot" data-set-theme="glacial" style="background:#34d399;color:#34d399" aria-label="Nordic Glacial"></button>
         </div>
-        <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-glass" style="padding:8px 14px;font-size:0.84rem;">GitHub</a>
+        <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-glass nav-github-btn" style="padding:8px 14px;font-size:0.84rem;">GitHub</a>
+        <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">&#9776;</button>
       </div>
     </div>
   </nav>
@@ -1078,7 +1168,7 @@
       <div>
         <div class="hero-badge">
           <span class="pulse-dot"></span>
-          <span id="hero-version-text">v1.0.8 &bull; QUANTUM RELEASE</span>
+          <span id="hero-version-text">v1.5.0 &bull; QUANTUM RELEASE</span>
         </div>
         <h1>
           Cinema &amp; Lossless Audio,<br />
@@ -1088,8 +1178,8 @@
           Horizon Player Quantum is a next-generation OLED media player crafted for Android smartphones and tablets—powered by <strong>mpv HW+ Direct</strong>, <strong>Vulkan + GLES</strong>, <strong>384kHz / 32-bit</strong> lossless FLAC audio, synced lyrics, and a Biometric Vault. Now shipping with dedicated <strong>ARM64-v8a</strong> and <strong>Universal</strong> APK builds.
         </p>
         <div class="hero-actions">
-          <a href="#downloads" class="btn btn-primary" id="hero-download-btn">&#11015; Download v1.0.8 APK</a>
-          <a href="#gallery" class="btn btn-glass">Explore 15 Screens</a>
+          <a href="#downloads" class="btn btn-primary" id="hero-download-btn">&#11015; Download v1.5.0 APK</a>
+          <a href="#gallery" class="btn btn-glass">Explore 19 Screens</a>
           <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-glass">View Source</a>
         </div>
         <div class="hero-stats">
@@ -1127,7 +1217,7 @@
   <section id="downloads">
     <div class="container">
       <div class="section-head">
-        <span class="section-tag" id="downloads-tag">Latest GitHub Release &bull; v1.0.8</span>
+        <span class="section-tag" id="downloads-tag">Latest GitHub Release &bull; v1.5.0</span>
         <h2>Choose Your Android Build</h2>
         <p>Download the optimized <strong>ARM64-v8a</strong> main build for modern 64-bit devices, or grab the <strong>Universal APK</strong> for all Android architectures. Links sync automatically with the latest GitHub release.</p>
       </div>
@@ -1229,19 +1319,20 @@
     <div class="container">
       <div class="section-head">
         <span class="section-tag">Inside Horizon Player</span>
-        <h2>15 Real App Screens</h2>
+        <h2>19 Real App Screens</h2>
         <p>Filter by device form factor or feature category. Click any screen to inspect in full OLED clarity.</p>
       </div>
 
       <div class="filter-bar">
         <div class="filter-row" id="device-filters">
-          <button class="pill-btn active" data-device="all">All Screens (15)</button>
-          <button class="pill-btn" data-device="tablet">Tablet UI (9)</button>
-          <button class="pill-btn" data-device="phone">Phone UI (6)</button>
+          <button class="pill-btn active" data-device="all">All Screens (19)</button>
+          <button class="pill-btn" data-device="tablet">Tablet UI (11)</button>
+          <button class="pill-btn" data-device="phone">Phone UI (8)</button>
         </div>
         <div class="filter-row" id="cat-filters">
           <button class="pill-btn active" data-cat="all">All Categories</button>
           <button class="pill-btn" data-cat="hub">Media Hub</button>
+          <button class="pill-btn" data-cat="youtube">YouTube &amp; Music</button>
           <button class="pill-btn" data-cat="audio">Lossless Audio</button>
           <button class="pill-btn" data-cat="cinema">Cinema</button>
           <button class="pill-btn" data-cat="settings">Settings &amp; About</button>
@@ -1303,7 +1394,7 @@
   <section id="engine">
     <div class="container">
       <div class="section-head">
-        <span class="section-tag" id="engine-version-tag">Core Engine Telemetry &bull; v1.0.8 RELEASE</span>
+        <span class="section-tag" id="engine-version-tag">Core Engine Telemetry &bull; v1.5.0 RELEASE</span>
         <h2>Built for Zero-Compromise Playback</h2>
         <p>Hardware-accelerated video decoding meets audiophile-grade sound processing and pure AMOLED aesthetics.</p>
       </div>
@@ -1356,7 +1447,22 @@
         <div class="glass-card bento-card">
           <div class="bento-icon">&#128241;</div>
           <h3>Adaptive Phone &amp; Tablet UI</h3>
-          <p>Seamlessly expands into split-screen queues, dual-pane preferences, and widescreen poster grids on tablets.</p>
+          <p>Seamlessly expands into split-screen queues, dual-pane preferences, and widescreen poster grids with Liquid Glass floating controls.</p>
+        </div>
+        <div class="glass-card bento-card">
+          <div class="bento-icon">&#9654;&#65039;</div>
+          <h3>Ad-Free YouTube &amp; Music Hub</h3>
+          <p>Pure-Kotlin InnerTube YouTube &amp; YouTube Music browsing with SponsorBlock auto-skip, visual Chapters, Playlist Vault, and offline downloads.</p>
+        </div>
+        <div class="glass-card bento-card">
+          <div class="bento-icon">&#127911;</div>
+          <h3>Song Recognition &amp; 320 kbps Audio</h3>
+          <p>Built-in Shazam-style acoustic fingerprinting (Identify Song), optional 320 kbps AAC JioSaavn matching, and high-bitrate Opus without Premium.</p>
+        </div>
+        <div class="glass-card bento-card">
+          <div class="bento-icon">&#128268;</div>
+          <h3>Bit-Perfect USB DAC Pipeline</h3>
+          <p>Exclusive AAudio/MMAP native output with automatic USB DAC detection, clock-family switching, and zero OS resampling.</p>
         </div>
       </div>
     </div>
@@ -1388,7 +1494,7 @@
       <div class="glass-card github-box">
         <span class="section-tag">Open Source &bull; By Krishna</span>
         <h2 id="gh-release-title" style="font-family:var(--font-display);font-size:clamp(1.7rem,3vw,2.4rem);margin-bottom:10px;">
-          Horizon Player Quantum v1.0.8 RELEASE
+          Horizon Player Quantum v1.5.0 RELEASE
         </h2>
         <p style="color:var(--muted);max-width:580px;margin:0 auto;">
           Star the repository, explore the source code, report issues, or grab the latest ARM64-v8a and Universal release builds directly from GitHub.
@@ -1401,7 +1507,7 @@
 
         <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
           <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-primary">View Repository</a>
-          <a href="https://github.com/Krishna1998/Horizon-Player/releases" target="_blank" rel="noopener" class="btn btn-glass" id="gh-release-btn">Releases (v1.0.8)</a>
+          <a href="https://github.com/Krishna1998/Horizon-Player/releases" target="_blank" rel="noopener" class="btn btn-glass" id="gh-release-btn">Releases (v1.5.0)</a>
           <a href="https://github.com/Krishna1998/Horizon-Player/issues" target="_blank" rel="noopener" class="btn btn-glass">Report an Issue</a>
         </div>
       </div>
@@ -1410,7 +1516,7 @@
 
   <footer>
     <div class="container">
-      <p>Crafted for <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" id="footer-release-link">Horizon Player Quantum (v1.0.8 RELEASE)</a> &bull; Built by Krishna</p>
+      <p>Crafted for <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" id="footer-release-link">Horizon Player Quantum (v1.5.0 RELEASE)</a> &bull; Built by Krishna</p>
     </div>
   </footer>
 
@@ -1451,7 +1557,7 @@
         });
         if (!res.ok) throw new Error('Release API unavailable');
         const data = await res.json();
-        const tag = data.tag_name || 'v1.0.8';
+        const tag = data.tag_name || 'v1.5.0';
         const releaseUrl = data.html_url || `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
         const assets = Array.isArray(data.assets) ? data.assets : [];
 
@@ -1542,14 +1648,18 @@
       { src: '34400.png', device: 'tablet', cat: 'hub', tabLabel: 'Smart Folders', title: 'Smart Video Folders', desc: 'Organized folder thumbnails with media item counts and quick floating playback access.' },
       { src: '34404.png', device: 'tablet', cat: 'settings', tabLabel: 'Appearance', title: 'Dual-Pane Appearance & Themes', desc: 'Switch between Quantum Violet, Cyber Magenta, Solar Gold, Cyber Prism, and AMOLED Black Mode.' },
       { src: '34417.png', device: 'tablet', cat: 'settings', tabLabel: 'About Quantum', title: 'About Horizon Player v1.0.8 RELEASE', desc: 'Live Core Engine Telemetry: Vulkan + GLES, 384kHz / 32-bit, MediaCodec Ultra, and Standard Blit.' },
+      { src: 'screenshots/tablet_youtube_subscriptions.jpg', device: 'tablet', cat: 'youtube', tabLabel: 'YouTube Feed', title: 'Tablet YouTube Subscriptions', desc: 'Compact channel filter strip, widescreen grid cards, per-video Audio/Download/Save pills, and SponsorBlock support.' },
+      { src: 'screenshots/tablet_youtube_music.jpg', device: 'tablet', cat: 'youtube', tabLabel: 'YouTube Music', title: 'Tablet YouTube Music Hub', desc: 'Ad-free YouTube Music mood chips, Song Recognition (Identify), curated mixes, and 320 kbps / Opus audio streaming.' },
 
-      // Phone UI (6)
+      // Phone UI (8)
       { src: '34376.jpg', device: 'phone', cat: 'hub', title: 'Home Media Hub', desc: 'Continue Watching hero card with codec badges, Movies/Videos carousel, and Audio Pulsing bar.' },
       { src: '34375.jpg', device: 'phone', cat: 'audio', title: 'Music & Audio Pulsing', desc: 'Unified Music shelf with FLAC / M4A format tags and real-time pulsing mini player.' },
       { src: '34377.jpg', device: 'phone', cat: 'audio', title: 'FLAC Lossless Now Playing', desc: 'Full-bleed album art, wave-reactive glowing seekbar, live lyric preview, and lossless controls.' },
       { src: '34373.jpg', device: 'phone', cat: 'cinema', title: 'Cinema Movie Details', desc: 'H.265 10-bit, 5.1 audio, and SRT badges with Play Movie CTA and episode list.' },
       { src: '34374.jpg', device: 'phone', cat: 'audio', title: 'Synced Lyrics View', desc: 'Toggle between Embedded and Online real-time highlighted lyrics with playback speed & timer.' },
-      { src: '34372.jpg', device: 'phone', cat: 'settings', title: 'Preferences & Biometric Vault', desc: 'Quick cards for Optics & Theme, mpv HW+ Direct Decoder, Custom Gestures, and Secure Folder Vault.' }
+      { src: '34372.jpg', device: 'phone', cat: 'settings', title: 'Preferences & Biometric Vault', desc: 'Quick cards for Optics & Theme, mpv HW+ Direct Decoder, Custom Gestures, and Secure Folder Vault.' },
+      { src: 'screenshots/youtube_subscriptions.jpg', device: 'phone', cat: 'youtube', title: 'YouTube Feed & Liquid Glass MiniPlayer', desc: 'Subscriptions feed with Audio-Only mode, Download picker, and Liquid Glass MiniPlayer stacked cleanly above the floating nav bar.' },
+      { src: 'screenshots/youtube_music.jpg', device: 'phone', cat: 'youtube', title: 'YouTube Music & Song Recognition', desc: 'Liked Music & Song Mixes paired with built-in Shazam-style Song Recognition, 320 kbps JioSaavn audio, and Opus streaming.' }
     ];
 
     const CODECS = [
@@ -1575,6 +1685,24 @@
       { title: 'Zulfein', artist: 'Mehul Mahesh & Dj AYnik • FLAC Lossless 384kHz / 32-bit', dur: 198 },
       { title: 'Heeriye (feat. Arijit Singh)', artist: 'Jasleen Royal • FLAC Lossless', dur: 194 }
     ];
+
+    // Mobile Navbar Toggle
+    const navToggleBtn = document.getElementById('nav-toggle');
+    const navLinksEl = document.querySelector('.nav-links');
+    if (navToggleBtn && navLinksEl) {
+      navToggleBtn.addEventListener('click', () => {
+        const isOpen = navLinksEl.classList.toggle('open');
+        navToggleBtn.setAttribute('aria-expanded', String(isOpen));
+        navToggleBtn.innerHTML = isOpen ? '&#10005;' : '&#9776;';
+      });
+      navLinksEl.querySelectorAll('a').forEach(link => {
+        link.addEventListener('click', () => {
+          navLinksEl.classList.remove('open');
+          navToggleBtn.setAttribute('aria-expanded', 'false');
+          navToggleBtn.innerHTML = '&#9776;';
+        });
+      });
+    }
 
     // Theme Switcher
     let currentAccentRGB = [185, 131, 255];
