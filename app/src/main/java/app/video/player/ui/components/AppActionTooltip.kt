@@ -35,10 +35,14 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+/** Controls whether press-and-hold tooltip wrappers are active in the current composition tree. */
+val LocalAppTooltipsEnabled = staticCompositionLocalOf { true }
 
 /**
  * Formats a concise explanation for controls that support both tap and long-press actions.
@@ -69,7 +73,7 @@ fun AppActionTooltipBox(
   val cleanTitle = title.trim()
   val cleanDesc =
     description?.trim()?.takeIf { it.isNotBlank() && !it.equals(cleanTitle, ignoreCase = true) }
-  if (!enabled || cleanTitle.isBlank()) {
+  if (!enabled || !LocalAppTooltipsEnabled.current || cleanTitle.isBlank()) {
     if (modifier !== Modifier) {
       Box(modifier = modifier, propagateMinConstraints = true) {
         content()

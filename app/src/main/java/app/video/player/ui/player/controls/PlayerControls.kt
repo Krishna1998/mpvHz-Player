@@ -147,6 +147,7 @@ import app.video.player.preferences.VolumeAndBrightnessHudStyle
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.allPlayerButtons
 import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.LocalAppTooltipsEnabled
 import app.video.player.ui.components.actionTooltipDescription
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.preferences.preference.deleteAndGet
@@ -1139,6 +1140,7 @@ fun PlayerControls(
     LocalBorderlessPlayerControls provides hidePlayerButtonsBackground,
     LocalIconShadow provides hidePlayerButtonsBackground,
     LocalYouTubePlayerDownloadController provides youtubeDownloadController,
+    LocalAppTooltipsEnabled provides false,
   ) {
     PlayerControlsContentTheme {
       Box(
@@ -2228,8 +2230,6 @@ fun PlayerControls(
                   color = playerButtonContentColor(),
                   buttonSize = playPauseSize,
                   horizontalPadding = 0.dp,
-                  tooltipTitle = if (paused == false) stringResource(R.string.audiobook_pause) else stringResource(R.string.ui_play),
-                  tooltipDescription = "Toggle play or pause playback",
                 ) {
                   AnimatedPlayPauseIcon(
                     isPlaying = paused == false,
@@ -2290,8 +2290,6 @@ fun PlayerControls(
                 color = playerButtonContentColor(),
                 buttonSize = playPauseSize,
                 horizontalPadding = 0.dp,
-                tooltipTitle = if (paused == false) stringResource(R.string.audiobook_pause) else stringResource(R.string.ui_play),
-                tooltipDescription = "Toggle play or pause playback",
               ) {
                 AnimatedPlayPauseIcon(
                   isPlaying = paused == false,
