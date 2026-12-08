@@ -772,8 +772,8 @@ open class MainActivity : AppCompatActivity() {
           val targetLift = when {
             NavigationBarState.isInSelectionMode -> NavigationBarState.selectionBarClearance - spacing
             isNavBarVisible && !besideNavigation && !isDualPane ->
-              NavigationBarState.navigationBarClearance - spacing -
-                (spacing - NavigationBarState.connectedDockSpacing) * dockFraction
+              (NavigationBarState.navigationBarClearance - spacing - 6.dp -
+                (spacing - NavigationBarState.connectedDockSpacing) * dockFraction).coerceAtLeast(0.dp)
             else -> 0.dp
           }
           var lastLift by remember { mutableStateOf(targetLift) }
@@ -790,8 +790,13 @@ open class MainActivity : AppCompatActivity() {
           // Follow the measured navigation edge directly, including its alignment animation.
           val startInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) leftInset else rightInset
           val endInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) rightInset else leftInset
-          val standaloneStart = startInset + if (besideNavigation) besideStartSpacing else spacing
-          val standaloneEnd = endInset + spacing
+          val matchNavWidth = isNavBarVisible && !besideNavigation && !isDualPane && NavigationBarState.navbarWidth > 0.dp
+          val standaloneStart =
+            if (matchNavWidth) dockStart.coerceAtLeast(startInset + spacing)
+            else startInset + if (besideNavigation) besideStartSpacing else spacing
+          val standaloneEnd =
+            if (matchNavWidth) (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(endInset + spacing)
+            else endInset + spacing
           val dockEnd = (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(0.dp)
           val startSpacing = standaloneStart * (1f - dockFraction) + dockStart.coerceAtLeast(0.dp) * dockFraction
           val endSpacing = standaloneEnd * (1f - dockFraction) + dockEnd * dockFraction
@@ -811,26 +816,21 @@ open class MainActivity : AppCompatActivity() {
                 .offset(y = -miniPlayerLift)
             } else {
               Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(
-                  safeInsets.only(WindowInsetsSides.End + WindowInsetsSides.Bottom),
-                )
-                .padding(end = endSpacing + 8.dp, bottom = spacing)
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(safeInsets)
+                .padding(
+                  start = startSpacing,
+                  end = endSpacing,
+                  bottom = spacing,
+                ).fillMaxWidth()
                 .offset(y = -miniPlayerLift)
             }
 
-          val discShape = androidx.compose.foundation.shape.CircleShape
-          val placementSizeModifier =
-            if (DeviceFormFactor.isTelevision(context)) {
-              Modifier.height(NavigationBarState.miniPlayerHeight + 8.dp)
-            } else {
-              Modifier.size(NavigationBarState.miniPlayerHeight + 8.dp)
-            }
           Box(
             modifier = miniPlayerModifier
-              .then(placementSizeModifier)
+              .height(NavigationBarState.miniPlayerHeight)
               .playerSheetMiniPlacement(
-                discShape,
+                miniPlayerShape,
                 androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
               ),
           )
@@ -839,7 +839,7 @@ open class MainActivity : AppCompatActivity() {
             enabled = liquidGlassEnabled,
           ) {
             MiniPlayer(
-              modifier = miniPlayerModifier.inAppMusicSheetMiniSource(musicSheet, discShape),
+              modifier = miniPlayerModifier.inAppMusicSheetMiniSource(musicSheet, miniPlayerShape),
             )
           }
           PlayerSheetTransitionOverlay(PlayerSheetDestination.MINI, Modifier.matchParentSize())

@@ -115,15 +115,15 @@ fun LiquidGlassSurface(
   val connection = connectionProgress.coerceIn(0f, 1f)
   val surfaceTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
   val blurRadius = when (style) {
-    LiquidGlassStyle.MiniPlayer -> 12.dp * (1f - connection) + 8.dp * connection
+    LiquidGlassStyle.MiniPlayer -> 8.dp
     LiquidGlassStyle.Navigation -> 8.dp
   }
   val refractionHeight = when (style) {
-    LiquidGlassStyle.MiniPlayer -> 18.dp
+    LiquidGlassStyle.MiniPlayer -> 24.dp
     LiquidGlassStyle.Navigation -> 14.dp
   }
   val refractionAmount = when (style) {
-    LiquidGlassStyle.MiniPlayer -> 26.dp
+    LiquidGlassStyle.MiniPlayer -> 24.dp
     LiquidGlassStyle.Navigation -> 22.dp
   }
   val shadowElevation: Dp = if (style == LiquidGlassStyle.MiniPlayer) 10.dp else 8.dp
@@ -148,7 +148,7 @@ fun LiquidGlassSurface(
             )
           },
           highlight = {
-            glassSettings.highlight(Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.52f) * glowStrength * (1f - connection)))
+            glassSettings.highlight(Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.58f) * glowStrength * (1f - connection)))
           },
           shadow = {
             Shadow(
@@ -167,10 +167,10 @@ fun LiquidGlassSurface(
           },
         )
         .then(
-          if (connection > 0f) Modifier.connectedGlassRim(
+          if (style == LiquidGlassStyle.MiniPlayer || connection > 0f) Modifier.connectedGlassRim(
             glassShape,
             joinedAtTop = false,
-            strength = connection * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
+            strength = (if (style == LiquidGlassStyle.MiniPlayer) 1f else connection) * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
             connectionProgress = connection,
           ) else Modifier,
         )

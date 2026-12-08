@@ -47,6 +47,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -606,7 +608,7 @@ private fun MiniPlayerContent(
       ),
     shape = miniPlayerShape,
     style = LiquidGlassStyle.MiniPlayer,
-    glassColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.30f),
+    glassColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.34f),
     fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
     connectionProgress = NavigationBarState.dockProgress,
   ) {
@@ -833,32 +835,38 @@ private fun MiniPlayerContent(
 
         Spacer(modifier = Modifier.width(6.dp))
 
-        // Compact Controls: Play/Pause with Circular Progress Ring + Next + Close
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+        // Compact Controls: Play/Pause with Circular Progress Ring + Next + Close (plus stylish glass pill & Prev on tablet)
+        val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+        val pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
+        val pillBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+        val sendTransportAction: (String) -> Unit = { action ->
+          context.startService(
+            Intent(context, MediaPlaybackService::class.java).setAction(action),
+          )
+        }
+        val playPauseButton: @Composable () -> Unit = {
           val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+          val buttonSize = if (isTablet) 42.dp else 40.dp
+          val ringSize = if (isTablet) 36.dp else 34.dp
+          val centerBg =
+            if (isTablet) progressColor.copy(alpha = if (isPlaying) 0.20f else 0.12f)
+            else ringFillBg
           AppTooltipIconButton(
             tooltipTitle = audioPlayLabel,
             tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
             onClick = {
               actionHaptics.selection(true)
-              context.startService(
-                Intent(context, MediaPlaybackService::class.java).setAction(
-                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-                ),
-              )
+              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
             },
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(buttonSize),
           ) {
             Box(
               modifier = Modifier
-                .size(34.dp)
+                .size(ringSize)
                 .clip(CircleShape)
-                .background(ringFillBg)
+                .background(centerBg)
                 .drawBehind {
-                  val strokePx = 2.4.dp.toPx()
+                  val strokePx = (if (isTablet) 2.6.dp else 2.4.dp).toPx()
                   val inset = strokePx / 2f
                   val arcSize = Size(size.width - strokePx, size.height - strokePx)
                   drawArc(
@@ -889,23 +897,20 @@ private fun MiniPlayerContent(
                 imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
                 contentDescription = audioPlayLabel,
                 tint = progressColor,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(if (isTablet) 21.dp else 20.dp),
                 reduceMotion = reduceMotion,
               )
             }
           }
-
+        }
+        val nextButton: @Composable () -> Unit = {
           val nextLabel = stringResource(R.string.pref_gesture_media_next)
           AppTooltipIconButton(
             tooltipTitle = nextLabel,
             tooltipDescription = "Skip to next item in queue",
             onClick = {
               actionHaptics.tick()
-              context.startService(
-                Intent(context, MediaPlaybackService::class.java).setAction(
-                  MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
-                ),
-              )
+              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
             },
             modifier = Modifier.size(36.dp),
           ) {
@@ -913,16 +918,29 @@ private fun MiniPlayerContent(
               imageVector = Icons.RoundedFilled.SkipNext,
               contentDescription = nextLabel,
               tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(22.dp),
+              modifier = Modifier.size(if (isTablet) 21.dp else 22.dp),
             )
           }
-
+        }
+        val closeButton: @Composable () -> Unit = {
           val audioCloseLabel = stringResource(R.string.ui_close)
           AppTooltipIconButton(
             tooltipTitle = audioCloseLabel,
             tooltipDescription = "Dismiss mini player and stop playback",
             onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-            modifier = Modifier.size(32.dp),
+            modifier =
+              Modifier
+                .size(if (isTablet) 34.dp else 32.dp)
+                .then(
+                  if (isTablet) {
+                    Modifier
+                      .clip(CircleShape)
+                      .background(pillContainerColor)
+                      .border(1.dp, pillBorderColor, CircleShape)
+                  } else {
+                    Modifier
+                  },
+                ),
           ) {
             Icon(
               imageVector = Icons.RoundedFilled.Close,
@@ -930,6 +948,49 @@ private fun MiniPlayerContent(
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(17.dp),
             )
+          }
+        }
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(if (isTablet) 6.dp else 2.dp),
+        ) {
+          if (isTablet) {
+            Row(
+              modifier =
+                Modifier
+                  .clip(CircleShape)
+                  .background(pillContainerColor)
+                  .border(1.dp, pillBorderColor, CircleShape)
+                  .padding(horizontal = 4.dp, vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              val prevLabel = stringResource(R.string.pref_gesture_media_previous)
+              AppTooltipIconButton(
+                tooltipTitle = prevLabel,
+                tooltipDescription = "Skip to previous item in queue",
+                onClick = {
+                  actionHaptics.tick()
+                  sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
+                },
+                modifier = Modifier.size(36.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.SkipPrevious,
+                  contentDescription = prevLabel,
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(21.dp),
+                )
+              }
+              playPauseButton()
+              nextButton()
+            }
+            closeButton()
+          } else {
+            playPauseButton()
+            nextButton()
+            closeButton()
           }
         }
       }
