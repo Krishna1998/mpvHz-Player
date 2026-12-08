@@ -223,26 +223,31 @@ fun AmbientSheet(
         isExpanded = effectExpanded,
         onClick = { effectExpanded = !effectExpanded },
       )
+      val reduceMotion = AppMotion.playerReducedMotion()
+      val sectionEnter = if (reduceMotion) androidx.compose.animation.EnterTransition.None else {
+        expandVertically(
+          animationSpec =
+            spring(
+              dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+              stiffness = AppMotion.Spatial.Expressive.stiffness,
+            ),
+        ) +
+          fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness))
+      }
+      val sectionExit = if (reduceMotion) androidx.compose.animation.ExitTransition.None else {
+        shrinkVertically(
+          animationSpec =
+            spring(
+              dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+              stiffness = AppMotion.Spatial.Expressive.stiffness,
+            ),
+        ) +
+          fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness))
+      }
       AnimatedVisibility(
         visible = effectExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+        enter = sectionEnter,
+        exit = sectionExit,
       ) {
         Column(
           verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
@@ -343,24 +348,8 @@ fun AmbientSheet(
       )
       AnimatedVisibility(
         visible = colorExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+        enter = sectionEnter,
+        exit = sectionExit,
       ) {
         Column(
           verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
@@ -417,24 +406,8 @@ fun AmbientSheet(
       )
       AnimatedVisibility(
         visible = compositingExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+        enter = sectionEnter,
+        exit = sectionExit,
       ) {
         Column(
           verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),

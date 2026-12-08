@@ -196,6 +196,7 @@ import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.player.controls.components.tvInitialFocus
 import app.video.player.ui.player.controls.components.sheets.toFixed
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.appPressFeedback
 import app.video.player.utils.device.DeviceFormFactor
 import app.video.player.ui.theme.playerRippleConfiguration
 import app.video.player.ui.theme.spacing
@@ -818,7 +819,7 @@ fun PlayerControls(
   val videoOpenAnim by playerPreferences.videoOpenAnimation.collectAsState()
   val animSpeed by playerPreferences.animationSpeed.collectAsState()
 
-  val transparentOverlay by animateFloatAsState(
+  val transparentOverlayState = animateFloatAsState(
     if (controlsShown && !areControlsLocked && !areSlidersShown) .8f else 0f,
     animationSpec =
       if (reduceMotion) {
@@ -833,7 +834,7 @@ fun PlayerControls(
 
   // Vignette behind the top and bottom bars. Fades with the bars instead of sliding, so it stays
   // anchored to the frame edges whatever animation style the bars themselves use.
-  val edgeVignetteAlpha by animateFloatAsState(
+  val edgeVignetteAlphaState = animateFloatAsState(
     if (controlsShown && !areControlsLocked && !areSlidersShown) 1f else 0f,
     animationSpec =
       if (reduceMotion) {
@@ -1182,10 +1183,8 @@ fun PlayerControls(
         modifier =
           Modifier
             .fillMaxSize()
-            .background(
-              backdropGradient,
-              alpha = transparentOverlay,
-            ),
+            .graphicsLayer { alpha = transparentOverlayState.value }
+            .background(backdropGradient),
       )
     }
     if (brightness < 0) {
@@ -1258,12 +1257,14 @@ fun PlayerControls(
             Modifier
               .fillMaxSize()
               .drawBehind {
-                if (reduceMotion && transparentOverlay > 0f) {
-                  drawRect(FullScreenScrimBrush, alpha = transparentOverlay)
+                val overlayAlpha = transparentOverlayState.value
+                if (reduceMotion && overlayAlpha > 0f) {
+                  drawRect(FullScreenScrimBrush, alpha = overlayAlpha)
                 }
                 // Only while the bars are up, and only at the edges, so the frame stays clean.
-                if (edgeVignetteAlpha > 0f) {
-                  drawRect(ControlsEdgeVignetteBrush, alpha = edgeVignetteAlpha)
+                val vignetteAlpha = edgeVignetteAlphaState.value
+                if (vignetteAlpha > 0f) {
+                  drawRect(ControlsEdgeVignetteBrush, alpha = vignetteAlpha)
                 }
               }.then(safeAreaInsetModifier)
               .then(navigationBarBottomInsetModifier),
@@ -3212,6 +3213,7 @@ private fun CustomControlButton(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f).asPlayerButtonBackground()),
         modifier =
           Modifier
+            .appPressFeedback(buttonInteractionSource, reduceMotion = AppMotion.playerReducedMotion())
             .clip(CircleShape)
             .combinedClickable(
               interactionSource = buttonInteractionSource,

@@ -143,12 +143,11 @@ fun GestureHandler(
   val settingsPanelShown = panelShown == Panels.PlayerSettings
   val allowGesturesInPanels = allowPanelGesturesPreference && !settingsPanelShown
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
-  val duration by PlaybackSession.propInt["duration"].collectAsState()
-  val position by PlaybackSession.propInt["time-pos"].collectAsState()
   val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
   val areControlsLocked by viewModel.areControlsLocked.collectAsState()
-  val seekState by viewModel.seekState.collectAsState()
-  val seekAmount = seekState.amount
+  val seekAmount by remember(viewModel) {
+    viewModel.seekState.map { it.amount }.distinctUntilChanged()
+  }.collectAsState(initial = 0)
   val useSingleTapForLeft by gesturePreferences.useSingleTapForLeft.collectAsState()
   val useSingleTapForCenter by gesturePreferences.useSingleTapForCenter.collectAsState()
   val useSingleTapForRight by gesturePreferences.useSingleTapForRight.collectAsState()
@@ -211,9 +210,6 @@ fun GestureHandler(
     if (gestureOwner == owner) gestureOwner = null
   }
 
-  val currentVolumePercent by viewModel.currentVolumePercent.collectAsState()
-  val currentMPVVolume by PlaybackSession.propInt["volume"].collectAsState()
-  val currentBrightness by viewModel.currentBrightness.collectAsState()
   val volumeBoostingCap = audioPreferences.volumeBoostCap.get()
   val actionHaptics = app.video.player.ui.utils.rememberAppHaptics()
   val volumeHaptics = app.video.player.ui.utils.rememberAdjustmentHaptics(
@@ -327,7 +323,6 @@ fun GestureHandler(
           useSingleTapForCenter,
           useSingleTapForRight,
           gesturePreferences,
-          isVerticalGestureActive,
           mediaGeneration,
           externalPanelShown,
           anyPanelShown,
@@ -538,12 +533,12 @@ fun GestureHandler(
             // State for vertical gestures (volume/brightness)
             var startingY = 0f
             var mpvVolumeStartingY = 0f
-            var originalVolumePercent = currentVolumePercent
-            var originalMPVVolume = currentMPVVolume
-            var originalBrightness = currentBrightness
-            var lastVolumePercentValue = currentVolumePercent
-            var lastMPVVolumeValue = currentMPVVolume ?: 100
-            var lastBrightnessValue = currentBrightness
+            var originalVolumePercent = viewModel.currentVolumePercent.value
+            var originalMPVVolume = PlaybackSession.propInt["volume"].value
+            var originalBrightness = viewModel.currentBrightness.value
+            var lastVolumePercentValue = originalVolumePercent
+            var lastMPVVolumeValue = originalMPVVolume ?: 100
+            var lastBrightnessValue = originalBrightness
             val brightnessGestureSens = 0.001f
             // Match the anime4k gesture feel, but snap to whole-number volume steps.
             val volumeGestureSens = 0.1f
@@ -709,12 +704,12 @@ fun GestureHandler(
                               isVerticalGestureActive = true
                               startingY = 0f
                               mpvVolumeStartingY = 0f
-                              originalVolumePercent = currentVolumePercent
-                              originalMPVVolume = currentMPVVolume
-                              originalBrightness = currentBrightness
-                              lastVolumePercentValue = currentVolumePercent
-                              lastMPVVolumeValue = currentMPVVolume ?: 100
-                              lastBrightnessValue = currentBrightness
+                              originalVolumePercent = viewModel.currentVolumePercent.value
+                              originalMPVVolume = PlaybackSession.propInt["volume"].value
+                              originalBrightness = viewModel.currentBrightness.value
+                              lastVolumePercentValue = originalVolumePercent
+                              lastMPVVolumeValue = originalMPVVolume ?: 100
+                              lastBrightnessValue = originalBrightness
                             }
                           }
                           "subtitle_vertical" -> {
@@ -817,23 +812,25 @@ fun GestureHandler(
                             val amount = currentPosition.y - startPosition.y
 
                             val changeVolume: () -> Unit = {
+                              val currentVolPct = viewModel.currentVolumePercent.value
+                              val currentMpvVol = PlaybackSession.propInt["volume"].value
                               val isIncreasingVolumeBoost: (Float) -> Boolean = {
                                 volumeBoostingCap > 0 &&
-                                  currentVolumePercent == 100 &&
-                                  (currentMPVVolume ?: 100) - 100 < volumeBoostingCap &&
+                                  currentVolPct == 100 &&
+                                  (currentMpvVol ?: 100) - 100 < volumeBoostingCap &&
                                   amount < 0
                               }
                               val isDecreasingVolumeBoost: (Float) -> Boolean = {
                                 volumeBoostingCap > 0 &&
-                                  currentVolumePercent == 100 &&
-                                  (currentMPVVolume ?: 100) - 100 in 1..volumeBoostingCap &&
+                                  currentVolPct == 100 &&
+                                  (currentMpvVol ?: 100) - 100 in 1..volumeBoostingCap &&
                                   amount > 0
                               }
 
                               if (isIncreasingVolumeBoost(amount) || isDecreasingVolumeBoost(amount)) {
                                 if (mpvVolumeStartingY == 0f) {
                                   startingY = 0f
-                                  originalVolumePercent = currentVolumePercent
+                                  originalVolumePercent = currentVolPct
                                   mpvVolumeStartingY = currentPosition.y
                                 }
                                 val newMPVVolume =
@@ -852,7 +849,7 @@ fun GestureHandler(
                               } else {
                                 if (startingY == 0f) {
                                   mpvVolumeStartingY = 0f
-                                  originalMPVVolume = currentMPVVolume
+                                  originalMPVVolume = currentMpvVol
                                   startingY = currentPosition.y
                                 }
                                 val newVolumePercent =
@@ -924,9 +921,9 @@ fun GestureHandler(
                         if (brightnessGesture || volumeGesture || isSubtitleHoldActive) {
                           isVerticalGestureActive = false
                           startingY = 0f
-                          lastVolumePercentValue = currentVolumePercent
-                          lastMPVVolumeValue = currentMPVVolume ?: 100
-                          lastBrightnessValue = currentBrightness
+                          lastVolumePercentValue = viewModel.currentVolumePercent.value
+                          lastMPVVolumeValue = PlaybackSession.propInt["volume"].value ?: 100
+                          lastBrightnessValue = viewModel.currentBrightness.value
                         }
                       }
                     }
@@ -985,9 +982,9 @@ fun GestureHandler(
                   if (brightnessGesture || volumeGesture || isVerticalGestureActive) {
                     isVerticalGestureActive = false
                     startingY = 0f
-                    lastVolumePercentValue = currentVolumePercent
-                    lastMPVVolumeValue = currentMPVVolume ?: 100
-                    lastBrightnessValue = currentBrightness
+                    lastVolumePercentValue = viewModel.currentVolumePercent.value
+                    lastMPVVolumeValue = PlaybackSession.propInt["volume"].value ?: 100
+                    lastBrightnessValue = viewModel.currentBrightness.value
                   }
                 }
               }
@@ -1236,7 +1233,6 @@ fun GestureHandler(
           horizontalSwipeToSeek,
           areControlsLocked,
           gesturePreferences,
-          isVerticalGestureActive,
           swipeSubtitlesToSeekDialog,
           isSwipeSubtitlesInverted,
           anyPanelShown,
@@ -1331,7 +1327,7 @@ fun GestureHandler(
                           // Follow the same high precision clock that drives the seekbar.
                           initialVideoPosition = viewModel.precisePosition.value
                             .takeIf { it.isFinite() && it >= 0f }
-                            ?: position?.toFloat()
+                            ?: PlaybackSession.propInt["time-pos"].value?.toFloat()
                             ?: 0f
                           pendingSeekPosition = initialVideoPosition
 
@@ -1343,7 +1339,7 @@ fun GestureHandler(
                         // Calculate seek amount based on horizontal movement
                         val seekAmount = deltaX * seekSensitivity
                         val targetPosition = (initialVideoPosition + seekAmount).coerceAtLeast(0f)
-                        val maxDuration = duration?.toFloat() ?: 0f
+                        val maxDuration = PlaybackSession.propInt["duration"].value?.toFloat() ?: 0f
                         val clampedPosition = targetPosition.coerceAtMost(maxDuration)
                         viewModel.gestureSeekTo(clampedPosition)
                         pendingSeekPosition = clampedPosition

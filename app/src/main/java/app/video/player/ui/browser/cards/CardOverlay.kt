@@ -20,6 +20,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import app.video.player.ui.theme.AppShapeScale
 
+private val CardOverlayBorderBrush =
+  Brush.verticalGradient(
+    listOf(
+      Color.White.copy(alpha = 0.25f),
+      Color.White.copy(alpha = 0.08f),
+    ),
+  )
+
 internal fun Modifier.cardOverlay(
   shape: Shape = AppShapeScale.small,
   containerColor: Color = Color.Black.copy(alpha = 0.62f),
@@ -29,11 +37,6 @@ internal fun Modifier.cardOverlay(
     .background(containerColor)
     .border(
       width = 0.75.dp,
-      brush = Brush.verticalGradient(
-        listOf(
-          Color.White.copy(alpha = 0.25f),
-          Color.White.copy(alpha = 0.08f),
-        ),
-      ),
+      brush = CardOverlayBorderBrush,
       shape = shape,
     )

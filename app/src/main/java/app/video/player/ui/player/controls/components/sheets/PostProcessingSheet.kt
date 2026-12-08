@@ -216,10 +216,12 @@ private fun CollapsibleSection(
     isExpanded = expanded,
     onClick = { expanded = !expanded },
   )
+  val reduceMotion = AppMotion.playerReducedMotion()
   AnimatedVisibility(
     visible = expanded,
     enter =
-      expandVertically(
+      if (reduceMotion) androidx.compose.animation.EnterTransition.None
+      else expandVertically(
         animationSpec =
           spring(
             dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
@@ -227,7 +229,8 @@ private fun CollapsibleSection(
           ),
       ) + fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
     exit =
-      shrinkVertically(
+      if (reduceMotion) androidx.compose.animation.ExitTransition.None
+      else shrinkVertically(
         animationSpec =
           spring(
             dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,

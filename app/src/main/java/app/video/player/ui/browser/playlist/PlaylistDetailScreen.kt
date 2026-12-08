@@ -17,6 +17,16 @@ import android.net.Uri
 import app.video.player.ui.components.AppToast as Toast
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import app.video.player.ui.browser.components.mediaItemMotion
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -613,7 +623,13 @@ data class PlaylistDetailScreen(
         }
       },
       floatingActionButton = {
-        if (!isSearching && !isReorderMode && !selectionManager.isInSelectionMode && playlist?.isZipPlaylist != true) {
+        val reduceFabMotion = AppMotion.shouldReduceMotion()
+        val showAddFab = !isSearching && !isReorderMode && !selectionManager.isInSelectionMode && playlist?.isZipPlaylist != true
+        AnimatedVisibility(
+          visible = showAddFab,
+          enter = if (reduceFabMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = AppMotion.Spatial.ExpressiveFast),
+          exit = if (reduceFabMotion) ExitTransition.None else fadeOut(tween(150)) + scaleOut(targetScale = 0.85f, animationSpec = AppMotion.Spatial.ExpressiveFast),
+        ) {
           val isAudioPlaylist = playlist?.isAudio == true || videoItems.any { it.video.isAudio }
           val addTitle = stringResource(if (isAudioPlaylist) R.string.playlist_add_songs else R.string.playlist_add_videos)
           AppActionTooltipBox(
@@ -704,7 +720,12 @@ data class PlaylistDetailScreen(
           },
         ) {
           Column(modifier = Modifier.fillMaxSize()) {
-            if (!isReorderMode && (hasFavoriteStreams || (playlist?.isM3uPlaylist == true && categories.isNotEmpty()))) {
+            val reduceFilterMotion = AppMotion.shouldReduceMotion()
+            AnimatedVisibility(
+              visible = !isReorderMode && (hasFavoriteStreams || (playlist?.isM3uPlaylist == true && categories.isNotEmpty())),
+              enter = if (reduceFilterMotion) EnterTransition.None else fadeIn(AppMotion.Effect.Alpha) + expandVertically(AppMotion.IntSizeSpring),
+              exit = if (reduceFilterMotion) ExitTransition.None else fadeOut(AppMotion.Effect.Alpha) + shrinkVertically(AppMotion.IntSizeSpring),
+            ) {
               M3UPlaylistFilterRow(
                 categories = if (playlist?.isM3uPlaylist == true) categories else emptyList(),
                 hasFavorites = hasFavoriteStreams,
@@ -1152,9 +1173,9 @@ private fun PlaylistVideoListContent(
             horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
             verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
           ) {
-            items(count = videoItems.size, key = { videoItems[it].playlistItem.id }) { index ->
+            items(count = videoItems.size, key = { videoItems[it].playlistItem.id }, contentType = { "playlist_grid_item" }) { index ->
               val neighbors = mediaSelectionNeighbors(index, videoItems.size, columns) { n -> selectionManager.isSelected(videoItems[n]) }
-              itemContent(videoItems[index], true, columns, neighbors, Modifier.fillMaxWidth())
+              itemContent(videoItems[index], true, columns, neighbors, mediaItemMotion().fillMaxWidth())
             }
           }
         } else {

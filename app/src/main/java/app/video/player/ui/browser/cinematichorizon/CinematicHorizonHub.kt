@@ -17,6 +17,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -27,8 +28,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import app.video.player.ui.browser.components.mediaItemMotion
+import app.video.player.ui.theme.AppMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -889,6 +893,7 @@ private fun CinematicHorizonContent(
                     scale = videoRailScale,
                     onClick = { onPlayMedia(item.video, null, videoItems.map { it.video }) },
                     onLongClick = { onVideoAction(item.video) },
+                    modifier = mediaItemMotion(),
                   )
                 }
               }
@@ -923,6 +928,7 @@ private fun CinematicHorizonContent(
                     scale = musicRailScale,
                     onClick = { playAudioInBackground(item.video, null) },
                     onLongClick = { onVideoAction(item.video) },
+                    modifier = mediaItemMotion(),
                   )
                 }
               }
@@ -998,6 +1004,7 @@ fun DualHorizonRails(
               item = item,
               onClick = { onPlayMedia(item.video, null, videoItems.map { it.video }) },
               onLongClick = onItemLongClick?.let { { it(item.video) } },
+              modifier = mediaItemMotion(),
             )
           }
         }
@@ -1026,6 +1033,7 @@ fun DualHorizonRails(
               item = item,
               onClick = { onPlayMedia(item.video, null, sortedAudioByTitle.map { it.video }) },
               onLongClick = onItemLongClick?.let { { it(item.video) } },
+              modifier = mediaItemMotion(),
             )
           }
         }
@@ -2249,7 +2257,7 @@ private fun HeroSpotlightCard(
       modifier = Modifier
         .fillMaxWidth()
         .then(if (cardHeight != null) Modifier.height(cardHeight) else if (isLandscapeCard) Modifier.height(236.dp) else Modifier)
-        .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+        .graphicsLayer { translationX = swipeOffset.value }
         .clip(RoundedCornerShape(24.dp))
         .then(gestureModifier),
       shape = RoundedCornerShape(24.dp),
@@ -2630,12 +2638,17 @@ private fun LandscapeAudioPulsingConcept3(
     0f
   }
 
+  val reduceMotion = AppMotion.shouldReduceMotion()
   val animatedProgress by animateFloatAsState(
     targetValue = targetProgress,
-    animationSpec = if (isPlaying) tween(durationMillis = 1000, easing = LinearEasing) else spring(),
+    animationSpec = when {
+      reduceMotion -> snap()
+      isPlaying -> tween(durationMillis = 1000, easing = LinearEasing)
+      else -> spring()
+    },
     label = "audioPulsingConcept3Progress",
   )
-  val currentProgress = if (isPlaying) animatedProgress else targetProgress
+  val currentProgress = if (isPlaying && !reduceMotion) animatedProgress else targetProgress
 
   val elapsedSec = if (isCurrentlyPlayingInSession && livePositionSec != null) {
     livePositionSec!!.toLong().coerceAtLeast(0L)
@@ -2657,37 +2670,33 @@ private fun LandscapeAudioPulsingConcept3(
     }
   }
 
-  // Real-time VU meter spring and bounce physics
-  val vuTransition = rememberInfiniteTransition(label = "vuMeterTransition")
-  val vuLeftAnim by vuTransition.animateFloat(
-    initialValue = 0.22f,
-    targetValue = 0.94f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "vuLeftAnim",
-  )
-  val vuRightAnim by vuTransition.animateFloat(
-    initialValue = 0.18f,
-    targetValue = 0.88f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 440, easing = LinearOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "vuRightAnim",
-  )
-
-  val currentVuLeft by animateFloatAsState(
-    targetValue = if (isPlaying) vuLeftAnim else 0.04f,
-    animationSpec = tween(durationMillis = 180),
-    label = "currentVuLeft",
-  )
-  val currentVuRight by animateFloatAsState(
-    targetValue = if (isPlaying) vuRightAnim else 0.04f,
-    animationSpec = tween(durationMillis = 180),
-    label = "currentVuRight",
-  )
+  val vuLeftState: androidx.compose.runtime.State<Float>
+  val vuRightState: androidx.compose.runtime.State<Float>
+  if (isPlaying && !reduceMotion) {
+    val vuTransition = rememberInfiniteTransition(label = "vuMeterTransition")
+    vuLeftState = vuTransition.animateFloat(
+      initialValue = 0.22f,
+      targetValue = 0.94f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "vuLeftAnim",
+    )
+    vuRightState = vuTransition.animateFloat(
+      initialValue = 0.18f,
+      targetValue = 0.88f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 440, easing = LinearOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "vuRightAnim",
+    )
+  } else {
+    val staticLevel = if (isPlaying) 0.55f else 0.04f
+    vuLeftState = remember(staticLevel) { androidx.compose.runtime.mutableFloatStateOf(staticLevel) }
+    vuRightState = remember(staticLevel) { androidx.compose.runtime.mutableFloatStateOf(staticLevel) }
+  }
 
   // Backdrop: Full-bleed blurred thumbnail + Cyberpunk atmospheric gradients
   BentoMediaThumbnail(
@@ -3137,14 +3146,14 @@ private fun LandscapeAudioPulsingConcept3(
               // Left Channel Bar
               VuChannelBar(
                 label = "L",
-                level = currentVuLeft,
+                levelState = vuLeftState,
                 accentColor = MaterialTheme.colorScheme.tertiary,
               )
 
               // Right Channel Bar
               VuChannelBar(
                 label = "R",
-                level = currentVuRight,
+                levelState = vuRightState,
                 accentColor = Color(0xFF00E5FF),
               )
             }
@@ -3191,10 +3200,16 @@ private fun LandscapeAudioPulsingConcept3(
 @Composable
 private fun VuChannelBar(
   label: String,
-  level: Float,
+  levelState: androidx.compose.runtime.State<Float>,
   accentColor: Color,
   modifier: Modifier = Modifier,
 ) {
+  val barBrushNormal = remember(accentColor) {
+    Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor, accentColor))
+  }
+  val barBrushPeak = remember(accentColor) {
+    Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor, Color(0xFFFF5252)))
+  }
   Row(
     modifier = modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
@@ -3209,28 +3224,22 @@ private fun VuChannelBar(
       ),
       color = Color.White.copy(alpha = 0.60f),
     )
-    Box(
+    Canvas(
       modifier = Modifier
         .weight(1f)
         .height(5.dp)
         .clip(RoundedCornerShape(999.dp))
         .background(Color.White.copy(alpha = 0.10f)),
     ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth(level.coerceIn(0f, 1f))
-          .fillMaxHeight()
-          .clip(RoundedCornerShape(999.dp))
-          .background(
-            Brush.horizontalGradient(
-              listOf(
-                accentColor.copy(alpha = 0.6f),
-                accentColor,
-                if (level > 0.82f) Color(0xFFFF5252) else accentColor,
-              ),
-            ),
-          ),
-      )
+      val lvl = levelState.value.coerceIn(0f, 1f)
+      val barWidth = size.width * lvl
+      if (barWidth > 0f) {
+        drawRoundRect(
+          brush = if (lvl > 0.82f) barBrushPeak else barBrushNormal,
+          size = androidx.compose.ui.geometry.Size(barWidth, size.height),
+          cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f),
+        )
+      }
     }
   }
 }
@@ -3782,12 +3791,17 @@ private fun BentoMediaThumbnail(
     }
   }
 
+  val reduceThumbMotion = AppMotion.shouldReduceMotion()
   Box(
     modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
     contentAlignment = Alignment.Center,
   ) {
-    if (thumbnail != null) {
-      val bmp = thumbnail!!
+    Crossfade(
+      targetState = thumbnail,
+      animationSpec = tween(durationMillis = if (reduceThumbMotion) 0 else 220),
+      label = "bento_media_thumbnail_fade",
+    ) { bmp ->
+    if (bmp != null) {
       val targetAspect = if (video.isAudio) (164f / 186f) else 16f / 9f
       val bmpAspect = bmp.width.toFloat() / bmp.height.toFloat()
       val aspectMismatch = kotlin.math.abs(bmpAspect - targetAspect) > 0.20f || (!video.isAudio && bmp.height > bmp.width * 1.05f)
@@ -3833,6 +3847,7 @@ private fun BentoMediaThumbnail(
           tint = if (video.isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
         )
       }
+    }
     }
 
     // Play button specular overlay (can be hidden, e.g. for audio pulsing)

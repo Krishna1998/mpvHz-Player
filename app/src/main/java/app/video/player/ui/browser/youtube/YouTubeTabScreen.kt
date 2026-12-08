@@ -21,7 +21,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import app.video.player.ui.browser.components.mediaItemMotion
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -465,7 +467,7 @@ fun YouTubeTabScreen(
 
   val topBarReveal by animateFloatAsState(
     targetValue = if (isTopBarVisible || isSearching) 1f else 0f,
-    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+    animationSpec = if (reduceMotion) snap() else tween(durationMillis = 220, easing = FastOutSlowInEasing),
     label = "yt_top_bar_reveal",
   )
 
@@ -1258,7 +1260,12 @@ fun YouTubeTabScreen(
               )
             }
 
-            when (activeViewMode) {
+            Crossfade(
+              targetState = activeViewMode,
+              animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
+              label = "yt_view_mode_crossfade",
+            ) { currentViewMode ->
+            when (currentViewMode) {
               YouTubeViewMode.GRID -> {
                 LazyVerticalGrid(
                   state = gridState,
@@ -1279,18 +1286,20 @@ fun YouTubeTabScreen(
                   }
                   gridItems(displayedVideos, key = { it.videoId }, contentType = { "yt_grid_card" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    MeeTubeVideoCard(
-                      video = video,
-                      isSaved = isSaved,
-                      compact = true,
-                      channelAvatarUrl = uiState.channelAvatars[video.channelId],
-                      watchProgress = uiState.watchProgress[video.videoId],
-                      onClick = { viewModel.onVideoCardClick(video) },
-                      onMoreClick = { viewModel.openVideoSheet(video) },
-                      onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.openDownloadPicker(video) },
-                      onAudioClick = { viewModel.quickPlayAudioMode(video) },
-                    )
+                    Box(modifier = mediaItemMotion()) {
+                      MeeTubeVideoCard(
+                        video = video,
+                        isSaved = isSaved,
+                        compact = true,
+                        channelAvatarUrl = uiState.channelAvatars[video.channelId],
+                        watchProgress = uiState.watchProgress[video.videoId],
+                        onClick = { viewModel.onVideoCardClick(video) },
+                        onMoreClick = { viewModel.openVideoSheet(video) },
+                        onToggleSave = { viewModel.toggleSaved(video) },
+                        onDownloadClick = { viewModel.openDownloadPicker(video) },
+                        onAudioClick = { viewModel.quickPlayAudioMode(video) },
+                      )
+                    }
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_footer") {
@@ -1321,16 +1330,18 @@ fun YouTubeTabScreen(
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    MeeTubeVideoListRow(
-                      video = video,
-                      isSaved = isSaved,
-                      channelAvatarUrl = uiState.channelAvatars[video.channelId],
-                      watchProgress = uiState.watchProgress[video.videoId],
-                      onClick = { viewModel.onVideoCardClick(video) },
-                      onMoreClick = { viewModel.openVideoSheet(video) },
-                      onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.openDownloadPicker(video) },
-                    )
+                    Box(modifier = mediaItemMotion()) {
+                      MeeTubeVideoListRow(
+                        video = video,
+                        isSaved = isSaved,
+                        channelAvatarUrl = uiState.channelAvatars[video.channelId],
+                        watchProgress = uiState.watchProgress[video.videoId],
+                        onClick = { viewModel.onVideoCardClick(video) },
+                        onMoreClick = { viewModel.openVideoSheet(video) },
+                        onToggleSave = { viewModel.toggleSaved(video) },
+                        onDownloadClick = { viewModel.openDownloadPicker(video) },
+                      )
+                    }
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
                     item(key = "load_more_footer") {
@@ -1361,18 +1372,20 @@ fun YouTubeTabScreen(
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    MeeTubeVideoCard(
-                      video = video,
-                      isSaved = isSaved,
-                      compact = false,
-                      channelAvatarUrl = uiState.channelAvatars[video.channelId],
-                      watchProgress = uiState.watchProgress[video.videoId],
-                      onClick = { viewModel.onVideoCardClick(video) },
-                      onMoreClick = { viewModel.openVideoSheet(video) },
-                      onToggleSave = { viewModel.toggleSaved(video) },
-                      onDownloadClick = { viewModel.openDownloadPicker(video) },
-                      onAudioClick = { viewModel.quickPlayAudioMode(video) },
-                    )
+                    Box(modifier = mediaItemMotion()) {
+                      MeeTubeVideoCard(
+                        video = video,
+                        isSaved = isSaved,
+                        compact = false,
+                        channelAvatarUrl = uiState.channelAvatars[video.channelId],
+                        watchProgress = uiState.watchProgress[video.videoId],
+                        onClick = { viewModel.onVideoCardClick(video) },
+                        onMoreClick = { viewModel.openVideoSheet(video) },
+                        onToggleSave = { viewModel.toggleSaved(video) },
+                        onDownloadClick = { viewModel.openDownloadPicker(video) },
+                        onAudioClick = { viewModel.quickPlayAudioMode(video) },
+                      )
+                    }
                   }
                   if (uiState.isLoadingMore || uiState.channelContinuationToken != null) {
                     item(key = "load_more_footer") {
@@ -1384,6 +1397,7 @@ fun YouTubeTabScreen(
                   }
                 }
               }
+            }
             }
           }
         }
@@ -2683,6 +2697,7 @@ private fun YouTubePlaylistDetailContent(
   onDeletePlaylist: () -> Unit,
 ) {
   var episodeQuery by rememberSaveable(playlist.playlistId) { mutableStateOf("") }
+  val savedVideoIds = remember(savedVideos) { savedVideos.mapTo(HashSet()) { it.videoId } }
   val filteredItems =
     remember(playlist.videos, episodeQuery) {
       val q = episodeQuery.trim()
@@ -2930,7 +2945,7 @@ private fun YouTubePlaylistDetailContent(
         key = { (idx, video) -> "${playlist.playlistId}_${video.videoId}_$idx" },
         contentType = { "playlist_video_grid" },
       ) { (idx, video) ->
-        val isSaved = savedVideos.any { it.videoId == video.videoId }
+        val isSaved = video.videoId in savedVideoIds
         MeeTubeVideoCard(
           video = video,
           isSaved = isSaved,
@@ -2975,7 +2990,7 @@ private fun YouTubePlaylistDetailContent(
           key = { (idx, video) -> "${playlist.playlistId}_${video.videoId}_$idx" },
           contentType = { if (viewMode == YouTubeViewMode.CARD) "playlist_video_card" else "playlist_video_row" },
         ) { (idx, video) ->
-          val isSaved = savedVideos.any { it.videoId == video.videoId }
+          val isSaved = video.videoId in savedVideoIds
           if (viewMode == YouTubeViewMode.CARD) {
             MeeTubeVideoCard(
               video = video,

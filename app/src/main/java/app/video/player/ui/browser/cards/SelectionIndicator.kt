@@ -31,10 +31,11 @@ import app.video.player.ui.theme.AppMotion
 internal fun Modifier.mediaCardClickable(
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
+  interactionSource: MutableInteractionSource? = null,
 ): Modifier {
-  val interactionSource = remember { MutableInteractionSource() }
+  val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
   return this.combinedClickable(
-    interactionSource = interactionSource,
+    interactionSource = resolvedInteractionSource,
     indication = LocalIndication.current,
     onClick = onClick,
     onLongClick = onLongClick,

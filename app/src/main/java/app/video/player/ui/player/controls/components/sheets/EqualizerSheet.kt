@@ -10,9 +10,16 @@
 package app.video.player.ui.player.controls.components.sheets
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import app.video.player.ui.theme.AppMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -203,26 +210,41 @@ fun EqualizerSheet(
         }
       }
 
+      val reduceMotion = AppMotion.playerReducedMotion()
       Column(
         modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-          .verticalScroll(scrollState).padding(bottom = 16.dp),
+          .verticalScroll(scrollState)
+          .animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring)
+          .padding(bottom = 16.dp),
       ) {
         Spacer(modifier = Modifier.height(20.dp))
 
-        when (state.mode) {
-          EqualizerMode.DYNAMIC -> {
-            DynamicEqualizerContent(
-              state = state,
-              onToneChanged = onToneChanged,
-              onToneFocusChanged = onToneFocusChanged,
-            )
-          }
-          EqualizerMode.MANUAL -> {
-            ManualEqualizerContent(
-              state = state,
-              onPresetSelected = onPresetSelected,
-              onBandChanged = onBandChanged,
-            )
+        AnimatedContent(
+          targetState = state.mode,
+          transitionSpec = {
+            if (reduceMotion) {
+              fadeIn(snap()) togetherWith fadeOut(snap())
+            } else {
+              fadeIn(AppMotion.Effect.Alpha) togetherWith fadeOut(AppMotion.Effect.Alpha)
+            }
+          },
+          label = "equalizer_mode_switch",
+        ) { mode ->
+          when (mode) {
+            EqualizerMode.DYNAMIC -> {
+              DynamicEqualizerContent(
+                state = state,
+                onToneChanged = onToneChanged,
+                onToneFocusChanged = onToneFocusChanged,
+              )
+            }
+            EqualizerMode.MANUAL -> {
+              ManualEqualizerContent(
+                state = state,
+                onPresetSelected = onPresetSelected,
+                onBandChanged = onBandChanged,
+              )
+            }
           }
         }
 

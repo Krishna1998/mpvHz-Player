@@ -691,7 +691,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 MainTab.VIDEOS -> FolderListScreen.Content(forcedTab = app.video.player.ui.browser.medialibrary.MediaLibraryTabItem.Video)
                 MainTab.NETWORK -> NetworkStreamingScreen.Content(networkStreamingViewModel)
                 MainTab.MUSIC -> {
-                  if (musicSourceProvider == MusicSourceProvider.JELLYFIN) {
+                  androidx.compose.animation.Crossfade(
+                    targetState = musicSourceProvider,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 200),
+                    label = "music_source_provider_switch",
+                  ) { activeMusicProvider ->
+                  if (activeMusicProvider == MusicSourceProvider.JELLYFIN) {
                     val jellyfinUiState by jellyfinViewModel.uiState.collectAsStateWithLifecycle()
                     if (jellyfinUiState.activeServer == null) {
                       Box(
@@ -867,6 +872,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     MusicLibraryContent(
                       musicViewModel = musicLibraryViewModel,
                     )
+                  }
                   }
                 }
                 MainTab.YOUTUBE -> app.video.player.ui.browser.youtube.YouTubeTabScreen(
@@ -1546,6 +1552,31 @@ internal fun ExpressivePillNavigationBar(
       if (!isFullDocked) {
         barBackdrop(Modifier.matchParentSize())
       }
+      val pillOutlineStrokePx = with(LocalDensity.current) {
+        if (isTabGlowStyle) 1.2.dp.toPx() else 1.dp.toPx()
+      }
+      val pillBorderStroke = remember(pillOutlineStrokePx) { Stroke(width = pillOutlineStrokePx) }
+      val pillBorderBrush = remember(isTabGlowStyle, isDarkTheme, activeTabGlowColor, accentColor) {
+        Brush.verticalGradient(
+          when {
+            isTabGlowStyle -> listOf(
+              activeTabGlowColor.copy(alpha = 0.92f),
+              Color.White.copy(alpha = 0.42f),
+              activeTabGlowColor.copy(alpha = 0.62f),
+            )
+            isDarkTheme -> listOf(
+              Color.White.copy(alpha = 0.50f),
+              Color.White.copy(alpha = 0.12f),
+              Color.White.copy(alpha = 0.35f),
+            )
+            else -> listOf(
+              accentColor.copy(alpha = 0.45f),
+              Color.White.copy(alpha = 0.35f),
+              accentColor.copy(alpha = 0.25f),
+            )
+          },
+        )
+      }
       Box(Modifier.matchParentSize().drawWithContent {
         clipPath(navigationJellyPath(motion.frame, visibleTabs.size), ClipOp.Difference) {
           this@drawWithContent.drawContent()
@@ -1568,27 +1599,7 @@ internal fun ExpressivePillNavigationBar(
         }
         if (!isFullDockedClean) {
           // Specular inner glass border on active floating pill
-          val pillOutlineStroke = if (isTabGlowStyle) 1.2.dp.toPx() else 1.dp.toPx()
-          val pillBorderBrush = Brush.verticalGradient(
-            when {
-              isTabGlowStyle -> listOf(
-                activeTabGlowColor.copy(alpha = 0.92f),
-                Color.White.copy(alpha = 0.42f),
-                activeTabGlowColor.copy(alpha = 0.62f),
-              )
-              isDarkTheme -> listOf(
-                Color.White.copy(alpha = 0.50f),
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.35f),
-              )
-              else -> listOf(
-                accentColor.copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.35f),
-                accentColor.copy(alpha = 0.25f),
-              )
-            },
-          )
-          drawPath(pillPath, brush = pillBorderBrush, style = Stroke(width = pillOutlineStroke))
+          drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
           // Liquid bubble highlight with convex upper-left reflection and soft inset shade
           drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
         }
@@ -1601,6 +1612,7 @@ internal fun ExpressivePillNavigationBar(
       }) { tabRow(true) }
       Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
         visibleTabs.forEachIndexed { index, tab ->
+          androidx.compose.runtime.key(tab) {
           Box(
             Modifier.weight(1f).fillMaxHeight()
               .then(if (tab == selectedTab) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
@@ -1618,6 +1630,7 @@ internal fun ExpressivePillNavigationBar(
               }
               .semantics { contentDescription = labels[index] },
           )
+          }
         }
       }
     }

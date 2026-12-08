@@ -1677,10 +1677,10 @@ private fun MusicHeroCarousel(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
-      items(heroSongs.size, key = { heroSongs[it].id }) { index ->
+      items(heroSongs.size, key = { heroSongs[it].id }, contentType = { "music_hero_card" }) { index ->
         val song = heroSongs[index]
         Surface(
-          modifier = Modifier
+          modifier = mediaItemMotion()
             .width(132.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable { onSongClick(song) },
@@ -1982,26 +1982,17 @@ private fun SongGridCard(
     selected = isSelected,
     unselectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isPlaying) 0.35f else 0f),
   )
+  val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val pressScale = androidx.compose.animation.core.animateFloatAsState(
-    targetValue = if (isPressed) 0.96f else 1f,
-    animationSpec = if (isPressed) AppMotion.Spatial.Press else AppMotion.Spatial.Release,
-    label = "songCardPressScale",
-  )
   Card(
     modifier = modifier
       .fillMaxWidth()
-      .graphicsLayer {
-        val s = pressScale.value
-        scaleX = s
-        scaleY = s
-      }
+      .appPressFeedback(interactionSource, reduceMotion = reduceMotion, pressedScale = 0.96f)
       .clip(selectedShape)
       .tvFocusHighlight(selectedShape, focusedScale = 1.03f)
       .tvContextMenu(onLongClick)
       .semantics { selected = isSelected }
-      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick),
+      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
     border = when {
       isSelected -> null
@@ -2269,26 +2260,17 @@ private fun AlbumGridCard(
     grid = true,
     neighbors = selectionNeighbors,
   )
+  val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val pressScale = androidx.compose.animation.core.animateFloatAsState(
-    targetValue = if (isPressed) 0.96f else 1f,
-    animationSpec = if (isPressed) AppMotion.Spatial.Press else AppMotion.Spatial.Release,
-    label = "songCardPressScale",
-  )
   Card(
     modifier = modifier
       .fillMaxWidth()
-      .graphicsLayer {
-        val s = pressScale.value
-        scaleX = s
-        scaleY = s
-      }
+      .appPressFeedback(interactionSource, reduceMotion = reduceMotion, pressedScale = 0.96f)
       .clip(selectedShape)
       .tvFocusHighlight(selectedShape, focusedScale = 1.03f)
       .tvContextMenu(onLongClick)
       .semantics { selected = isSelected }
-      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick),
+      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
     border = if (!isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
     colors = CardDefaults.cardColors(
@@ -2546,26 +2528,17 @@ private fun ArtistGridCard(
     grid = true,
     neighbors = selectionNeighbors,
   )
+  val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val pressScale = androidx.compose.animation.core.animateFloatAsState(
-    targetValue = if (isPressed) 0.96f else 1f,
-    animationSpec = if (isPressed) AppMotion.Spatial.Press else AppMotion.Spatial.Release,
-    label = "songCardPressScale",
-  )
   Card(
     modifier = modifier
       .fillMaxWidth()
-      .graphicsLayer {
-        val s = pressScale.value
-        scaleX = s
-        scaleY = s
-      }
+      .appPressFeedback(interactionSource, reduceMotion = reduceMotion, pressedScale = 0.96f)
       .clip(selectedShape)
       .tvFocusHighlight(selectedShape, focusedScale = 1.03f)
       .tvContextMenu(onLongClick)
       .semantics { selected = isSelected }
-      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick),
+      .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
     colors = CardDefaults.cardColors(
       containerColor = animatedSelectionColor(isSelected)
@@ -3179,7 +3152,7 @@ internal fun AlbumDetailSheet(
           .fillMaxWidth()
           .height(350.dp)
       ) {
-        items(songs, key = { it.id }) { song ->
+        items(songs, key = { it.id }, contentType = { "detail_song_row" }) { song ->
           val isPlaying = when {
             !isPlaybackActive -> false
             playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
@@ -3189,7 +3162,8 @@ internal fun AlbumDetailSheet(
             song = song,
             isPlaying = isPlaying,
             onClick = { onSongClick(song) },
-            onLongClick = { onSongLongClick(song) }
+            onLongClick = { onSongLongClick(song) },
+            modifier = mediaItemMotion(),
           )
         }
       }
@@ -3263,7 +3237,7 @@ internal fun ArtistDetailSheet(
           .fillMaxWidth()
           .height(350.dp)
       ) {
-        items(songs, key = { it.id }) { song ->
+        items(songs, key = { it.id }, contentType = { "detail_song_row" }) { song ->
           val isPlaying = when {
             !isPlaybackActive -> false
             playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
@@ -3273,7 +3247,8 @@ internal fun ArtistDetailSheet(
             song = song,
             isPlaying = isPlaying,
             onClick = { onSongClick(song) },
-            onLongClick = { onSongLongClick(song) }
+            onLongClick = { onSongLongClick(song) },
+            modifier = mediaItemMotion(),
           )
         }
       }

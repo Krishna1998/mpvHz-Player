@@ -2,7 +2,15 @@ package app.video.player.ui.components
 
 import android.os.Build
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +74,7 @@ import kotlinx.coroutines.launch
 
 private val LocalAppToastHost = staticCompositionLocalOf { false }
 private const val MAX_QUEUED_TOASTS = 6
+private val ToastPillShape = RoundedCornerShape(24.dp)
 
 @Composable
 internal fun AppToastHost(content: @Composable () -> Unit) {
@@ -84,7 +93,7 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
   val cleanupScope = rememberCoroutineScope()
   val haze = rememberHazeState()
   val reducedMotion = AppMotion.shouldReduceMotion()
-  val dismissToast = remember(messages, toastOrder, dismissJobs) {
+  val dismissToast: (Long) -> Unit = remember(messages, toastOrder, dismissJobs) {
     { id: Long ->
       dismissJobs.remove(id)?.cancel()
       messages.remove(id)
@@ -149,29 +158,55 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
       Box(
         Modifier.fillMaxSize().then(
-          if (messages.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.hazeSource(haze)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.hazeSource(haze)
           else Modifier,
         ),
       ) { content() }
-      val visibleMessages = toastOrder.takeLast(2).mapNotNull(messages::get)
-      if (visibleMessages.isNotEmpty()) {
-        Column(
-          modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .widthIn(max = 440.dp)
-            .zIndex(Float.MAX_VALUE)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .animateContentSize(),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          visibleMessages.forEach { message ->
-            androidx.compose.runtime.key(message.id) {
-              SwipeDismissibleToast(onDismiss = { dismissToast(message.id) }) {
-                AppToastContent(message, haze, reducedMotion, onDismiss = { dismissToast(message.id) })
-              }
-            }
+      AppToastOverlay(
+        messages = messages,
+        toastOrder = toastOrder,
+        haze = haze,
+        reducedMotion = reducedMotion,
+        onDismiss = dismissToast,
+        modifier = Modifier.align(Alignment.BottomCenter),
+      )
+    }
+  }
+}
+
+@Composable
+private fun AppToastOverlay(
+  messages: Map<Long, AppToastMessage>,
+  toastOrder: List<Long>,
+  haze: HazeState,
+  reducedMotion: Boolean,
+  onDismiss: (Long) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val visibleMessages = androidx.compose.runtime.remember {
+    androidx.compose.runtime.derivedStateOf {
+      toastOrder.takeLast(2).mapNotNull(messages::get)
+    }
+  }.value
+  AnimatedVisibility(
+    visible = visibleMessages.isNotEmpty(),
+    modifier = modifier
+      .widthIn(max = 440.dp)
+      .zIndex(Float.MAX_VALUE)
+      .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+      .padding(horizontal = 12.dp, vertical = 8.dp),
+    enter = if (reducedMotion) EnterTransition.None else fadeIn(AppMotion.Effect.Alpha) + slideInVertically(AppMotion.Spatial.ExpressiveOffset) { it / 2 },
+    exit = if (reducedMotion) ExitTransition.None else fadeOut(AppMotion.Effect.Alpha) + slideOutVertically(AppMotion.Spatial.StandardOffset) { it / 2 },
+  ) {
+    Column(
+      modifier = Modifier.animateContentSize(if (reducedMotion) snap() else AppMotion.IntSizeSpring),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      visibleMessages.forEach { message ->
+        androidx.compose.runtime.key(message.id) {
+          SwipeDismissibleToast(onDismiss = { onDismiss(message.id) }) {
+            AppToastContent(message, haze, reducedMotion, onDismiss = { onDismiss(message.id) })
           }
         }
       }
@@ -195,7 +230,7 @@ private fun AppToastContent(
     AppToastType.Normal -> colors.onSurfaceVariant
   }
   val surface = lerp(colors.surfaceContainerHigh, tone, 0.06f)
-  val shape = RoundedCornerShape(24.dp)
+  val shape = ToastPillShape
   val blurStyle = remember(surface) {
     HazeBlurStyle {
       blurRadius(24.dp)

@@ -9,9 +9,16 @@
 
 package app.video.player.presentation.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -115,7 +122,11 @@ fun ExpandableCard(
         modifier = Modifier.padding(start = MaterialTheme.spacing.small).size(24.dp).rotate(rotationState),
       )
     }
-    if (isExpanded) {
+    AnimatedVisibility(
+      visible = isExpanded,
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(AppMotion.Effect.Alpha) + expandVertically(AppMotion.IntSizeSpring),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(AppMotion.Effect.Alpha) + shrinkVertically(AppMotion.IntSizeSpring),
+    ) {
       Box(
         Modifier
           .padding(

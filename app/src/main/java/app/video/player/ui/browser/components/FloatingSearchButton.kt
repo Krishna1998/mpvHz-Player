@@ -36,6 +36,7 @@ import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.appPressFeedback
 import app.video.player.ui.utils.rememberAppHaptics
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -60,16 +61,18 @@ fun FloatingSearchButton(
   val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
   val glassSettings = rememberLiquidGlassSettings()
   val reducedMotion = AppMotion.shouldReduceMotion()
+  val interactionSource = remember { MutableInteractionSource() }
 
   Box(
     modifier =
       modifier
         .size(size)
         .tvFocusHighlight(CircleShape, focusedScale = 1.08f)
+        .appPressFeedback(interactionSource, reduceMotion = reducedMotion)
         .clip(CircleShape)
         .clickable(
           role = Role.Button,
-          interactionSource = remember { MutableInteractionSource() },
+          interactionSource = interactionSource,
           indication = ripple(bounded = true, radius = size / 2),
         ) {
           haptics.selection(true)

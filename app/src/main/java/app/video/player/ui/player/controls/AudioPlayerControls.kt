@@ -37,6 +37,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -1420,15 +1421,16 @@ fun AudioPlayerControls(
         } else {
           listOf(0.55f, 0.40f, 0.82f, 0.94f)
         }
+        val scrimBrush = remember(scrimBase, isDarkTheme) {
+          Brush.verticalGradient(
+            colors = scrimAlphas.map { scrimBase.copy(alpha = it) },
+          )
+        }
         Box(
           modifier =
             Modifier
               .fillMaxSize()
-              .background(
-                Brush.verticalGradient(
-                  colors = scrimAlphas.map { scrimBase.copy(alpha = it) },
-                ),
-              ),
+              .background(scrimBrush),
         )
       }
     }
@@ -1715,7 +1717,19 @@ fun AudioPlayerControls(
         val containerWidthPx = constraints.maxWidth.toFloat()
         val currentOffset = animatableOffsetX.value
 
-        if (showInPlaceLyrics && !isTabletLandscape) {
+        val reduceLyricsMotion = AppMotion.playerReducedMotion()
+        AnimatedContent(
+          targetState = showInPlaceLyrics && !isTabletLandscape,
+          transitionSpec = {
+            if (reduceLyricsMotion) {
+              fadeIn(snap()) togetherWith fadeOut(snap())
+            } else {
+              fadeIn(AppMotion.Effect.Alpha) togetherWith fadeOut(AppMotion.Effect.Alpha)
+            }
+          },
+          label = "audio_lyrics_artwork_switch",
+        ) { showLyricsNow ->
+        if (showLyricsNow) {
           app.video.player.ui.player.controls.components.LyricsView(
             viewModel = viewModel,
             modifier = Modifier.fillMaxSize(),
@@ -1892,22 +1906,25 @@ fun AudioPlayerControls(
             contentAlignment = Alignment.Center,
           ) {
             val cardShadowAlpha = if (isDarkTheme) 0.60f else 0.22f
-            val cardBorderBrush = if (isDarkTheme) {
-              Brush.verticalGradient(
-                listOf(
-                  Color.White.copy(alpha = 0.35f),
-                  Color.White.copy(alpha = 0.10f),
-                  Color.Transparent,
-                ),
-              )
-            } else {
-              Brush.verticalGradient(
-                listOf(
-                  Color.White.copy(alpha = 0.70f),
-                  MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                  Color.Transparent,
-                ),
-              )
+            val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+            val cardBorderBrush = remember(isDarkTheme, outlineVariant) {
+              if (isDarkTheme) {
+                Brush.verticalGradient(
+                  listOf(
+                    Color.White.copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.Transparent,
+                  ),
+                )
+              } else {
+                Brush.verticalGradient(
+                  listOf(
+                    Color.White.copy(alpha = 0.70f),
+                    outlineVariant.copy(alpha = 0.35f),
+                    Color.Transparent,
+                  ),
+                )
+              }
             }
 
             // 1. Previous Cover Art Card (Visible when dragging right -> currentOffset > 0)
@@ -1915,7 +1932,7 @@ fun AudioPlayerControls(
               Surface(
                 modifier = Modifier
                   .aspectRatio(1f)
-                  .offset { IntOffset((-stride + currentOffset).roundToInt(), 0) }
+                  .graphicsLayer { translationX = -stride + currentOffset }
                   .shadow(
                     elevation = 24.dp,
                     shape = coverShape,
@@ -1945,7 +1962,7 @@ fun AudioPlayerControls(
               Surface(
                 modifier = Modifier
                   .aspectRatio(1f)
-                  .offset { IntOffset((stride + currentOffset).roundToInt(), 0) }
+                  .graphicsLayer { translationX = stride + currentOffset }
                   .shadow(
                     elevation = 24.dp,
                     shape = coverShape,
@@ -1976,7 +1993,7 @@ fun AudioPlayerControls(
               modifier =
                 Modifier
                   .aspectRatio(1f)
-                  .offset { IntOffset(currentOffset.roundToInt(), 0) }
+                  .graphicsLayer { translationX = currentOffset }
                   .then(
                     if (isBorderlessFade) {
                       Modifier
@@ -2009,28 +2026,30 @@ fun AudioPlayerControls(
                         .graphicsLayer {
                           compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                         }
-                        .drawWithContent {
-                          drawContent()
-                          drawRect(
-                            brush =
-                              Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.14f to Color.Black,
-                                0.86f to Color.Black,
-                                1f to Color.Transparent,
-                              ),
-                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        .drawWithCache {
+                          val verticalMask = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.14f to Color.Black,
+                            0.86f to Color.Black,
+                            1f to Color.Transparent,
                           )
-                          drawRect(
-                            brush =
-                              Brush.horizontalGradient(
-                                0f to Color.Transparent,
-                                0.14f to Color.Black,
-                                0.86f to Color.Black,
-                                1f to Color.Transparent,
-                              ),
-                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                          val horizontalMask = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.14f to Color.Black,
+                            0.86f to Color.Black,
+                            1f to Color.Transparent,
                           )
+                          onDrawWithContent {
+                            drawContent()
+                            drawRect(
+                              brush = verticalMask,
+                              blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                            drawRect(
+                              brush = horizontalMask,
+                              blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                          }
                         }
                     } else {
                       Modifier
@@ -2117,6 +2136,7 @@ fun AudioPlayerControls(
               )
             }
           }
+        }
         }
       }
     }
@@ -2236,11 +2256,16 @@ fun AudioPlayerControls(
                 )
               }
             }
+            val reduceAbLoopMotion = AppMotion.playerReducedMotion()
             AnimatedContent(
               targetState = abLoop.isExpanded,
               transitionSpec = {
-                (fadeIn(animationSpec = tween(200)) + expandHorizontally(animationSpec = tween(250)))
-                  .togetherWith(fadeOut(animationSpec = tween(200)) + shrinkHorizontally(animationSpec = tween(250)))
+                if (reduceAbLoopMotion) {
+                  fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                  (fadeIn(animationSpec = tween(200)) + expandHorizontally(animationSpec = tween(250)))
+                    .togetherWith(fadeOut(animationSpec = tween(200)) + shrinkHorizontally(animationSpec = tween(250)))
+                }
               },
               label = "AudioABLoopExpand",
             ) { expanded ->
@@ -3491,12 +3516,17 @@ fun AudioPlayerControls(
           ) { resetInactivityTimer() },
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
+        val reduceFullscreenMotion = AppMotion.playerReducedMotion()
         androidx.compose.animation.AnimatedVisibility(
           visible = !isLyricsFullscreen,
-          enter = fadeIn(animationSpec = tween(300)) +
-            androidx.compose.animation.expandVertically(animationSpec = tween(300)),
-          exit = fadeOut(animationSpec = tween(300)) +
-            androidx.compose.animation.shrinkVertically(animationSpec = tween(300)),
+          enter = if (reduceFullscreenMotion) androidx.compose.animation.EnterTransition.None else {
+            fadeIn(animationSpec = tween(300)) +
+              androidx.compose.animation.expandVertically(animationSpec = tween(300))
+          },
+          exit = if (reduceFullscreenMotion) androidx.compose.animation.ExitTransition.None else {
+            fadeOut(animationSpec = tween(300)) +
+              androidx.compose.animation.shrinkVertically(animationSpec = tween(300))
+          },
         ) {
           Column(
             modifier = Modifier.fillMaxWidth().then(headerContentPadding),
@@ -3511,8 +3541,12 @@ fun AudioPlayerControls(
 
         androidx.compose.animation.AnimatedVisibility(
           visible = !isLyricsFullscreen,
-          enter = fadeIn(animationSpec = tween(300)) + androidx.compose.animation.expandVertically(animationSpec = tween(300)),
-          exit = fadeOut(animationSpec = tween(300)) + androidx.compose.animation.shrinkVertically(animationSpec = tween(300)),
+          enter = if (reduceFullscreenMotion) androidx.compose.animation.EnterTransition.None else {
+            fadeIn(animationSpec = tween(300)) + androidx.compose.animation.expandVertically(animationSpec = tween(300))
+          },
+          exit = if (reduceFullscreenMotion) androidx.compose.animation.ExitTransition.None else {
+            fadeOut(animationSpec = tween(300)) + androidx.compose.animation.shrinkVertically(animationSpec = tween(300))
+          },
         ) {
           Column(
             modifier = Modifier.padding(horizontal = controlsSidePadding),
@@ -3824,8 +3858,20 @@ private fun DualPaneSidePanel(
       )
     }
 
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-      if (selectedTab == 0) {
+    val reduceSidePanelMotion = AppMotion.playerReducedMotion()
+    AnimatedContent(
+      targetState = selectedTab,
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+      transitionSpec = {
+        if (reduceSidePanelMotion) {
+          fadeIn(snap()) togetherWith fadeOut(snap())
+        } else {
+          fadeIn(AppMotion.Effect.Alpha) togetherWith fadeOut(AppMotion.Effect.Alpha)
+        }
+      },
+      label = "dual_pane_side_panel_tab",
+    ) { activeTab ->
+      if (activeTab == 0) {
         UpNextPlaylistContent(
           viewModel = viewModel,
           playlist = playlist,
@@ -4037,19 +4083,24 @@ private fun UpNextPlaylistContent(
         )
       }
     } else {
+      val reduceQueueMotion = AppMotion.playerReducedMotion()
       LazyColumn(
         state = lazyListState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         // Queue entry IDs stay with rows when positions change, including duplicate URIs.
-        items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->
+        items(
+          count = displayPlaylist.size,
+          key = { index -> displayPlaylist[index].queueEntryId },
+          contentType = { "queue_item" },
+        ) { index ->
           val item = displayPlaylist[index]
           if (showDragHandle) {
             ReorderableItem(
               reorderableLazyListState,
               key = item.queueEntryId,
-              animateItemModifier = Modifier,
+              animateItemModifier = if (reduceQueueMotion) Modifier else Modifier.animateItem(),
             ) { isDragging ->
               val isDraggingPrev = remember { mutableStateOf(false) }
               LaunchedEffect(isDragging) {

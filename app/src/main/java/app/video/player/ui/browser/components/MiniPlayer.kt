@@ -167,8 +167,6 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
   val isServiceRunning by MediaPlaybackService.foregroundActive.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
-  val playerPreferences: PlayerPreferences = koinInject()
-  val enableVideoMiniPlayer by playerPreferences.enableVideoMiniPlayer.collectAsState()
 
   val backstack = LocalBackStack.current
   val currentScreen = backstack.lastOrNull()
@@ -530,8 +528,8 @@ private fun MiniPlayerContent(
         restBounds[1] = bounds.right
         restBounds[2] = coordinates.findRootCoordinates().size.width.toFloat()
       }
-      .absoluteOffset { IntOffset(dismissOffset.roundToInt(), 0) }
       .graphicsLayer {
+        translationX = dismissOffset
         val width = size.width.takeIf { it > 0f } ?: 1f
         rotationZ = (dismissOffset / width * DISMISS_TILT_DEGREES)
           .coerceIn(-DISMISS_MAX_TILT_DEGREES, DISMISS_MAX_TILT_DEGREES)
@@ -788,21 +786,6 @@ private fun MiniPlayerContent(
           )
           val artistName = currentItem?.artist?.takeIf { it.isNotBlank() }
           val stateLabel = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
-          val statusText = when {
-            audiobook != null -> {
-              val author = audiobook.book.author.takeIf { it.isNotBlank() }
-              val durText = DateUtils.formatElapsedTime(audiobook.durationMs / 1000)
-              val posText = DateUtils.formatElapsedTime(totalPosSec().toLong())
-              val timeInfo = "$posText / $durText"
-              if (author != null) "$author • $timeInfo" else timeInfo
-            }
-            !isAudioOnlyItem -> {
-              val prefix = artistName ?: stringResource(R.string.btn_label_background_playback)
-              "$prefix • $stateLabel"
-            }
-            artistName != null -> "$artistName • $stateLabel"
-            else -> stateLabel
-          }
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -824,12 +807,13 @@ private fun MiniPlayerContent(
                 isBSet = isLoopBSet,
               )
             }
-            Text(
-              text = statusText,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+            MiniPlayerStatusText(
+              audiobookAuthor = audiobook?.book?.author?.takeIf { it.isNotBlank() },
+              audiobookDurationMs = audiobook?.durationMs,
+              isAudioOnlyItem = isAudioOnlyItem,
+              artistName = artistName,
+              stateLabel = stateLabel,
+              totalPosSec = { totalPosSec() },
               modifier = Modifier.weight(1f),
             )
           }
@@ -1232,4 +1216,38 @@ private fun MiniTrackTitleText(
       modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
     )
   }
+}
+
+@Composable
+private fun MiniPlayerStatusText(
+  audiobookAuthor: String?,
+  audiobookDurationMs: Long?,
+  isAudioOnlyItem: Boolean,
+  artistName: String?,
+  stateLabel: String,
+  totalPosSec: () -> Float,
+  modifier: Modifier = Modifier,
+) {
+  val statusText = when {
+    audiobookDurationMs != null -> {
+      val durText = DateUtils.formatElapsedTime(audiobookDurationMs / 1000)
+      val posText = DateUtils.formatElapsedTime(totalPosSec().toLong())
+      val timeInfo = "$posText / $durText"
+      if (audiobookAuthor != null) "$audiobookAuthor • $timeInfo" else timeInfo
+    }
+    !isAudioOnlyItem -> {
+      val prefix = artistName ?: stringResource(R.string.btn_label_background_playback)
+      "$prefix • $stateLabel"
+    }
+    artistName != null -> "$artistName • $stateLabel"
+    else -> stateLabel
+  }
+  Text(
+    text = statusText,
+    style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    modifier = modifier,
+  )
 }
