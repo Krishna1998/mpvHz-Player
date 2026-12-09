@@ -376,6 +376,11 @@ fun YouTubeTabScreen(
       if (uri != null) viewModel.exportPlaylistsToUri(uri)
     }
 
+  val musicExportLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) viewModel.exportMusicLibraryToUri(uri)
+    }
+
   val recordAudioPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       if (granted) {
@@ -698,6 +703,8 @@ fun YouTubeTabScreen(
                   coroutineScope.launch { categoryPagerState.animateScrollToPage(dislikedIdx) }
                 }
               },
+              onImportMusic = { showImportPlaylistDialog = true },
+              onExportMusic = { musicExportLauncher.launch("horizon_youtube_music.json") },
               onCloseCollection = viewModel::closeMusicCollection,
               onLoadMoreHome = viewModel::loadMoreMusicHome,
               onLoadMoreSearch = viewModel::loadMoreMusicSearch,

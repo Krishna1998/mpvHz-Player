@@ -985,9 +985,9 @@ class YouTubeTabStore(
     return exportJson.encodeToString(NewPipeSubscriptionsExport(subscriptions = entries))
   }
 
-  fun exportPlaylistsJson(): String {
+  fun exportPlaylistsJson(extraPlaylists: List<YouTubePlaylist> = emptyList()): String {
     val combined =
-      (_customPlaylists.value + _accountPlaylists.value)
+      (_customPlaylists.value + _accountPlaylists.value + extraPlaylists)
         .distinctBy { it.playlistId }
     return exportJson.encodeToString(YouTubePlaylistsExportDto(playlists = combined))
   }

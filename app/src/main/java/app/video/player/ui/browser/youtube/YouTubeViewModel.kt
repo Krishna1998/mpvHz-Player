@@ -1921,6 +1921,42 @@ class YouTubeViewModel(
     }
   }
 
+  fun exportMusicLibraryToUri(uri: Uri) {
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val app = getApplication<Application>()
+            val likedSongs = _uiState.value.musicHome?.likedSongs.orEmpty()
+            val extra =
+              if (likedSongs.isNotEmpty()) {
+                listOf(
+                  YouTubePlaylist(
+                    playlistId = "music_liked_export",
+                    title = "Liked Music",
+                    videos = likedSongs,
+                  ),
+                )
+              } else {
+                emptyList()
+              }
+            val payload = store.exportPlaylistsJson(extraPlaylists = extra)
+            app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+              ?: error("Could not write to selected location")
+            (store.customPlaylists.value + store.accountPlaylists.value + extra)
+              .distinctBy { it.playlistId }
+              .size
+          }
+        }
+      result
+        .onSuccess { count ->
+          _uiState.update { it.copy(statusBanner = "Exported $count YouTube Music playlist(s) as JSON") }
+        }.onFailure { err ->
+          _uiState.update { it.copy(statusBanner = "YouTube Music export failed: ${err.message}") }
+        }
+    }
+  }
+
   private fun resolveDocumentDisplayName(
     app: Application,
     uri: Uri,
