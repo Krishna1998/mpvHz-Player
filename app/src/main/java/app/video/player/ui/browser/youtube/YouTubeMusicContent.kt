@@ -108,8 +108,6 @@ internal fun YouTubeMusicHubContent(
   onOpenCollection: (YouTubeMusicCollection) -> Unit,
   onOpenLikedMusic: () -> Unit,
   onOpenDisliked: () -> Unit = {},
-  onImportMusic: () -> Unit = {},
-  onExportMusic: () -> Unit = {},
   onCloseCollection: () -> Unit,
   onLoadMoreHome: () -> Unit,
   onLoadMoreSearch: () -> Unit,
@@ -310,22 +308,6 @@ internal fun YouTubeMusicHubContent(
                     )
                   }
                 }
-              }
-              Row(
-                modifier = Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                MeeTubeGlassPillButton(
-                  text = "Import",
-                  icon = Icons.RoundedFilled.FileUpload,
-                  onClick = onImportMusic,
-                )
-                MeeTubeGlassPillButton(
-                  text = "Export",
-                  icon = Icons.RoundedFilled.FileDownload,
-                  onClick = onExportMusic,
-                )
               }
               AnimatedVisibility(
                   visible = showInlineLoading,

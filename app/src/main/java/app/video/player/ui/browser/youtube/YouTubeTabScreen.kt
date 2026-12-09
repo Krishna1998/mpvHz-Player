@@ -703,8 +703,6 @@ fun YouTubeTabScreen(
                   coroutineScope.launch { categoryPagerState.animateScrollToPage(dislikedIdx) }
                 }
               },
-              onImportMusic = { showImportPlaylistDialog = true },
-              onExportMusic = { musicExportLauncher.launch("horizon_youtube_music.json") },
               onCloseCollection = viewModel::closeMusicCollection,
               onLoadMoreHome = viewModel::loadMoreMusicHome,
               onLoadMoreSearch = viewModel::loadMoreMusicSearch,
@@ -1617,6 +1615,7 @@ fun YouTubeTabScreen(
       config = config,
       subscriptionsCount = subscriptions.size,
       playlistsCount = playlists.size,
+      hasMusicExportData = playlists.isNotEmpty() || uiState.musicHome?.likedSongs?.isNotEmpty() == true,
       hasWatchHistory = watchHistory.isNotEmpty(),
       hasYouTubeSession = uiState.hasYouTubeSession,
       onDismiss = viewModel::closeSettingsSheet,
@@ -1636,6 +1635,14 @@ fun YouTubeTabScreen(
       onExportPlaylists = {
         viewModel.closeSettingsSheet()
         playlistExportLauncher.launch("horizon_youtube_playlists.json")
+      },
+      onImportMusic = {
+        viewModel.closeSettingsSheet()
+        showImportPlaylistDialog = true
+      },
+      onExportMusic = {
+        viewModel.closeSettingsSheet()
+        musicExportLauncher.launch("horizon_youtube_music.json")
       },
       onClearHistory = {
         viewModel.clearHistory()
@@ -1735,6 +1742,7 @@ private fun YouTubeOptionsBottomSheet(
   config: YouTubeTabConfig,
   subscriptionsCount: Int,
   playlistsCount: Int,
+  hasMusicExportData: Boolean,
   hasWatchHistory: Boolean,
   hasYouTubeSession: Boolean,
   onDismiss: () -> Unit,
@@ -1743,6 +1751,8 @@ private fun YouTubeOptionsBottomSheet(
   onExportSubscriptions: () -> Unit,
   onImportPlaylists: () -> Unit,
   onExportPlaylists: () -> Unit,
+  onImportMusic: () -> Unit,
+  onExportMusic: () -> Unit,
   onClearHistory: () -> Unit,
   onClearSubscriptions: () -> Unit,
   onOpenVerificationDialog: () -> Unit,
@@ -2083,6 +2093,37 @@ private fun YouTubeOptionsBottomSheet(
                 Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.youtube_export_playlists))
+              }
+            }
+          }
+        }
+        item(key = "youtube_music_actions", contentType = "actions") {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "YouTube Music",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = onImportMusic,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Import Music")
+              }
+              OutlinedButton(
+                onClick = onExportMusic,
+                enabled = hasMusicExportData,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export Music")
               }
             }
           }
