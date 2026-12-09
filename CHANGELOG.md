@@ -2,6 +2,13 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.2
+
+### 🐛 Bug Fixes & Playlist Improvements
+- **MediaSession Track Title Protection:** Prevented opaque stream/hash `media-title` values from overwriting the actual track title in `MediaSession`.
+- **Playlists Tab FAB:** Always show the Playlists tab floating action button even when the Quick Play FAB is disabled.
+- **Offline Audio Playlist Import/Export:** Added M3U/M3U8 and JSON playlist import/export support to the offline audio player.
+
 ## 1.5.1
 
 ### 🐛 Play/Pause & Touch Responsiveness Fixes
