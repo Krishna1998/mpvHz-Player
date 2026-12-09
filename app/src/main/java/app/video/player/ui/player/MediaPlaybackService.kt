@@ -97,6 +97,7 @@ class MediaPlaybackService :
   MPVLib.EventObserver,
   KoinComponent {
   companion object {
+    private val OPAQUE_HASH_TITLE_REGEX = Regex("^[0-9a-fA-F]{16,}(\\.[a-zA-Z0-9]+)?$")
     private const val TAG = "MediaPlaybackService"
 
     // Final state saves must outlive serviceScope, which is cancelled during teardown.
@@ -2171,6 +2172,12 @@ class MediaPlaybackService :
         if (value.isNotBlank()) {
           serviceScope.launch {
             if (mediaTitle == value) return@launch
+            if (mediaTitle.isNotBlank() &&
+              mediaTitle != getString(R.string.player_unknown_video) &&
+              isOpaqueStreamTitle(value)
+            ) {
+              return@launch
+            }
             mediaTitle = value
             updateMediaSessionMetadata()
             updateNotification()
@@ -2186,6 +2193,12 @@ class MediaPlaybackService :
         }
       }
     }
+  }
+
+  private fun isOpaqueStreamTitle(value: String): Boolean {
+    val trimmed = value.trim()
+    if (trimmed.contains("://")) return true
+    return OPAQUE_HASH_TITLE_REGEX.matches(trimmed)
   }
 
   override fun eventProperty(
