@@ -469,6 +469,53 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     }
   }
 
+  fun importPlaylists(
+    context: Context,
+    uri: android.net.Uri,
+    onResult: (Result<AudioPlaylistImportResult>) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val result = AudioPlaylistTransfer.importFromUri(
+        context = context,
+        uri = uri,
+        allSongs = songs.value,
+        playlistRepository = playlistRepository,
+      )
+      onResult(result)
+    }
+  }
+
+  fun exportAllPlaylistsJson(
+    context: Context,
+    uri: android.net.Uri,
+    onResult: (Result<Int>) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val currentPlaylists = playlists.value
+      val playlistsWithItems = currentPlaylists.map { playlist ->
+        playlist.name to playlistRepository.getPlaylistItems(playlist.id)
+      }
+      val jsonContent = AudioPlaylistTransfer.buildJsonExport(playlistsWithItems)
+      val writeResult = AudioPlaylistTransfer.writeTextToUri(context, uri, jsonContent)
+      onResult(writeResult.map { currentPlaylists.size })
+    }
+  }
+
+  fun exportPlaylistM3u(
+    context: Context,
+    playlist: PlaylistEntity,
+    uri: android.net.Uri,
+    onResult: (Result<Int>) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val items = playlistRepository.getPlaylistItems(playlist.id)
+      val songsByPath = songs.value.associateBy { it.path }
+      val m3uContent = AudioPlaylistTransfer.buildM3uExport(items, songsByPath)
+      val writeResult = AudioPlaylistTransfer.writeTextToUri(context, uri, m3uContent)
+      onResult(writeResult.map { items.size })
+    }
+  }
+
   suspend fun deleteSongs(context: Context, songsToDelete: List<MusicSong>): Pair<Int, Int> {
     val videos = songsToDelete.map { song ->
       app.video.player.domain.media.model.Video(

@@ -5,7 +5,10 @@
 package app.video.player.ui.browser.music
 
 import app.video.player.ui.components.AppActionTooltipBox
+import app.video.player.ui.components.AppToast as Toast
 import app.video.player.ui.components.AppTooltipIconButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -286,6 +289,61 @@ fun MusicLibraryContent(
   }
   var isSortMenuExpanded by remember { mutableStateOf(false) }
   var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+  var isPlaylistsFabExpanded by remember { mutableStateOf(false) }
+  var pendingExportPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+
+  val importPlaylistLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      musicViewModel.importPlaylists(context, uri) { result ->
+        result.onSuccess { summary ->
+          val unmatchedNote = if (summary.tracksUnmatched > 0) " (${summary.tracksUnmatched} not found)" else ""
+          Toast.makeText(
+            context,
+            "Imported ${summary.playlistsImported} playlist(s), ${summary.tracksMatched} song(s)$unmatchedNote",
+            Toast.LENGTH_LONG,
+          ).show()
+        }.onFailure { error ->
+          Toast.makeText(
+            context,
+            "Import failed: ${error.message ?: "Invalid playlist file"}",
+            Toast.LENGTH_LONG,
+          ).show()
+        }
+      }
+    }
+  }
+
+  val exportAllJsonLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    if (uri != null) {
+      musicViewModel.exportAllPlaylistsJson(context, uri) { result ->
+        result.onSuccess { count ->
+          Toast.makeText(context, "Exported $count playlist(s) to JSON", Toast.LENGTH_SHORT).show()
+        }.onFailure { error ->
+          Toast.makeText(context, "Export failed: ${error.message ?: "Unable to write file"}", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+
+  val exportPlaylistM3uLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+  ) { uri ->
+    val target = pendingExportPlaylist
+    pendingExportPlaylist = null
+    if (uri != null && target != null) {
+      musicViewModel.exportPlaylistM3u(context, target, uri) { result ->
+        result.onSuccess { count ->
+          Toast.makeText(context, "Exported \"${target.name}\" ($count songs)", Toast.LENGTH_SHORT).show()
+        }.onFailure { error ->
+          Toast.makeText(context, "Export failed: ${error.message ?: "Unable to write file"}", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
 
   var selectedSongForOptions by remember { mutableStateOf<MusicSong?>(null) }
   var selectedAlbumForOptions by remember { mutableStateOf<MusicAlbum?>(null) }
@@ -755,11 +813,11 @@ fun MusicLibraryContent(
       } else if (isPlaylistsTab) {
         FloatingActionButtonMenu(
           modifier = Modifier.padding(bottom = FabPlacement.scaffoldBottomPadding()),
-          expanded = false,
+          expanded = isPlaylistsFabExpanded,
           button = {
             AppActionTooltipBox(
-              title = "New Playlist",
-              description = "Create a new audio playlist",
+              title = "Playlist Actions",
+              description = "Create, import, or export audio playlists",
             ) {
               ToggleFloatingActionButton(
                 modifier =
@@ -767,17 +825,53 @@ fun MusicLibraryContent(
                     visible = isFabShouldBeVisible,
                     alignment = Alignment.BottomEnd,
                   ).focusableWhen(isFabShouldBeVisible),
-                checked = false,
-                onCheckedChange = { showCreatePlaylistDialog = true },
+                checked = isPlaylistsFabExpanded,
+                onCheckedChange = { isPlaylistsFabExpanded = !isPlaylistsFabExpanded },
               ) {
                 Icon(
-                  imageVector = Icons.RoundedFilled.Add,
-                  contentDescription = "New Playlist",
+                  imageVector = if (isPlaylistsFabExpanded) Icons.RoundedFilled.Close else Icons.RoundedFilled.Add,
+                  contentDescription = "Playlist Actions",
                 )
               }
             }
           },
-        ) { }
+        ) {
+          FloatingActionButtonMenuItem(
+            onClick = {
+              isPlaylistsFabExpanded = false
+              showCreatePlaylistDialog = true
+            },
+            icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
+            text = { Text("New Playlist") },
+          )
+          FloatingActionButtonMenuItem(
+            onClick = {
+              isPlaylistsFabExpanded = false
+              importPlaylistLauncher.launch(
+                arrayOf(
+                  "audio/x-mpegurl",
+                  "application/vnd.apple.mpegurl",
+                  "application/x-mpegurl",
+                  "application/json",
+                  "text/plain",
+                  "*/*",
+                ),
+              )
+            },
+            icon = { Icon(Icons.RoundedFilled.PlaylistAdd, contentDescription = null) },
+            text = { Text("Import (M3U / JSON)") },
+          )
+          if (playlists.isNotEmpty()) {
+            FloatingActionButtonMenuItem(
+              onClick = {
+                isPlaylistsFabExpanded = false
+                exportAllJsonLauncher.launch("audio_playlists.json")
+              },
+              icon = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
+              text = { Text("Export All (JSON)") },
+            )
+          }
+        }
       } else if (isFavoritesTab) {
         if (favoriteSongs.isNotEmpty()) {
           FloatingActionButtonMenu(
@@ -1441,6 +1535,17 @@ fun MusicLibraryContent(
                   val target = playlist
                   selectedPlaylistForOptions = null
                   backStack.navigateTo(PlaylistDetailScreen(playlistId = target.id))
+                }
+              )
+              ListItem(
+                content = { Text("Export as M3U8") },
+                leadingContent = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
+                modifier = Modifier.clickable {
+                  val target = playlist
+                  selectedPlaylistForOptions = null
+                  pendingExportPlaylist = target
+                  val safeName = target.name.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "playlist" }
+                  exportPlaylistM3uLauncher.launch("$safeName.m3u8")
                 }
               )
               if (!playlist.name.equals(PlaylistRepository.FAVORITES_PLAYLIST_NAME, ignoreCase = true)) {
