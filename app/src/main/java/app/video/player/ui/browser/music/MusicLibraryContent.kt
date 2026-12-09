@@ -808,6 +808,9 @@ fun MusicLibraryContent(
       val isFabShouldBeVisible =
         showQuickPlayFab && !activeSelectionManager.isInSelectionMode && isFabVisible.value && !MainScreen.getPermissionDeniedState()
 
+      val isPlaylistsFabVisible =
+        !activeSelectionManager.isInSelectionMode && isFabVisible.value && !MainScreen.getPermissionDeniedState()
+
       if (isFoldersTab) {
         // FolderListScreen.MediaStoreFolderListContent renders its own FAB, skip ours.
       } else if (isPlaylistsTab) {
@@ -822,9 +825,9 @@ fun MusicLibraryContent(
               ToggleFloatingActionButton(
                 modifier =
                   Modifier.animateFloatingActionButton(
-                    visible = isFabShouldBeVisible,
+                    visible = isPlaylistsFabVisible,
                     alignment = Alignment.BottomEnd,
-                  ).focusableWhen(isFabShouldBeVisible),
+                  ).focusableWhen(isPlaylistsFabVisible),
                 checked = isPlaylistsFabExpanded,
                 onCheckedChange = { isPlaylistsFabExpanded = !isPlaylistsFabExpanded },
               ) {
