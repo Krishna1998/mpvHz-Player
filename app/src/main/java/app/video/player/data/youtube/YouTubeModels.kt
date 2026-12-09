@@ -399,6 +399,8 @@ data class YouTubeTabConfig(
   val pageViewModes: Map<YouTubeFeedCategory, YouTubeViewMode> = emptyMap(),
   val countryCode: String = "IN",
   val backButtonExitMode: Boolean = true,
+  val customPipedInstanceUrl: String = "",
+  val customInvidiousInstanceUrl: String = "",
 ) {
   fun viewModeFor(category: YouTubeFeedCategory): YouTubeViewMode =
     pageViewModes[category] ?: viewMode
@@ -691,6 +693,8 @@ class YouTubeTabStore(
         }
       }
       .putString(KEY_COUNTRY_CODE, updated.countryCode)
+      .putString(KEY_CUSTOM_PIPED_URL, updated.customPipedInstanceUrl.trim())
+      .putString(KEY_CUSTOM_INVIDIOUS_URL, updated.customInvidiousInstanceUrl.trim())
       .putBoolean(KEY_BACK_BUTTON_EXIT_MODE, updated.backButtonExitMode)
       .apply()
   }
@@ -1431,6 +1435,8 @@ class YouTubeTabStore(
       pageViewModes = loadedPageViewModes,
       countryCode = prefs.getString(KEY_COUNTRY_CODE, "IN")?.ifBlank { "IN" } ?: "IN",
       backButtonExitMode = prefs.getBoolean(KEY_BACK_BUTTON_EXIT_MODE, true),
+      customPipedInstanceUrl = prefs.getString(KEY_CUSTOM_PIPED_URL, "")?.trim().orEmpty(),
+      customInvidiousInstanceUrl = prefs.getString(KEY_CUSTOM_INVIDIOUS_URL, "")?.trim().orEmpty(),
     )
   }
 
@@ -1477,6 +1483,8 @@ class YouTubeTabStore(
     private const val KEY_PAGE_VIEW_MODE_PREFIX = "page_view_mode_"
     private const val KEY_VIEW_MODE_GRID_MIGRATED_V1 = "view_mode_grid_migrated_v1"
     private const val KEY_COUNTRY_CODE = "country_code"
+    private const val KEY_CUSTOM_PIPED_URL = "custom_piped_url"
+    private const val KEY_CUSTOM_INVIDIOUS_URL = "custom_invidious_url"
     private const val KEY_BACK_BUTTON_EXIT_MODE = "back_button_exit_mode"
     private const val KEY_HISTORY = "watch_history_json"
     private const val KEY_SAVED = "saved_videos_json"

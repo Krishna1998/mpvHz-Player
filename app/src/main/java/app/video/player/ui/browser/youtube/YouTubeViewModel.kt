@@ -218,6 +218,8 @@ class YouTubeViewModel(
 
   init {
     repository.regionCode = store.config.value.countryCode
+    repository.customPipedInstanceUrl = store.config.value.customPipedInstanceUrl
+    repository.customInvidiousInstanceUrl = store.config.value.customInvidiousInstanceUrl
     val persistedAvatars =
       store.subscriptions.value
         .filter { it.avatarUrl.isNotBlank() }
@@ -232,6 +234,8 @@ class YouTubeViewModel(
       var lastShowShorts = store.config.value.showShorts
       var lastCountry = store.config.value.countryCode
       store.config.collect { cfg ->
+        repository.customPipedInstanceUrl = cfg.customPipedInstanceUrl
+        repository.customInvidiousInstanceUrl = cfg.customInvidiousInstanceUrl
         if (cfg.countryCode != lastCountry) {
           lastCountry = cfg.countryCode
           repository.regionCode = cfg.countryCode
@@ -719,6 +723,8 @@ class YouTubeViewModel(
       viewModelScope.launch {
         delay(160)
         repository.regionCode = store.config.value.countryCode
+    repository.customPipedInstanceUrl = store.config.value.customPipedInstanceUrl
+    repository.customInvidiousInstanceUrl = store.config.value.customInvidiousInstanceUrl
         val suggestions = repository.fetchSearchSuggestions(trimmed)
         _uiState.update { state ->
           if (state.searchQuery == query) state.copy(searchSuggestions = suggestions) else state
@@ -760,6 +766,8 @@ class YouTubeViewModel(
       feedJob =
         viewModelScope.launch {
           repository.regionCode = store.config.value.countryCode
+    repository.customPipedInstanceUrl = store.config.value.customPipedInstanceUrl
+    repository.customInvidiousInstanceUrl = store.config.value.customInvidiousInstanceUrl
           repository
             .searchYouTubeMusic(query = q, filter = filter)
             .onSuccess { data ->
@@ -887,6 +895,8 @@ class YouTubeViewModel(
     feedJob =
       viewModelScope.launch {
         repository.regionCode = store.config.value.countryCode
+    repository.customPipedInstanceUrl = store.config.value.customPipedInstanceUrl
+    repository.customInvidiousInstanceUrl = store.config.value.customInvidiousInstanceUrl
         repository
           .fetchYouTubeMusicHome(
             chipParams = chipParams,
@@ -967,6 +977,8 @@ class YouTubeViewModel(
     musicCollectionJob =
       viewModelScope.launch {
         repository.regionCode = store.config.value.countryCode
+    repository.customPipedInstanceUrl = store.config.value.customPipedInstanceUrl
+    repository.customInvidiousInstanceUrl = store.config.value.customInvidiousInstanceUrl
         repository
           .fetchYouTubeMusicCollectionDetail(collection)
           .onSuccess { detail ->

@@ -183,6 +183,23 @@ class YouTubeRepository(
     )
 
   @Volatile var regionCode: String = "IN"
+  @Volatile var customPipedInstanceUrl: String = ""
+  @Volatile var customInvidiousInstanceUrl: String = ""
+
+  private fun normalizeInstanceUrl(raw: String): String? {
+    val trimmed = raw.trim().trimEnd('/')
+    if (trimmed.isBlank()) return null
+    return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+      trimmed
+    } else {
+      "https://$trimmed"
+    }
+  }
+
+  private fun pipedMirrors(): List<String> {
+    val custom = normalizeInstanceUrl(customPipedInstanceUrl) ?: return PIPED_MIRRORS
+    return (listOf(custom) + PIPED_MIRRORS).distinct()
+  }
   @Volatile private var cachedVisitorData: String? = null
   @Volatile private var cachedVisitorFetchedAtMs: Long = 0L
   @Volatile private var cachedInvidiousMirrors: List<String> = emptyList()
@@ -3677,7 +3694,7 @@ class YouTubeRepository(
 
   private suspend fun fetchPipedTrending(): List<YouTubeVideoItem> {
     val gl = activeGl()
-    for (base in PIPED_MIRRORS) {
+    for (base in pipedMirrors()) {
       val list =
         runCatching {
           val req = Request.Builder().url("$base/trending?region=$gl").get().build()
@@ -3694,7 +3711,7 @@ class YouTubeRepository(
 
   private suspend fun searchPiped(query: String): List<YouTubeVideoItem> {
     val encoded = URLEncoder.encode(query, "UTF-8")
-    for (base in PIPED_MIRRORS) {
+    for (base in pipedMirrors()) {
       val list =
         runCatching {
           val req = Request.Builder().url("$base/search?q=$encoded&filter=videos").get().build()
@@ -3739,7 +3756,8 @@ class YouTubeRepository(
         }
       }.getOrDefault(emptyList())
 
-    val merged = (discovered + STATIC_INVIDIOUS_MIRRORS).distinct().take(4)
+    val custom = normalizeInstanceUrl(customInvidiousInstanceUrl)
+    val merged = (listOfNotNull(custom) + discovered + STATIC_INVIDIOUS_MIRRORS).distinct().take(5)
     cachedInvidiousMirrors = merged
     cachedInvidiousFetchedAtMs = now
     return merged
@@ -3981,7 +3999,7 @@ class YouTubeRepository(
 
   private suspend fun fetchPipedStream(videoId: String): YouTubeStreamResult? {
     val now = System.currentTimeMillis()
-    for (base in PIPED_MIRRORS) {
+    for (base in pipedMirrors()) {
       if ((mirrorCooldownUntilMs[base] ?: 0L) > now) continue
       val res =
         runCatching {

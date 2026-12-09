@@ -1779,6 +1779,47 @@ private fun YouTubeOptionsBottomSheet(
             fontWeight = FontWeight.Bold,
           )
         }
+        item(key = "custom_instances_header", contentType = "header") {
+          Text(
+            text = "Fallback Backend Instances",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+        item(key = "custom_piped_url", contentType = "input") {
+          OutlinedTextField(
+            value = config.customPipedInstanceUrl,
+            onValueChange = { url -> onUpdateConfig { it.copy(customPipedInstanceUrl = url) } },
+            label = { Text("Custom Piped API URL (optional)") },
+            placeholder = { Text("https://pipedapi.kavin.rocks") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+              if (config.customPipedInstanceUrl.isNotBlank()) {
+                IconButton(onClick = { onUpdateConfig { it.copy(customPipedInstanceUrl = "") } }) {
+                  Icon(Icons.RoundedFilled.Close, contentDescription = "Clear Piped URL")
+                }
+              }
+            },
+          )
+        }
+        item(key = "custom_invidious_url", contentType = "input") {
+          OutlinedTextField(
+            value = config.customInvidiousInstanceUrl,
+            onValueChange = { url -> onUpdateConfig { it.copy(customInvidiousInstanceUrl = url) } },
+            label = { Text("Custom Invidious URL (optional)") },
+            placeholder = { Text("https://invidious.nerdvpn.de") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+              if (config.customInvidiousInstanceUrl.isNotBlank()) {
+                IconButton(onClick = { onUpdateConfig { it.copy(customInvidiousInstanceUrl = "") } }) {
+                  Icon(Icons.RoundedFilled.Close, contentDescription = "Clear Invidious URL")
+                }
+              }
+            },
+          )
+        }
         item(key = "sb_enabled", contentType = "toggle") {
           YouTubeToggleRow(
             title = "Enable SponsorBlock",
