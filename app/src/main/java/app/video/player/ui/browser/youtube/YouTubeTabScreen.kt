@@ -202,6 +202,7 @@ fun YouTubeTabScreen(
   var playlistPickerVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
+  val chipRowState = rememberLazyListState()
   val subscriptionsStripState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
@@ -229,6 +230,7 @@ fun YouTubeTabScreen(
 
   LaunchedEffect(uiState.selectedCategory, uiState.activeSearchLabel) {
     val targetPage = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+    runCatching { chipRowState.animateScrollToItem(targetPage) }
     if (uiState.activeSearchLabel.isBlank() && categoryPagerState.currentPage != targetPage) {
       runCatching { categoryPagerState.animateScrollToPage(targetPage) }
     }
@@ -612,12 +614,19 @@ fun YouTubeTabScreen(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                   )
-                FlowRow(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                LazyRow(
+                  state = chipRowState,
+                  modifier = Modifier.padding(vertical = 2.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  categories.forEachIndexed { idx, category ->
+                  items(
+                    count = categories.size,
+                    key = { idx -> categories[idx].name },
+                    contentType = { "youtube_category_chip" },
+                  ) { idx ->
+                    val category = categories[idx]
                     val selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category
                     val label =
                       when (category) {
@@ -1508,6 +1517,7 @@ fun YouTubeTabScreen(
             HorizontalPager(
               state = categoryPagerState,
               beyondViewportPageCount = 0,
+              userScrollEnabled = false,
               modifier = Modifier.fillMaxSize(),
             ) { pageIndex ->
               val pageCategory = categories[pageIndex]

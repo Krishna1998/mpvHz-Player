@@ -2329,6 +2329,47 @@ fun AudioPlayerControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            if (!isAudiobook) {
+              val lyricsActive = if (isTabletLandscape) tabletDualPaneTab == 1 else showInPlaceLyrics
+              ReactiveIconButton(
+                onClick = {
+                  if (isTabletLandscape) {
+                    tabletDualPaneTab = if (tabletDualPaneTab == 1) 0 else 1
+                  } else {
+                    showInPlaceLyrics = !showInPlaceLyrics
+                  }
+                  resetInactivityTimer()
+                },
+                tooltipTitle = "Lyrics",
+                tooltipDescription = if (lyricsActive) "Hide lyrics" else "Show lyrics",
+                modifier =
+                  Modifier
+                    .audioGlassSurface(
+                      shape = CircleShape,
+                      containerColor =
+                        if (lyricsActive) {
+                          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        } else {
+                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        },
+                      highlightAlpha = if (lyricsActive) 0.40f else 0.28f,
+                      elevation = 3.dp,
+                    )
+                    .size(48.dp * audioButtonScale),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Lyrics,
+                  contentDescription = "Lyrics",
+                  tint =
+                    if (lyricsActive) {
+                      MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                      MaterialTheme.colorScheme.onSurface
+                    },
+                  modifier = Modifier.size(24.dp * audioButtonScale),
+                )
+              }
+            }
             if (abLoop.isExpanded || abLoopA != null || abLoopB != null) {
             val reduceAbLoopMotion = AppMotion.playerReducedMotion()
             AnimatedContent(
@@ -2539,48 +2580,6 @@ fun AudioPlayerControls(
                 modifier = Modifier.size(26.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
               )
-            }
-
-            if (!isAudiobook) {
-              val lyricsActive = if (isTabletLandscape) tabletDualPaneTab == 1 else showInPlaceLyrics
-              ReactiveIconButton(
-                onClick = {
-                  if (isTabletLandscape) {
-                    tabletDualPaneTab = if (tabletDualPaneTab == 1) 0 else 1
-                  } else {
-                    showInPlaceLyrics = !showInPlaceLyrics
-                  }
-                  resetInactivityTimer()
-                },
-                tooltipTitle = "Lyrics",
-                tooltipDescription = if (lyricsActive) "Hide lyrics" else "Show lyrics",
-                modifier =
-                  Modifier
-                    .audioGlassSurface(
-                      shape = CircleShape,
-                      containerColor =
-                        if (lyricsActive) {
-                          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                        } else {
-                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                        },
-                      highlightAlpha = if (lyricsActive) 0.40f else 0.28f,
-                      elevation = 3.dp,
-                    )
-                    .size(48.dp * audioButtonScale),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Lyrics,
-                  contentDescription = "Lyrics",
-                  tint =
-                    if (lyricsActive) {
-                      MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                      MaterialTheme.colorScheme.onSurface
-                    },
-                  modifier = Modifier.size(24.dp * audioButtonScale),
-                )
-              }
             }
 
             if (isPortrait) {
