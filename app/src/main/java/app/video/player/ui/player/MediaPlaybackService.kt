@@ -28,6 +28,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -1514,6 +1515,12 @@ class MediaPlaybackService :
     if (::mediaSession.isInitialized) return
     mediaSession =
       MediaSessionCompat(this, TAG).apply {
+        setExtras(
+          Bundle().apply {
+            putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS", true)
+            putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT", true)
+          },
+        )
         setCallback(
           object : MediaSessionCompat.Callback() {
             override fun onPlay() {
