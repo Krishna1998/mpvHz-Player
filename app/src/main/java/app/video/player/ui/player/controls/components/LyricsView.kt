@@ -486,38 +486,36 @@ fun LyricsView(
                     .padding(vertical = 4.dp, horizontal = 6.dp),
                   horizontalAlignment = rowAlignment,
                 ) {
-                  if (leadLit && !isBlankLine && !line.words.isNullOrEmpty()) {
-                    val isRtl = displayText.hasRtlDirection()
-                    CompositionLocalProvider(
-                      LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                    ) {
-                      FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = rowArrangement,
-                        verticalArrangement = Arrangement.Center,
-                      ) {
-                        line.words.forEachIndexed { wordIndex, word ->
-                          val wordStartMs = word.time.toLong()
-                          val wordEndMs =
-                            line.words.getOrNull(wordIndex + 1)?.time?.toLong()
-                              ?.takeIf { it > wordStartMs }
-                              ?: line.endTime?.toLong()?.takeIf { it > wordStartMs }
-                              ?: activeLyrics.synced.getOrNull(index + 1)?.time?.toLong()
-                                ?.coerceAtMost(line.time.toLong() + 8_000L)
-                                ?.takeIf { it > wordStartMs }
-                              ?: (wordStartMs + 600L)
-                          AnimatedLyricWord(
-                            word = word,
-                            endTimeMs = wordEndMs,
-                            positionMs = smoothPositionMs,
-                            activeColor = activeColor,
-                            inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
-                            isRtl = isRtl,
-                          )
-                        }
-                      }
-                    }
+                  val lineEndMs =
+                    line.endTime?.toLong()?.takeIf { it > line.time.toLong() }
+                      ?: activeLyrics.synced.getOrNull(index + 1)?.time?.toLong()
+                        ?.coerceAtMost(line.time.toLong() + 8_000L)
+                        ?.takeIf { it > line.time.toLong() }
+                      ?: (line.time.toLong() + 4_000L)
+
+                  if (leadLit && !isBlankLine && !line.words.isNullOrEmpty() && displayText == line.line.trim()) {
+                    WaveKaraokeLineText(
+                      words = line.words,
+                      lineStartMs = line.time.toLong(),
+                      lineEndMs = lineEndMs,
+                      positionMs = smoothPositionMs,
+                      activeColor = activeColor,
+                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                      textAlign = rowTextAlign,
+                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      isRtl = displayText.hasRtlDirection(),
+                    )
+                  } else if (leadLit && !isBlankLine) {
+                    WipeSyncedLineText(
+                      text = displayText,
+                      lineStartMs = line.time.toLong(),
+                      lineEndMs = lineEndMs,
+                      positionMs = smoothPositionMs,
+                      activeColor = activeColor,
+                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                      textAlign = rowTextAlign,
+                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                    )
                   } else {
                     Text(
                       text = displayText,
