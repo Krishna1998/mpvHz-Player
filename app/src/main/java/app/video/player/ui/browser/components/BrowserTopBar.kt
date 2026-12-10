@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -118,7 +120,9 @@ import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -527,6 +531,123 @@ internal fun Modifier.fullDockedTopBarSurface(
 }
 
 /**
+ * Separate floating glass blur / Liquid Glass capsule surface for browser sub-category strips
+ * (Movies, Music, YouTube) rendered below the unified [fullDockedTopBarSurface] top bar.
+ */
+@Composable
+internal fun Modifier.subCategoryGlassSurface(
+  shape: Shape = CircleShape,
+): Modifier {
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val glassActive = liquidGlassActive()
+  val hazeState = LocalBrowserTopBarHazeState.current
+  val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
+  val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
+  val glassSettings = rememberLiquidGlassSettings()
+  val reducedMotion = AppMotion.shouldReduceMotion()
+  val preferences = koinInject<AppearancePreferences>()
+  val darkMode by preferences.darkMode.collectAsState()
+  val darkTheme = isSystemInDarkTheme()
+  val isDark = when (darkMode) {
+    DarkMode.System -> darkTheme
+    DarkMode.Dark -> true
+    DarkMode.Light -> false
+  }
+  val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
+
+  val canRealBlur =
+    (glassActive && sceneBackdrop != null) ||
+      (!glassActive && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+
+  val frostedTint = when {
+    wallpaperActive -> Color.Black.copy(alpha = if (canRealBlur) 0.24f else 0.42f)
+    isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealBlur) 0.50f else 0.84f)
+    isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.52f else 0.86f)
+    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.64f else 0.88f)
+  }
+  val blurFallbackBg = when {
+    wallpaperActive -> Color.Transparent
+    isDark -> Color(0xFF0D0F14).copy(alpha = 0.64f)
+    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.76f)
+  }
+  val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+  val blurStyle = remember(blurFallbackBg, isTablet) {
+    HazeBlurStyle {
+      blurRadius(if (isTablet) 16.dp else 26.dp)
+      backgroundColor(blurFallbackBg)
+      colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
+      noiseFactor(0f)
+    }
+  }
+  val hairlineColor =
+    if (isDark || wallpaperActive) {
+      Color.White.copy(alpha = 0.14f)
+    } else {
+      Color.Black.copy(alpha = 0.09f)
+    }
+  val glassShape = remember { Capsule() }
+
+  return when {
+    glassActive && sceneBackdrop != null -> {
+      this.drawBackdrop(
+        backdrop = sceneBackdrop,
+        shape = { glassShape },
+        effects = {
+          liquidGlassEffects(
+            glassSettings,
+            blurRadius = 12.dp.toPx(),
+            refractionHeight = 14.dp.toPx(),
+            refractionAmount = 20.dp.toPx(),
+            vibrant = true,
+            refractionEnabled = !reducedMotion,
+          )
+        },
+        highlight = {
+          glassSettings.highlight(
+            Highlight.Ambient.copy(alpha = if (reducedMotion) 0.28f else 0.52f),
+          )
+        },
+        shadow = {
+          Shadow(
+            radius = 8.dp,
+            color = Color.Black.copy(alpha = 0.16f),
+          )
+        },
+        innerShadow = {
+          InnerShadow(
+            radius = 2.dp,
+            color = Color.White.copy(alpha = 0.14f),
+          )
+        },
+        onDrawSurface = {
+          drawShapeTint(glassShape, glassSettings.surfaceColor(frostedTint))
+        },
+      )
+    }
+    glassActive -> {
+      this.appGlassSurface(
+        shape = shape,
+        containerColor = frostedTint,
+        enabled = true,
+      )
+    }
+    hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+      this
+        .clip(shape)
+        .hazeBlur(input = HazeInput.Sources(hazeState), style = blurStyle)
+        .background(frostedTint, shape)
+        .border(0.8.dp, hairlineColor, shape)
+    }
+    else -> {
+      this
+        .clip(shape)
+        .background(frostedTint, shape)
+        .border(0.8.dp, hairlineColor, shape)
+    }
+  }
+}
+
+/**
  * Normal mode top bar
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -830,10 +951,17 @@ private fun NormalTopBar(
 
   if (subCategoryContent != null) {
     Column(
-      modifier = modifier.fillMaxWidth().fullDockedTopBarSurface(),
+      modifier = modifier.fillMaxWidth(),
     ) {
-      topBarContent(Modifier)
-      subCategoryContent()
+      topBarContent(Modifier.fullDockedTopBarSurface())
+      Spacer(modifier = Modifier.height(8.dp))
+      Box(
+        modifier = Modifier
+          .padding(horizontal = 12.dp)
+          .subCategoryGlassSurface(),
+      ) {
+        subCategoryContent()
+      }
     }
   } else {
     topBarContent(modifier.fullDockedTopBarSurface())

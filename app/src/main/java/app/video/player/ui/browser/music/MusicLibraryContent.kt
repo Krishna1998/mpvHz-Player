@@ -678,9 +678,7 @@ fun MusicLibraryContent(
               subCategoryContent = if (!activeSelectionManager.isInSelectionMode && visibleTabs.size > 1) {
                 {
                   LazyRow(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
@@ -703,9 +701,9 @@ fun MusicLibraryContent(
                         MusicTab.FOLDERS -> Icons.RoundedFilled.Folder
                         MusicTab.FAVORITES -> Icons.RoundedFilled.Favorite
                       }
-                      val pillShape = RoundedCornerShape(14.dp)
+                      val pillShape = CircleShape
                       val pillContainerColor by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                         animationSpec = app.video.player.ui.theme.AppMotion.Effect.Color,
                         label = "music_tab_pill_bg",
                       )
@@ -724,7 +722,7 @@ fun MusicLibraryContent(
                         shape = pillShape,
                         color = pillContainerColor,
                         border = if (!isSelected) {
-                          BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                          BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
                         } else null,
                         shadowElevation = if (isSelected) 3.dp else 0.dp,
                       ) {

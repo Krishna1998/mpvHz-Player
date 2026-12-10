@@ -597,14 +597,14 @@ fun YouTubeTabScreen(
               subCategoryContent = {
                 val chipColors =
                   FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                   )
                 LazyRow(
                   state = chipRowState,
-                  modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                  contentPadding = PaddingValues(horizontal = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 12.dp else 16.dp),
+                  modifier = Modifier.padding(vertical = 2.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -656,6 +656,7 @@ fun YouTubeTabScreen(
                           modifier = Modifier.size(16.dp),
                         )
                       },
+                      shape = CircleShape,
                       colors = chipColors,
                     )
                   }

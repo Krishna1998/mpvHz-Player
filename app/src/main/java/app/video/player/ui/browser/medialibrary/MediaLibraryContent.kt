@@ -930,15 +930,14 @@ fun MediaLibraryContent(
           subCategoryContent = if (!selectionManager.isInSelectionMode && (currentTab == MediaLibraryTabItem.Movies || currentTab == MediaLibraryTabItem.Video)) {
             {
               val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
               )
               Row(
                 modifier = Modifier
-                  .fillMaxWidth()
                   .horizontalScroll(rememberScrollState())
-                  .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                  .padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -957,6 +956,7 @@ fun MediaLibraryContent(
                         modifier = Modifier.size(16.dp),
                       )
                     },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     colors = chipColors,
                   )
                   androidx.compose.material3.FilterChip(
@@ -973,6 +973,7 @@ fun MediaLibraryContent(
                         modifier = Modifier.size(16.dp),
                       )
                     },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     colors = chipColors,
                   )
                   androidx.compose.material3.FilterChip(
@@ -989,6 +990,7 @@ fun MediaLibraryContent(
                         modifier = Modifier.size(16.dp),
                       )
                     },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     colors = chipColors,
                   )
                 } else {
@@ -1009,6 +1011,7 @@ fun MediaLibraryContent(
                         modifier = Modifier.size(16.dp),
                       )
                     },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     colors = chipColors,
                   )
                   androidx.compose.material3.FilterChip(
@@ -1025,6 +1028,7 @@ fun MediaLibraryContent(
                         modifier = Modifier.size(16.dp),
                       )
                     },
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     colors = chipColors,
                   )
                 }
