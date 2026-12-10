@@ -86,6 +86,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1519,13 +1520,13 @@ fun AudioPlayerControls(
                   highlightAlpha = 0.28f,
                   elevation = 3.dp,
                 )
-                .size(42.dp * audioButtonScale),
+                .size(48.dp * audioButtonScale),
           ) {
             Icon(
               imageVector = if (showInPlaceLyrics || isLyricsFullscreen) Icons.RoundedFilled.ArrowBack else Icons.RoundedFilled.ExpandMore,
               contentDescription = headerBackLabel,
               tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size((if (showInPlaceLyrics || isLyricsFullscreen) 24.dp else 28.dp) * audioButtonScale),
+              modifier = Modifier.size((if (showInPlaceLyrics || isLyricsFullscreen) 26.dp else 30.dp) * audioButtonScale),
             )
           }
         }
@@ -1549,19 +1550,19 @@ fun AudioPlayerControls(
                 highlightAlpha = 0.24f,
                 elevation = 3.dp,
               )
-              .padding(horizontal = 16.dp, vertical = 4.dp),
+              .padding(horizontal = 20.dp, vertical = 6.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text(
             text = stringResource(R.string.ui_now_playing),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
-            letterSpacing = 2.sp,
+            letterSpacing = 1.8.sp,
           )
           if (trackText != null) {
             Text(
               text = trackText,
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               color = MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -1615,13 +1616,13 @@ fun AudioPlayerControls(
                     highlightAlpha = 0.28f,
                     elevation = 3.dp,
                   )
-                  .size(42.dp * audioButtonScale),
+                  .size(48.dp * audioButtonScale),
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.MoreVert,
                 contentDescription = stringResource(R.string.player_sheets_more_title),
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp * audioButtonScale),
+                modifier = Modifier.size(26.dp * audioButtonScale),
               )
             }
 
@@ -2107,55 +2108,22 @@ fun AudioPlayerControls(
               },
             contentAlignment = Alignment.Center,
           ) {
-            val cardShadowAlpha = if (isDarkTheme) 0.60f else 0.22f
-            val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-            val cardBorderBrush = remember(isDarkTheme, outlineVariant) {
-              if (isDarkTheme) {
-                Brush.verticalGradient(
-                  listOf(
-                    Color.White.copy(alpha = 0.35f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.Transparent,
-                  ),
-                )
-              } else {
-                Brush.verticalGradient(
-                  listOf(
-                    Color.White.copy(alpha = 0.70f),
-                    outlineVariant.copy(alpha = 0.35f),
-                    Color.Transparent,
-                  ),
-                )
-              }
-            }
-
             // 1. Previous Cover Art Card (Visible when dragging right -> currentOffset > 0)
             if (currentOffset > 0f) {
               Surface(
                 modifier = Modifier
                   .aspectRatio(1f)
-                  .graphicsLayer { translationX = -stride + currentOffset }
-                  .shadow(
-                    elevation = 24.dp,
-                    shape = coverShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = cardShadowAlpha),
-                    spotColor = Color.Black.copy(alpha = cardShadowAlpha),
-                  )
-                  .clip(coverShape)
-                  .border(
-                    1.dp,
-                    cardBorderBrush,
-                    coverShape,
-                  ),
+                  .graphicsLayer { translationX = -stride + currentOffset },
                 shape = coverShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = Color.Transparent,
               ) {
-                CoverArtCardImage(
-                  bitmap = prevCoverBitmap,
-                  artworkUrl = prevItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(prevItem.path) },
-                  contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                )
+                Box(Modifier.fillMaxSize().coverArtEdgeFade()) {
+                  CoverArtCardImage(
+                    bitmap = prevCoverBitmap,
+                    artworkUrl = prevItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(prevItem.path) },
+                    contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
+                  )
+                }
               }
             }
 
@@ -2164,99 +2132,33 @@ fun AudioPlayerControls(
               Surface(
                 modifier = Modifier
                   .aspectRatio(1f)
-                  .graphicsLayer { translationX = stride + currentOffset }
-                  .shadow(
-                    elevation = 24.dp,
-                    shape = coverShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = cardShadowAlpha),
-                    spotColor = Color.Black.copy(alpha = cardShadowAlpha),
-                  )
-                  .clip(coverShape)
-                  .border(
-                    1.dp,
-                    cardBorderBrush,
-                    coverShape,
-                  ),
+                  .graphicsLayer { translationX = stride + currentOffset },
                 shape = coverShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = Color.Transparent,
               ) {
-                CoverArtCardImage(
-                  bitmap = nextCoverBitmap,
-                  artworkUrl = nextItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(nextItem.path) },
-                  contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                )
+                Box(Modifier.fillMaxSize().coverArtEdgeFade()) {
+                  CoverArtCardImage(
+                    bitmap = nextCoverBitmap,
+                    artworkUrl = nextItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(nextItem.path) },
+                    contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
+                  )
+                }
               }
             }
 
             // 3. Current Cover Art Card
-            val isBorderlessFade = isFullBleedPortrait || !isPortrait
             Surface(
               modifier =
                 Modifier
                   .aspectRatio(1f)
-                  .graphicsLayer { translationX = currentOffset }
-                  .then(
-                    if (isBorderlessFade) {
-                      Modifier
-                    } else {
-                      Modifier
-                        .shadow(
-                          elevation = 24.dp,
-                          shape = coverShape,
-                          clip = false,
-                          ambientColor = Color.Black.copy(alpha = cardShadowAlpha),
-                          spotColor = Color.Black.copy(alpha = cardShadowAlpha),
-                        )
-                        .clip(coverShape)
-                        .border(
-                          1.dp,
-                          cardBorderBrush,
-                          coverShape,
-                        )
-                    },
-                  ),
+                  .graphicsLayer { translationX = currentOffset },
               shape = coverShape,
-              color = if (isBorderlessFade) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+              color = Color.Transparent,
             ) {
               Box(
                 Modifier
                   .fillMaxSize()
-                  .then(
-                    if (isBorderlessFade) {
-                      Modifier
-                        .graphicsLayer {
-                          compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                        }
-                        .drawWithCache {
-                          val verticalMask = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.14f to Color.Black,
-                            0.86f to Color.Black,
-                            1f to Color.Transparent,
-                          )
-                          val horizontalMask = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.14f to Color.Black,
-                            0.86f to Color.Black,
-                            1f to Color.Transparent,
-                          )
-                          onDrawWithContent {
-                            drawContent()
-                            drawRect(
-                              brush = verticalMask,
-                              blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                            )
-                            drawRect(
-                              brush = horizontalMask,
-                              blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                            )
-                          }
-                        }
-                    } else {
-                      Modifier
-                    },
-                  ),
+                  .coverArtEdgeFade(),
               ) {
                 val reduceCoverMotion = AppMotion.playerReducedMotion()
                 AnimatedContent(
@@ -2566,7 +2468,7 @@ fun AudioPlayerControls(
 
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
 
             val favTitle =
@@ -2628,13 +2530,13 @@ fun AudioPlayerControls(
                     highlightAlpha = if (isCurrentTrackFavorite) 0.40f else 0.28f,
                     elevation = 3.dp,
                   )
-                  .size(40.dp * audioButtonScale),
+                  .size(48.dp * audioButtonScale),
             ) {
               AnimatedIcon(
                 imageVector = if (isCurrentTrackFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
                 contentDescription = favTitle,
                 tint = if (isCurrentTrackFavorite) Color(0xFFFF4081) else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp * audioButtonScale),
+                modifier = Modifier.size(26.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
               )
             }
@@ -2665,7 +2567,7 @@ fun AudioPlayerControls(
                       highlightAlpha = if (lyricsActive) 0.40f else 0.28f,
                       elevation = 3.dp,
                     )
-                    .size(40.dp * audioButtonScale),
+                    .size(48.dp * audioButtonScale),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Lyrics,
@@ -2676,7 +2578,7 @@ fun AudioPlayerControls(
                     } else {
                       MaterialTheme.colorScheme.onSurface
                     },
-                  modifier = Modifier.size(22.dp * audioButtonScale),
+                  modifier = Modifier.size(24.dp * audioButtonScale),
                 )
               }
             }
@@ -3374,7 +3276,7 @@ fun AudioPlayerControls(
     val playbackModeButtons: @Composable RowScope.() -> Unit = {
       val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
       val chipShape = RoundedCornerShape(14.dp)
-      val chipHeight = 44.dp * audioButtonScale
+      val chipHeight = 48.dp * audioButtonScale
       val chipGlass =
         Modifier
           .fillMaxWidth()
@@ -3409,21 +3311,19 @@ fun AudioPlayerControls(
             tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             reduceMotion = AppMotion.playerReducedMotion())
         }
-        if (isPortrait) {
-          ReactiveIconButton(
-            onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
-            boxModifier = Modifier.weight(1f),
-            tooltipTitle = stringResource(R.string.btn_label_repeat_mode),
-            tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
-            modifier = chipGlass,
-          ) {
-            AnimatedIcon(when (repeatMode) {
-              RepeatMode.OFF -> Icons.RoundedFilled.Repeat
-              RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
-              RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
-            }, stringResource(R.string.btn_label_repeat_mode), tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-              reduceMotion = AppMotion.playerReducedMotion())
-          }
+        ReactiveIconButton(
+          onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
+          boxModifier = Modifier.weight(1f),
+          tooltipTitle = stringResource(R.string.btn_label_repeat_mode),
+          tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
+          modifier = chipGlass,
+        ) {
+          AnimatedIcon(when (repeatMode) {
+            RepeatMode.OFF -> Icons.RoundedFilled.Repeat
+            RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
+            RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
+          }, stringResource(R.string.btn_label_repeat_mode), tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            reduceMotion = AppMotion.playerReducedMotion())
         }
       }
     }
@@ -3434,11 +3334,16 @@ fun AudioPlayerControls(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Box(
-          modifier = Modifier.weight(1f),
+          modifier = if (isPortrait) Modifier.weight(1f) else Modifier.fillMaxWidth(),
           contentAlignment = Alignment.Center,
         ) {
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+              if (isPortrait) {
+                Modifier.fillMaxWidth()
+              } else {
+                Modifier.widthIn(max = 360.dp).fillMaxWidth(0.75f)
+              },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -3451,7 +3356,7 @@ fun AudioPlayerControls(
                   color = Color.Transparent,
                   modifier =
                     Modifier
-                      .height(44.dp * audioButtonScale)
+                      .height(48.dp * audioButtonScale)
                       .audioGlassSurface(
                         shape = RoundedCornerShape(14.dp),
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
@@ -3488,7 +3393,7 @@ fun AudioPlayerControls(
                   modifier =
                     Modifier
                       .fillMaxWidth()
-                      .height(44.dp * audioButtonScale)
+                      .height(48.dp * audioButtonScale)
                       .audioGlassSurface(
                         shape = RoundedCornerShape(14.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
@@ -3500,7 +3405,7 @@ fun AudioPlayerControls(
                     imageVector = Icons.RoundedFilled.Timer,
                     contentDescription = "Sleep Timer",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp * audioButtonScale),
+                    modifier = Modifier.size(26.dp * audioButtonScale),
                   )
                 }
               }
@@ -3522,44 +3427,14 @@ fun AudioPlayerControls(
                   highlightAlpha = 0.35f,
                   elevation = 6.dp,
                 )
-                .size(48.dp * audioButtonScale),
+                .size(54.dp * audioButtonScale),
           ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
               Icon(
                 imageVector = Icons.RoundedFilled.QueueMusic,
                 contentDescription = queueTitle,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp * audioButtonScale),
-              )
-            }
-          }
-        } else {
-          Spacer(modifier = Modifier.width(12.dp))
-          ReactiveIconButton(
-            onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
-            tooltipTitle = stringResource(R.string.btn_label_repeat_mode),
-            tooltipDescription = "Cycle Repeat Off, Repeat One, or Repeat All",
-            modifier =
-              Modifier
-                .audioGlassSurface(
-                  shape = CircleShape,
-                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                  highlightAlpha = 0.35f,
-                  elevation = 6.dp,
-                )
-                .size(48.dp * audioButtonScale),
-          ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-              AnimatedIcon(
-                when (repeatMode) {
-                  RepeatMode.OFF -> Icons.RoundedFilled.Repeat
-                  RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
-                  RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
-                },
-                contentDescription = stringResource(R.string.btn_label_repeat_mode),
-                tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp * audioButtonScale),
-                reduceMotion = AppMotion.playerReducedMotion(),
+                modifier = Modifier.size(28.dp * audioButtonScale),
               )
             }
           }
@@ -4839,3 +4714,34 @@ private fun LandscapeLyricsQueueCard(
     }
   }
 }
+
+private fun Modifier.coverArtEdgeFade(): Modifier =
+  this
+    .graphicsLayer {
+      compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }
+    .drawWithCache {
+      val verticalMask = Brush.verticalGradient(
+        0f to Color.Transparent,
+        0.14f to Color.Black,
+        0.86f to Color.Black,
+        1f to Color.Transparent,
+      )
+      val horizontalMask = Brush.horizontalGradient(
+        0f to Color.Transparent,
+        0.14f to Color.Black,
+        0.86f to Color.Black,
+        1f to Color.Transparent,
+      )
+      onDrawWithContent {
+        drawContent()
+        drawRect(
+          brush = verticalMask,
+          blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        drawRect(
+          brush = horizontalMask,
+          blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+      }
+    }
