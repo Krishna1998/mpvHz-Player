@@ -173,6 +173,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2573,19 +2574,13 @@ fun AudioPlayerControls(
       val hasSyncedLyrics = !syncedLines.isNullOrEmpty()
       val isInstrumentalGap = hasSyncedLyrics && (currentLine == null || currentLine.line.isBlank() || currentLine.line.trim().equals("[instrumental]", ignoreCase = true) || currentLine.line.trim().equals("instrumental", ignoreCase = true))
 
-      val lyricGlassShape = RoundedCornerShape(16.dp)
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
         modifier =
           Modifier
             .fillMaxWidth()
-            .audioGlassSurface(
-              shape = lyricGlassShape,
-              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.40f),
-              highlightAlpha = 0.25f,
-              elevation = 3.dp,
-            )
+            .clip(RoundedCornerShape(12.dp))
             .clickable {
               if (isTabletLandscape) {
                 tabletDualPaneTab = 1
@@ -2594,7 +2589,7 @@ fun AudioPlayerControls(
               }
               resetInactivityTimer()
             }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(vertical = 6.dp),
       ) {
         Box(
           modifier = Modifier.weight(1f, fill = false),
@@ -2734,50 +2729,97 @@ fun AudioPlayerControls(
                   }
                 }
 
-                if (!words.isNullOrEmpty()) {
-                  val activeColor = MaterialTheme.colorScheme.onSurface
-                  val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
-                  val isRtl = text.hasRtlDirection()
-                  CompositionLocalProvider(
-                    LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                  ) {
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState, enabled = false),
-                      horizontalArrangement = Arrangement.Start,
-                      verticalAlignment = Alignment.CenterVertically,
+                val edgeFadeBrush = remember {
+                  Brush.horizontalGradient(
+                    0.0f to Color.Transparent,
+                    0.05f to Color.Black,
+                    0.90f to Color.Black,
+                    1.0f to Color.Transparent,
+                  )
+                }
+                val activeColor = MaterialTheme.colorScheme.onSurface
+                val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                val isRtl = text.hasRtlDirection()
+
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                      drawContent()
+                      if (scrollState.maxValue > 0 && scrollState.maxValue != Int.MAX_VALUE) {
+                        drawRect(brush = edgeFadeBrush, blendMode = BlendMode.DstIn)
+                      }
+                    },
+                ) {
+                  if (!words.isNullOrEmpty()) {
+                    CompositionLocalProvider(
+                      LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     ) {
-                      words.forEachIndexed { wordIndex, word ->
-                        Box(Modifier.onSizeChanged { wordWidths[wordIndex] = it.width }) {
-                          AnimatedLyricWord(
-                            word = word,
-                            endTimeMs = wordEndTimes[wordIndex],
-                            positionMs = smoothPositionMs,
-                            activeColor = activeColor,
-                            inactiveColor = inactiveColor,
-                            fontSize = 19.sp,
-                            isRtl = isRtl,
-                          )
+                      Row(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .horizontalScroll(scrollState, enabled = false),
+                        horizontalArrangement = Arrangement.Start,
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        words.forEachIndexed { wordIndex, word ->
+                          Box(Modifier.onSizeChanged { wordWidths[wordIndex] = it.width }) {
+                            AnimatedLyricWord(
+                              word = word,
+                              endTimeMs = wordEndTimes[wordIndex],
+                              positionMs = smoothPositionMs,
+                              activeColor = activeColor,
+                              inactiveColor = inactiveColor,
+                              fontSize = 18.sp,
+                              isRtl = isRtl,
+                            )
+                          }
                         }
                       }
                     }
-                  }
-                } else {
-                  Text(
-                    text = text,
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState, enabled = false),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                      fontSize = 19.sp,
+                  } else {
+                    val lineStyle = MaterialTheme.typography.titleMedium.copy(
+                      fontSize = 18.sp,
                       fontWeight = FontWeight.ExtraBold,
                       fontFamily = fontFamilyForText(text),
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    textAlign = TextAlign.Start,
-                  )
+                    )
+                    val durationMs = (lineEndMs - lineStartMs).coerceAtLeast(1L)
+                    Box(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState, enabled = false),
+                    ) {
+                      Text(
+                        text = text,
+                        style = lineStyle,
+                        color = inactiveColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Start,
+                      )
+                      Text(
+                        text = text,
+                        style = lineStyle,
+                        color = activeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.drawWithContent {
+                          val fillProgress =
+                            ((smoothPositionMs.value - lineStartMs).toFloat() / durationMs)
+                              .coerceIn(0f, 1f)
+                          val left = if (isRtl) size.width * (1f - fillProgress) else 0f
+                          val right = if (isRtl) size.width else size.width * fillProgress
+                          clipRect(left = left, right = right) {
+                            this@drawWithContent.drawContent()
+                          }
+                        },
+                      )
+                    }
+                  }
                 }
               }
             }

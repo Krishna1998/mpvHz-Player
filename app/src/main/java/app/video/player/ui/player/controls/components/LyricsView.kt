@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -72,8 +71,6 @@ import androidx.compose.runtime.withFrameNanos
 import app.video.player.preferences.preference.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -433,30 +430,23 @@ fun LyricsView(
                   targetValue =
                     when {
                       isActiveLine -> 1.0f
-                      distanceFromActive == 1 -> 0.74f
-                      distanceFromActive == 2 -> 0.52f
-                      else -> 0.34f
+                      distanceFromActive == 1 -> 0.56f
+                      distanceFromActive == 2 -> 0.36f
+                      else -> 0.22f
                     },
                   animationSpec = tween(durationMillis = if (isActiveLine) 320 else 460, easing = FastOutSlowInEasing),
                   label = "LineAlpha",
                 )
 
                 val lineScale by animateFloatAsState(
-                  targetValue = if (isActiveLine) 1.025f else 0.985f,
-                  animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
-                  label = "LineScale",
-                )
-
-                val lineBlur by animateDpAsState(
                   targetValue =
                     when {
-                      isActiveLine || state.activeLineIndex < 0 -> 0.dp
-                      distanceFromActive == 1 -> 2.dp
-                      distanceFromActive == 2 -> 3.5.dp
-                      else -> 5.dp
+                      isActiveLine -> 1.03f
+                      distanceFromActive == 1 -> 0.97f
+                      else -> 0.94f
                     },
-                  animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                  label = "LineBlur",
+                  animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
+                  label = "LineScale",
                 )
 
                 val activeColor = MaterialTheme.colorScheme.onSurface
@@ -468,21 +458,9 @@ fun LyricsView(
                   label = "LineColor",
                 )
 
-                val isLowEnd = remember { app.video.player.utils.device.DevicePerformance.isLowEnd }
-                val applyLineBlur = !isLowEnd && !listState.isScrollInProgress && lineBlur > 0.dp
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                      if (applyLineBlur) {
-                        Modifier.blur(
-                          lineBlur,
-                          edgeTreatment = BlurredEdgeTreatment(RoundedCornerShape(8.dp)),
-                        )
-                      } else {
-                        Modifier
-                      },
-                    )
                     .graphicsLayer {
                       alpha = lineAlpha
                       scaleX = lineScale
