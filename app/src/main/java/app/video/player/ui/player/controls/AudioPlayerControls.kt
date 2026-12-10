@@ -1531,6 +1531,51 @@ fun AudioPlayerControls(
           }
         }
 
+        val playlistInfo = viewModel.getPlaylistInfo()
+        val trackText = if (isAudiobook && bookChapterIndex >= 0) {
+          "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
+        } else if (playlistInfo != null) {
+          "Track $playlistInfo"
+        } else {
+          null
+        }
+
+        Column(
+          modifier =
+            Modifier
+              .align(Alignment.Center)
+              .audioGlassSurface(
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
+                highlightAlpha = 0.24f,
+                elevation = 3.dp,
+              )
+              .padding(horizontal = 20.dp, vertical = 6.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = stringResource(R.string.ui_now_playing),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
+            letterSpacing = 1.8.sp,
+          )
+          if (trackText != null) {
+            Text(
+              text = trackText,
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.combinedClickable(
+                onClick = { onOpenSheet(Sheets.Chapters) },
+                onLongClick = {
+                  if (viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
+                },
+              ),
+            )
+          }
+        }
+
         Row(
           modifier = Modifier.align(Alignment.CenterEnd),
           verticalAlignment = Alignment.CenterVertically,
@@ -2538,47 +2583,27 @@ fun AudioPlayerControls(
               }
             }
 
-            val playlistInfo = viewModel.getPlaylistInfo()
-            val trackText = if (isAudiobook && bookChapterIndex >= 0) {
-              "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
-            } else if (playlistInfo != null) {
-              "Track $playlistInfo"
-            } else {
-              null
-            }
-            Column(
-              modifier =
-                Modifier
-                  .audioGlassSurface(
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
-                    highlightAlpha = 0.28f,
-                    elevation = 3.dp,
-                  )
-                  .combinedClickable(
-                    onClick = { onOpenSheet(Sheets.Chapters) },
-                    onLongClick = {
-                      if (viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
-                    },
-                  )
-                  .padding(horizontal = 16.dp, vertical = 6.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.Center,
-            ) {
-              Text(
-                text = stringResource(R.string.ui_now_playing),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.75f else 0.88f),
-                letterSpacing = 1.2.sp,
-                maxLines = 1,
-              )
-              if (trackText != null) {
-                Text(
-                  text = trackText,
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+            if (isPortrait) {
+              val queueTitle = if (isAudiobook) stringResource(R.string.audiobook_chapters) else stringResource(R.string.player_up_next_title)
+              ReactiveIconButton(
+                onClick = { onOpenSheet(Sheets.Playlist) },
+                tooltipTitle = queueTitle,
+                tooltipDescription = if (isAudiobook) "Browse and jump to audiobook chapters" else "Open Up Next playlist queue",
+                modifier =
+                  Modifier
+                    .audioGlassSurface(
+                      shape = CircleShape,
+                      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                      highlightAlpha = 0.28f,
+                      elevation = 3.dp,
+                    )
+                    .size(48.dp * audioButtonScale),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.QueueMusic,
+                  contentDescription = queueTitle,
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(24.dp * audioButtonScale),
                 )
               }
             }
@@ -3315,112 +3340,79 @@ fun AudioPlayerControls(
     }
 
     val bottomActionRow = @Composable {
-      Row(
+      Box(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
       ) {
-        Box(
-          modifier = if (isPortrait) Modifier.weight(1f) else Modifier.fillMaxWidth(),
-          contentAlignment = Alignment.Center,
+        Row(
+          modifier =
+            Modifier
+              .widthIn(max = if (isPortrait) 320.dp else 360.dp)
+              .fillMaxWidth(0.75f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier =
-              Modifier
-                .widthIn(max = if (isPortrait) 320.dp else 360.dp)
-                .fillMaxWidth(0.75f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            playbackModeButtons()
-            if (!isAudiobook) {
-              if (activeSleepTimerSeconds > 0) {
-                Surface(
-                  onClick = { onOpenSheet(Sheets.SleepTimer) },
-                  shape = RoundedCornerShape(14.dp),
-                  color = Color.Transparent,
-                  modifier =
-                    Modifier
-                      .weight(1f)
-                      .height(48.dp * audioButtonScale)
-                      .audioGlassSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
-                        highlightAlpha = 0.35f,
-                        elevation = 6.dp,
-                      ),
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Timer,
-                      contentDescription = "Sleep Timer",
-                      tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                      modifier = Modifier.size(18.dp * audioButtonScale),
-                    )
-                    Text(
-                      text = DateUtils.formatElapsedTime(activeSleepTimerSeconds.toLong()),
-                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).withTabularDigits(),
-                      color = MaterialTheme.colorScheme.onPrimaryContainer,
-                      maxLines = 1,
-                      softWrap = false,
-                    )
-                  }
-                }
-              } else {
-                ReactiveIconButton(
-                  onClick = { onOpenSheet(Sheets.SleepTimer) },
-                  boxModifier = Modifier.weight(1f),
-                  tooltipTitle = "Sleep Timer",
-                  tooltipDescription = "Set countdown timer to stop playback",
-                  modifier =
-                    Modifier
-                      .fillMaxWidth()
-                      .height(48.dp * audioButtonScale)
-                      .audioGlassSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                        highlightAlpha = 0.35f,
-                        elevation = 6.dp,
-                      ),
+          playbackModeButtons()
+          if (!isAudiobook) {
+            if (activeSleepTimerSeconds > 0) {
+              Surface(
+                onClick = { onOpenSheet(Sheets.SleepTimer) },
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Transparent,
+                modifier =
+                  Modifier
+                    .height(48.dp * audioButtonScale)
+                    .audioGlassSurface(
+                      shape = RoundedCornerShape(14.dp),
+                      containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
+                      highlightAlpha = 0.35f,
+                      elevation = 6.dp,
+                    ),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                  modifier = Modifier.padding(horizontal = 10.dp),
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Timer,
                     contentDescription = "Sleep Timer",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp * audioButtonScale),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp * audioButtonScale),
+                  )
+                  Text(
+                    text = DateUtils.formatElapsedTime(activeSleepTimerSeconds.toLong()),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).withTabularDigits(),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
                   )
                 }
               }
-            }
-          }
-        }
-        if (isPortrait) {
-          Spacer(modifier = Modifier.width(12.dp))
-          val queueTitle = if (isAudiobook) stringResource(R.string.audiobook_chapters) else stringResource(R.string.player_up_next_title)
-          ReactiveIconButton(
-            onClick = { onOpenSheet(Sheets.Playlist) },
-            tooltipTitle = queueTitle,
-            tooltipDescription = if (isAudiobook) "Browse and jump to audiobook chapters" else "Open Up Next playlist queue",
-            modifier =
-              Modifier
-                .audioGlassSurface(
-                  shape = CircleShape,
-                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                  highlightAlpha = 0.35f,
-                  elevation = 6.dp,
+            } else {
+              ReactiveIconButton(
+                onClick = { onOpenSheet(Sheets.SleepTimer) },
+                boxModifier = Modifier.weight(1f),
+                tooltipTitle = "Sleep Timer",
+                tooltipDescription = "Set countdown timer to stop playback",
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .height(48.dp * audioButtonScale)
+                    .audioGlassSurface(
+                      shape = RoundedCornerShape(14.dp),
+                      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                      highlightAlpha = 0.35f,
+                      elevation = 6.dp,
+                    ),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Timer,
+                  contentDescription = "Sleep Timer",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(26.dp * audioButtonScale),
                 )
-                .size(54.dp * audioButtonScale),
-          ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-              Icon(
-                imageVector = Icons.RoundedFilled.QueueMusic,
-                contentDescription = queueTitle,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(28.dp * audioButtonScale),
-              )
+              }
             }
           }
         }
