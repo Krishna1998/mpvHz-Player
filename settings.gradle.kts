@@ -58,4 +58,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "video-player"
 include(":app")
+include(":audio:decent-usb-audio-driver")
 include(":baselineprofile")

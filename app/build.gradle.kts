@@ -270,6 +270,7 @@ baselineProfile {
 }
 
 dependencies {
+  implementation(project(":audio:decent-usb-audio-driver"))
   baselineProfile(project(":baselineprofile"))
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.ext.junit)

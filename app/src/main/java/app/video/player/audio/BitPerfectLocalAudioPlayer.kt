@@ -1,5 +1,6 @@
 package app.video.player.audio
 
+import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -20,7 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android AudioFlinger resampling.
  */
 class BitPerfectLocalAudioPlayer(
-  private val bitPerfectManager: BitPerfectAudioManager = BitPerfectAudioManager(),
+  context: Context? = null,
+  private val bitPerfectManager: BitPerfectAudioManager = BitPerfectAudioManager(context),
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var playbackJob: Job? = null
