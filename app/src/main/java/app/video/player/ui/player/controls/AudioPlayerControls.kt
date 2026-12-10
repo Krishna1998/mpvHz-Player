@@ -2618,7 +2618,6 @@ fun AudioPlayerControls(
       val translationDisplayMode by audioPreferences.lyricsTranslationDisplayMode.collectAsState()
       val activeLyrics = lyricsState.lyrics
       val syncedLines = activeLyrics?.synced
-      val activeIndex = lyricsState.activeLineIndex
       val precisePositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
       val paused by PlaybackSession.propBoolean["pause"].collectAsState()
       val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
@@ -2629,6 +2628,19 @@ fun AudioPlayerControls(
         }
       }
       val smoothPositionMs = rememberSmoothedPositionMs(currentPosMsState, paused == false, playbackSpeed ?: 1f)
+      val activeIndex by remember(syncedLines) {
+        derivedStateOf {
+          if (syncedLines.isNullOrEmpty()) {
+            lyricsState.activeLineIndex
+          } else {
+            app.video.player.utils.media.LyricsUtils.getActiveLineIndex(
+              syncedLines = syncedLines,
+              positionMs = smoothPositionMs.value,
+              offsetMs = 0,
+            )
+          }
+        }
+      }
 
       val currentLine = syncedLines?.getOrNull(activeIndex)
       val hasSyncedLyrics = !syncedLines.isNullOrEmpty()
@@ -2743,7 +2755,6 @@ fun AudioPlayerControls(
               ) { (line, nextLineTime, text) ->
                 val words = if (line != null && text == line.line.trim()) line.words else null
                 val scrollState = rememberScrollState()
-                val wordWidths = remember(line, text) { mutableStateMapOf<Int, Int>() }
                 val lineStartMs = line?.time?.toLong() ?: 0L
                 val lineEndMs = nextLineTime?.toLong()?.takeIf { it > lineStartMs } ?: (lineStartMs + 8_000L)
                 val wordEndTimes = remember(words, lineStartMs, nextLineTime) {
@@ -2766,22 +2777,22 @@ fun AudioPlayerControls(
                       0
                     } else {
                       val positionMs = smoothPositionMs.value
-                      val highlightPosition = if (!words.isNullOrEmpty()) {
+                      val progress = if (!words.isNullOrEmpty()) {
+                        val totalChars = words.sumOf { it.word.length + 1 }.coerceAtLeast(1)
                         val activeWordIndex = words.indexOfLast { it.time.toLong() <= positionMs }
-                        if (activeWordIndex < 0 || wordWidths.size != words.size) {
+                        if (activeWordIndex < 0) {
                           0f
                         } else {
                           val wordStartMs = words[activeWordIndex].time.toLong()
                           val wordDurationMs = (wordEndTimes[activeWordIndex] - wordStartMs).coerceAtLeast(1L)
-                          val progress = ((positionMs - wordStartMs).toFloat() / wordDurationMs).coerceIn(0f, 1f)
-                          val precedingWidth = (0 until activeWordIndex).sumOf { wordWidths[it] ?: 0 }
-                          precedingWidth + (wordWidths[activeWordIndex] ?: 0) * progress
+                          val wordProgress = ((positionMs - wordStartMs).toFloat() / wordDurationMs).coerceIn(0f, 1f)
+                          val precedingChars = (0 until activeWordIndex).sumOf { words[it].word.length + 1 }
+                          ((precedingChars + words[activeWordIndex].word.length * wordProgress) / totalChars).coerceIn(0f, 1f)
                         }
                       } else {
-                        val progress = ((positionMs - lineStartMs).toFloat() / (lineEndMs - lineStartMs))
-                          .coerceIn(0f, 1f)
-                        (maxScroll.toFloat() + viewportWidth) * progress
+                        ((positionMs - lineStartMs).toFloat() / (lineEndMs - lineStartMs)).coerceIn(0f, 1f)
                       }
+                      val highlightPosition = (maxScroll.toFloat() + viewportWidth) * progress
                       (highlightPosition - viewportWidth * 0.65f).roundToInt().coerceIn(0, maxScroll)
                     }
                   }.collect { offset ->
@@ -2813,31 +2824,22 @@ fun AudioPlayerControls(
                     },
                 ) {
                   if (!words.isNullOrEmpty()) {
-                    CompositionLocalProvider(
-                      LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                    ) {
-                      Row(
-                        modifier = Modifier
-                          .fillMaxWidth()
-                          .horizontalScroll(scrollState, enabled = false),
-                        horizontalArrangement = Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically,
-                      ) {
-                        words.forEachIndexed { wordIndex, word ->
-                          Box(Modifier.onSizeChanged { wordWidths[wordIndex] = it.width }) {
-                            AnimatedLyricWord(
-                              word = word,
-                              endTimeMs = wordEndTimes[wordIndex],
-                              positionMs = smoothPositionMs,
-                              activeColor = activeColor,
-                              inactiveColor = inactiveColor,
-                              fontSize = 18.sp,
-                              isRtl = isRtl,
-                            )
-                          }
-                        }
-                      }
-                    }
+                    app.video.player.ui.player.controls.components.WaveKaraokeLineText(
+                      words = words,
+                      lineStartMs = lineStartMs,
+                      lineEndMs = lineEndMs,
+                      positionMs = smoothPositionMs,
+                      activeColor = activeColor,
+                      inactiveColor = inactiveColor,
+                      textAlign = TextAlign.Start,
+                      fontSize = 18.sp,
+                      isRtl = isRtl,
+                      maxLines = 1,
+                      softWrap = false,
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState, enabled = false),
+                    )
                   } else {
                     val lineStyle = MaterialTheme.typography.titleMedium.copy(
                       fontSize = 18.sp,

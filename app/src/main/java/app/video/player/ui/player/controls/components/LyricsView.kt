@@ -144,10 +144,24 @@ fun LyricsView(
   val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
   // Position polls arrive every 50-500ms; per-letter animation needs a per-frame clock.
   val smoothPositionMs = rememberSmoothedPositionMs(currentPosMsState, paused == false, playbackSpeed ?: 1f)
+  val liveActiveLineIndex by remember(state.lyrics) {
+    derivedStateOf {
+      val synced = state.lyrics?.synced
+      if (synced.isNullOrEmpty()) {
+        state.activeLineIndex
+      } else {
+        app.video.player.utils.media.LyricsUtils.getActiveLineIndex(
+          syncedLines = synced,
+          positionMs = smoothPositionMs.value,
+          offsetMs = 0,
+        )
+      }
+    }
+  }
 
   // Keep the active lyric centered without snapping as playback advances.
-  LaunchedEffect(state.activeLineIndex, isLyricsFullscreen, lyricsViewportPx, state.lyrics) {
-    val target = state.activeLineIndex
+  LaunchedEffect(liveActiveLineIndex, isLyricsFullscreen, lyricsViewportPx, state.lyrics) {
+    val target = liveActiveLineIndex
     val syncedLineCount = state.lyrics?.synced?.size ?: 0
     if (target !in 0 until syncedLineCount || lyricsViewportPx <= 0) return@LaunchedEffect
     try {
@@ -348,7 +362,7 @@ fun LyricsView(
                 key = { index, line -> "${line.time}_${index}" },
                 contentType = { _, _ -> "lyric_synced_line" },
               ) { index, line ->
-                val isPrimaryLine = index == state.activeLineIndex
+                val isPrimaryLine = index == liveActiveLineIndex
                 // Voices overlap: a line whose words are still being sung stays lit
                 // after the next one has taken over the cursor.
                 val stillSinging by remember(line) {
@@ -424,7 +438,7 @@ fun LyricsView(
                 val hasTranslation = !transText.isNullOrBlank()
 
                 val distanceFromActive =
-                  if (state.activeLineIndex >= 0) kotlin.math.abs(index - state.activeLineIndex) else 0
+                  if (liveActiveLineIndex >= 0) kotlin.math.abs(index - liveActiveLineIndex) else 0
 
                 val lineAlpha by animateFloatAsState(
                   targetValue =
@@ -949,10 +963,10 @@ internal fun rememberSmoothedPositionMs(
     var observedRawMs = rawPositionState.value
     var anchorRawMs = observedRawMs.toDouble()
     var renderedMs =
-      if (abs(smoothed.longValue - observedRawMs) > 400L) {
+      if (abs(smoothed.longValue - observedRawMs) > 250L) {
         observedRawMs.toDouble()
       } else {
-        maxOf(smoothed.longValue.toDouble(), observedRawMs.toDouble())
+        smoothed.longValue.toDouble()
       }
     var anchorFrameNanos = 0L
     var previousFrameNanos = 0L
@@ -970,8 +984,8 @@ internal fun rememberSmoothedPositionMs(
         var snappedToPoll = false
         if (rawMs != observedRawMs) {
           val anchorElapsedMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
-          val expectedRawMs = anchorRawMs + (anchorElapsedMs * playbackRate).coerceAtMost(800.0)
-          if (rawMs < observedRawMs || abs(rawMs - expectedRawMs) > 400.0) {
+          val expectedRawMs = anchorRawMs + (anchorElapsedMs * playbackRate).coerceAtMost(350.0)
+          if (rawMs < observedRawMs || abs(rawMs - expectedRawMs) > 250.0) {
             renderedMs = rawMs.toDouble()
             snappedToPoll = true
           }
@@ -981,12 +995,12 @@ internal fun rememberSmoothedPositionMs(
         }
 
         val elapsedFromAnchorMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
-        val targetMs = anchorRawMs + (elapsedFromAnchorMs * playbackRate).coerceAtMost(800.0)
+        val targetMs = anchorRawMs + (elapsedFromAnchorMs * playbackRate).coerceAtMost(350.0)
         val frameDeltaMs = ((frameNanos - previousFrameNanos) / 1_000_000.0).coerceIn(0.0, 50.0)
         val predictedMs = renderedMs + frameDeltaMs * playbackRate
-        val correction = 1.0 - exp(-frameDeltaMs / 120.0)
+        val correction = 1.0 - exp(-frameDeltaMs / 100.0)
         val correctedMs = predictedMs + (targetMs - predictedMs) * correction
-        renderedMs = if (snappedToPoll) targetMs else maxOf(renderedMs, correctedMs)
+        renderedMs = if (snappedToPoll) targetMs else correctedMs
         smoothed.longValue = renderedMs.roundToLong()
         previousFrameNanos = frameNanos
       }

@@ -64,6 +64,8 @@ internal fun WaveKaraokeLineText(
   textAlign: TextAlign,
   fontSize: TextUnit = 26.sp,
   isRtl: Boolean = false,
+  maxLines: Int = Int.MAX_VALUE,
+  softWrap: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val (joinedText, charRanges) = remember(words) {
@@ -118,6 +120,8 @@ internal fun WaveKaraokeLineText(
         style = textStyle,
         color = inactiveColor,
         textAlign = textAlign,
+        maxLines = maxLines,
+        softWrap = softWrap,
         onTextLayout = { if (layout != it) layout = it },
         modifier = Modifier
           .fillMaxWidth()
@@ -130,6 +134,8 @@ internal fun WaveKaraokeLineText(
         style = textStyle,
         color = activeColor,
         textAlign = textAlign,
+        maxLines = maxLines,
+        softWrap = softWrap,
         modifier = Modifier
           .fillMaxWidth()
           .clearAndSetSemantics { }
@@ -156,6 +162,8 @@ internal fun WipeSyncedLineText(
   textAlign: TextAlign,
   fontSize: TextUnit = 26.sp,
   fontWeight: FontWeight = FontWeight.Black,
+  maxLines: Int = Int.MAX_VALUE,
+  softWrap: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val textStyle = TextStyle(
@@ -170,6 +178,8 @@ internal fun WipeSyncedLineText(
     style = textStyle,
     color = inactiveColor,
     textAlign = textAlign,
+    maxLines = maxLines,
+    softWrap = softWrap,
     onTextLayout = { if (lineLayout != it) lineLayout = it },
     modifier = modifier
       .fillMaxWidth()
