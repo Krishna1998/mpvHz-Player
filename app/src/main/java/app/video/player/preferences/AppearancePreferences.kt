@@ -98,7 +98,7 @@ class AppearancePreferences(
   val liquidGlassHighlightBlur = preferenceStore.getFloat("liquid_glass_highlight_blur", 1f)
   val navigationBarGlow = preferenceStore.getBoolean("navigation_bar_glow", true)
   val bottomNavigationBarStyle =
-    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FloatingLiquidGlass)
+    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FullDocked)
   val settingsScreenStyle =
     preferenceStore.getEnum("settings_screen_style", SettingsScreenStyle.Android17Blur)
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
@@ -119,7 +119,7 @@ class AppearancePreferences(
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
   val hideScrollbar = preferenceStore.getBoolean("hide_scrollbar", true)
-  val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.CyberLaser)
+  val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)
   val audioSeekbarStyle = preferenceStore.getEnum("audio_seekbar_style", SeekbarStyle.CyberLaser)
   val showContinueWatchingBadges = preferenceStore.getBoolean("show_continue_watching_badges", false)
   val volumeAndBrightnessHudStyle =

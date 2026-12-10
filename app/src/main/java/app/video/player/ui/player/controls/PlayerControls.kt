@@ -719,7 +719,7 @@ fun PlayerControls(
         PlayerButton.DOWNLOAD in bottomLeftButtons
     }
   val portraitHasConfiguredDownloadButton = PlayerButton.DOWNLOAD in portraitBottomButtons
-  val isShareAvailable = currentPlaybackItem != null
+  val isShareAvailable = isYouTubePlayback
   val landscapeHasConfiguredShareButton =
     remember(topRightButtons, bottomRightButtons, bottomLeftButtons) {
       PlayerButton.SHARE in topRightButtons ||
@@ -754,7 +754,7 @@ fun PlayerControls(
           PlayerButton.VIDEO_QUALITY -> showVideoQualitySelector
           PlayerButton.AUDIO_MODE -> isAudioModeAvailable
           PlayerButton.SHUFFLE -> hasPlaylistSupport
-          PlayerButton.DOWNLOAD -> isYouTubePlayback
+          PlayerButton.DOWNLOAD, PlayerButton.SHARE -> isYouTubePlayback
           else -> true
         }
       }

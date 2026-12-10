@@ -57,13 +57,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -200,40 +198,21 @@ fun YouTubeTabScreen(
     isPlaylistFabExpanded = false
   }
   var playlistPickerVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
-  val gridState = rememberLazyGridState()
-  val listState = rememberLazyListState()
+  val categoryGridStates = remember { YouTubeFeedCategory.entries.associateWith { LazyGridState() } }
+  val categoryListStates = remember { YouTubeFeedCategory.entries.associateWith { LazyListState() } }
+  val gridState = categoryGridStates.getValue(uiState.selectedCategory)
+  val listState = categoryListStates.getValue(uiState.selectedCategory)
   val chipRowState = rememberLazyListState()
   val subscriptionsStripState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
   val categories = remember { YouTubeFeedCategory.entries }
-  val categoryPagerState =
-    rememberPagerState(
-      initialPage = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0),
-      pageCount = { categories.size },
-    )
   val searchFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
-
-  LaunchedEffect(categoryPagerState, uiState.activeSearchLabel) {
-    if (uiState.activeSearchLabel.isNotBlank()) return@LaunchedEffect
-    snapshotFlow { categoryPagerState.settledPage }
-      .distinctUntilChanged()
-      .collect { page ->
-        val settledCategory = categories.getOrNull(page) ?: return@collect
-        if (settledCategory != uiState.selectedCategory && categoryPagerState.currentPage == page) {
-          isSearching = false
-          viewModel.selectCategory(settledCategory)
-        }
-      }
-  }
 
   LaunchedEffect(uiState.selectedCategory, uiState.activeSearchLabel) {
     val targetPage = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
     runCatching { chipRowState.animateScrollToItem(targetPage) }
-    if (uiState.activeSearchLabel.isBlank() && categoryPagerState.currentPage != targetPage) {
-      runCatching { categoryPagerState.animateScrollToPage(targetPage) }
-    }
   }
 
   val lastScrollUptimeMs = remember { longArrayOf(0L) }
@@ -290,8 +269,7 @@ fun YouTubeTabScreen(
       val nowMs = android.os.SystemClock.uptimeMillis()
       val isScrollingNow =
         gridState.isScrollInProgress ||
-          listState.isScrollInProgress ||
-          categoryPagerState.isScrollInProgress
+          listState.isScrollInProgress
       if (isScrollingNow) {
         lastScrollUptimeMs[0] = nowMs
         delay(100L)
@@ -659,7 +637,6 @@ fun YouTubeTabScreen(
                       onClick = {
                         isSearching = false
                         viewModel.selectCategory(category)
-                        coroutineScope.launch { categoryPagerState.animateScrollToPage(idx) }
                       },
                       label = { Text(label) },
                       leadingIcon = {
@@ -796,10 +773,6 @@ fun YouTubeTabScreen(
               onOpenLikedMusic = viewModel::openLikedMusicCollection,
               onOpenDisliked = {
                 viewModel.selectCategory(YouTubeFeedCategory.DISLIKED)
-                val dislikedIdx = categories.indexOf(YouTubeFeedCategory.DISLIKED)
-                if (dislikedIdx >= 0) {
-                  coroutineScope.launch { categoryPagerState.animateScrollToPage(dislikedIdx) }
-                }
               },
               onCloseCollection = viewModel::closeMusicCollection,
               onLoadMoreHome = viewModel::loadMoreMusicHome,
@@ -1506,40 +1479,7 @@ fun YouTubeTabScreen(
         }
       }
       val pagerOrSearchBody: @Composable () -> Unit = {
-        Crossfade(
-          targetState = uiState.activeSearchLabel.isNotBlank(),
-          animationSpec = tween(if (reduceMotion) 0 else 200),
-          label = "youtubeSearchPagerCrossfade",
-        ) { isSearchMode ->
-          if (isSearchMode) {
-            feedBody()
-          } else {
-            HorizontalPager(
-              state = categoryPagerState,
-              beyondViewportPageCount = 0,
-              userScrollEnabled = false,
-              modifier = Modifier.fillMaxSize(),
-            ) { pageIndex ->
-              val pageCategory = categories[pageIndex]
-              Crossfade(
-                targetState = pageCategory == uiState.selectedCategory,
-                animationSpec = tween(if (reduceMotion) 0 else 180),
-                label = "youtubeCategoryPageCrossfade",
-              ) { isActivePage ->
-                if (isActivePage) {
-                  feedBody()
-                } else {
-                  Box(
-                    modifier = Modifier.fillMaxSize().padding(top = contentTopClearance, bottom = bottomClearance),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                  }
-                }
-              }
-            }
-          }
-        }
+        feedBody()
       }
       if (isTelevision()) {
         TvRefreshContainer(

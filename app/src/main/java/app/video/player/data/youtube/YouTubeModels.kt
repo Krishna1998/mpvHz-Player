@@ -398,7 +398,7 @@ data class YouTubeTabConfig(
   val viewMode: YouTubeViewMode = YouTubeViewMode.GRID,
   val pageViewModes: Map<YouTubeFeedCategory, YouTubeViewMode> = emptyMap(),
   val countryCode: String = "IN",
-  val backButtonExitMode: Boolean = true,
+  val backButtonExitMode: Boolean = false,
   val customPipedInstanceUrl: String = "",
   val customInvidiousInstanceUrl: String = "",
 ) {
@@ -1434,7 +1434,7 @@ class YouTubeTabStore(
       viewMode = baseViewMode,
       pageViewModes = loadedPageViewModes,
       countryCode = prefs.getString(KEY_COUNTRY_CODE, "IN")?.ifBlank { "IN" } ?: "IN",
-      backButtonExitMode = prefs.getBoolean(KEY_BACK_BUTTON_EXIT_MODE, true),
+      backButtonExitMode = prefs.getBoolean(KEY_BACK_BUTTON_EXIT_MODE, false),
       customPipedInstanceUrl = prefs.getString(KEY_CUSTOM_PIPED_URL, "")?.trim().orEmpty(),
       customInvidiousInstanceUrl = prefs.getString(KEY_CUSTOM_INVIDIOUS_URL, "")?.trim().orEmpty(),
     )

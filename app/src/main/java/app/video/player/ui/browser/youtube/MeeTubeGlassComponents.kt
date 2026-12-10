@@ -214,17 +214,17 @@ internal fun MeeTubeSubscriptionsStrip(
         ),
       modifier =
         Modifier
-          .height(34.dp)
+          .height(42.dp)
           .clip(CircleShape)
           .clickable { onSelectChannel(null) },
     ) {
       Row(
-        modifier = Modifier.padding(horizontal = 11.dp),
+        modifier = Modifier.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = "All (${subscriptions.size})",
-          style = MaterialTheme.typography.labelMedium,
+          style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
           color =
             if (allSelected) {
@@ -266,29 +266,29 @@ internal fun MeeTubeSubscriptionsStrip(
             ),
           modifier =
             Modifier
-              .height(34.dp)
+              .height(42.dp)
               .clip(CircleShape)
               .clickable { onSelectChannel(sub.channelId) },
         ) {
           Row(
             modifier =
               Modifier.padding(
-                start = 4.dp,
-                end = if (selected) 6.dp else 11.dp,
+                start = 6.dp,
+                end = if (selected) 8.dp else 14.dp,
               ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             MeeTubeChannelAvatar(
               name = sub.name,
               channelId = sub.channelId,
               avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,
-              size = 24.dp,
+              size = 30.dp,
               highlighted = selected,
             )
             Text(
               text = sub.name,
-              style = MaterialTheme.typography.labelMedium,
+              style = MaterialTheme.typography.labelLarge,
               fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
               color =
                 if (selected) {
@@ -298,13 +298,13 @@ internal fun MeeTubeSubscriptionsStrip(
                 },
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.widthIn(max = if (isCompactPhone) 120.dp else 156.dp),
+              modifier = Modifier.widthIn(max = if (isCompactPhone) 144.dp else 188.dp),
             )
             if (selected) {
               Box(
                 modifier =
                   Modifier
-                    .size(20.dp)
+                    .size(22.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                     .clickable { onRemoveChannel(sub.channelId) },
@@ -314,7 +314,7 @@ internal fun MeeTubeSubscriptionsStrip(
                   imageVector = Icons.RoundedFilled.Close,
                   contentDescription = "Unsubscribe",
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(12.dp),
+                  modifier = Modifier.size(14.dp),
                 )
               }
             }
