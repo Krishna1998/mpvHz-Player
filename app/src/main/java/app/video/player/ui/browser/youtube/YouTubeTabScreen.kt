@@ -202,7 +202,6 @@ fun YouTubeTabScreen(
   var playlistPickerVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
-  val chipRowState = rememberLazyListState()
   val subscriptionsStripState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
@@ -230,7 +229,6 @@ fun YouTubeTabScreen(
 
   LaunchedEffect(uiState.selectedCategory, uiState.activeSearchLabel) {
     val targetPage = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
-    runCatching { chipRowState.animateScrollToItem(targetPage) }
     if (uiState.activeSearchLabel.isBlank() && categoryPagerState.currentPage != targetPage) {
       runCatching { categoryPagerState.animateScrollToPage(targetPage) }
     }
@@ -614,19 +612,12 @@ fun YouTubeTabScreen(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                   )
-                LazyRow(
-                  state = chipRowState,
-                  modifier = Modifier.padding(vertical = 2.dp),
-                  contentPadding = PaddingValues(horizontal = 8.dp),
+                FlowRow(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  items(
-                    count = categories.size,
-                    key = { idx -> categories[idx].name },
-                    contentType = { "youtube_category_chip" },
-                  ) { idx ->
-                    val category = categories[idx]
+                  categories.forEachIndexed { idx, category ->
                     val selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category
                     val label =
                       when (category) {

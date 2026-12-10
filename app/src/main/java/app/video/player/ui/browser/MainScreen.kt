@@ -436,7 +436,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       }
     }
 
-    var showYouTubeEnterConfirm by rememberSaveable { mutableStateOf(false) }
     var navigationPillResetKey by remember { mutableStateOf(0) }
 
     val performTabSelection: (MainScreen.MainTab) -> Unit = { tab ->
@@ -509,11 +508,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     }
 
     val onTabSelected: (MainScreen.MainTab) -> Unit = { tab ->
-      if (tab == MainTab.YOUTUBE && selectedTab != MainTab.YOUTUBE) {
-        showYouTubeEnterConfirm = true
-      } else {
-        performTabSelection(tab)
-      }
+      performTabSelection(tab)
     }
 
     val shouldReturnHome by remember(pagerState) {
@@ -1055,40 +1050,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             }
           }
         }
-      }
-
-      if (showYouTubeEnterConfirm) {
-        val dismissYouTubePrompt: () -> Unit = {
-          showYouTubeEnterConfirm = false
-          navigationPillResetKey++
-        }
-        AppAlertDialog(
-          onDismissRequest = dismissYouTubePrompt,
-          icon = {
-            Icon(
-              imageVector = Icons.RoundedFilled.SmartDisplay,
-              contentDescription = null,
-              tint = Color(0xFFFF3B30),
-            )
-          },
-          title = { Text("Open YouTube?") },
-          text = { Text("Are you sure you want to enter YouTube?") },
-          confirmButton = {
-            androidx.compose.material3.Button(
-              onClick = {
-                showYouTubeEnterConfirm = false
-                performTabSelection(MainTab.YOUTUBE)
-              },
-            ) {
-              Text("Enter")
-            }
-          },
-          dismissButton = {
-            AppDialogTextButton(onClick = dismissYouTubePrompt) {
-              Text(stringResource(R.string.generic_cancel))
-            }
-          },
-        )
       }
     }
   }
