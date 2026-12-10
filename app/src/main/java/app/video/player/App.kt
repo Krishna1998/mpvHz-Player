@@ -286,7 +286,16 @@ class App :
         !state.surfaceAttached &&
         PlaybackSession.isInitialized
       ) {
-        PlaybackSession.destroy()
+        applicationScope.launch {
+          val latest = PlaybackSession.state.value
+          if (latest.phase == PlaybackPhase.IDLE &&
+            latest.currentItem == null &&
+            !latest.surfaceAttached &&
+            PlaybackSession.isInitialized
+          ) {
+            PlaybackSession.destroy()
+          }
+        }
       }
     }
   }
