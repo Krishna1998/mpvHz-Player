@@ -1239,6 +1239,7 @@ class YouTubeRepository(
           videoId,
           includeMetadata = includeMetadata,
           preferHighBitrateAudio = preferHighBitrateAudio,
+          skipTokenlessFastPath = forceRefresh,
         )
       }
     inFlightStreamResolutions[videoId] = deferred
@@ -1264,6 +1265,7 @@ class YouTubeRepository(
     videoId: String,
     includeMetadata: Boolean = true,
     preferHighBitrateAudio: Boolean = false,
+    skipTokenlessFastPath: Boolean = false,
   ): Result<YouTubeStreamResult> =
     coroutineScope {
       var metaDeferred: Deferred<YouTubeNextMetadata>? = null
@@ -1318,8 +1320,13 @@ class YouTubeRepository(
           }.getOrNull()?.takeIf { it.qualities.isNotEmpty() }
 
         // 1. Fast tokenless VISIONOS 1.02 (un-gated adaptive streams up to 4K 2160p60 + HLS + Audio)
+        // Skip on forceRefresh (e.g., after HTTP 403 during playback) so we fall through to PoToken/authenticated clients.
         var playerResult =
-          tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", vData = warmVisitorData)
+          if (!skipTokenlessFastPath) {
+            tryClient("VISIONOS", "1.02", VISIONOS_UA, "101", vData = warmVisitorData)
+          } else {
+            null
+          }
 
         // When high-bitrate non-premium YouTube audio is requested, if VISIONOS didn't return an
         // Opus/WebM audio stream (itag 251), probe ANDROID_VR to pick up Opus ~130-160 kbps VBR.
@@ -2599,6 +2606,7 @@ class YouTubeRepository(
     return try {
       val probeClient = if (useAuthCookies) fastAuthClient else fastClient
       var totalLen = knownLength
+      var headVerified = false
       if (totalLen <= 0L) {
         val probeReq =
           Request
@@ -2611,6 +2619,7 @@ class YouTubeRepository(
         totalLen =
           probeClient.newCall(probeReq).awaitResponse().use { resp ->
             if (!resp.isSuccessful) return@use -1L
+            headVerified = true
             val cr = resp.header("Content-Range")
             val fromCr =
               cr
@@ -2638,8 +2647,25 @@ class YouTubeRepository(
           .header("Range", "bytes=$tailStart-${totalLen - 1L}")
           .get()
           .build()
-      probeClient.newCall(tailReq).awaitResponse().use { resp ->
-        resp.isSuccessful
+      if (headVerified) {
+        probeClient.newCall(tailReq).awaitResponse().use { resp ->
+          resp.isSuccessful
+        }
+      } else {
+        val headEnd = minOf(65535L, totalLen - 1L)
+        val headReq =
+          Request
+            .Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Range", "bytes=0-$headEnd")
+            .get()
+            .build()
+        coroutineScope {
+          val headDeferred = async { probeClient.newCall(headReq).awaitResponse().use { it.isSuccessful } }
+          val tailDeferred = async { probeClient.newCall(tailReq).awaitResponse().use { it.isSuccessful } }
+          headDeferred.await() && tailDeferred.await()
+        }
       }
     } catch (cancel: CancellationException) {
       throw cancel

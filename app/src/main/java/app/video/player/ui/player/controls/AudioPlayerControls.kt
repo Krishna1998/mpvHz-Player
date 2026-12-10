@@ -1531,51 +1531,6 @@ fun AudioPlayerControls(
           }
         }
 
-        val playlistInfo = viewModel.getPlaylistInfo()
-        val trackText = if (isAudiobook && bookChapterIndex >= 0) {
-          "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
-        } else if (playlistInfo != null) {
-          "Track $playlistInfo"
-        } else {
-          null
-        }
-
-        Column(
-          modifier =
-            Modifier
-              .align(Alignment.Center)
-              .audioGlassSurface(
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
-                highlightAlpha = 0.24f,
-                elevation = 3.dp,
-              )
-              .padding(horizontal = 20.dp, vertical = 6.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          Text(
-            text = stringResource(R.string.ui_now_playing),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
-            letterSpacing = 1.8.sp,
-          )
-          if (trackText != null) {
-            Text(
-              text = trackText,
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.combinedClickable(
-                onClick = { onOpenSheet(Sheets.Chapters) },
-                onLongClick = {
-                  if (viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
-                },
-              ),
-            )
-          }
-        }
-
         Row(
           modifier = Modifier.align(Alignment.CenterEnd),
           verticalAlignment = Alignment.CenterVertically,
@@ -2582,6 +2537,51 @@ fun AudioPlayerControls(
                 )
               }
             }
+
+            val playlistInfo = viewModel.getPlaylistInfo()
+            val trackText = if (isAudiobook && bookChapterIndex >= 0) {
+              "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
+            } else if (playlistInfo != null) {
+              "Track $playlistInfo"
+            } else {
+              null
+            }
+            Column(
+              modifier =
+                Modifier
+                  .audioGlassSurface(
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                    highlightAlpha = 0.28f,
+                    elevation = 3.dp,
+                  )
+                  .combinedClickable(
+                    onClick = { onOpenSheet(Sheets.Chapters) },
+                    onLongClick = {
+                      if (viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
+                    },
+                  )
+                  .padding(horizontal = 16.dp, vertical = 6.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+            ) {
+              Text(
+                text = stringResource(R.string.ui_now_playing),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.75f else 0.88f),
+                letterSpacing = 1.2.sp,
+                maxLines = 1,
+              )
+              if (trackText != null) {
+                Text(
+                  text = trackText,
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
           }
         }
       }
@@ -3001,8 +3001,7 @@ fun AudioPlayerControls(
       val prevEnabled = if (isAudiobook) bookChapterIndex >= 0 else playlistModeEnabled
       val nextEnabled = if (isAudiobook) bookChapterIndex >= 0 && bookChapterIndex < chapters.lastIndex else playlistModeEnabled
       val ytFeedbackVideo = currentYouTubeVideo?.takeIf { !isAudiobook }
-      val showYtFeedback = ytFeedbackVideo != null
-      val useWeightedPortraitControls = isPortrait && !isAudiobook && showYtFeedback
+      val useWeightedPortraitControls = isPortrait && !isAudiobook
       Row(
         modifier =
           Modifier
@@ -3010,11 +3009,7 @@ fun AudioPlayerControls(
             .then(if (isAudiobook) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
         horizontalArrangement =
           Arrangement.spacedBy(
-            when {
-              useWeightedPortraitControls -> 8.dp
-              showYtFeedback -> 14.dp
-              else -> 18.dp
-            },
+            if (useWeightedPortraitControls) 8.dp else 16.dp,
             Alignment.CenterHorizontally,
           ),
         verticalAlignment = Alignment.CenterVertically,
@@ -3031,12 +3026,7 @@ fun AudioPlayerControls(
                 .fillMaxWidth()
                 .height(58.dp * audioButtonScale)
             !isAudiobook -> {
-              val skipW =
-                when {
-                  isPortrait -> 76.dp
-                  showYtFeedback -> 88.dp
-                  else -> 96.dp
-                }
+              val skipW = if (isPortrait) 76.dp else 88.dp
               val skipH = if (isPortrait) 58.dp else 56.dp
               Modifier
                 .width(skipW * audioButtonScale)
@@ -3168,11 +3158,7 @@ fun AudioPlayerControls(
                   Modifier.fillMaxWidth()
                 } else {
                   Modifier.width(
-                    when {
-                      isPortrait -> 140.dp
-                      showYtFeedback -> 170.dp
-                      else -> 180.dp
-                    } * audioButtonScale,
+                    (if (isPortrait) 140.dp else 170.dp) * audioButtonScale,
                   )
                 },
               )
@@ -3339,11 +3325,9 @@ fun AudioPlayerControls(
         ) {
           Row(
             modifier =
-              if (isPortrait) {
-                Modifier.fillMaxWidth()
-              } else {
-                Modifier.widthIn(max = 360.dp).fillMaxWidth(0.75f)
-              },
+              Modifier
+                .widthIn(max = if (isPortrait) 320.dp else 360.dp)
+                .fillMaxWidth(0.75f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -3356,6 +3340,7 @@ fun AudioPlayerControls(
                   color = Color.Transparent,
                   modifier =
                     Modifier
+                      .weight(1f)
                       .height(48.dp * audioButtonScale)
                       .audioGlassSurface(
                         shape = RoundedCornerShape(14.dp),
@@ -3367,7 +3352,7 @@ fun AudioPlayerControls(
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
                   ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Timer,
