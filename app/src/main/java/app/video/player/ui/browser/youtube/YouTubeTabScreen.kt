@@ -77,8 +77,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -90,7 +93,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -154,17 +159,20 @@ import app.video.player.ui.browser.components.BrowserTopBar
 import app.video.player.ui.browser.components.BrowserTopBarActionButton
 import app.video.player.ui.browser.components.ProvideBrowserTopBarBackdrop
 import app.video.player.ui.browser.components.withoutTop
+import app.video.player.ui.browser.fab.FabPlacement
+import app.video.player.ui.components.AppActionTooltipBox
 import app.video.player.ui.components.IconSwitch
 import app.video.player.ui.components.InlineSearchBar
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.tv.TvRefreshContainer
+import app.video.player.ui.tv.focusableWhen
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun YouTubeTabScreen(
   viewModel: YouTubeViewModel = viewModel(),
@@ -186,6 +194,11 @@ fun YouTubeTabScreen(
   var isSearching by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
+  var isPlaylistFabExpanded by rememberSaveable { mutableStateOf(false) }
+
+  LaunchedEffect(uiState.selectedCategory, uiState.selectedPlaylistId, isSearching) {
+    isPlaylistFabExpanded = false
+  }
   var playlistPickerVideo by remember { mutableStateOf<YouTubeVideoItem?>(null) }
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
@@ -663,6 +676,90 @@ fun YouTubeTabScreen(
                 }
               },
             )
+          }
+        }
+      },
+      floatingActionButton = {
+        val isPlaylistOverviewFabVisible =
+          !isSearching &&
+            uiState.activeSearchLabel.isBlank() &&
+            uiState.selectedCategory == YouTubeFeedCategory.PLAYLIST &&
+            uiState.selectedPlaylistId == null
+        if (isPlaylistOverviewFabVisible) {
+          FloatingActionButtonMenu(
+            modifier = Modifier.padding(bottom = FabPlacement.scaffoldBottomPadding()),
+            expanded = isPlaylistFabExpanded,
+            button = {
+              AppActionTooltipBox(
+                title = "Playlist Actions",
+                description = "Create, sync, import, or export YouTube playlists",
+              ) {
+                ToggleFloatingActionButton(
+                  modifier =
+                    Modifier
+                      .animateFloatingActionButton(
+                        visible = isPlaylistOverviewFabVisible,
+                        alignment = Alignment.BottomEnd,
+                      ).focusableWhen(isPlaylistOverviewFabVisible),
+                  checked = isPlaylistFabExpanded,
+                  onCheckedChange = { isPlaylistFabExpanded = !isPlaylistFabExpanded },
+                ) {
+                  Icon(
+                    imageVector = if (isPlaylistFabExpanded) Icons.RoundedFilled.Close else Icons.RoundedFilled.Add,
+                    contentDescription = "Playlist Actions",
+                  )
+                }
+              }
+            },
+          ) {
+            FloatingActionButtonMenuItem(
+              onClick = {
+                isPlaylistFabExpanded = false
+                showCreatePlaylistDialog = true
+              },
+              icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
+              text = { Text("New") },
+            )
+            FloatingActionButtonMenuItem(
+              onClick = {
+                isPlaylistFabExpanded = false
+                if (uiState.hasYouTubeSession) {
+                  viewModel.syncAccountPlaylists(silent = false)
+                } else {
+                  viewModel.openVerificationDialog(null)
+                }
+              },
+              icon = { Icon(Icons.RoundedFilled.Refresh, contentDescription = null) },
+              text = {
+                Text(
+                  if (uiState.isLoadingPlaylist) {
+                    "Syncing..."
+                  } else if (uiState.hasYouTubeSession) {
+                    "Sync"
+                  } else {
+                    "Sign in"
+                  },
+                )
+              },
+            )
+            FloatingActionButtonMenuItem(
+              onClick = {
+                isPlaylistFabExpanded = false
+                showImportPlaylistDialog = true
+              },
+              icon = { Icon(Icons.RoundedFilled.FileUpload, contentDescription = null) },
+              text = { Text("Import") },
+            )
+            if (playlists.isNotEmpty()) {
+              FloatingActionButtonMenuItem(
+                onClick = {
+                  isPlaylistFabExpanded = false
+                  playlistExportLauncher.launch("horizon_youtube_playlists.json")
+                },
+                icon = { Icon(Icons.RoundedFilled.FileDownload, contentDescription = null) },
+                text = { Text("Export") },
+              )
+            }
           }
         }
       },
@@ -2409,36 +2506,17 @@ private fun YouTubePlaylistsOverviewContent(
         YouTubeStatusBanner(banner = statusBanner, onDismiss = onDismissBanner)
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        MeeTubeGlassPillButton(
-          text = "New",
-          icon = Icons.RoundedFilled.Add,
-          highlighted = true,
-          onClick = onCreatePlaylist,
-        )
-        MeeTubeGlassPillButton(
-          text = if (isSyncing) "Syncing..." else if (hasYouTubeSession) "Sync" else "Sign in",
-          icon = Icons.RoundedFilled.Refresh,
-          onClick = onSyncAccountPlaylists,
-        )
-        MeeTubeGlassPillButton(
-          text = "Import",
-          icon = Icons.RoundedFilled.FileUpload,
-          onClick = onImportPlaylists,
-        )
-        if (playlists.isNotEmpty()) {
-          MeeTubeGlassPillButton(
-            text = "Export",
-            icon = Icons.RoundedFilled.FileDownload,
-            onClick = onExportPlaylists,
+      if (isSyncing) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+          Text(
+            text = "Syncing playlists...",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-        }
-        if (isSyncing) {
-          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         }
       }
 
