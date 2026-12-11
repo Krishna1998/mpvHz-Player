@@ -10,11 +10,13 @@ These notes are written in plain English and focus on what changed for real use.
 
 ### 🎧 Audio Player, USB DAC & Media Controls
 - **USB DAC Userspace Driver & Mixer Bypass:** Added a USB DAC userspace driver, bit-perfect mixer bypass, and direct audio output fixes.
-- **Audio Player Layout & Dynamic Island Close Slot:** Consolidated secondary Audio Player actions into a three-dot menu, refined cover art fade, Now Playing pill, Queue/Lyrics button placement, and dynamic Sleep Timer pill, and reserved Previous/Next `MediaSession` transport slots so the Close (`✕`) button stays on the right side of media controls.
+- **Audio Player Layout & Dynamic Island Close Slot:** Consolidated secondary Audio Player actions into a three-dot menu, refined cover art fade, Now Playing pill, Queue/Lyrics button placement, and an animated dynamic Sleep Timer pill, and reserved Previous/Next `MediaSession` transport slots so the Close (`✕`) button stays on the right side of media controls.
+- **Updated Defaults:** Set default navigation bar style to **Full Navigation Bar (Glow)**, default video seekbar style to **Thick**, and **YouTube back button & Back to close app** to **Off**.
 
 ### 📺 YouTube Hub & Stream Recovery
 - **Open YouTube Links by Default:** Added `ACTION_VIEW` deep-link filters on `PlayerActivity` for `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, and `youtube-nocookie.com` so external YouTube links can open directly in the app.
-- **403 Stream Recovery & UI Refinements:** Added YouTube HTTP 403 stream recovery, moved YouTube Playlist actions into an always-visible FAB menu, removed the YouTube entry confirmation dialog, refined sub-category chips and scroll lock, enlarged the channel strip, and restricted video Share to YouTube items.
+- **Subscriptions Picker Sheet & Unsubscribe:** Replaced the horizontal Subscriptions channel strip with a top-bar **Subscriptions** button that opens a searchable bottom sheet with **All Subscriptions**, animated channel rows (`animateItem`), and one-tap **Unsubscribe** buttons.
+- **403 Stream Recovery, Animations & UI Refinements:** Added YouTube HTTP 403 stream recovery, moved YouTube Playlist actions into an always-visible FAB menu, removed the YouTube entry confirmation dialog, disabled sub-category swipe gestures with directional slide/fade transitions and animated filter headers, and restricted video Share to YouTube items.
 
 ## 1.5.2
 
