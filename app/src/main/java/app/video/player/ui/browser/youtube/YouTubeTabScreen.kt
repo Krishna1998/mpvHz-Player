@@ -190,6 +190,7 @@ fun YouTubeTabScreen(
   val context = androidx.compose.ui.platform.LocalContext.current
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
+  var showSubscriptionsSheet by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var isPlaylistFabExpanded by rememberSaveable { mutableStateOf(false) }
@@ -567,6 +568,23 @@ fun YouTubeTabScreen(
               onBackClick = onExitYouTube.takeIf { config.backButtonExitMode },
               onCancelSelection = {},
               onSearchClick = { isSearching = true },
+              preSearchActions = {
+                if (activeCategory == YouTubeFeedCategory.SUBSCRIPTIONS && subscriptions.isNotEmpty()) {
+                  val isChannelFiltered = !uiState.selectedSubscriptionChannelId.isNullOrBlank()
+                  BrowserTopBarActionButton(
+                    icon = Icons.RoundedFilled.Subscriptions,
+                    contentDescription = "Subscriptions (${subscriptions.size})",
+                    tooltipDescription = "Browse and filter subscribed channels",
+                    tint =
+                      if (isChannelFiltered) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.secondary
+                      },
+                    onClick = { showSubscriptionsSheet = true },
+                  )
+                }
+              },
               postSearchActions = {
                 if (activeCategory == YouTubeFeedCategory.MUSIC) {
                   BrowserTopBarActionButton(
@@ -1705,6 +1723,22 @@ fun YouTubeTabScreen(
       },
     )
   }
+
+  if (showSubscriptionsSheet) {
+    YouTubeSubscriptionsPickerSheet(
+      subscriptions = subscriptions,
+      channelAvatars = uiState.channelAvatars,
+      selectedChannelId = uiState.selectedSubscriptionChannelId,
+      onSelectChannel = { channelId ->
+        viewModel.selectSubscriptionChannelFilter(channelId)
+        showSubscriptionsSheet = false
+      },
+      onUnsubscribe = { channelId ->
+        viewModel.removeSubscription(channelId)
+      },
+      onDismiss = { showSubscriptionsSheet = false },
+    )
+  }
 }
 
 @Composable
@@ -2271,17 +2305,6 @@ private fun FeedHeaderPreamble(
       YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
     }
 
-    if (isSubscriptionsTab) {
-      MeeTubeSubscriptionsStrip(
-        subscriptions = subscriptions,
-        channelAvatars = channelAvatars,
-        selectedChannelId = selectedSubscriptionChannelId,
-        listState = subscriptionsStripState,
-        onSelectChannel = onSelectChannel,
-        onRemoveChannel = onRemoveChannel,
-      )
-    }
-
     val showChannelModeToggle =
       isSubscriptionsTab && !selectedSubscriptionChannelId.isNullOrBlank() && activeSearchLabel.isBlank()
 
@@ -2301,18 +2324,27 @@ private fun FeedHeaderPreamble(
           )
         }
         if (showChannelModeToggle) {
+          val selectedChannel = subscriptions.firstOrNull { it.channelId == selectedSubscriptionChannelId }
           MeeTubeGlassPillButton(
-            text = "All",
+            text = "All (${subscriptions.size})",
             icon = Icons.RoundedFilled.ArrowBackClassic,
             onClick = { onSelectChannel(null) },
-            modifier = Modifier.height(30.dp),
+            modifier = Modifier.height(32.dp),
           )
+          if (selectedChannel != null) {
+            MeeTubeGlassPillButton(
+              text = selectedChannel.name,
+              highlighted = true,
+              onClick = {},
+              modifier = Modifier.height(32.dp),
+            )
+          }
           YouTubeChannelContentMode.entries.forEach { mode ->
             MeeTubeGlassPillButton(
               text = mode.title,
               highlighted = channelContentMode == mode,
               onClick = { onSelectChannelContentMode(mode) },
-              modifier = Modifier.height(30.dp),
+              modifier = Modifier.height(32.dp),
             )
           }
         }
@@ -3628,3 +3660,167 @@ internal fun youtubeDetailSlideTransition(
           fadeOut(animationSpec = tween(160)),
       )
   }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun YouTubeSubscriptionsPickerSheet(
+  subscriptions: List<app.video.player.data.youtube.YouTubeChannelSubscription>,
+  channelAvatars: Map<String, String>,
+  selectedChannelId: String?,
+  onSelectChannel: (String?) -> Unit,
+  onUnsubscribe: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var query by rememberSaveable { mutableStateOf("") }
+  val filteredSubscriptions =
+    remember(subscriptions, query) {
+      val q = query.trim()
+      if (q.isEmpty()) subscriptions
+      else subscriptions.filter { it.name.contains(q, ignoreCase = true) }
+    }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .heightIn(max = 580.dp)
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = "Subscriptions (${subscriptions.size})",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        TextButton(onClick = onDismiss) {
+          Text("Done")
+        }
+      }
+
+      OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        placeholder = { Text("Search subscribed channels") },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.RoundedFilled.Search,
+            contentDescription = null,
+          )
+        },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(onClick = { query = "" }) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Close,
+                contentDescription = stringResource(R.string.generic_clear),
+              )
+            }
+          }
+        },
+      )
+
+      LazyColumn(
+        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (query.isBlank()) {
+          item(key = "all_subscriptions") {
+            val allSelected = selectedChannelId == null
+            Surface(
+              onClick = { onSelectChannel(null) },
+              shape = RoundedCornerShape(14.dp),
+              color =
+                if (allSelected) {
+                  MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                  MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Subscriptions,
+                  contentDescription = null,
+                  tint = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(24.dp),
+                )
+                Text(
+                  text = "All Subscriptions (${subscriptions.size})",
+                  style = MaterialTheme.typography.bodyLarge,
+                  fontWeight = if (allSelected) FontWeight.Bold else FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
+
+        items(filteredSubscriptions, key = { it.channelId }, contentType = { "yt_sub_picker_row" }) { sub ->
+          val selected = selectedChannelId == sub.channelId
+          Surface(
+            onClick = { onSelectChannel(sub.channelId) },
+            shape = RoundedCornerShape(14.dp),
+            color =
+              if (selected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+              } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f)
+              },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              MeeTubeChannelAvatar(
+                name = sub.name,
+                channelId = sub.channelId,
+                avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,
+                size = 36.dp,
+                highlighted = selected,
+              )
+              Text(
+                text = sub.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              TextButton(
+                onClick = { onUnsubscribe(sub.channelId) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              ) {
+                Text(
+                  text = "Unsubscribe",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
