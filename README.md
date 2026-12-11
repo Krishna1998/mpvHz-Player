@@ -80,12 +80,12 @@
 ## ✨ Feature Matrix
 
 - **🎧 Bit-Perfect USB DAC & Signal Path:**
-  - Exclusive AAudio/MMAP native C++ output (`horizonplayer_audio`) with automatic USB DAC detection.
+  - Exclusive AAudio/MMAP native C++ output (`horizonplayer_audio`) with USB DAC userspace driver, bit-perfect mixer bypass, and automatic USB DAC detection.
   - Real-time **Signal Path** & hardware route inspection inside Audio Information and codec badges.
 - **🎛️ 15-Band Parametric EQ & AutoEQ:**
   - Native C++ 15-band PEQ with target curve presets and online searchable headphone/IEM catalog.
 - **🎵 Hi-Res Music & Synced Lyrics:**
-  - 3-column tablet landscape player, spinning circular disc **MiniPlayer** with artwork crossfades, animated track transitions & swipe-to-dismiss, selectable **Currently Playing Indicator** styles (**Frosted Pill**, **Spinning Vinyl**, **Equalizer Chip**), waveform seekbar, **Audio Pulsing** spotlight, A-B loop, sleep timer, and embedded/online synced lyrics with translation.
+  - 3-column tablet landscape player, spinning circular disc **MiniPlayer** with artwork crossfades, animated track transitions & swipe-to-dismiss, selectable **Currently Playing Indicator** styles (**Frosted Pill**, **Spinning Vinyl**, **Equalizer Chip**), waveform seekbar, **Audio Pulsing** spotlight, A-B loop, sleep timer, and crisp zero-blur embedded/online synced lyrics with per-letter wave animation, vertical LRC wipe, borderless fading lyric strip, and translation.
 - **📺 Ad-Free YouTube Hub & Video ↔ Audio Switching:**
   - Dedicated swipeable **YouTube** tab (**Subscriptions**, **Music**, **Playlist**, **Saved** / **Disliked**, **History**, **Download**) featuring an integrated **YouTube Music** hub (**Quick Picks**, **Liked Music**, mood chips, albums/playlists/artists, **Play next** queue buttons, live search suggestions & Music Search), independent per-page **Grid / List / Card** layouts, auto-hiding/auto-revealing top bar, configurable YouTube back button & Back-to-close-app focus mode, account subscription & playlist sync, sticky channel-specific **Video / Playlist** views + **Clear Subscriptions**, Watch Details with visual chapters, comments, VTT captions, **SponsorBlock** auto-skip, direct **Share**, in-player **Like / Dislike** recommendation controls (with accidental-tap confirmation), public storage downloads with resolution picker and **Pause / Resume**, resilient cipher/PoToken stream resolution, and playback up to **4K (2160p)** via a bounded-range loopback proxy.
   - Switch cleanly between **Video** and **Audio-Only** mode or pick video quality via top-right player controls and `InAppMusicPlayer`, with press-and-hold tooltips across controls, smooth Next/Previous track transitions, reliable detached queue advance, auto-pause on incoming/outgoing calls (even in PiP), and smart reopen directly into YouTube playback when active in the background.

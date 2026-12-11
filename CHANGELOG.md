@@ -2,6 +2,20 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.3
+
+### 🎵 Lyrics Rendering & Sync Fixes
+- **Zero-Blur Lyrics & Letter-Wave Karaoke:** Replaced inactive-line blur in `LyricsView` with a crisp opacity and scale hierarchy, added a per-glyph Letter Wave lift/scale/fill renderer (`LyricsWaveRenderer`) for word-synced lyrics, and added a smooth vertical descending gradient wipe for line-synced LRC lines.
+- **Borderless Audio Lyric Strip & Sync Lock:** Updated `AudioPlayerControls` to use a borderless, horizontally edge-faded karaoke strip with `WaveKaraokeLineText`, removed the forward-only `maxOf` clock lock in `rememberSmoothedPositionMs`, and derived the active line cursor directly from the smoothed playback clock so line switches and word fills stay in sync.
+
+### 🎧 Audio Player, USB DAC & Media Controls
+- **USB DAC Userspace Driver & Mixer Bypass:** Added a USB DAC userspace driver, bit-perfect mixer bypass, and direct audio output fixes.
+- **Audio Player Layout & Dynamic Island Close Slot:** Consolidated secondary Audio Player actions into a three-dot menu, refined cover art fade, Now Playing pill, Queue/Lyrics button placement, and dynamic Sleep Timer pill, and reserved Previous/Next `MediaSession` transport slots so the Close (`✕`) button stays on the right side of media controls.
+
+### 📺 YouTube Hub & Stream Recovery
+- **Open YouTube Links by Default:** Added `ACTION_VIEW` deep-link filters on `PlayerActivity` for `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, and `youtube-nocookie.com` so external YouTube links can open directly in the app.
+- **403 Stream Recovery & UI Refinements:** Added YouTube HTTP 403 stream recovery, moved YouTube Playlist actions into an always-visible FAB menu, removed the YouTube entry confirmation dialog, refined sub-category chips and scroll lock, enlarged the channel strip, and restricted video Share to YouTube items.
+
 ## 1.5.2
 
 ### 🐛 Bug Fixes & Playlist Improvements
