@@ -219,7 +219,7 @@ internal class YouTubePlayerDownloadController(
       scope.launch {
         val result =
           withContext(Dispatchers.IO) {
-            repository.resolveStream(videoId)
+            repository.resolveStream(videoId, requireDirectStreams = true)
           }
         result
           .onSuccess { resolved ->

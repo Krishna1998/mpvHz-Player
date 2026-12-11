@@ -1199,6 +1199,7 @@ class YouTubeRepository(
     forceRefresh: Boolean = false,
     includeMetadata: Boolean = true,
     preferHighBitrateAudio: Boolean = false,
+    requireDirectStreams: Boolean = false,
   ): Result<YouTubeStreamResult> {
     if (forceRefresh) {
       streamCache.remove(videoId)
@@ -1206,7 +1207,8 @@ class YouTubeRepository(
     } else {
       val now = System.currentTimeMillis()
       streamCache[videoId]?.let { cached ->
-        if (now - cached.fetchedAtMs < 20 * 60_000L) {
+        val satisfiesDirect = !requireDirectStreams || cached.result.qualities.any { !it.isHls }
+        if (now - cached.fetchedAtMs < 20 * 60_000L && satisfiesDirect) {
           if (!includeMetadata || cached.hasMetadata) {
             return Result.success(cached.result)
           }
@@ -1214,19 +1216,24 @@ class YouTubeRepository(
           streamCache[videoId] = CachedStreamEntry(enriched, cached.fetchedAtMs, hasMetadata = true)
           return Result.success(enriched)
         }
-        streamCache.remove(videoId, cached)
+        if (now - cached.fetchedAtMs >= 20 * 60_000L) {
+          streamCache.remove(videoId, cached)
+        }
       }
       inFlightStreamResolutions[videoId]?.let { existing ->
         if (existing.isActive) {
           val joined = existing.await()
-          if (!includeMetadata) return joined
-          return joined.map { stream ->
-            if (streamCache[videoId]?.hasMetadata == true) {
-              stream
-            } else {
-              val enriched = enrichStreamMetadata(stream)
-              streamCache[videoId] = CachedStreamEntry(enriched, System.currentTimeMillis(), hasMetadata = true)
-              enriched
+          val joinedHasDirect = joined.getOrNull()?.qualities?.any { !it.isHls } == true
+          if (!requireDirectStreams || joinedHasDirect) {
+            if (!includeMetadata) return joined
+            return joined.map { stream ->
+              if (streamCache[videoId]?.hasMetadata == true) {
+                stream
+              } else {
+                val enriched = enrichStreamMetadata(stream)
+                streamCache[videoId] = CachedStreamEntry(enriched, System.currentTimeMillis(), hasMetadata = true)
+                enriched
+              }
             }
           }
         }
@@ -1240,6 +1247,7 @@ class YouTubeRepository(
           includeMetadata = includeMetadata,
           preferHighBitrateAudio = preferHighBitrateAudio,
           skipTokenlessFastPath = forceRefresh,
+          requireDirectStreams = requireDirectStreams,
         )
       }
     inFlightStreamResolutions[videoId] = deferred
@@ -1253,7 +1261,11 @@ class YouTubeRepository(
             streamCache.clear()
           }
         }
-        streamCache[videoId] = CachedStreamEntry(stream, System.currentTimeMillis(), hasMetadata = includeMetadata)
+        val existingHasDirect = streamCache[videoId]?.result?.qualities?.any { !it.isHls } == true
+        val newHasDirect = stream.qualities.any { !it.isHls }
+        if (newHasDirect || !existingHasDirect) {
+          streamCache[videoId] = CachedStreamEntry(stream, System.currentTimeMillis(), hasMetadata = includeMetadata)
+        }
       }
       result
     } finally {
@@ -1266,6 +1278,7 @@ class YouTubeRepository(
     includeMetadata: Boolean = true,
     preferHighBitrateAudio: Boolean = false,
     skipTokenlessFastPath: Boolean = false,
+    requireDirectStreams: Boolean = false,
   ): Result<YouTubeStreamResult> =
     coroutineScope {
       var metaDeferred: Deferred<YouTubeNextMetadata>? = null
@@ -1290,6 +1303,15 @@ class YouTubeRepository(
             async { fetchVisitorData(videoId) }
           }
 
+        var hlsOnlyFallback: YouTubeStreamResult? = null
+
+        fun acceptDirectOrStowHls(result: YouTubeStreamResult?): YouTubeStreamResult? {
+          if (result == null || result.qualities.isEmpty()) return null
+          if (!requireDirectStreams || result.qualities.any { !it.isHls }) return result
+          if (hlsOnlyFallback == null) hlsOnlyFallback = result
+          return null
+        }
+
         suspend fun tryClient(
           clientName: String,
           clientVersion: String,
@@ -1302,22 +1324,24 @@ class YouTubeRepository(
           thirdPartyEmbedUrl: String? = null,
           originOverride: String? = null,
         ): YouTubeStreamResult? =
-          runCatching {
-            fetchInnerTubePlayer(
-              videoId = videoId,
-              clientName = clientName,
-              clientVersion = clientVersion,
-              userAgent = userAgent,
-              visitorData = vData,
-              clientId = clientId,
-              poToken = poToken,
-              sendSessionAuth = sendSessionAuth,
-              playerData = playerData,
-              thirdPartyEmbedUrl = thirdPartyEmbedUrl,
-              originOverride = originOverride,
-              botCheckReasonOut = botCheckReason,
-            )
-          }.getOrNull()?.takeIf { it.qualities.isNotEmpty() }
+          acceptDirectOrStowHls(
+            runCatching {
+              fetchInnerTubePlayer(
+                videoId = videoId,
+                clientName = clientName,
+                clientVersion = clientVersion,
+                userAgent = userAgent,
+                visitorData = vData,
+                clientId = clientId,
+                poToken = poToken,
+                sendSessionAuth = sendSessionAuth,
+                playerData = playerData,
+                thirdPartyEmbedUrl = thirdPartyEmbedUrl,
+                originOverride = originOverride,
+                botCheckReasonOut = botCheckReason,
+              )
+            }.getOrNull(),
+          )
 
         // 1. Fast tokenless VISIONOS 1.02 (un-gated adaptive streams up to 4K 2160p60 + HLS + Audio)
         // Skip on forceRefresh (e.g., after HTTP 403 during playback) so we fall through to PoToken/authenticated clients.
@@ -1473,16 +1497,17 @@ class YouTubeRepository(
 
         // 4. Remote Invidious API mirrors (returns direct + proxied adaptive streams up to 4K even on bot-walled IPs)
         if (playerResult == null) {
-          playerResult = fetchInvidiousStream(videoId)
+          playerResult = acceptDirectOrStowHls(fetchInvidiousStream(videoId))
         }
 
         // 5. Piped fallback
         if (playerResult == null) {
-          playerResult = fetchPipedStream(videoId)
+          playerResult = acceptDirectOrStowHls(fetchPipedStream(videoId))
         }
 
         val resolved =
           playerResult
+            ?: hlsOnlyFallback
             ?: run {
               visitorDeferred.cancel()
               metaDeferred?.cancel()

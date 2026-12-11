@@ -2481,7 +2481,7 @@ class YouTubeViewModel(
     _uiState.update { it.copy(statusBanner = "Preparing download for \"${video.title}\"...") }
     viewModelScope.launch {
       repository
-        .resolveStream(video.videoId, includeMetadata = false)
+        .resolveStream(video.videoId, includeMetadata = false, requireDirectStreams = true)
         .onSuccess { resolved ->
           val nonHls = resolved.qualities.filterNot { it.isHls }
           val targetHeight = store.config.value.preferredQualityHeight
@@ -2630,7 +2630,7 @@ class YouTubeViewModel(
     downloadPickerJob =
       viewModelScope.launch {
         repository
-          .resolveStream(video.videoId, includeMetadata = false)
+          .resolveStream(video.videoId, includeMetadata = false, requireDirectStreams = true)
           .onSuccess { resolved ->
             val downloadable = resolved.qualities.filterNot { it.isHls }
             _uiState.update { state ->
