@@ -233,6 +233,9 @@ object MediaUtils {
         setClass(context, PlayerActivity::class.java)
         addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (context !is android.app.Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         putExtra("internal_launch", true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
@@ -476,6 +479,9 @@ object MediaUtils {
     intent: Intent,
     isAudio: Boolean,
   ) {
+    if (context !is android.app.Activity) {
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
     val enterAnim = if (isAudio) app.video.player.R.anim.slide_in_up else android.R.anim.fade_in
     val exitAnim = if (isAudio) 0 else android.R.anim.fade_out
     val options = android.app.ActivityOptions.makeCustomAnimation(context, enterAnim, exitAnim).toBundle()
@@ -744,12 +750,16 @@ object MediaUtils {
         }
       }
 
-    context.startActivity(
+    val chooser =
       Intent.createChooser(
         intent,
         if (uris.size == 1) "Share video" else "Share ${uris.size} videos",
-      ),
-    )
+      ).apply {
+        if (context !is android.app.Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      }
+    context.startActivity(chooser)
   }
 
   fun formatFileSize(bytes: Long): String {
