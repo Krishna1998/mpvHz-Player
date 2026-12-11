@@ -3355,64 +3355,84 @@ fun AudioPlayerControls(
         ) {
           playbackModeButtons()
           if (!isAudiobook) {
-            if (activeSleepTimerSeconds > 0) {
-              Surface(
-                onClick = { onOpenSheet(Sheets.SleepTimer) },
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Transparent,
-                modifier =
-                  Modifier
-                    .height(48.dp * audioButtonScale)
-                    .audioGlassSurface(
-                      shape = RoundedCornerShape(14.dp),
-                      containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
-                      highlightAlpha = 0.35f,
-                      elevation = 6.dp,
-                    ),
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                  modifier = Modifier.padding(horizontal = 10.dp),
+            val isSleepTimerActive = activeSleepTimerSeconds > 0
+            val reduceSleepTimerMotion = AppMotion.playerReducedMotion()
+            AnimatedContent(
+              targetState = isSleepTimerActive,
+              modifier = if (isSleepTimerActive) Modifier else Modifier.weight(1f),
+              transitionSpec = {
+                if (reduceSleepTimerMotion) {
+                  EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                  (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    expandHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)))
+                    .togetherWith(
+                      fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                        shrinkHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)),
+                    )
+                }
+              },
+              label = "audioSleepTimerChip",
+            ) { timerActive ->
+              if (timerActive) {
+                Surface(
+                  onClick = { onOpenSheet(Sheets.SleepTimer) },
+                  shape = RoundedCornerShape(14.dp),
+                  color = Color.Transparent,
+                  modifier =
+                    Modifier
+                      .height(48.dp * audioButtonScale)
+                      .audioGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
+                        highlightAlpha = 0.35f,
+                        elevation = 6.dp,
+                      ),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Timer,
+                      contentDescription = "Sleep Timer",
+                      tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                      modifier = Modifier.size(18.dp * audioButtonScale),
+                    )
+                    Text(
+                      text = DateUtils.formatElapsedTime(activeSleepTimerSeconds.toLong()),
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).withTabularDigits(),
+                      color = MaterialTheme.colorScheme.onPrimaryContainer,
+                      maxLines = 1,
+                      softWrap = false,
+                    )
+                  }
+                }
+              } else {
+                ReactiveIconButton(
+                  onClick = { onOpenSheet(Sheets.SleepTimer) },
+                  boxModifier = Modifier.fillMaxWidth(),
+                  tooltipTitle = "Sleep Timer",
+                  tooltipDescription = "Set countdown timer to stop playback",
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .height(48.dp * audioButtonScale)
+                      .audioGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                        highlightAlpha = 0.35f,
+                        elevation = 6.dp,
+                      ),
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Timer,
                     contentDescription = "Sleep Timer",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp * audioButtonScale),
-                  )
-                  Text(
-                    text = DateUtils.formatElapsedTime(activeSleepTimerSeconds.toLong()),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).withTabularDigits(),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    softWrap = false,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp * audioButtonScale),
                   )
                 }
-              }
-            } else {
-              ReactiveIconButton(
-                onClick = { onOpenSheet(Sheets.SleepTimer) },
-                boxModifier = Modifier.weight(1f),
-                tooltipTitle = "Sleep Timer",
-                tooltipDescription = "Set countdown timer to stop playback",
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .height(48.dp * audioButtonScale)
-                    .audioGlassSurface(
-                      shape = RoundedCornerShape(14.dp),
-                      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                      highlightAlpha = 0.35f,
-                      elevation = 6.dp,
-                    ),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Timer,
-                  contentDescription = "Sleep Timer",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(26.dp * audioButtonScale),
-                )
               }
             }
           }

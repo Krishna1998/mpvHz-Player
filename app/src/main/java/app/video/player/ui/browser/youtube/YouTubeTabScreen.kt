@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -27,6 +28,8 @@ import app.video.player.ui.browser.components.mediaItemMotion
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -204,7 +207,6 @@ fun YouTubeTabScreen(
   val gridState = categoryGridStates.getValue(uiState.selectedCategory)
   val listState = categoryListStates.getValue(uiState.selectedCategory)
   val chipRowState = rememberLazyListState()
-  val subscriptionsStripState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
   val categories = remember { YouTubeFeedCategory.entries }
@@ -569,18 +571,28 @@ fun YouTubeTabScreen(
               onCancelSelection = {},
               onSearchClick = { isSearching = true },
               preSearchActions = {
-                if (activeCategory == YouTubeFeedCategory.SUBSCRIPTIONS && subscriptions.isNotEmpty()) {
-                  val isChannelFiltered = !uiState.selectedSubscriptionChannelId.isNullOrBlank()
+                val showSubsButton = activeCategory == YouTubeFeedCategory.SUBSCRIPTIONS && subscriptions.isNotEmpty()
+                val isChannelFiltered = !uiState.selectedSubscriptionChannelId.isNullOrBlank()
+                val subsTint by animateColorAsState(
+                  targetValue =
+                    if (isChannelFiltered) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.secondary
+                    },
+                  animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
+                  label = "yt_subs_btn_tint",
+                )
+                AnimatedVisibility(
+                  visible = showSubsButton,
+                  enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                  exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120)),
+                ) {
                   BrowserTopBarActionButton(
                     icon = Icons.RoundedFilled.Subscriptions,
                     contentDescription = "Subscriptions (${subscriptions.size})",
                     tooltipDescription = "Browse and filter subscribed channels",
-                    tint =
-                      if (isChannelFiltered) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.secondary
-                      },
+                    tint = subsTint,
                     onClick = { showSubscriptionsSheet = true },
                   )
                 }
@@ -851,8 +863,6 @@ fun YouTubeTabScreen(
                       banner = uiState.statusBanner,
                       isSubscriptionsTab = true,
                       subscriptions = subscriptions,
-                      subscriptionsStripState = subscriptionsStripState,
-                      channelAvatars = uiState.channelAvatars,
                       selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                       channelContentMode = uiState.channelContentMode,
                       activeSearchLabel = uiState.activeSearchLabel,
@@ -861,7 +871,6 @@ fun YouTubeTabScreen(
                       onDismissBanner = viewModel::dismissStatusBanner,
                       onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                       onSelectChannelContentMode = viewModel::setChannelContentMode,
-                      onRemoveChannel = viewModel::removeSubscription,
                       onOpenSettings = viewModel::openSettingsSheet,
                     )
                   }
@@ -936,8 +945,6 @@ fun YouTubeTabScreen(
                       banner = uiState.statusBanner,
                       isSubscriptionsTab = true,
                       subscriptions = subscriptions,
-                      subscriptionsStripState = subscriptionsStripState,
-                      channelAvatars = uiState.channelAvatars,
                       selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                       channelContentMode = uiState.channelContentMode,
                       activeSearchLabel = uiState.activeSearchLabel,
@@ -946,7 +953,6 @@ fun YouTubeTabScreen(
                       onDismissBanner = viewModel::dismissStatusBanner,
                       onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                       onSelectChannelContentMode = viewModel::setChannelContentMode,
-                      onRemoveChannel = viewModel::removeSubscription,
                       onOpenSettings = viewModel::openSettingsSheet,
                     )
                   }
@@ -1039,8 +1045,6 @@ fun YouTubeTabScreen(
                   banner = uiState.statusBanner,
                   isSubscriptionsTab = true,
                   subscriptions = subscriptions,
-                  subscriptionsStripState = subscriptionsStripState,
-                  channelAvatars = uiState.channelAvatars,
                   selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                   channelContentMode = uiState.channelContentMode,
                   activeSearchLabel = uiState.activeSearchLabel,
@@ -1049,7 +1053,6 @@ fun YouTubeTabScreen(
                   onDismissBanner = viewModel::dismissStatusBanner,
                   onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                   onSelectChannelContentMode = viewModel::setChannelContentMode,
-                  onRemoveChannel = viewModel::removeSubscription,
                   onOpenSettings = viewModel::openSettingsSheet,
                 )
                 Box(
@@ -1290,8 +1293,6 @@ fun YouTubeTabScreen(
                   banner = uiState.statusBanner,
                   isSubscriptionsTab = true,
                   subscriptions = subscriptions,
-                  subscriptionsStripState = subscriptionsStripState,
-                  channelAvatars = uiState.channelAvatars,
                   selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                   channelContentMode = uiState.channelContentMode,
                   activeSearchLabel = uiState.activeSearchLabel,
@@ -1300,7 +1301,6 @@ fun YouTubeTabScreen(
                   onDismissBanner = viewModel::dismissStatusBanner,
                   onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                   onSelectChannelContentMode = viewModel::setChannelContentMode,
-                  onRemoveChannel = viewModel::removeSubscription,
                   onOpenSettings = viewModel::openSettingsSheet,
                 )
               }
@@ -1339,8 +1339,6 @@ fun YouTubeTabScreen(
                 banner = uiState.statusBanner,
                 isSubscriptionsTab = isSubscriptionsTab,
                 subscriptions = subscriptions,
-                subscriptionsStripState = subscriptionsStripState,
-                channelAvatars = uiState.channelAvatars,
                 selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                 channelContentMode = uiState.channelContentMode,
                 activeSearchLabel = uiState.activeSearchLabel,
@@ -1349,7 +1347,6 @@ fun YouTubeTabScreen(
                 onDismissBanner = viewModel::dismissStatusBanner,
                 onSelectChannel = viewModel::selectSubscriptionChannelFilter,
                 onSelectChannelContentMode = viewModel::setChannelContentMode,
-                onRemoveChannel = viewModel::removeSubscription,
                 onOpenSettings = viewModel::openSettingsSheet,
               )
             }
@@ -1496,8 +1493,37 @@ fun YouTubeTabScreen(
           }
         }
       }
+      val categoryAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+      val categorySlideX = remember { androidx.compose.animation.core.Animatable(0f) }
+      var previousCategoryIndex by remember { mutableIntStateOf(categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)) }
+      LaunchedEffect(uiState.selectedCategory, reduceMotion) {
+        val nextIndex = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+        val dir = if (nextIndex >= previousCategoryIndex) 1f else -1f
+        previousCategoryIndex = nextIndex
+        if (reduceMotion) {
+          categoryAlpha.snapTo(1f)
+          categorySlideX.snapTo(0f)
+        } else {
+          categoryAlpha.snapTo(0.35f)
+          categorySlideX.snapTo(28f * dir)
+          coroutineScope.launch {
+            categoryAlpha.animateTo(1f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+          }
+          categorySlideX.animateTo(0f, tween(durationMillis = 210, easing = FastOutSlowInEasing))
+        }
+      }
       val pagerOrSearchBody: @Composable () -> Unit = {
-        feedBody()
+        Box(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                alpha = categoryAlpha.value
+                translationX = categorySlideX.value
+              },
+        ) {
+          feedBody()
+        }
       }
       if (isTelevision()) {
         TvRefreshContainer(
@@ -2284,8 +2310,6 @@ private fun FeedHeaderPreamble(
   banner: String?,
   isSubscriptionsTab: Boolean,
   subscriptions: List<app.video.player.data.youtube.YouTubeChannelSubscription>,
-  subscriptionsStripState: LazyListState = rememberLazyListState(),
-  channelAvatars: Map<String, String>,
   selectedSubscriptionChannelId: String?,
   channelContentMode: YouTubeChannelContentMode = YouTubeChannelContentMode.VIDEOS,
   activeSearchLabel: String,
@@ -2294,21 +2318,31 @@ private fun FeedHeaderPreamble(
   onDismissBanner: () -> Unit,
   onSelectChannel: (String?) -> Unit,
   onSelectChannelContentMode: (YouTubeChannelContentMode) -> Unit = {},
-  onRemoveChannel: (String) -> Unit,
   onOpenSettings: () -> Unit,
 ) {
+  val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
   Column(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    if (banner != null) {
-      YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
+    AnimatedVisibility(
+      visible = banner != null,
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + expandVertically(tween(180)),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)) + shrinkVertically(tween(150)),
+    ) {
+      if (banner != null) {
+        YouTubeStatusBanner(banner = banner, onDismiss = onDismissBanner)
+      }
     }
 
     val showChannelModeToggle =
       isSubscriptionsTab && !selectedSubscriptionChannelId.isNullOrBlank() && activeSearchLabel.isBlank()
 
-    if (activeSearchLabel.isNotBlank() || showChannelModeToggle) {
+    AnimatedVisibility(
+      visible = activeSearchLabel.isNotBlank() || showChannelModeToggle,
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + expandVertically(tween(180)),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)) + shrinkVertically(tween(150)),
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
@@ -3517,14 +3551,12 @@ private fun YouTubeDislikedContent(
         banner = statusBanner,
         isSubscriptionsTab = false,
         subscriptions = emptyList(),
-        channelAvatars = emptyMap(),
         selectedSubscriptionChannelId = null,
         activeSearchLabel = "",
         selectedCategory = YouTubeFeedCategory.DISLIKED,
         config = config,
         onDismissBanner = onDismissBanner,
         onSelectChannel = {},
-        onRemoveChannel = {},
         onOpenSettings = onOpenSettings,
       )
     }
@@ -3721,7 +3753,11 @@ private fun YouTubeSubscriptionsPickerSheet(
           )
         },
         trailingIcon = {
-          if (query.isNotEmpty()) {
+          AnimatedVisibility(
+            visible = query.isNotEmpty(),
+            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = tween(140)),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.85f, animationSpec = tween(100)),
+          ) {
             IconButton(onClick = { query = "" }) {
               Icon(
                 imageVector = Icons.RoundedFilled.Close,
@@ -3775,6 +3811,7 @@ private fun YouTubeSubscriptionsPickerSheet(
 
         items(filteredSubscriptions, key = { it.channelId }, contentType = { "yt_sub_picker_row" }) { sub ->
           val selected = selectedChannelId == sub.channelId
+          val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
           Surface(
             onClick = { onSelectChannel(sub.channelId) },
             shape = RoundedCornerShape(14.dp),
@@ -3784,7 +3821,7 @@ private fun YouTubeSubscriptionsPickerSheet(
               } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f)
               },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (reduceMotion) Modifier else Modifier.animateItem()),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
