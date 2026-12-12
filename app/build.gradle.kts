@@ -50,7 +50,8 @@ android {
     val customAppId = (project.findProperty("customApplicationId") as? String)?.takeIf { it.isNotBlank() }
       ?: System.getenv("CUSTOM_APPLICATION_ID")?.takeIf { it.isNotBlank() }
     applicationId = customAppId ?: "video.music.player"
-    minSdk = 26
+    // libmpv.so in mpvlib links Vulkan 1.1 symbols (e.g. vkGetPhysicalDeviceQueueFamilyProperties2) added in API 28.
+    minSdk = 28
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     // Stable occupies the top of its version band. Preview uses the next band's commit-count

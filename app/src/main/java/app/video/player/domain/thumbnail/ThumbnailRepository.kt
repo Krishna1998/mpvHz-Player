@@ -1079,6 +1079,8 @@ class ThumbnailRepository(
         } catch (cancellation: CancellationException) {
           lastSolidBitmap?.takeUnless { it.isRecycled }?.recycle()
           throw cancellation
+        } catch (_: LinkageError) {
+          break
         } catch (_: Exception) {
           continue
         } ?: continue
@@ -1688,6 +1690,8 @@ class ThumbnailRepository(
       ) ?: generateFastNetworkThumbnail(localUrl, targetWidth, targetHeight)
     } catch (cancellation: CancellationException) {
       throw cancellation
+    } catch (_: LinkageError) {
+      null
     } catch (_: Exception) {
       null
     } finally {
@@ -1794,6 +1798,8 @@ class ThumbnailRepository(
       )
     } catch (cancellation: CancellationException) {
       throw cancellation
+    } catch (_: LinkageError) {
+      null
     } catch (_: Exception) {
       null
     }

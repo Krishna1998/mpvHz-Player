@@ -615,6 +615,9 @@ class App :
       } catch (cancellation: CancellationException) {
         fastThumbnailsStarted.set(false)
         throw cancellation
+      } catch (error: LinkageError) {
+        fastThumbnailsStarted.set(false)
+        Log.w(TAG, "Deferred FastThumbnails initialization failed due to native linkage error", error)
       } catch (error: Exception) {
         fastThumbnailsStarted.set(false)
         Log.w(TAG, "Deferred FastThumbnails initialization failed", error)
