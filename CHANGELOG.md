@@ -2,6 +2,12 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.4
+
+### 🐛 Bug Fixes
+- **YouTube Download Direct-Stream Fallback:** Bypassed HLS-only cached and fast-path (`VISIONOS`) stream results when resolving YouTube downloads (`openDownloadPicker`, `quickDownloadVideo`, and `YouTubePlayerDownloadController`) so resolution falls back to PoToken, authenticated, `ANDROID_VR`, `WEB`, and mirror clients for direct downloadable MP4/WebM/audio streams.
+- **Downloaded Video Playback Crash Fix:** Added `Intent.FLAG_ACTIVITY_NEW_TASK` in `MediaUtils` (`startPlayerActivity`, `playFiles`, and `shareVideos`) whenever `context` is not an `Activity`, fixing the `AndroidRuntimeException` crash when launching downloaded YouTube videos or sharing from non-Activity contexts.
+
 ## 1.5.3
 
 ### 🎵 Lyrics Rendering & Sync Fixes
