@@ -2,6 +2,14 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.6
+
+### 🐛 Bug Fixes
+- **Android 8.x `AnimatedImageDrawable` Crash Fix:** Changed `rememberMotionArtworkDrawable` and `MotionArtworkImage` to use `Drawable` instead of `AnimatedImageDrawable` in their signatures, and isolated `ImageDecoder` / `AnimatedImageDrawable` inside a `@RequiresApi(Build.VERSION_CODES.P)` helper (`MotionArtworkApi28`) so ART on Android 8.0/8.1 (API 26–27) no longer throws `NoClassDefFoundError`.
+
+### 📚 Docs & Website
+- Updated `README.md` and the GitHub Pages website (`docs/index.html`) with the `standard` (Vulkan + GLES, Android 9.0+) vs `noVulkan` (OpenGL ES, Android 8.0+) release variants, dedicated No-Vulkan download card, and separate standard/no-vulkan GitHub release asset matching.
+
 ## 1.5.5
 
 ### ✨ Compatibility & Releases
