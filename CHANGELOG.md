@@ -2,6 +2,13 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.5
+
+### ✨ Compatibility & Releases
+- **No-Vulkan (`noVulkan`) Flavor for Android 8.x:** Added an OpenGL ES-only `noVulkan` product flavor (`minSdk = 26`, using `mpvlib-no-vulkan:1.1.8.9`) that removes Vulkan 1.1 symbols (such as `vkGetPhysicalDeviceQueueFamilyProperties2`) so older Android 8.0/8.1 devices (including 32-bit `armeabi-v7a` head units) run cleanly without linker crashes.
+- **Vulkan-Enabled (`standard`) Android 9.0+ Guardrails:** Raised `standard` flavor `minSdk` to `28` (Android 9.0+), guarded `FastThumbnails` against `LinkageError`, and updated the README badge to `Android 9.0+`.
+- **Dual-Flavor CI & Release Builds:** Updated GitHub Actions CI and release workflows to build and publish both `standard` (Vulkan) and `no-vulkan` (OpenGL ES) APKs across `universal`, `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+
 ## 1.5.4
 
 ### 🐛 Bug Fixes

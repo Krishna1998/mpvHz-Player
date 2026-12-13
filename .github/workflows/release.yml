@@ -113,7 +113,7 @@ jobs:
             name: No Vulkan
             gradle: NoVulkan
             dir: noVulkan
-            abis: universal
+            abis: universal arm64-v8a armeabi-v7a x86 x86_64
             asset: no-vulkan
             package: apk
     env:
@@ -207,7 +207,14 @@ jobs:
           for abi in $APK_ABIS; do
             base="app-${APK_DIR}-${abi}-release"
             sign_apk "$out_dir" "$base" "${APK_DIR} ${abi} release"
-            cp "$out_dir/$base.apk" "release-assets/HorizonPlayer-${ASSET_NAME:-$abi}-${VERSION_TAG}.apk"
+            if [[ -n "$ASSET_NAME" && "$abi" == "universal" ]]; then
+              asset_label="$ASSET_NAME"
+            elif [[ -n "$ASSET_NAME" ]]; then
+              asset_label="${ASSET_NAME}-${abi}"
+            else
+              asset_label="$abi"
+            fi
+            cp "$out_dir/$base.apk" "release-assets/HorizonPlayer-${asset_label}-${VERSION_TAG}.apk"
           done
 
       - name: Upload R8 diagnostics
