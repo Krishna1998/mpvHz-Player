@@ -11,8 +11,10 @@ package app.video.player.ui.player
 
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.widget.ImageView
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -47,19 +49,32 @@ internal object EmbeddedMotionArtwork {
       value.indices.all { i -> this[offset + i].toInt() == value[i].code }
 }
 
+/** Isolated so ART on API 26-27 never resolves ImageDecoder or AnimatedImageDrawable. */
+@RequiresApi(Build.VERSION_CODES.P)
+private object MotionArtworkApi28 {
+  fun decode(bytes: ByteArray): Drawable? =
+    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+      val largest = maxOf(info.size.width, info.size.height)
+      if (largest > 1024) decoder.setTargetSampleSize((largest + 1023) / 1024)
+    } as? AnimatedImageDrawable
+
+  fun start(drawable: Drawable) {
+    (drawable as? AnimatedImageDrawable)?.start()
+  }
+
+  fun stop(drawable: Drawable) {
+    (drawable as? AnimatedImageDrawable)?.stop()
+  }
+}
+
 /** Only active covers decode animated frames, off the UI thread. */
 @Composable
-internal fun rememberMotionArtworkDrawable(bytes: ByteArray?): AnimatedImageDrawable? {
-  val image by produceState<AnimatedImageDrawable?>(initialValue = null, key1 = bytes) {
+internal fun rememberMotionArtworkDrawable(bytes: ByteArray?): Drawable? {
+  val image by produceState<Drawable?>(initialValue = null, key1 = bytes) {
     value =
       if (bytes == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) null
       else withContext(Dispatchers.Default) {
-        runCatching {
-          ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-            val largest = maxOf(info.size.width, info.size.height)
-            if (largest > 1024) decoder.setTargetSampleSize((largest + 1023) / 1024)
-          } as? AnimatedImageDrawable
-        }.getOrNull()
+        runCatching { MotionArtworkApi28.decode(bytes) }.getOrNull()
       }
   }
   return image
@@ -68,7 +83,7 @@ internal fun rememberMotionArtworkDrawable(bytes: ByteArray?): AnimatedImageDraw
 /** Animation follows audio playback and the visible lifecycle. */
 @Composable
 internal fun MotionArtworkImage(
-  drawable: AnimatedImageDrawable,
+  drawable: Drawable,
   isPlaying: Boolean,
   modifier: Modifier = Modifier,
   fit: Boolean = false,
@@ -91,10 +106,12 @@ internal fun MotionArtworkImage(
   DisposableEffect(drawable, lifecycleOwner, isPlaying) {
     val lifecycle = lifecycleOwner.lifecycle
     fun syncAnimation() {
-      if (isPlaying && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-        drawable.start()
-      } else {
-        drawable.stop()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (isPlaying && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+          MotionArtworkApi28.start(drawable)
+        } else {
+          MotionArtworkApi28.stop(drawable)
+        }
       }
     }
     val observer = LifecycleEventObserver { _, _ -> syncAnimation() }
@@ -102,7 +119,9 @@ internal fun MotionArtworkImage(
     syncAnimation()
     onDispose {
       lifecycle.removeObserver(observer)
-      drawable.stop()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        MotionArtworkApi28.stop(drawable)
+      }
     }
   }
 }
