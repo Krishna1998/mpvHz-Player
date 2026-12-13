@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Horizon Player — Quantum Media Engine (v1.5.4 RELEASE)</title>
-  <meta name="description" content="Horizon Player Quantum v1.5.4 RELEASE — Next-gen Liquid Glass OLED media player for Android phones & tablets powered by mpv HW+ Direct, Vulkan + GLES, 384kHz/32-bit FLAC lossless & Bit-Perfect USB DAC audio, and ad-free YouTube & YouTube Music with Song Recognition & 320 kbps JioSaavn audio." />
+  <title>Horizon Player — Quantum Media Engine (v1.5.5 RELEASE)</title>
+  <meta name="description" content="Horizon Player Quantum v1.5.5 RELEASE — Next-gen Liquid Glass OLED media player for Android phones, tablets & car head units powered by mpv HW+ Direct, Vulkan + GLES (Android 9.0+) and OpenGL ES No-Vulkan (Android 8.0+), 384kHz/32-bit FLAC lossless & Bit-Perfect USB DAC audio, and ad-free YouTube & YouTube Music." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -524,11 +524,11 @@
     /* Builds & Downloads Grid */
     .builds-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 22px;
       margin-bottom: 22px;
     }
-    @media (max-width: 820px) {
+    @media (max-width: 980px) {
       .builds-grid { grid-template-columns: 1fr; }
     }
     .build-card {
@@ -1138,7 +1138,7 @@
       <a href="#" class="brand">
         <span class="brand-icon">&#9654;</span>
         Horizon Player
-        <span class="brand-pill" id="nav-version-pill">v1.5.4 RELEASE</span>
+        <span class="brand-pill" id="nav-version-pill">v1.5.5 RELEASE</span>
       </a>
       <div class="nav-links">
         <a href="#downloads">Downloads</a>
@@ -1168,23 +1168,23 @@
       <div>
         <div class="hero-badge">
           <span class="pulse-dot"></span>
-          <span id="hero-version-text">v1.5.4 &bull; QUANTUM RELEASE</span>
+          <span id="hero-version-text">v1.5.5 &bull; QUANTUM RELEASE</span>
         </div>
         <h1>
           Cinema &amp; Lossless Audio,<br />
           <span class="gradient-text">Refracted in Liquid Glass.</span>
         </h1>
         <p>
-          Horizon Player Quantum is a next-generation OLED media player crafted for Android smartphones and tablets—powered by <strong>mpv HW+ Direct</strong>, <strong>Vulkan + GLES</strong>, <strong>384kHz / 32-bit</strong> lossless FLAC audio, synced lyrics, and a Biometric Vault. Now shipping with dedicated <strong>ARM64-v8a</strong> and <strong>Universal</strong> APK builds.
+          Horizon Player Quantum is a next-generation OLED media player crafted for Android smartphones and tablets—powered by <strong>mpv HW+ Direct</strong>, <strong>Vulkan + GLES</strong>, <strong>384kHz / 32-bit</strong> lossless FLAC audio, synced lyrics, and a Biometric Vault. Now shipping with <strong>ARM64-v8a</strong>, <strong>Universal</strong>, and <strong>No-Vulkan (Android 8.0+ / OpenGL ES)</strong> APK builds.
         </p>
         <div class="hero-actions">
-          <a href="#downloads" class="btn btn-primary" id="hero-download-btn">&#11015; Download v1.5.4 APK</a>
+          <a href="#downloads" class="btn btn-primary" id="hero-download-btn">&#11015; Download v1.5.5 APK</a>
           <a href="#gallery" class="btn btn-glass">Explore 19 Screens</a>
           <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-glass">View Source</a>
         </div>
         <div class="hero-stats">
           <div class="stat-item">
-            <strong>ARM64-v8a &amp; Universal</strong>
+            <strong>ARM64 &bull; Universal &bull; No-Vulkan</strong>
             <span>Multi-ABI APK Builds</span>
           </div>
           <div class="stat-item">
@@ -1217,9 +1217,9 @@
   <section id="downloads">
     <div class="container">
       <div class="section-head">
-        <span class="section-tag" id="downloads-tag">Latest GitHub Release &bull; v1.5.4</span>
+        <span class="section-tag" id="downloads-tag">Latest GitHub Release &bull; v1.5.5</span>
         <h2>Choose Your Android Build</h2>
-        <p>Download the optimized <strong>ARM64-v8a</strong> main build for modern 64-bit devices, or grab the <strong>Universal APK</strong> for all Android architectures. Links sync automatically with the latest GitHub release.</p>
+        <p>Download the optimized <strong>ARM64-v8a</strong> build for modern Android 9.0+ devices, the <strong>Universal APK</strong> for all architectures, or the <strong>No-Vulkan (OpenGL ES)</strong> build for Android 8.0/8.1 and older head units. Links sync automatically with the latest GitHub release.</p>
       </div>
 
       <div class="builds-grid">
@@ -1252,16 +1252,37 @@
               <span class="device-badge">ALL ABIs</span>
             </div>
             <h3>Universal Build</h3>
-            <p>All-in-one APK packaging every supported CPU architecture into a single installer. Best if you are unsure of your device architecture or run 32-bit / x86 hardware.</p>
+            <p>All-in-one APK packaging every supported CPU architecture into a single installer. Best if you are unsure of your device architecture on Android 9.0+.</p>
             <ul class="build-specs">
               <li>Supports arm64-v8a, armeabi-v7a, x86 &amp; x86_64 devices</li>
-              <li>Plug-and-play compatibility for older phones, tablets &amp; emulators</li>
+              <li>Full Vulkan + GLES pipeline with Android 9.0+ guardrails</li>
               <li>Identical Liquid Glass UI, FLAC lossless &amp; cinema features</li>
             </ul>
           </div>
           <div class="build-footer">
             <span class="build-meta" id="universal-meta">Multi-Arch APK &bull; Latest Release</span>
             <a href="https://github.com/Krishna1998/Horizon-Player/releases/latest" target="_blank" rel="noopener" class="btn btn-glass" id="btn-dl-universal">&#11015; Download Universal</a>
+          </div>
+        </div>
+
+        <!-- No-Vulkan Build Card -->
+        <div class="glass-card build-card">
+          <div>
+            <div class="build-header">
+              <span class="build-arch">no-vulkan</span>
+              <span class="device-badge">ANDROID 8.0+</span>
+            </div>
+            <h3>No-Vulkan (OpenGL ES)</h3>
+            <p>Compatibility build without Vulkan 1.1 symbols for older Android 8.0/8.1 devices, legacy GPUs, and 32-bit <code>armeabi-v7a</code> car head units.</p>
+            <ul class="build-specs">
+              <li>OpenGL ES-only <code>mpvlib-no-vulkan</code> (minSdk 26)</li>
+              <li>Fixes Vulkan linker crashes on Android 8.x devices</li>
+              <li>Same audio, USB DAC, YouTube, lyrics &amp; UI features</li>
+            </ul>
+          </div>
+          <div class="build-footer">
+            <span class="build-meta" id="novulkan-meta">Android 8.0+ &bull; OpenGL ES</span>
+            <a href="https://github.com/Krishna1998/Horizon-Player/releases/latest" target="_blank" rel="noopener" class="btn btn-glass" id="btn-dl-novulkan">&#11015; Download No-Vulkan</a>
           </div>
         </div>
       </div>
@@ -1394,7 +1415,7 @@
   <section id="engine">
     <div class="container">
       <div class="section-head">
-        <span class="section-tag" id="engine-version-tag">Core Engine Telemetry &bull; v1.5.4 RELEASE</span>
+        <span class="section-tag" id="engine-version-tag">Core Engine Telemetry &bull; v1.5.5 RELEASE</span>
         <h2>Built for Zero-Compromise Playback</h2>
         <p>Hardware-accelerated video decoding meets audiophile-grade sound processing and pure AMOLED aesthetics.</p>
       </div>
@@ -1414,7 +1435,7 @@
         </div>
         <div class="glass-card telemetry-card">
           <div class="telemetry-label">Target Builds</div>
-          <div class="telemetry-val">ARM64-v8a / Universal</div>
+          <div class="telemetry-val">ARM64 / Universal / No-Vulkan</div>
         </div>
       </div>
 
@@ -1494,10 +1515,10 @@
       <div class="glass-card github-box">
         <span class="section-tag">Open Source &bull; By Krishna</span>
         <h2 id="gh-release-title" style="font-family:var(--font-display);font-size:clamp(1.7rem,3vw,2.4rem);margin-bottom:10px;">
-          Horizon Player Quantum v1.5.4 RELEASE
+          Horizon Player Quantum v1.5.5 RELEASE
         </h2>
         <p style="color:var(--muted);max-width:580px;margin:0 auto;">
-          Star the repository, explore the source code, report issues, or grab the latest ARM64-v8a and Universal release builds directly from GitHub.
+          Star the repository, explore the source code, report issues, or grab the latest ARM64-v8a, Universal, and No-Vulkan release builds directly from GitHub.
         </p>
 
         <div class="clone-bar">
@@ -1507,7 +1528,7 @@
 
         <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
           <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" class="btn btn-primary">View Repository</a>
-          <a href="https://github.com/Krishna1998/Horizon-Player/releases" target="_blank" rel="noopener" class="btn btn-glass" id="gh-release-btn">Releases (v1.5.4)</a>
+          <a href="https://github.com/Krishna1998/Horizon-Player/releases" target="_blank" rel="noopener" class="btn btn-glass" id="gh-release-btn">Releases (v1.5.5)</a>
           <a href="https://github.com/Krishna1998/Horizon-Player/issues" target="_blank" rel="noopener" class="btn btn-glass">Report an Issue</a>
         </div>
       </div>
@@ -1516,7 +1537,7 @@
 
   <footer>
     <div class="container">
-      <p>Crafted for <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" id="footer-release-link">Horizon Player Quantum (v1.5.4 RELEASE)</a> &bull; Built by Krishna</p>
+      <p>Crafted for <a href="https://github.com/Krishna1998/Horizon-Player" target="_blank" rel="noopener" id="footer-release-link">Horizon Player Quantum (v1.5.5 RELEASE)</a> &bull; Built by Krishna</p>
     </div>
   </footer>
 
@@ -1557,7 +1578,7 @@
         });
         if (!res.ok) throw new Error('Release API unavailable');
         const data = await res.json();
-        const tag = data.tag_name || 'v1.5.4';
+        const tag = data.tag_name || 'v1.5.5';
         const releaseUrl = data.html_url || `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
         const assets = Array.isArray(data.assets) ? data.assets : [];
 
@@ -1572,10 +1593,13 @@
         document.getElementById('gh-release-btn').textContent = `Releases (${tag})`;
         document.getElementById('footer-release-link').textContent = `Horizon Player Quantum (${tag} RELEASE)`;
 
-        // Match ARM64-v8a and Universal APKs
+        // Match standard ARM64-v8a, Universal, and No-Vulkan APKs
         const apks = assets.filter(a => /\.apk$/i.test(a.name));
-        const arm64Asset = apks.find(a => /arm64|v8a/i.test(a.name));
-        const universalAsset = apks.find(a => /universal|all/i.test(a.name));
+        const standardApks = apks.filter(a => !/no-vulkan/i.test(a.name));
+        const noVulkanApks = apks.filter(a => /no-vulkan/i.test(a.name));
+        const arm64Asset = standardApks.find(a => /arm64|v8a/i.test(a.name));
+        const universalAsset = standardApks.find(a => /universal|all/i.test(a.name));
+        const noVulkanAsset = noVulkanApks.find(a => /no-vulkan-v/i.test(a.name)) || noVulkanApks[0];
 
         const arm64Btn = document.getElementById('btn-dl-arm64');
         const arm64Meta = document.getElementById('arm64-meta');
@@ -1595,6 +1619,18 @@
         } else {
           uniBtn.href = releaseUrl;
           uniMeta.textContent = `Multi-Arch APK • ${tag}`;
+        }
+
+        const noVulkanBtn = document.getElementById('btn-dl-novulkan');
+        const noVulkanMeta = document.getElementById('novulkan-meta');
+        if (noVulkanBtn && noVulkanMeta) {
+          if (noVulkanAsset) {
+            noVulkanBtn.href = noVulkanAsset.browser_download_url;
+            noVulkanMeta.textContent = `${noVulkanAsset.name} • ${formatBytes(noVulkanAsset.size)}`;
+          } else {
+            noVulkanBtn.href = releaseUrl;
+            noVulkanMeta.textContent = `Android 8.0+ • OpenGL ES • ${tag}`;
+          }
         }
 
         // Render all APK assets in the bar
@@ -1629,7 +1665,7 @@
           notesBox.classList.add('visible');
         }
       } catch (err) {
-        statusEl.textContent = 'Direct links point to the latest GitHub Releases page (arm64-v8a & Universal APKs).';
+        statusEl.textContent = 'Direct links point to the latest GitHub Releases page (arm64-v8a, Universal & No-Vulkan APKs).';
       }
     }
     syncLatestGitHubRelease();
