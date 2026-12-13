@@ -19,7 +19,7 @@ val activeAbis =
     listOf("arm64-v8a")
   }
 val universalOnlyDistributions = emptySet<String>()
-val sideloadDistributions = setOf("standard")
+val sideloadDistributions = setOf("standard", "noVulkan")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
 val isBundleBuild =
   gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
@@ -91,6 +91,18 @@ android {
       buildConfigField("String", "UPDATE_APK_VARIANT", "\"standard\"")
       buildConfigField("boolean", "SCOPED_STORAGE_ONLY", "false")
       buildConfigField("boolean", "MPV_SUPPORTS_VULKAN", "true")
+      buildConfigField("boolean", "MPV_SUPPORTS_MEDIACODEC_VULKAN", "false")
+    }
+
+    create("noVulkan") {
+      dimension = "distribution"
+      // OpenGL ES-only mpvlib build avoids Vulkan 1.1 symbols (API 28+) for Android 8.x devices.
+      minSdk = 26
+      buildConfigField("boolean", "IS_PLAY_STORE_BUILD", "false")
+      buildConfigField("boolean", "ENABLE_UPDATE_FEATURE", "true")
+      buildConfigField("String", "UPDATE_APK_VARIANT", "\"no-vulkan\"")
+      buildConfigField("boolean", "SCOPED_STORAGE_ONLY", "false")
+      buildConfigField("boolean", "MPV_SUPPORTS_VULKAN", "false")
       buildConfigField("boolean", "MPV_SUPPORTS_MEDIACODEC_VULKAN", "false")
     }
 
@@ -324,6 +336,7 @@ dependencies {
   implementation(libs.androidx.profileinstaller)
 
   "standardImplementation"(variantOf(libs.mpvlib.standard) { artifactType("aar") })
+  "noVulkanImplementation"(variantOf(libs.mpvlib.no.vulkan) { artifactType("aar") })
 
   implementation(libs.nanohttpd)
   implementation(libs.reorderable)

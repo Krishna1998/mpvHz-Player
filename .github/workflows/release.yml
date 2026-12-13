@@ -109,6 +109,13 @@ jobs:
             abis: universal arm64-v8a armeabi-v7a x86 x86_64
             asset: ''
             package: apk
+          - id: no-vulkan
+            name: No Vulkan
+            gradle: NoVulkan
+            dir: noVulkan
+            abis: universal
+            asset: no-vulkan
+            package: apk
     env:
       VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
       GRADLE_FLAVOR: ${{ matrix.distribution.gradle }}

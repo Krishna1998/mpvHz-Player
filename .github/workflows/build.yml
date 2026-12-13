@@ -30,6 +30,12 @@ jobs:
             dir: standard
             abis: arm64-v8a armeabi-v7a
             package: apk
+          - id: no-vulkan
+            name: No Vulkan
+            gradle: NoVulkan
+            dir: noVulkan
+            abis: armeabi-v7a
+            package: apk
     env:
       DISTRIBUTION: ${{ matrix.distribution.id }}
       GRADLE_FLAVOR: ${{ matrix.distribution.gradle }}
@@ -68,9 +74,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/run_gradle_with_retry.sh "assemble${GRADLE_FLAVOR}Release" -PexperimentalBuild=true -PtargetAbi=arm64-v8a,armeabi-v7a --stacktrace --no-daemon --max-workers=2
+          bash scripts/run_gradle_with_retry.sh "assemble${GRADLE_FLAVOR}Release" -PexperimentalBuild=true -PtargetAbi="${APK_ABIS// /,}" --stacktrace --no-daemon --max-workers=2
 
       - name: Compile artwork regressions and performance capture
+        if: matrix.distribution.id == 'standard'
         shell: bash
         run: |
           set -euo pipefail
@@ -159,11 +166,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release_dir="app/build/outputs/apk/standard/release"
-          architectures=(arm64-v8a armeabi-v7a)
-          for abi in "${architectures[@]}"; do
-            if ! compgen -G "$release_dir/app-standard-${abi}-release*.apk" >/dev/null; then
-              echo "No standard release APK found for $abi"
+          release_dir="app/build/outputs/apk/${APK_DIR}/release"
+          for abi in $APK_ABIS; do
+            if ! compgen -G "$release_dir/app-${APK_DIR}-${abi}-release*.apk" >/dev/null; then
+              echo "No ${APK_DIR} release APK found for $abi"
               exit 1
             fi
           done
@@ -177,10 +183,11 @@ jobs:
           retention-days: 30
 
       - name: Upload arm64-v8a APK
+        if: matrix.distribution.id == 'standard'
         uses: actions/upload-artifact@v7
         with:
-          name: app-standard-arm64-v8a-release-${{ steps.metadata.outputs.short_sha }}
-          path: app/build/outputs/apk/standard/release/app-standard-arm64-v8a-release*.apk
+          name: app-${{ matrix.distribution.id }}-arm64-v8a-release-${{ steps.metadata.outputs.short_sha }}
+          path: app/build/outputs/apk/${{ matrix.distribution.dir }}/release/app-${{ matrix.distribution.dir }}-arm64-v8a-release*.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -188,8 +195,8 @@ jobs:
       - name: Upload armeabi-v7a APK
         uses: actions/upload-artifact@v7
         with:
-          name: app-standard-armeabi-v7a-release-${{ steps.metadata.outputs.short_sha }}
-          path: app/build/outputs/apk/standard/release/app-standard-armeabi-v7a-release*.apk
+          name: app-${{ matrix.distribution.id }}-armeabi-v7a-release-${{ steps.metadata.outputs.short_sha }}
+          path: app/build/outputs/apk/${{ matrix.distribution.dir }}/release/app-${{ matrix.distribution.dir }}-armeabi-v7a-release*.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
