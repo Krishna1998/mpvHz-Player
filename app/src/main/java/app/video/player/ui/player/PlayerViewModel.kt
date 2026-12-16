@@ -6212,9 +6212,7 @@ fun restartFromBeginning() {
       SingleActionGesture.Seek -> leftSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
-        viewModelScope.launch(Dispatchers.IO) {
-          PlaybackSession.command("keypress", CustomKeyCodes.DoubleTapLeft.keyCode)
-        }
+        executeCustomGestureMacro(gesturePreferences.customLeftMacro.get(), CustomKeyCodes.DoubleTapLeft.keyCode)
       SingleActionGesture.None -> {}
     }
   }
@@ -6223,9 +6221,7 @@ fun restartFromBeginning() {
     when (gesturePreferences.centerSingleActionGesture.get()) {
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
-        viewModelScope.launch(Dispatchers.IO) {
-          PlaybackSession.command("keypress", CustomKeyCodes.DoubleTapCenter.keyCode)
-        }
+        executeCustomGestureMacro(gesturePreferences.customCenterMacro.get(), CustomKeyCodes.DoubleTapCenter.keyCode)
       SingleActionGesture.Seek, SingleActionGesture.None -> {}
     }
   }
@@ -6235,11 +6231,57 @@ fun restartFromBeginning() {
       SingleActionGesture.Seek -> rightSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
-        viewModelScope.launch(Dispatchers.IO) {
-          PlaybackSession.command("keypress", CustomKeyCodes.DoubleTapRight.keyCode)
-        }
+        executeCustomGestureMacro(gesturePreferences.customRightMacro.get(), CustomKeyCodes.DoubleTapRight.keyCode)
       SingleActionGesture.None -> {}
     }
+  }
+
+  private fun executeCustomGestureMacro(
+    macro: String,
+    fallbackKeyCode: String,
+  ) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val trimmed = macro.trim()
+      if (trimmed.isBlank()) {
+        PlaybackSession.command("keypress", fallbackKeyCode)
+        return@launch
+      }
+      trimmed
+        .split(';')
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .forEach { cmdLine ->
+          val tokens = parseMacroTokens(cmdLine)
+          if (tokens.isNotEmpty()) {
+            runCatching { PlaybackSession.command(*tokens.toTypedArray()) }
+          }
+        }
+    }
+  }
+
+  private fun parseMacroTokens(line: String): List<String> {
+    val tokens = mutableListOf<String>()
+    val current = StringBuilder()
+    var inQuotes = false
+    var quoteChar = '"'
+    for (ch in line) {
+      when {
+        inQuotes && ch == quoteChar -> inQuotes = false
+        !inQuotes && (ch == '"' || ch == '\'') -> {
+          inQuotes = true
+          quoteChar = ch
+        }
+        !inQuotes && ch.isWhitespace() -> {
+          if (current.isNotEmpty()) {
+            tokens += current.toString()
+            current.clear()
+          }
+        }
+        else -> current.append(ch)
+      }
+    }
+    if (current.isNotEmpty()) tokens += current.toString()
+    return tokens
   }
 
   fun handleMediaPrevious() {

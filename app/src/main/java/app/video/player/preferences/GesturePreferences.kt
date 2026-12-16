@@ -40,6 +40,9 @@ class GesturePreferences(
     preferenceStore.getBoolean("swipe_subtitles_to_seek_dialog", false)
   val swipeSubtitlesInvertDirection =
     preferenceStore.getBoolean("swipe_subtitles_invert_direction", false)
+  val customLeftMacro = preferenceStore.getString("custom_left_gesture_macro", "")
+  val customCenterMacro = preferenceStore.getString("custom_center_gesture_macro", "")
+  val customRightMacro = preferenceStore.getString("custom_right_gesture_macro", "")
 
   init {
     val legacyMediaPreviousGesture =

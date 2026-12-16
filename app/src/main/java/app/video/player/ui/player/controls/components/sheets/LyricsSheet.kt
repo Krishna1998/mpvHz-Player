@@ -5,6 +5,7 @@
 package app.video.player.ui.player.controls.components.sheets
 
 import app.video.player.ui.components.AppTooltipIconButton
+import kotlinx.coroutines.launch
 
 import app.video.player.ui.player.PlaybackSession
 import app.video.player.ui.player.Sheets
@@ -138,6 +139,45 @@ fun LyricsSheet(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        val activeLyrics = state.lyrics
+        val synced = activeLyrics?.synced.orEmpty()
+        val plain = activeLyrics?.plain.orEmpty()
+        val sheetContext = androidx.compose.ui.platform.LocalContext.current
+        val lyricShareScope = androidx.compose.runtime.rememberCoroutineScope()
+        if (synced.isNotEmpty() || plain.isNotEmpty()) {
+          AppTooltipIconButton(
+            tooltipTitle = "Share Lyric Card",
+            tooltipDescription = "Share a styled lyric card image",
+            onClick = {
+              val snippet =
+                if (synced.isNotEmpty()) {
+                  val activeIdx = state.activeLineIndex.coerceIn(0, synced.lastIndex)
+                  synced
+                    .subList(activeIdx, (activeIdx + 4).coerceAtMost(synced.size))
+                    .map { it.line }
+                } else {
+                  plain.take(4)
+                }
+              lyricShareScope.launch {
+                runCatching {
+                  app.video.player.ui.player.controls.components.LyricCardShareHelper.shareLyricCard(
+                    context = sheetContext,
+                    title = displayTitle,
+                    artist = displayArtist,
+                    lyricLines = snippet,
+                  )
+                }
+              }
+            },
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Share,
+              contentDescription = "Share Lyric Card",
+              tint = MaterialTheme.colorScheme.primary,
             )
           }
         }

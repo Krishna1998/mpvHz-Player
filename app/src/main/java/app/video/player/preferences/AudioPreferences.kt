@@ -84,6 +84,7 @@ class AudioPreferences(
   val audioOrientation = preferenceStore.getEnum("audio_player_orientation", AudioPlayerOrientation.Portrait)
   val audioAmbientMode = preferenceStore.getBoolean("audio_ambient_mode", true)
   val immersiveArtwork = preferenceStore.getBoolean("audio_immersive_artwork", true)
+  val carDrivingMode = preferenceStore.getBoolean("audio_car_driving_mode", false)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val wavyVisualizerMode = preferenceStore.getEnum("wavy_visualizer_mode", WavyVisualizerMode.OneSide)
   val musicPlayingIndicatorStyle =

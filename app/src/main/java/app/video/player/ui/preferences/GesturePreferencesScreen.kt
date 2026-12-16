@@ -474,6 +474,96 @@ object GesturePreferencesScreen : Screen {
               )
               }
 
+              val customLeftMacro by preferences.customLeftMacro.collectAsState()
+              val customCenterMacro by preferences.customCenterMacro.collectAsState()
+              val customRightMacro by preferences.customRightMacro.collectAsState()
+              var editingMacroRegion by remember { mutableStateOf<String?>(null) }
+
+              if (leftDoubleTap == SingleActionGesture.Custom) {
+                PreferenceDivider()
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Left Tap MPV Macro") },
+                  summary = {
+                    Text(
+                      customLeftMacro.ifBlank { "Default Lua keybind (tap to set custom mpv command)" },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = { editingMacroRegion = "left" },
+                )
+              }
+              if (centerDoubleTap == SingleActionGesture.Custom) {
+                PreferenceDivider()
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Center Tap MPV Macro") },
+                  summary = {
+                    Text(
+                      customCenterMacro.ifBlank { "Default Lua keybind (tap to set custom mpv command)" },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = { editingMacroRegion = "center" },
+                )
+              }
+              if (rightDoubleTap == SingleActionGesture.Custom) {
+                PreferenceDivider()
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Right Tap MPV Macro") },
+                  summary = {
+                    Text(
+                      customRightMacro.ifBlank { "Default Lua keybind (tap to set custom mpv command)" },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = { editingMacroRegion = "right" },
+                )
+              }
+
+              editingMacroRegion?.let { region ->
+                val pref =
+                  when (region) {
+                    "left" -> preferences.customLeftMacro
+                    "center" -> preferences.customCenterMacro
+                    else -> preferences.customRightMacro
+                  }
+                var draft by remember(region) { mutableStateOf(pref.get()) }
+                androidx.compose.material3.AlertDialog(
+                  onDismissRequest = { editingMacroRegion = null },
+                  title = { Text("${region.replaceFirstChar { it.uppercase() }} Tap MPV Macro") },
+                  text = {
+                    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                      Text(
+                        text = "Enter one or more semicolon-separated mpv commands (e.g. cycle sub; show-text \"Sub cycled\"). Leave blank for default Lua keybind.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      androidx.compose.material3.OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("MPV Command") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    }
+                  },
+                  confirmButton = {
+                    androidx.compose.material3.TextButton(
+                      onClick = {
+                        pref.set(draft.trim())
+                        editingMacroRegion = null
+                      },
+                    ) {
+                      Text("Save")
+                    }
+                  },
+                  dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { editingMacroRegion = null }) {
+                      Text("Cancel")
+                    }
+                  },
+                )
+              }
+
               PreferenceDivider()
 
               SwitchPreference(

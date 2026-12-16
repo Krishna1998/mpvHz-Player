@@ -912,6 +912,7 @@ fun AudioPlayerControls(
     }
 
   val audioPreferences = koinInject<AudioPreferences>()
+  val carDrivingMode by audioPreferences.carDrivingMode.collectAsState()
   val appearancePreferences = koinInject<AppearancePreferences>()
   val playerButtonsScale by appearancePreferences.playerButtonsScale.collectAsState()
   val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
@@ -2478,6 +2479,27 @@ fun AudioPlayerControls(
                 )
               }
             }
+            ReactiveIconButton(
+              onClick = { audioPreferences.carDrivingMode.set(!carDrivingMode) },
+              tooltipTitle = "Car / Driving Mode",
+              tooltipDescription = "Toggle high-contrast large-button driving mode",
+              modifier =
+                Modifier
+                  .audioGlassSurface(
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                    highlightAlpha = 0.28f,
+                    elevation = 3.dp,
+                  )
+                  .size(48.dp * audioButtonScale),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Speed,
+                contentDescription = "Car / Driving Mode",
+                tint = if (carDrivingMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp * audioButtonScale),
+              )
+            }
           }
         }
       }
@@ -3594,6 +3616,149 @@ fun AudioPlayerControls(
         onSuccess = { addToPlaylistDialogOpen = false },
         usePlayerSheet = true,
       )
+    }
+  }
+
+  if (carDrivingMode) {
+    CarDrivingModeOverlay(
+      title = currentItem?.title?.takeIf { it.isNotBlank() } ?: mediaTitle.orEmpty(),
+      artist = currentItem?.artist.orEmpty(),
+      isPaused = paused == true,
+      hasNext = PlaybackSession.hasNext(),
+      hasPrevious = PlaybackSession.hasPrevious(),
+      onPlayPause = { viewModel.pauseUnpause() },
+      onNext = { viewModel.playNext() },
+      onPrevious = { viewModel.playPrevious() },
+      onExitCarMode = { audioPreferences.carDrivingMode.set(false) },
+    )
+  }
+}
+
+@Composable
+private fun CarDrivingModeOverlay(
+  title: String,
+  artist: String,
+  isPaused: Boolean,
+  hasNext: Boolean,
+  hasPrevious: Boolean,
+  onPlayPause: () -> Unit,
+  onNext: () -> Unit,
+  onPrevious: () -> Unit,
+  onExitCarMode: () -> Unit,
+) {
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color(0xFF0A0A0E))
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+        ) {}
+        .padding(horizontal = 24.dp, vertical = 32.dp),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.SpaceBetween,
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "CAR MODE",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = Color(0xFF8AB4F8),
+        )
+        androidx.compose.material3.OutlinedButton(onClick = onExitCarMode) {
+          Text("Exit Car Mode", color = Color.White)
+        }
+      }
+
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+      ) {
+        Text(
+          text = title.ifBlank { "Now Playing" },
+          style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.Bold,
+          color = Color.White,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+        )
+        if (artist.isNotBlank()) {
+          Text(
+            text = artist,
+            style = MaterialTheme.typography.titleMedium,
+            color = Color(0xFFBDC1C6),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          onClick = onPrevious,
+          enabled = hasPrevious,
+          shape = CircleShape,
+          color = Color(0xFF1E222B),
+          modifier = Modifier.size(88.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.RoundedFilled.SkipPrevious,
+              contentDescription = "Previous",
+              tint = if (hasPrevious) Color.White else Color.Gray,
+              modifier = Modifier.size(44.dp),
+            )
+          }
+        }
+
+        Surface(
+          onClick = onPlayPause,
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(116.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isPaused) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.Pause,
+              contentDescription = if (isPaused) "Play" else "Pause",
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(56.dp),
+            )
+          }
+        }
+
+        Surface(
+          onClick = onNext,
+          enabled = hasNext,
+          shape = CircleShape,
+          color = Color(0xFF1E222B),
+          modifier = Modifier.size(88.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.RoundedFilled.SkipNext,
+              contentDescription = "Next",
+              tint = if (hasNext) Color.White else Color.Gray,
+              modifier = Modifier.size(44.dp),
+            )
+          }
+        }
+      }
     }
   }
 }
