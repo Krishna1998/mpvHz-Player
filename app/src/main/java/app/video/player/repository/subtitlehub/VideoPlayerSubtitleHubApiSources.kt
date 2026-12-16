@@ -27,8 +27,10 @@ import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
 internal const val AUTHENTICATED_SOURCE_METADATA_KEY = "subtitleHubAuthenticatedSource"
@@ -53,6 +55,7 @@ internal class HorizonPlayerSubtitleHubApiSources(
     when (source) {
       HorizonPlayerSubtitleHubSources.BETASERIES_KEY -> searchBetaSeries(request, selectedLanguages)
       HorizonPlayerSubtitleHubSources.JIMAKU_KEY -> searchJimaku(request, selectedLanguages)
+      HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY -> searchOpenSubtitles(request, selectedLanguages)
       HorizonPlayerSubtitleHubSources.SUBDL_KEY -> searchSubDl(request, selectedLanguages)
       HorizonPlayerSubtitleHubSources.SUBSOURCE_KEY -> searchSubSource(request, selectedLanguages)
       HorizonPlayerSubtitleHubSources.SUBS_RO_KEY -> searchSubsRo(request, selectedLanguages)
@@ -621,6 +624,7 @@ internal class HorizonPlayerSubtitleHubApiSources(
       when (source) {
         HorizonPlayerSubtitleHubSources.BETASERIES_KEY -> preferences.betaSeriesApiKey.get()
         HorizonPlayerSubtitleHubSources.JIMAKU_KEY -> preferences.jimakuApiKey.get()
+        HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY -> preferences.openSubtitlesApiKey.get()
         HorizonPlayerSubtitleHubSources.SUBDL_KEY -> preferences.subDlApiKey.get()
         HorizonPlayerSubtitleHubSources.SUBSOURCE_KEY -> preferences.subSourceApiKey.get()
         HorizonPlayerSubtitleHubSources.SUBS_RO_KEY -> preferences.subsRoApiKey.get()
@@ -757,6 +761,123 @@ internal class HorizonPlayerSubtitleHubApiSources(
     return primitive.booleanOrNull ?: primitive.contentOrNull?.toBooleanStrictOrNull()
   }
 
+  private fun searchOpenSubtitles(
+    request: OnlineSubtitleSearchRequest,
+    selectedLanguages: Set<String>?,
+  ): List<OnlineSubtitle> {
+    val apiKey = apiKey(HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY)
+    val queryText = request.query.trim()
+    val movieHash = request.movieHash?.trim()?.takeIf { it.isNotBlank() }
+    if (queryText.isBlank() && movieHash == null && request.imdbId.isNullOrBlank()) return emptyList()
+
+    val url =
+      apiUrl(OPENSUBTITLES_API_BASE_URL, "subtitles") {
+        if (queryText.isNotBlank()) addQueryParameter("query", queryText)
+        if (movieHash != null) addQueryParameter("moviehash", movieHash)
+        request.imdbId?.trim()?.removePrefix("tt")?.toIntOrNull()?.let { imdbNum ->
+          addQueryParameter("imdb_id", imdbNum.toString())
+        }
+        request.season?.let { addQueryParameter("season_number", it.toString()) }
+        request.episode?.let { addQueryParameter("episode_number", it.toString()) }
+        selectedLanguages
+          ?.mapNotNull { it.trim().lowercase().takeIf { code -> ISO_ALPHA2_PATTERN.matches(code) } }
+          ?.distinct()
+          ?.takeIf { it.isNotEmpty() }
+          ?.let { addQueryParameter("languages", it.joinToString(",")) }
+      }
+
+    val req =
+      Request
+        .Builder()
+        .url(url)
+        .header("Api-Key", apiKey)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json")
+        .build()
+
+    val root =
+      client.newCall(req).execute().use { response ->
+        val body = response.body.string()
+        if (!response.isSuccessful) throw IOException("OpenSubtitles error ${response.code}")
+        runCatching { json.parseToJsonElement(body) }.getOrElse { throw invalidJson("OpenSubtitles") }
+      }
+
+    val data = root.obj()?.array("data") ?: return emptyList()
+    val results = mutableListOf<OnlineSubtitle>()
+    for (entry in data) {
+      val item = entry.obj() ?: continue
+      val attrs = item.obj("attributes") ?: continue
+      val langRaw = attrs.string("language")?.lowercase()?.trim().orEmpty()
+      val langCode = if (ISO_ALPHA2_PATTERN.matches(langRaw)) langRaw else LANGUAGE_ALIASES[langRaw] ?: langRaw
+      val langDisplay = displayLanguage(langCode).ifBlank { langCode.uppercase().ifBlank { "Unknown" } }
+      val release = attrs.string("release")?.trim()?.takeIf { it.isNotBlank() }
+      val featureTitle = attrs.obj("feature_details")?.string("title")?.trim()?.takeIf { it.isNotBlank() }
+      val downloadCount = attrs.int("download_count")
+      val isHashMatch = attrs.bool("moviehash_match") == true
+      val isHi = attrs.bool("hearing_impaired") == true
+      val files = attrs.array("files") ?: continue
+
+      for (fileEl in files) {
+        val fileObj = fileEl.obj() ?: continue
+        val fileId = fileObj.int("file_id") ?: continue
+        val fileName = fileObj.string("file_name")?.trim()?.takeIf { it.isNotBlank() }
+        val ext = fileName?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in SUBTITLE_EXTENSIONS } ?: "srt"
+        val displayName = release ?: fileName ?: featureTitle ?: "OpenSubtitles #$fileId"
+        results +=
+          OnlineSubtitle(
+            provider = SubtitleProvider.HORIZONPLAYER_SUBTITLE_HUB,
+            id = "${HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY}:$fileId",
+            url = "${OPENSUBTITLES_API_BASE_URL}download?file_id=$fileId",
+            fileName = fileName ?: "$displayName.$ext",
+            release = release ?: fileName,
+            media = featureTitle,
+            displayName = displayName,
+            displayLanguage = langDisplay,
+            language = langCode.ifBlank { null },
+            source = "OpenSubtitles",
+            format = ext,
+            downloadCount = downloadCount,
+            isHashMatch = isHashMatch,
+            isHearingImpaired = isHi,
+            metadata =
+              mapOf(
+                "requiresResolution" to HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY,
+                "openSubtitlesFileId" to fileId.toString(),
+                AUTHENTICATED_SOURCE_METADATA_KEY to HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY,
+              ),
+          )
+      }
+      if (results.size >= OPENSUBTITLES_RESULT_LIMIT) break
+    }
+    return results
+  }
+
+  fun resolveOpenSubtitlesDownloadUrl(subtitle: OnlineSubtitle): String {
+    val apiKey = apiKey(HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY)
+    val fileId =
+      subtitle.metadata["openSubtitlesFileId"]?.toLongOrNull()
+        ?: throw IllegalStateException("Missing OpenSubtitles file_id")
+    val bodyJson = """{"file_id":$fileId}"""
+    val req =
+      Request
+        .Builder()
+        .url("${OPENSUBTITLES_API_BASE_URL}download")
+        .post(bodyJson.toRequestBody("application/json".toMediaType()))
+        .header("Api-Key", apiKey)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json")
+        .build()
+
+    val root =
+      client.newCall(req).execute().use { response ->
+        val body = response.body.string()
+        if (!response.isSuccessful) throw IOException("OpenSubtitles download error ${response.code}")
+        runCatching { json.parseToJsonElement(body) }.getOrElse { throw invalidJson("OpenSubtitles") }
+      }
+    return root.obj()?.string("link")?.takeIf { it.isNotBlank() }
+      ?: throw IllegalStateException("OpenSubtitles download link missing")
+  }
+
   private fun invalidJson(sourceName: String) = IllegalStateException("$sourceName returned invalid JSON")
 
   private data class SubSourceMovie(
@@ -768,6 +889,8 @@ internal class HorizonPlayerSubtitleHubApiSources(
     const val USER_AGENT = "HorizonPlayer/1.0 (Android; SubtitleHub)"
     const val BETASERIES_API_BASE_URL = "https://api.betaseries.com/"
     const val JIMAKU_API_BASE_URL = "https://jimaku.cc/api/"
+    const val OPENSUBTITLES_API_BASE_URL = "https://api.opensubtitles.com/api/v1/"
+    const val OPENSUBTITLES_RESULT_LIMIT = 40
     const val SUBDL_API_URL = "https://api.subdl.com/api/v1/subtitles"
     const val SUBDL_DOWNLOAD_BASE_URL = "https://dl.subdl.com/"
     const val SUBSOURCE_API_BASE_URL = "https://api.subsource.net/"

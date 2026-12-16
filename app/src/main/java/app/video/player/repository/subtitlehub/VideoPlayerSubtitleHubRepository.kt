@@ -55,10 +55,14 @@ class HorizonPlayerSubtitleHubRepository(
   ): Result<List<OnlineSubtitle>> =
     withContext(Dispatchers.IO) {
       try {
+        val rawSelected = HorizonPlayerSubtitleHubSources.resolveSelected(preferences.subtitleHubSources.get()).toMutableSet()
+        if ("all" in preferences.subtitleHubSources.get() && preferences.openSubtitlesApiKey.get().isNotBlank()) {
+          rawSelected += HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY
+        }
         val selectedSources =
           SubtitleHubSearchMatcher.sourcesFor(
             request = request,
-            selectedSources = HorizonPlayerSubtitleHubSources.resolveSelected(preferences.subtitleHubSources.get()),
+            selectedSources = rawSelected,
           )
         if (selectedSources.size == 1) {
           apiSources.requireApiKey(selectedSources.single())
@@ -523,6 +527,10 @@ class HorizonPlayerSubtitleHubRepository(
   private fun resolveDownloadIfNeeded(subtitle: OnlineSubtitle): ResolvedDownload {
     val url = subtitle.url
     return when {
+      subtitle.metadata["requiresResolution"] == HorizonPlayerSubtitleHubSources.OPENSUBTITLES_KEY ->
+        ResolvedDownload(
+          apiSources.resolveOpenSubtitlesDownloadUrl(subtitle),
+        )
       subtitle.metadata["requiresResolution"] == "moviesubtitles_org" ->
         ResolvedDownload(
           resolveMovieSubtitlesOrgDownloadUrl(url),

@@ -333,6 +333,85 @@ object SubtitlesPreferencesScreen : Screen {
             }
           }
 
+          // === ONLINE SUBTITLES SECTION ===
+          if (!playerPanel) {
+          item {
+            PreferenceSectionHeader(position = PreferenceSectionPosition.Middle, title = "Online Subtitles")
+          }
+
+          item {
+            val openSubtitlesApiKey by preferences.openSubtitlesApiKey.collectAsState()
+            var showOpenSubtitlesDialog by remember { mutableStateOf(false) }
+            PreferenceCard {
+              ExpressivePreferenceItem {
+                Preference(
+                  title = { Text("OpenSubtitles API Key") },
+                  summary = {
+                    Text(
+                      text =
+                        if (openSubtitlesApiKey.isBlank()) {
+                          "Optional — add your OpenSubtitles REST API key to search & download subtitles"
+                        } else {
+                          "Configured (••••${openSubtitlesApiKey.takeLast(4)})"
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.Search,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
+                  onClick = { showOpenSubtitlesDialog = true },
+                )
+              }
+            }
+
+            if (showOpenSubtitlesDialog) {
+              var draftKey by remember(openSubtitlesApiKey) { mutableStateOf(openSubtitlesApiKey) }
+              androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showOpenSubtitlesDialog = false },
+                title = { Text("OpenSubtitles API Key") },
+                text = {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                      text = "Enter your API key from opensubtitles.com/consumers to enable OpenSubtitles REST API search & download.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                      value = draftKey,
+                      onValueChange = { draftKey = it },
+                      label = { Text("API Key") },
+                      singleLine = true,
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
+                },
+                confirmButton = {
+                  androidx.compose.material3.TextButton(
+                    onClick = {
+                      preferences.openSubtitlesApiKey.set(draftKey.trim())
+                      showOpenSubtitlesDialog = false
+                    },
+                  ) {
+                    Text("Save")
+                  }
+                },
+                dismissButton = {
+                  androidx.compose.material3.TextButton(
+                    onClick = { showOpenSubtitlesDialog = false },
+                  ) {
+                    Text(stringResource(R.string.generic_cancel))
+                  }
+                },
+              )
+            }
+          }
+          }
+
           // === FONT SECTION ===
           if (!playerPanel) {
           item {

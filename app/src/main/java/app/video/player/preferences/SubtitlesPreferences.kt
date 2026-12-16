@@ -70,6 +70,7 @@ class SubtitlesPreferences(
   val subtitleHubSources = preferenceStore.getStringSet("subtitle_hub_sources", HorizonPlayerSubtitleHubSources.DEFAULT)
   val betaSeriesApiKey = preferenceStore.getString("betaseries_api_key", "")
   val jimakuApiKey = preferenceStore.getString("jimaku_api_key", "")
+  val openSubtitlesApiKey = preferenceStore.getString("opensubtitles_api_key", "")
   val subDlApiKey = preferenceStore.getString("subdl_api_key", "")
   val subSourceApiKey = preferenceStore.getString("subsource_api_key", "")
   val subsRoApiKey = preferenceStore.getString("subs_ro_api_key", "")

@@ -12,6 +12,7 @@ package app.video.player.repository.subtitlehub
 object HorizonPlayerSubtitleHubSources {
   const val BETASERIES_KEY = "betaseries"
   const val JIMAKU_KEY = "jimaku"
+  const val OPENSUBTITLES_KEY = "opensubtitles"
   const val SUBDL_KEY = "subdl_com"
   const val SUBSOURCE_KEY = "subsource_net"
   const val SUBS_RO_KEY = "subs_ro"
@@ -34,6 +35,7 @@ object HorizonPlayerSubtitleHubSources {
       "tvsubtitles_net" to "TVSubtitles",
       BETASERIES_KEY to "BetaSeries",
       JIMAKU_KEY to "Jimaku",
+      OPENSUBTITLES_KEY to "OpenSubtitles",
       SUBDL_KEY to "SubDL.com",
       SUBSOURCE_KEY to "SubSource.net",
       SUBS_RO_KEY to "Subs.ro",
@@ -52,6 +54,7 @@ object HorizonPlayerSubtitleHubSources {
       "tvsubtitles_net",
       BETASERIES_KEY,
       JIMAKU_KEY,
+      OPENSUBTITLES_KEY,
       SUBDL_KEY,
       SUBSOURCE_KEY,
       SUBS_RO_KEY,
@@ -62,6 +65,7 @@ object HorizonPlayerSubtitleHubSources {
     setOf(
       BETASERIES_KEY,
       JIMAKU_KEY,
+      OPENSUBTITLES_KEY,
       SUBDL_KEY,
       SUBSOURCE_KEY,
       SUBS_RO_KEY,
