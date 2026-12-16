@@ -1369,17 +1369,8 @@ class YouTubeRepository(
                   it.mimeType?.contains("webm", ignoreCase = true) == true
               } == true
             if (vrResult != null && vrHasOpus) {
-              val existingVideoQualities = playerResult.qualities.filterNot { it.isAudioOnly }
-              val vrAudioQualities = vrResult.qualities.filter { it.isAudioOnly }
-              playerResult =
-                if (existingVideoQualities.isNotEmpty() && vrAudioQualities.isNotEmpty()) {
-                  playerResult.copy(
-                    qualities = existingVideoQualities + vrAudioQualities,
-                    audioTracks = vrResult.audioTracks,
-                  )
-                } else {
-                  vrResult
-                }
+              // Keep vrResult intact so its User-Agent matches its googlevideo URLs.
+              playerResult = vrResult
             }
           }
         }

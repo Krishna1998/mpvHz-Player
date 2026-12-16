@@ -46,7 +46,8 @@ class YouTubeStreamProxy(
 ) : NanoHTTPD("127.0.0.1", 0) {
   companion object {
     private const val TAG = "YouTubeStreamProxy"
-    private const val CHUNK_SIZE_BYTES = 6L * 1024L * 1024L
+    private const val CHUNK_SIZE_BYTES = 1024L * 1024L
+    private const val MIN_ADAPTIVE_CHUNK_BYTES = 256L * 1024L
     private const val PROBE_END_BYTE = 65_535L
     private const val MAX_CHUNK_RETRIES = 2
     private const val STREAM_TTL_MS = 6L * 60L * 60L * 1000L
@@ -1031,10 +1032,12 @@ class YouTubeStreamProxy(
       return -1
     }
 
+    @Volatile private var activeChunkSizeBytes = CHUNK_SIZE_BYTES
+
     private fun scheduleReadAhead(targetStart: Long) {
       if (closed || targetStart > endInclusive || nextChunkStart == targetStart) return
       cancelReadAhead()
-      val targetEnd = minOf(targetStart + CHUNK_SIZE_BYTES - 1L, endInclusive)
+      val targetEnd = minOf(targetStart + activeChunkSizeBytes - 1L, endInclusive)
       nextChunkStart = targetStart
       nextChunkFuture =
         runCatching {
@@ -1063,17 +1066,19 @@ class YouTubeStreamProxy(
       } else {
         cancelReadAhead()
       }
-      val chunkEnd = minOf(cursor + CHUNK_SIZE_BYTES - 1L, endInclusive)
+      val chunkEnd = minOf(cursor + activeChunkSizeBytes - 1L, endInclusive)
       return openChunkWithRetry(cursor, chunkEnd)
     }
 
     private fun openChunkWithRetry(chunkStart: Long, chunkEnd: Long): OpenedChunk {
       var lastError: IOException? = null
-      for (attempt in 0..MAX_CHUNK_RETRIES) {
+      var effectiveChunkEnd = chunkEnd
+      var attempt = 0
+      while (attempt <= MAX_CHUNK_RETRIES) {
         if (closed) throw IOException("Stream closed")
         val req =
           newUpstreamRequestBuilder(entry)
-            .header("Range", "bytes=$chunkStart-$chunkEnd")
+            .header("Range", "bytes=$chunkStart-$effectiveChunkEnd")
             .get()
             .build()
         try {
@@ -1082,17 +1087,26 @@ class YouTubeStreamProxy(
           if (!resp.isSuccessful) {
             val code = resp.code
             resp.close()
-            val err = IOException("Upstream chunk HTTP $code for bytes=$chunkStart-$chunkEnd")
+            val err = IOException("Upstream chunk HTTP $code for bytes=$chunkStart-$effectiveChunkEnd")
+            val currentSize = effectiveChunkEnd - chunkStart + 1L
+            if (code == 403 && currentSize > MIN_ADAPTIVE_CHUNK_BYTES) {
+              val smallerSize = maxOf(MIN_ADAPTIVE_CHUNK_BYTES, currentSize / 2L)
+              activeChunkSizeBytes = smallerSize
+              effectiveChunkEnd = minOf(chunkStart + smallerSize - 1L, endInclusive)
+              lastError = err
+              continue
+            }
             // Fail fast on terminal 403/404/410 auth/expiry failures.
             if (code == 403 || code == 404 || code == 410 || attempt >= MAX_CHUNK_RETRIES) {
               throw err
             }
             lastError = err
+            attempt++
             continue
           }
           if (resp.code == 200 && chunkStart > 0L) {
             resp.close()
-            throw IOException("Upstream ignored Range header (HTTP 200) for bytes=$chunkStart-$chunkEnd")
+            throw IOException("Upstream ignored Range header (HTTP 200) for bytes=$chunkStart-$effectiveChunkEnd")
           }
           if (resp.code == 206) {
             val contentRangeStart = parseRangeStart(resp.header("Content-Range"))
@@ -1103,10 +1117,11 @@ class YouTubeStreamProxy(
               )
             }
           }
-          return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = chunkEnd)
+          return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = effectiveChunkEnd)
         } catch (ioe: IOException) {
           lastError = ioe
           if (attempt >= MAX_CHUNK_RETRIES) throw ioe
+          attempt++
         }
       }
       throw lastError ?: IOException("Failed to open upstream chunk at $chunkStart")

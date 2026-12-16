@@ -425,20 +425,25 @@ object DlnaCastManager {
     }
 
     private fun handleClient(socket: Socket) {
-      socket.use { s ->
-        val input = BufferedInputStream(s.getInputStream())
-        val headers = readHeaders(input) ?: return
-        val firstLine = headers.firstOrNull().orEmpty()
-        val isHead = firstLine.startsWith("HEAD", ignoreCase = true)
-        val rangeHeader = headers.firstOrNull { it.startsWith("Range:", ignoreCase = true) }
+      try {
+        socket.use { s ->
+          val input = BufferedInputStream(s.getInputStream())
+          val headers = readHeaders(input) ?: return
+          val firstLine = headers.firstOrNull().orEmpty()
+          val isHead = firstLine.startsWith("HEAD", ignoreCase = true)
+          val rangeHeader = headers.firstOrNull { it.startsWith("Range:", ignoreCase = true) }
 
-        val out = s.getOutputStream()
-        if (mediaUri.startsWith("content://")) {
-          serveContentUri(Uri.parse(mediaUri), out, isHead)
-        } else {
-          val filePath = if (mediaUri.startsWith("file://")) Uri.parse(mediaUri).path ?: mediaUri else mediaUri
-          serveFile(File(filePath), rangeHeader, out, isHead)
+          val out = s.getOutputStream()
+          if (mediaUri.startsWith("content://")) {
+            serveContentUri(Uri.parse(mediaUri), out, isHead)
+          } else {
+            val filePath = if (mediaUri.startsWith("file://")) Uri.parse(mediaUri).path ?: mediaUri else mediaUri
+            serveFile(File(filePath), rangeHeader, out, isHead)
+          }
         }
+      } catch (e: Exception) {
+        // Normal when a DLNA receiver closes the connection early (e.g. probe, seek, or stop).
+        Log.d(TAG, "DLNA HTTP client closed: ${e.message}")
       }
     }
 
