@@ -214,7 +214,7 @@ object MusicLibraryScanner {
       saveAlbumTagCache(context)
     }
 
-    songs
+    SongTagOverrides.applyTo(context, songs)
   }
 
   private fun ensureAlbumTagCacheLoaded(context: Context) {

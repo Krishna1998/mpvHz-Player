@@ -3686,21 +3686,6 @@ private fun EditSongTagsDialog(
   var album by remember(song.id) { mutableStateOf(song.album) }
   var saving by remember { mutableStateOf(false) }
 
-  val writePermissionLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-      if (result.resultCode == android.app.Activity.RESULT_OK) {
-        scope.launch {
-          val ok = updateSongMediaStoreTags(context, song.uri, title, artist, album)
-          if (ok) {
-            Toast.makeText(context, "Tags updated", Toast.LENGTH_SHORT).show()
-            onSaved()
-          } else {
-            Toast.makeText(context, "Failed to update tags", Toast.LENGTH_SHORT).show()
-          }
-        }
-      }
-    }
-
   androidx.compose.material3.AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Edit Tags") },
@@ -3736,26 +3721,10 @@ private fun EditSongTagsDialog(
           saving = true
           scope.launch {
             try {
-              val ok = updateSongMediaStoreTags(context, song.uri, title, artist, album)
-              if (ok) {
-                Toast.makeText(context, "Tags updated", Toast.LENGTH_SHORT).show()
-                onSaved()
-              } else {
-                Toast.makeText(context, "Could not update tags for this track", Toast.LENGTH_SHORT).show()
-              }
-            } catch (sec: SecurityException) {
-              if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                val pi = android.provider.MediaStore.createWriteRequest(context.contentResolver, listOf(song.uri))
-                writePermissionLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
-              } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
-                sec is android.app.RecoverableSecurityException
-              ) {
-                writePermissionLauncher.launch(
-                  androidx.activity.result.IntentSenderRequest.Builder(sec.userAction.actionIntent.intentSender).build(),
-                )
-              } else {
-                Toast.makeText(context, "Write permission denied", Toast.LENGTH_SHORT).show()
-              }
+              SongTagOverrides.set(context, song.path, title, artist, album)
+              runCatching { updateSongMediaStoreTitle(context, song.uri, title) }
+              Toast.makeText(context, "Tags updated", Toast.LENGTH_SHORT).show()
+              onSaved()
             } finally {
               saving = false
             }
@@ -3773,19 +3742,15 @@ private fun EditSongTagsDialog(
   )
 }
 
-private suspend fun updateSongMediaStoreTags(
+private suspend fun updateSongMediaStoreTitle(
   context: android.content.Context,
   uri: Uri,
   title: String,
-  artist: String,
-  album: String,
 ): Boolean =
   withContext(Dispatchers.IO) {
     val values =
       android.content.ContentValues().apply {
         put(android.provider.MediaStore.Audio.Media.TITLE, title.trim())
-        put(android.provider.MediaStore.Audio.Media.ARTIST, artist.trim())
-        put(android.provider.MediaStore.Audio.Media.ALBUM, album.trim())
       }
     context.contentResolver.update(uri, values, null, null) > 0
   }
