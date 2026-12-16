@@ -136,11 +136,13 @@ class PlaybackProperty<T> internal constructor(
 object PlaybackSession : MPVLib.EventObserver {
   private const val TAG = "PlaybackSession"
   private const val SPATIAL_AUDIO_LABEL = "horizonplayer-spatial"
+  private const val BALANCE_AUDIO_LABEL = "horizonplayer-balance"
   // Increase side/mid ratio without adding peak gain: each row's absolute weights sum to 1.
   private const val SPATIAL_AUDIO_FILTER =
     "@horizonplayer-spatial:lavfi=[pan=stereo|c0=0.85*c0-0.15*c1|c1=0.85*c1-0.15*c0]"
   private var spatialAudioObserverStarted = false
   private var appliedSpatialFilter: String? = null
+  private var appliedBalanceFilter: String? = null
   private val nativeEvents = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
   private var nativeObserver: NativeEventObserver? = null
 
@@ -2028,11 +2030,16 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     if (spatialAudioObserverStarted) return
     spatialAudioObserverStarted = true
     nativeEvents.launch {
-      combine(
-        audioPreferences.spatialAudio.changes(),
-        audioPreferences.spatialAudioMode.changes(),
-        audioPreferences.audioChannels.changes(),
-      ) { enabled, mode, _ -> Pair(enabled, mode) }
+      combine<Any?, Unit>(
+        listOf(
+          audioPreferences.spatialAudio.changes(),
+          audioPreferences.spatialAudioMode.changes(),
+          audioPreferences.audioChannels.changes(),
+          audioPreferences.crossfeedEnabled.changes(),
+          audioPreferences.channelBalance.changes(),
+          audioPreferences.bitPerfectAudio.changes(),
+        ),
+      ) { }
         .collect {
           nativeLifecycleLock.read {
             stateLock.withLock {
@@ -2065,6 +2072,39 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     return SPATIAL_AUDIO_FILTER
   }
 
+  private fun desiredBalanceFilterLocked(): String? {
+    if (!nativeCoreReady ||
+      MpvConfigOverridePolicy.isOwnedByMpvConf("af") ||
+      audioPreferences.bitPerfectAudio.get()
+    ) return null
+    val current = _state.value
+    if (current.currentItem == null || loadedGeneration != current.generation ||
+      current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+    ) return null
+    if (MPVLib.getPropertyString("audio-params/format")?.startsWith("spdif") == true ||
+      MPVLib.getPropertyString("audio-out-params/format")?.startsWith("spdif") == true
+    ) return null
+
+    val crossfeed = audioPreferences.crossfeedEnabled.get()
+    val balance = audioPreferences.channelBalance.get().coerceIn(-1f, 1f)
+    if (!crossfeed && kotlin.math.abs(balance) < 0.03f) return null
+
+    val channels = MPVLib.getPropertyInt("audio-params/channel-count") ?: 2
+    val leftGain = (1f - balance.coerceAtLeast(0f)).coerceIn(0f, 1f)
+    val rightGain = (1f + balance.coerceAtMost(0f)).coerceIn(0f, 1f)
+    fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.2f", v)
+
+    val panArgs =
+      if (channels <= 1) {
+        "pan=stereo|c0=${fmt(leftGain)}*c0|c1=${fmt(rightGain)}*c0"
+      } else if (crossfeed) {
+        "pan=stereo|c0=${fmt(0.82f * leftGain)}*c0+${fmt(0.18f * leftGain)}*c1|c1=${fmt(0.82f * rightGain)}*c1+${fmt(0.18f * rightGain)}*c0"
+      } else {
+        "pan=stereo|c0=${fmt(leftGain)}*c0|c1=${fmt(rightGain)}*c1"
+      }
+    return "@$BALANCE_AUDIO_LABEL:lavfi=[$panArgs]"
+  }
+
   private fun applySpatialAudioLocked() {
     if (!nativeCoreReady || MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
     runCatching {
@@ -2082,6 +2122,27 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     }.onFailure { error ->
       appliedSpatialFilter = null
       Log.w(TAG, "Unable to update spatial audio", error)
+    }
+
+    runCatching {
+      val desiredBalance = desiredBalanceFilterLocked()
+      val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
+      val balancePresent = filters.any { (it["label"] as? JsonPrimitive)?.content == BALANCE_AUDIO_LABEL }
+      if (desiredBalance == null) {
+        if (balancePresent) {
+          MPVLib.command("af", "remove", "@$BALANCE_AUDIO_LABEL")
+        }
+        appliedBalanceFilter = null
+      } else if (!balancePresent || appliedBalanceFilter != desiredBalance) {
+        if (balancePresent) {
+          MPVLib.command("af", "remove", "@$BALANCE_AUDIO_LABEL")
+        }
+        MPVLib.command("af", "add", desiredBalance)
+        appliedBalanceFilter = desiredBalance
+      }
+    }.onFailure { error ->
+      appliedBalanceFilter = null
+      Log.w(TAG, "Unable to update channel balance / crossfeed", error)
     }
   }
 
@@ -2122,16 +2183,25 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       // A preference update can race with a shader install. Enforce the composition boundary
       // under the same native lock, rather than trusting a blend value calculated before it.
       val spatialFilter = if (property == "af") desiredSpatialFilterLocked() else null
+      val balanceFilter = if (property == "af") desiredBalanceFilterLocked() else null
       val spatialLabel = spatialFilter?.substringBefore(':')
-      val valueWithSpatial = when {
-        property == "blend-subtitles" && isAmbientShaderActive -> "no"
-        spatialFilter != null && !value.contains("$spatialLabel:") ->
-          listOf(value, spatialFilter).filter { it.isNotBlank() }.joinToString(",")
-        else -> value
-      }
-      MPVLib.setPropertyString(property, valueWithSpatial)
+      val balanceLabel = balanceFilter?.substringBefore(':')
+      val valueWithSessionFilters =
+        if (property == "blend-subtitles" && isAmbientShaderActive) {
+          "no"
+        } else if (property == "af") {
+          buildList {
+            if (value.isNotBlank()) add(value)
+            if (spatialFilter != null && !value.contains("$spatialLabel:")) add(spatialFilter)
+            if (balanceFilter != null && !value.contains("$balanceLabel:")) add(balanceFilter)
+          }.joinToString(",")
+        } else {
+          value
+        }
+      MPVLib.setPropertyString(property, valueWithSessionFilters)
       if (property == "af") {
         appliedSpatialFilter = spatialFilter
+        appliedBalanceFilter = balanceFilter
         applySpatialAudioLocked()
       }
       when (property) {

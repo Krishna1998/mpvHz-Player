@@ -1838,30 +1838,11 @@ class PlayerViewModel(
       filterList.add("lavfi=[loudnorm=I=-16:TP=-1.5:LRA=11]")
     }
 
-    // 4. Reverse Stereo, Headphone Crossfeed & Channel Balance
+    // 4. Reverse Stereo (Crossfeed & Channel Balance are managed by PlaybackSession)
     val reverseStereo = audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo
     val bitPerfect = audioPreferences.bitPerfectAudio.get()
-    val crossfeed = !bitPerfect && audioPreferences.crossfeedEnabled.get()
-    val balance = if (bitPerfect) 0f else audioPreferences.channelBalance.get().coerceIn(-1f, 1f)
     if (reverseStereo) {
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
-    }
-    if (crossfeed || kotlin.math.abs(balance) >= 0.01f) {
-      val leftGain = (1f - balance.coerceAtLeast(0f)).coerceIn(0f, 1f)
-      val rightGain = (1f + balance.coerceAtMost(0f)).coerceIn(0f, 1f)
-      val c0Expr =
-        if (crossfeed) {
-          "${formatEqualizerNumber(0.82f * leftGain)}*c0+${formatEqualizerNumber(0.18f * leftGain)}*c1"
-        } else {
-          "${formatEqualizerNumber(leftGain)}*c0"
-        }
-      val c1Expr =
-        if (crossfeed) {
-          "${formatEqualizerNumber(0.82f * rightGain)}*c1+${formatEqualizerNumber(0.18f * rightGain)}*c0"
-        } else {
-          "${formatEqualizerNumber(rightGain)}*c1"
-        }
-      filterList.add("lavfi=[pan=stereo|c0=$c0Expr|c1=$c1Expr]")
     }
 
     // 4b. Imported AutoEQ Parametric EQ profile (when enabled and non-bit-perfect)
@@ -2743,8 +2724,6 @@ fun restartFromBeginning() {
           audioPreferences.loudnormEnabled.changes(),
           audioPreferences.drcEnabled.changes(),
           audioPreferences.audioChannels.changes(),
-          audioPreferences.crossfeedEnabled.changes(),
-          audioPreferences.channelBalance.changes(),
           audioPreferences.autoEqEnabled.changes(),
           audioPreferences.autoEqCustomPeq.changes(),
           audioPreferences.bitPerfectAudio.changes(),
