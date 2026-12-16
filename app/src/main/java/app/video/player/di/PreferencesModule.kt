@@ -15,13 +15,12 @@ import app.video.player.preferences.AudioPreferences
 import app.video.player.preferences.BrowserPreferences
 import app.video.player.preferences.DecoderPreferences
 import app.video.player.preferences.DownloadPreferences
+import app.video.player.preferences.EncryptedBackupManager
 import app.video.player.preferences.FoldersPreferences
 import app.video.player.preferences.GesturePreferences
-import app.video.player.preferences.MediaServerPreferences
 import app.video.player.preferences.NetworkBookmarkPreferences
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.SecureFolderPreferences
-import app.video.player.preferences.SeerrPreferences
 import app.video.player.preferences.SettingsManager
 import app.video.player.preferences.SubtitlesPreferences
 import app.video.player.preferences.YtdlPreferences
@@ -48,8 +47,7 @@ val PreferencesModule =
     singleOf(::NetworkBookmarkPreferences)
     singleOf(::YtdlPreferences)
     singleOf(::SettingsManager)
+    single { EncryptedBackupManager(androidContext(), get(), get()) }
     singleOf(::SecureFolderPreferences)
-    singleOf(::SeerrPreferences)
-    singleOf(::MediaServerPreferences)
     singleOf(::DownloadPreferences)
   }

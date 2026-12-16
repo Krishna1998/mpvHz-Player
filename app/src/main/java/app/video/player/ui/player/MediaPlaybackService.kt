@@ -317,6 +317,7 @@ class MediaPlaybackService :
 
   private val binder = MediaPlaybackBinder(this)
   private lateinit var mediaSession: MediaSessionCompat
+  private val androidAutoBrowser by lazy { AndroidAutoMediaBrowser(applicationContext, serviceScope) }
   private val playerPreferences: PlayerPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
@@ -881,7 +882,7 @@ class MediaPlaybackService :
     parentId: String,
     result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
   ) {
-    result.sendResult(mutableListOf())
+    androidAutoBrowser.loadChildren(parentId, result)
   }
 
   fun setMediaInfo(
@@ -1575,6 +1576,21 @@ class MediaPlaybackService :
                 PlaybackStateCompat.SHUFFLE_MODE_NONE -> PlaybackSession.setShuffleEnabled(false)
                 PlaybackStateCompat.SHUFFLE_MODE_ALL -> PlaybackSession.setShuffleEnabled(true)
               }
+            }
+
+            override fun onPlayFromMediaId(
+              mediaId: String?,
+              extras: android.os.Bundle?,
+            ) {
+              if (mediaId.isNullOrBlank()) return
+              androidAutoBrowser.playFromMediaId(mediaId)
+            }
+
+            override fun onPlayFromSearch(
+              query: String?,
+              extras: android.os.Bundle?,
+            ) {
+              androidAutoBrowser.playFromSearch(query)
             }
 
             override fun onCustomAction(

@@ -132,8 +132,6 @@ import app.video.player.data.youtube.YouTubeRepository
 import app.video.player.data.youtube.YouTubeTabStore
 import app.video.player.data.youtube.YouTubeVideoItem
 import app.video.player.presentation.components.ConfirmDialog
-import app.video.player.repository.JellyfinRepository
-import app.video.player.repository.NavidromeRepository
 import app.video.player.domain.media.model.Video
 import app.video.player.ui.browser.dialogs.AddToPlaylistDialog
 import app.video.player.ui.browser.dialogs.toPlaylistCandidates
@@ -1002,10 +1000,6 @@ fun AudioPlayerControls(
   val playlistRepository = koinInject<PlaylistRepository>()
   val youTubeTabStore = koinInject<YouTubeTabStore>()
   val youTubeRepository = koinInject<YouTubeRepository>()
-  val jellyfinRepository = koinInject<JellyfinRepository>()
-  val jellyfinServers by jellyfinRepository.allServers.collectAsState(initial = emptyList())
-  val navidromeRepository = koinInject<NavidromeRepository>()
-  val navidromeServers by navidromeRepository.allServers.collectAsState(initial = emptyList())
   val coroutineScope = rememberCoroutineScope()
   val activeTrackPath = mediaPath?.takeIf { it.isNotBlank() } ?: currentMediaSource
 
@@ -1024,110 +1018,6 @@ fun AudioPlayerControls(
     if (isVolumeSliderShown && volumeSliderTimestamp > 0) {
       kotlinx.coroutines.delay(1200L)
       viewModel.isVolumeSliderShown.value = false
-    }
-  }
-
-  val jellyfinInfo = remember(activeTrackPath, mediaPath) {
-    val path = mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath
-    if (path.isNullOrBlank()) null
-    else {
-      val uri = runCatching { Uri.parse(path) }.getOrNull()
-      if (uri == null) null
-      else {
-        val pathSegments = uri.pathSegments
-        val mediaIndex = pathSegments.indexOfFirst {
-          it.equals("Videos", ignoreCase = true) ||
-            it.equals("Audio", ignoreCase = true) ||
-            it.equals("Items", ignoreCase = true)
-        }
-        if (mediaIndex != -1 && mediaIndex + 1 < pathSegments.size) {
-          val itemId = pathSegments[mediaIndex + 1]
-          val apiKey = uri.getQueryParameter("api_key") ?: uri.getQueryParameter("ApiKey")
-          val scheme = uri.scheme ?: "http"
-          val authority = uri.encodedAuthority
-          val subPathSegments = pathSegments.subList(0, mediaIndex)
-          val baseUrl = if (authority != null) {
-            if (subPathSegments.isEmpty()) "$scheme://$authority"
-            else "$scheme://$authority/" + subPathSegments.joinToString("/")
-          } else null
-          if (itemId.isNotBlank() && baseUrl != null) {
-            Triple(baseUrl, itemId, apiKey)
-          } else null
-        } else null
-      }
-    }
-  }
-
-  val activeJellyfinServer = remember(jellyfinServers, jellyfinInfo) {
-    if (jellyfinInfo == null) null
-    else {
-      jellyfinServers.firstOrNull { s ->
-        s.serverUrl.contains(runCatching { Uri.parse(jellyfinInfo.first).host.orEmpty() }.getOrDefault("")) ||
-          (!jellyfinInfo.third.isNullOrBlank() && s.accessToken == jellyfinInfo.third)
-      } ?: jellyfinServers.firstOrNull()
-    }
-  }
-
-  var jellyfinFavoriteOverride by remember(activeTrackPath, mediaPath) { mutableStateOf<Boolean?>(null) }
-
-  LaunchedEffect(activeJellyfinServer, jellyfinInfo?.second) {
-    val server = activeJellyfinServer
-    val itemId = jellyfinInfo?.second
-    if (server != null && !itemId.isNullOrBlank()) {
-      val item = withContext(Dispatchers.IO) {
-        jellyfinRepository.getItem(server, itemId).getOrNull()
-      }
-      if (item != null) {
-        jellyfinFavoriteOverride = item.isFavorite
-      }
-    }
-  }
-
-  val navidromeInfo = remember(activeTrackPath, mediaPath, currentMediaSource) {
-    val path = mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath ?: currentMediaSource
-    if (path.isNullOrBlank()) null
-    else {
-      val uri = runCatching { Uri.parse(path) }.getOrNull()
-      if (uri == null) null
-      else {
-        if (uri.path?.contains("/rest/stream", ignoreCase = true) == true ||
-            uri.path?.contains("stream.view", ignoreCase = true) == true ||
-            uri.query?.contains("stream.view", ignoreCase = true) == true) {
-          val songId = uri.getQueryParameter("id")
-          val username = uri.getQueryParameter("u")
-          val scheme = uri.scheme ?: "http"
-          val authority = uri.encodedAuthority
-          val baseUrl = if (authority != null) "$scheme://$authority" else null
-          if (!songId.isNullOrBlank()) {
-            Triple(baseUrl, songId, username)
-          } else null
-        } else null
-      }
-    }
-  }
-
-  val activeNavidromeServer = remember(navidromeServers, navidromeInfo) {
-    if (navidromeInfo == null) null
-    else {
-      navidromeServers.firstOrNull { s ->
-        s.serverUrl.contains(runCatching { Uri.parse(navidromeInfo.first.orEmpty()).host.orEmpty() }.getOrDefault("")) ||
-          (!navidromeInfo.third.isNullOrBlank() && s.username == navidromeInfo.third)
-      } ?: navidromeServers.firstOrNull()
-    }
-  }
-
-  var navidromeFavoriteOverride by remember(activeTrackPath, mediaPath) { mutableStateOf<Boolean?>(null) }
-
-  LaunchedEffect(activeNavidromeServer, navidromeInfo?.second) {
-    val server = activeNavidromeServer
-    val songId = navidromeInfo?.second
-    if (server != null && !songId.isNullOrBlank()) {
-      val song = withContext(Dispatchers.IO) {
-        navidromeRepository.getSong(server, songId).getOrNull()
-      }
-      if (song != null) {
-        navidromeFavoriteOverride = song.isFavorite
-      }
     }
   }
 
@@ -1208,7 +1098,7 @@ fun AudioPlayerControls(
 
   val isCurrentTrackFavorite =
     if (currentYouTubeVideo != null) isYouTubeSaved
-    else (jellyfinFavoriteOverride ?: navidromeFavoriteOverride ?: isCurrentTrackFavoriteLocal)
+    else isCurrentTrackFavoriteLocal
 
   val seekbarStyle by appearancePreferences.audioSeekbarStyle.collectAsState()
   val invertDuration by playerPreferences.invertDuration.collectAsState()
@@ -2530,30 +2420,12 @@ fun AudioPlayerControls(
                   return@ReactiveIconButton
                 }
                 val path = mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath ?: return@ReactiveIconButton
-                val server = activeJellyfinServer
-                val itemId = jellyfinInfo?.second
-                val navServer = activeNavidromeServer
-                val navSongId = navidromeInfo?.second
                 val newFavState = !isCurrentTrackFavorite
 
                 coroutineScope.launch {
                   // Toggle local Room favorite state
                   playlistRepository.toggleFavorite(filePath = path, fileName = displayTitle, isAudio = true)
                   actionHaptics.selection(newFavState)
-                  // Toggle Jellyfin server favorite status via API if playing from Jellyfin
-                  if (server != null && !itemId.isNullOrBlank()) {
-                    jellyfinFavoriteOverride = newFavState
-                    withContext(Dispatchers.IO) {
-                      jellyfinRepository.toggleFavorite(server = server, itemId = itemId, isFavorite = newFavState)
-                    }
-                  }
-                  // Toggle Navidrome server favorite status via API if playing from Navidrome
-                  if (navServer != null && !navSongId.isNullOrBlank()) {
-                    navidromeFavoriteOverride = newFavState
-                    withContext(Dispatchers.IO) {
-                      navidromeRepository.toggleFavorite(server = navServer, songId = navSongId, isFavorite = newFavState)
-                    }
-                  }
                 }
               },
               tooltipTitle = favTitle,
@@ -3714,22 +3586,12 @@ fun AudioPlayerControls(
         )
       }
 
-    val isJellyfinMedia = remember(mediaPath) {
-      !mediaPath.isNullOrBlank() &&
-        (mediaPath.contains("api_key=", ignoreCase = true) ||
-          mediaPath.contains("/Items/", ignoreCase = true) ||
-          mediaPath.contains("/Audio/", ignoreCase = true) ||
-          mediaPath.contains("jellyfin", ignoreCase = true) ||
-          mediaPath.contains("/rest/stream", ignoreCase = true))
-    }
-
     CompositionLocalProvider(LocalKyantPlayerBackdrop provides sheetBackdrop) {
       AddToPlaylistDialog(
         isOpen = true,
         candidates = listOf(videoForPlaylist).toPlaylistCandidates(),
         onDismiss = { addToPlaylistDialogOpen = false },
         onSuccess = { addToPlaylistDialogOpen = false },
-        isJellyfin = isJellyfinMedia,
         usePlayerSheet = true,
       )
     }

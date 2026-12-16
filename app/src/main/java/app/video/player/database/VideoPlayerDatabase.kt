@@ -15,7 +15,6 @@ import androidx.room.TypeConverters
 import app.video.player.database.converters.NetworkProtocolConverter
 import app.video.player.database.converters.NetworkStreamEntryTypeConverter
 import app.video.player.database.dao.AudiobookDao
-import app.video.player.database.dao.AudiobookshelfServerDao
 import app.video.player.database.dao.DirectoryScanDao
 import app.video.player.database.dao.DownloadItemDao
 import app.video.player.database.dao.FrameCaptureDao
@@ -28,17 +27,12 @@ import app.video.player.database.dao.RecentlyPlayedDao
 import app.video.player.database.dao.SecureMediaDao
 import app.video.player.database.dao.SnapshotFolderDao
 import app.video.player.database.dao.VideoMetadataDao
-import app.video.player.database.dao.JellyfinServerDao
-import app.video.player.database.dao.NavidromeServerDao
-import app.video.player.database.entities.AudiobookshelfServerEntity
 import app.video.player.database.entities.DirectoryScanEntity
 import app.video.player.database.entities.AudiobookEntity
 import app.video.player.database.entities.AudiobookTrackEntity
 import app.video.player.database.entities.AudiobookChapterEntity
 import app.video.player.database.entities.DownloadItemEntity
 import app.video.player.database.entities.FrameCaptureEntity
-import app.video.player.database.entities.JellyfinServerEntity
-import app.video.player.database.entities.NavidromeServerEntity
 import app.video.player.database.entities.NetworkStreamEntryEntity
 import app.video.player.database.entities.PlaybackStateEntity
 import app.video.player.database.entities.PlaybackBookmarkEntity
@@ -61,18 +55,15 @@ import app.video.player.domain.network.NetworkConnection
     DirectoryScanEntity::class,
     SecureMediaEntity::class,
     NetworkStreamEntryEntity::class,
-    JellyfinServerEntity::class,
     DownloadItemEntity::class,
-    NavidromeServerEntity::class,
     AudiobookEntity::class,
     AudiobookTrackEntity::class,
     AudiobookChapterEntity::class,
     PlaybackBookmarkEntity::class,
-    AudiobookshelfServerEntity::class,
     FrameCaptureEntity::class,
     SnapshotFolderEntity::class,
   ],
-  version = 31,
+  version = 32,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)
@@ -93,17 +84,11 @@ abstract class HorizonPlayerDatabase : RoomDatabase() {
 
   abstract fun secureMediaDao(): SecureMediaDao
 
-  abstract fun jellyfinServerDao(): JellyfinServerDao
-
   abstract fun downloadItemDao(): DownloadItemDao
-
-  abstract fun navidromeServerDao(): NavidromeServerDao
 
   abstract fun audiobookDao(): AudiobookDao
 
   abstract fun playbackBookmarkDao(): PlaybackBookmarkDao
-
-  abstract fun audiobookshelfServerDao(): AudiobookshelfServerDao
 
   abstract fun frameCaptureDao(): FrameCaptureDao
 

@@ -943,6 +943,15 @@ val MIGRATION_25_26 =
     }
   }
 
+val MIGRATION_31_32 =
+  object : Migration(31, 32) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL("DROP TABLE IF EXISTS `jellyfin_servers`")
+      db.execSQL("DROP TABLE IF EXISTS `navidrome_servers`")
+      db.execSQL("DROP TABLE IF EXISTS `audiobookshelf_servers`")
+    }
+  }
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -989,6 +998,7 @@ val DatabaseModule =
           MIGRATION_28_29,
           MIGRATION_29_30,
           MIGRATION_30_31,
+          MIGRATION_31_32,
         ).build()
     }
 
@@ -1066,60 +1076,6 @@ val DatabaseModule =
     single {
       app.video.player.database.repository.SecureFolderRepository(
         dao = get<HorizonPlayerDatabase>().secureMediaDao(),
-      )
-    }
-
-    single {
-      get<HorizonPlayerDatabase>().jellyfinServerDao()
-    }
-
-    single {
-      app.video.player.data.jellyfin.JellyfinClient(
-        httpClient = get(),
-        json = get(),
-      )
-    }
-
-    single {
-      app.video.player.repository.JellyfinRepository(
-        dao = get(),
-        client = get(),
-      )
-    }
-
-    single {
-      get<HorizonPlayerDatabase>().navidromeServerDao()
-    }
-
-    single {
-      app.video.player.data.navidrome.NavidromeClient(
-        httpClient = get(),
-        json = get(),
-      )
-    }
-
-    single {
-      app.video.player.repository.NavidromeRepository(
-        dao = get(),
-        client = get(),
-      )
-    }
-
-    single {
-      get<HorizonPlayerDatabase>().audiobookshelfServerDao()
-    }
-
-    single {
-      app.video.player.data.audiobookshelf.AudiobookshelfClient(
-        httpClient = get(),
-        json = get(),
-      )
-    }
-
-    single {
-      app.video.player.repository.AudiobookshelfRepository(
-        dao = get(),
-        client = get(),
       )
     }
   }

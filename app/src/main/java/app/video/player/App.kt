@@ -203,6 +203,9 @@ class App :
     runCatching { SettingsRestoreGuard.onProcessStart(this) }
       .onFailure { Log.w(TAG, "Could not check restored settings", it) }
 
+    // Apply any staged database restore before Koin/Room opens horizonplayer.db
+    app.video.player.preferences.EncryptedBackupManager.applyPendingDatabaseRestore(this)
+
     // Initialize Koin
     startKoin {
       androidContext(this@App)

@@ -50,7 +50,9 @@ import app.video.player.domain.lyrics.LyricsProvider
 import app.video.player.preferences.AudioChannels
 import app.video.player.preferences.AudioPlayerOrientation
 import app.video.player.preferences.AudioPreferences
+import app.video.player.preferences.GaplessPlaybackMode
 import app.video.player.preferences.MusicPlayingIndicatorStyle
+import app.video.player.preferences.ReplayGainMode
 import app.video.player.preferences.WavyVisualizerMode
 import app.video.player.preferences.BrowserPreferences
 import app.video.player.preferences.LyricsTranslationDisplayMode
@@ -447,6 +449,107 @@ object AudioPreferencesScreen : Screen {
                   )
                 },
               )
+
+              PreferenceDivider()
+              val loudnormEnabled by preferences.loudnormEnabled.collectAsState()
+              SwitchPreference(
+                value = loudnormEnabled,
+                enabled = "af" !in configOwnedOptions,
+                onValueChange = { preferences.loudnormEnabled.set(it) },
+                title = { Text("EBU R128 Loudness Normalization") },
+                summary = {
+                  Text(
+                    "Normalize perceived loudness across tracks, podcasts, and YouTube using FFmpeg loudnorm",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val replayGainMode by preferences.replayGainMode.collectAsState()
+              ListPreference(
+                value = replayGainMode,
+                onValueChange = { preferences.replayGainMode.set(it) },
+                values = ReplayGainMode.entries,
+                valueToText = { AnnotatedString(it.title) },
+                title = { Text("ReplayGain") },
+                summary = {
+                  Text(
+                    "Use embedded ReplayGain tags (${replayGainMode.title})",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+              if (replayGainMode != ReplayGainMode.Off) {
+                val replayGainPreampDb by preferences.replayGainPreampDb.collectAsState()
+                ExpressivePreferenceItem {
+                  SliderPreference(
+                    value = replayGainPreampDb,
+                    onValueChange = { preferences.replayGainPreampDb.set((it * 2f).toInt() / 2f) },
+                    sliderValue = replayGainPreampDb,
+                    onSliderValueChange = { preferences.replayGainPreampDb.set((it * 2f).toInt() / 2f) },
+                    title = { Text("ReplayGain Preamp") },
+                    valueRange = -15f..15f,
+                    summary = {
+                      Text(
+                        "${if (replayGainPreampDb > 0f) "+" else ""}${"%.1f".format(replayGainPreampDb)} dB",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+                val replayGainPreventClipping by preferences.replayGainPreventClipping.collectAsState()
+                SwitchPreference(
+                  value = replayGainPreventClipping,
+                  onValueChange = { preferences.replayGainPreventClipping.set(it) },
+                  title = { Text("ReplayGain Prevent Clipping") },
+                  summary = {
+                    Text(
+                      "Limit gain using peak tags so loud transients do not clip",
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
+
+              PreferenceDivider()
+              val gaplessPlayback by preferences.gaplessPlayback.collectAsState()
+              ListPreference(
+                value = gaplessPlayback,
+                onValueChange = { preferences.gaplessPlayback.set(it) },
+                values = GaplessPlaybackMode.entries,
+                valueToText = { AnnotatedString(it.title) },
+                title = { Text("Gapless Audio Playback") },
+                summary = {
+                  Text(
+                    gaplessPlayback.title,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val crossfadeDurationSeconds by preferences.crossfadeDurationSeconds.collectAsState()
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  value = crossfadeDurationSeconds.toFloat(),
+                  onValueChange = { preferences.crossfadeDurationSeconds.set(it.toInt().coerceIn(0, 12)) },
+                  sliderValue = crossfadeDurationSeconds.toFloat(),
+                  onSliderValueChange = { preferences.crossfadeDurationSeconds.set(it.toInt().coerceIn(0, 12)) },
+                  title = { Text("Audio Queue Crossfade") },
+                  valueRange = 0f..12f,
+                  summary = {
+                    Text(
+                      if (crossfadeDurationSeconds == 0) {
+                        stringResource(R.string.generic_disabled)
+                      } else {
+                        "${crossfadeDurationSeconds}s smooth fade between audio tracks"
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
               val spatialAudio by preferences.spatialAudio.collectAsState()

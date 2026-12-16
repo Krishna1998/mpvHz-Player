@@ -123,7 +123,6 @@ import app.video.player.utils.device.VulkanCapabilities
 import app.video.player.utils.device.appUiScaleOverrideConfiguration
 import app.video.player.utils.history.RecentlyPlayedOps
 import app.video.player.utils.media.HttpUtils
-import app.video.player.utils.media.JellyfinSessionReporter
 import app.video.player.utils.media.MediaUtils
 import app.video.player.utils.media.fileExtension
 import app.video.player.utils.media.M3UParseResult
@@ -485,8 +484,6 @@ class PlayerActivity :
   private var playbackActivityStarted = false
   private var subtitleAutoloadJob: Job? = null
   private var rendererRecoveryWakeLock: PowerManager.WakeLock? = null
-  private var jellyfinSessionReporter: JellyfinSessionReporter? = null
-  private var jellyfinProgressJob: Job? = null
   private val screenUnlockPlaybackController = ScreenUnlockPlaybackController()
   private var backgroundServiceSyncJob: Job? = null
   private var backgroundHandoffJob: Job? = null
@@ -1908,9 +1905,6 @@ class PlayerActivity :
       cancelPlaybackLoadRecovery()
       cancelSystemBarsAutoHide()
       if (playbackWasInitialized && ownsPlaybackSession && !scriptRuntimeRestartPending) saveVideoPlaybackState(fileName, immediate = true)
-      if (playbackWasInitialized && ownsPlaybackSession && !keepBackgroundPlaybackAlive) {
-        reportJellyfinStop()
-      }
 
       if ((isUserFinishing || isFinishing || scriptRuntimeRestartPending) && !keepBackgroundPlaybackAlive) {
         if (serviceBound) {
@@ -2219,9 +2213,6 @@ class PlayerActivity :
         }
       }
 
-      if (!isBackgroundPlaybackSessionActive) {
-        reportJellyfinStop()
-      }
       setReturnIntent()
     }.onFailure { e ->
       Log.e(TAG, "Error during finish", e)
@@ -2351,7 +2342,6 @@ class PlayerActivity :
         }
       }
 
-      reportJellyfinStop()
       setReturnIntent()
     }.onFailure { e ->
       Log.e(TAG, "Error during finishAndRemoveTask", e)
@@ -4801,15 +4791,6 @@ class PlayerActivity :
         pipHelper.updatePictureInPictureParams()
       }
     }.onFailure { /* Silently ignore PiP update failures */ }
-
-    jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackProgress(
-        positionMs = currentPosMs,
-        isPaused = isPaused,
-        eventName = if (isPaused) "Pause" else "Unpause",
-      )
-    }
   }
 
   /**
@@ -5158,24 +5139,6 @@ class PlayerActivity :
     }
     viewModel.calculateVideoHash(currentUri)
 
-    reportJellyfinStop()
-    // Only a remote server can hold a playback session. A local file has no token, no host and no
-    // reachable Emby/Jellyfin endpoint, so building a reporter for it is dead work on this path.
-    currentUri.takeIf { HttpUtils.isNetworkStream(it) }?.toString()?.let { url ->
-      val tokenFromHeader =
-        networkPlaylistHeaders.getOrNull(playlistIndex)?.get("X-Emby-Token")
-          ?: intent.getStringArrayExtra("headers")?.let { PlaybackHttpHeaders.fromFlatPairs(it)["X-Emby-Token"] }
-      jellyfinSessionReporter =
-        JellyfinSessionReporter.create(
-          url = url,
-          httpClient = networkHttpClient,
-          fallbackToken = tokenFromHeader,
-        )
-      val initialPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-      jellyfinSessionReporter?.reportPlaybackStart(initialPosMs)
-      startJellyfinProgressLoop()
-    }
-
     // Reset AB loop values when video changes
     viewModel.clearABLoop()
 
@@ -5245,14 +5208,6 @@ class PlayerActivity :
         }
       } finally {
         PlaybackSession.completePositionRestore(loadGeneration)
-        val restoredPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-        if (restoredPosMs > 0) {
-          jellyfinSessionReporter?.reportPlaybackProgress(
-            positionMs = restoredPosMs,
-            isPaused = viewModel.paused ?: false,
-            eventName = "TimeUpdate",
-          )
-        }
       }
     }
 
@@ -5497,13 +5452,11 @@ class PlayerActivity :
             Log.e(TAG, "Error updating video metadata in recently played", e)
           }
 
-          if (!isJellyfinLaunchSource(sourceIntent)) {
-            runCatching {
-              networkStreamEntryRepository.saveNormalEntry(
-                canonicalSourceUri = url,
-                fileName = betterFilename,
-              )
-            }
+          runCatching {
+            networkStreamEntryRepository.saveNormalEntry(
+              canonicalSourceUri = url,
+              fileName = betterFilename,
+            )
           }
         }
       } catch (e: Exception) {
@@ -5653,57 +5606,6 @@ class PlayerActivity :
     } else {
       // Launch new save job and track it
       savePlaybackStateJob = lifecycleScope.launch(Dispatchers.IO, block = saveBlock)
-    }
-  }
-
-  private fun startJellyfinProgressLoop() {
-    jellyfinProgressJob?.cancel()
-    jellyfinProgressJob =
-      lifecycleScope.launch {
-        var reportedPausedState = false
-        while (isActive) {
-          val reporter = jellyfinSessionReporter
-          if (reporter == null) {
-            delay(10_000)
-            continue
-          }
-          val isPaused = viewModel.paused ?: false
-          if (isPaused) {
-            if (!reportedPausedState) {
-              val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-              reporter.reportPlaybackProgress(
-                positionMs = currentPosMs,
-                isPaused = true,
-                eventName = "TimeUpdate",
-              )
-              reportedPausedState = true
-            }
-            PlaybackSession.state.first { !it.paused }
-            reportedPausedState = false
-            continue
-          }
-          reportedPausedState = false
-          delay(10_000)
-          val activeReporter = jellyfinSessionReporter ?: continue
-          val stillPaused = viewModel.paused ?: false
-          val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-          activeReporter.reportPlaybackProgress(
-            positionMs = currentPosMs,
-            isPaused = stillPaused,
-            eventName = "TimeUpdate",
-          )
-          if (stillPaused) reportedPausedState = true
-        }
-      }
-  }
-
-  private fun reportJellyfinStop() {
-    jellyfinProgressJob?.cancel()
-    jellyfinProgressJob = null
-    jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackStop(currentPosMs)
-      jellyfinSessionReporter = null
     }
   }
 
@@ -8421,7 +8323,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
     if (saveCurrentPlaybackState && fileName.isNotBlank()) {
       // A later lifecycle save for the incoming item must not cancel this outgoing-item write.
       saveVideoPlaybackState(fileName, immediate = true)
-      reportJellyfinStop()
     }
 
     val uri = playlist[index]
@@ -8759,7 +8660,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
         app.video.player.ui.browser.music.SongPlayCountTracker.recordPlay(applicationContext, filePath)
       }
 
-      if (HttpUtils.isNetworkStream(uri) && !isJellyfinLaunchSource(intent)) {
+      if (HttpUtils.isNetworkStream(uri)) {
         val streamTitle = videoTitle?.takeIf { !HttpUtils.isLikelyJunkTitle(it) } ?: resolvedName
         if (!HttpUtils.isLikelyJunkTitle(streamTitle)) {
           runCatching {
@@ -8782,9 +8683,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
       Log.e(TAG, "Error saving recently played for playlist item", e)
     }
   }
-
-  private fun isJellyfinLaunchSource(sourceIntent: Intent): Boolean =
-    sourceIntent.getStringExtra("launch_source") == "jellyfin_stream"
 
   /** Generates one collision-resistant identifier without including network credentials. */
   private fun getMediaIdentifier(

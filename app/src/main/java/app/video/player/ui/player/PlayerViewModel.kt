@@ -693,28 +693,14 @@ class PlayerViewModel(
     val formatSelector: String? = null,
     val mergeSeparateStreams: Boolean = false,
     val headers: Map<String, String> = emptyMap(),
-    val jellyfinItemId: String? = null,
     val fileExtension: String = "mkv",
   )
 
   fun canDownloadCurrentVideoQuality(): Boolean =
-    currentYouTubeSource() != null || currentJellyfinVideoSource() != null
+    currentYouTubeSource() != null
 
   fun qualityDownloadRequest(track: TrackNode): QualityDownloadRequest? {
     val itemTitle = PlaybackSession.state.value.currentItem?.title?.trim()?.takeIf(String::isNotBlank)
-    val jellyfinSource = currentJellyfinVideoSource()
-    if (jellyfinSource != null) {
-      val qualityLabel = videoQualityLabel(track)
-      val baseTitle = itemTitle ?: "Jellyfin"
-      return QualityDownloadRequest(
-        sourceUrl = jellyfinSource.sourceUrl,
-        title = if (qualityLabel.isBlank()) baseTitle else "$qualityLabel - $baseTitle",
-        headers = jellyfinSource.headers,
-        jellyfinItemId = jellyfinSource.itemId,
-        fileExtension = currentVideoContainerExtension(),
-      )
-    }
-
     val sourceUrl = currentYouTubeSource() ?: return null
     val selectedAudio =
       pairedYtdlTrack(track, TrackNode::isAudio)
@@ -741,29 +727,6 @@ class PlayerViewModel(
       track.demuxFps?.takeIf { it > 0.0 }?.toInt()?.let { fps -> add("${fps}fps") }
       track.codec?.trim()?.takeIf(String::isNotBlank)?.uppercase(Locale.ROOT)?.let(::add)
     }.joinToString(" ")
-
-  private data class JellyfinVideoSource(
-    val sourceUrl: String,
-    val headers: Map<String, String>,
-    val itemId: String,
-  )
-
-  private fun currentJellyfinVideoSource(): JellyfinVideoSource? {
-    val item = PlaybackSession.state.value.currentItem ?: return null
-    val sourceUrl = item.playableUri.trim().takeIf(String::isNotBlank) ?: return null
-    val uri = runCatching { Uri.parse(sourceUrl) }.getOrNull() ?: return null
-    val videoSegmentIndex = uri.pathSegments.indexOfFirst { it.equals("Videos", ignoreCase = true) }
-    val itemId = uri.pathSegments.getOrNull(videoSegmentIndex + 1)?.takeIf(String::isNotBlank) ?: return null
-    val isStaticStream = runCatching { uri.getQueryParameter("static")?.equals("true", ignoreCase = true) }.getOrNull() == true
-    val hasAuthentication =
-      item.headers.any { (name, value) -> name.equals("X-Emby-Token", ignoreCase = true) && value.isNotBlank() } ||
-        runCatching { !uri.getQueryParameter("api_key").isNullOrBlank() }.getOrDefault(false)
-    return if (videoSegmentIndex >= 0 && isStaticStream && hasAuthentication) {
-      JellyfinVideoSource(sourceUrl = sourceUrl, headers = item.headers, itemId = itemId)
-    } else {
-      null
-    }
-  }
 
   private fun currentVideoContainerExtension(): String {
     val format = PlaybackSession.getPropertyString("file-format")?.lowercase(Locale.ROOT).orEmpty()
@@ -1864,9 +1827,12 @@ class PlayerViewModel(
       filterList.add("lavfi=[acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=2]")
     }
 
-    // 3. Volume Normalization (dynaudnorm)
+    // 3. Volume Normalization (dynaudnorm) & EBU R128 Loudness Normalization (loudnorm)
     if (audioPreferences.volumeNormalization.get()) {
       filterList.add("dynaudnorm")
+    }
+    if (audioPreferences.loudnormEnabled.get()) {
+      filterList.add("lavfi=[loudnorm=I=-16:TP=-1.5:LRA=11]")
     }
 
     // 4. Reverse Stereo filter
@@ -2186,6 +2152,9 @@ fun restartFromBeginning() {
   private val _sleepTimerEndOfTrack = MutableStateFlow(false)
   val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
   private var preTimerVolume: Int? = null
+  private var crossfadeJob: Job? = null
+  private var crossfadeBaselineVolume: Int? = null
+  @Volatile private var pendingCrossfadeFadeIn: Boolean = false
 
   // Media title for subtitle association
   var currentMediaTitle: String = ""
@@ -2720,14 +2689,28 @@ fun restartFromBeginning() {
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
         audioPreferences.volumeNormalization.changes(),
+        audioPreferences.loudnormEnabled.changes(),
         audioPreferences.drcEnabled.changes(),
         audioPreferences.audioChannels.changes(),
-      ) { _, _, _ -> }
+      ) { _, _, _, _ -> }
         // Re-sending the unchanged filter chain to a playing core rebuilds it and audibly hiccups.
         .drop(if (hostedInBrowser) 1 else 0)
         .collect {
           if (!_isMpvCoreReady.value) return@collect
           applyEqualizerMpvFilters(immediate = true)
+        }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(
+        audioPreferences.replayGainMode.changes(),
+        audioPreferences.replayGainPreampDb.changes(),
+        audioPreferences.replayGainPreventClipping.changes(),
+        audioPreferences.gaplessPlayback.changes(),
+      ) { _, _, _, _ -> }
+        .drop(1)
+        .collect {
+          if (!_isMpvCoreReady.value) return@collect
+          applyReplayGainAndGaplessOptions()
         }
     }
 
@@ -3082,8 +3065,88 @@ fun restartFromBeginning() {
     }
     syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
+    applyReplayGainAndGaplessOptions()
+    scheduleAudioCrossfadeMonitor()
     if (shouldAutoLoadLyrics()) loadLyricsForCurrentTrack()
     scheduleAutoCropAnalysis()
+  }
+
+  private fun scheduleAudioCrossfadeMonitor() {
+    crossfadeJob?.cancel()
+    val crossfadeSec = audioPreferences.crossfadeDurationSeconds.get().coerceIn(0, 12)
+    val item = PlaybackSession.state.value.currentItem
+    val isAudioItem = item != null && (item.preferAudioMode || item.isYouTubeMusic || item.mimeType?.startsWith("audio/") == true || item.audiobook != null)
+    if (crossfadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || !isAudioItem) {
+      pendingCrossfadeFadeIn = false
+      crossfadeBaselineVolume?.let { baseline ->
+        crossfadeBaselineVolume = null
+        changeMPVVolumeTo(baseline)
+      }
+      return
+    }
+    crossfadeJob =
+      viewModelScope.launch {
+        val targetVolume = crossfadeBaselineVolume ?: (PlaybackSession.getPropertyInt("volume") ?: 100)
+        crossfadeBaselineVolume = targetVolume
+        if (pendingCrossfadeFadeIn) {
+          pendingCrossfadeFadeIn = false
+          val steps = (crossfadeSec * 10).coerceIn(5, 60)
+          val stepDelay = (crossfadeSec * 1000L) / steps
+          for (step in 1..steps) {
+            if (!isActive || audioPreferences.bitPerfectAudio.get()) break
+            val ratio = step.toFloat() / steps
+            changeMPVVolumeTo((targetVolume * ratio).roundToInt().coerceIn(0, targetVolume))
+            delay(stepDelay)
+          }
+          changeMPVVolumeTo(targetVolume)
+        }
+        while (isActive) {
+          val fadeSec = audioPreferences.crossfadeDurationSeconds.get().coerceIn(0, 12)
+          if (fadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || timerJob?.isActive == true) {
+            delay(500L)
+            continue
+          }
+          val hasNext = PlaybackSession.hasNext()
+          val isPaused = paused == true || (PlaybackSession.getPropertyBoolean("pause") ?: false)
+          if (!hasNext || isPaused) {
+            delay(400L)
+            continue
+          }
+          val dur = duration?.toDouble() ?: PlaybackSession.getPropertyDouble("duration") ?: 0.0
+          val pos = PlaybackSession.getPropertyDouble("time-pos") ?: (this@PlayerViewModel.pos?.toDouble() ?: 0.0)
+          val remaining = (dur - pos).coerceAtLeast(0.0)
+          if (dur > fadeSec * 2.0 && remaining <= fadeSec) {
+            if (remaining <= 0.15) {
+              pendingCrossfadeFadeIn = true
+              playNext()
+              break
+            }
+            val ratio = (remaining.toFloat() / fadeSec).coerceIn(0f, 1f)
+            changeMPVVolumeTo((targetVolume * ratio).roundToInt().coerceIn(0, targetVolume))
+            delay(100L)
+          } else {
+            crossfadeBaselineVolume = PlaybackSession.getPropertyInt("volume") ?: targetVolume
+            delay(350L)
+          }
+        }
+      }
+  }
+
+  fun applyReplayGainAndGaplessOptions() {
+    if (!_isMpvCoreReady.value) return
+    val replayGain = audioPreferences.replayGainMode.get()
+    val preampDb = audioPreferences.replayGainPreampDb.get().coerceIn(-15f, 15f)
+    val preventClipping = audioPreferences.replayGainPreventClipping.get()
+    val gapless = audioPreferences.gaplessPlayback.get()
+    runCatching {
+      PlaybackSession.setPropertyString("replaygain", replayGain.mpvValue)
+      PlaybackSession.setPropertyString("replaygain-preamp", formatEqualizerNumber(preampDb))
+      PlaybackSession.setPropertyBoolean("replaygain-clip", !preventClipping)
+      PlaybackSession.setPropertyString("gapless-audio", gapless.mpvValue)
+      PlaybackSession.setPropertyBoolean("prefetch-playlist", gapless != app.video.player.preferences.GaplessPlaybackMode.No)
+    }.onFailure { error ->
+      Log.w(TAG, "Failed to apply ReplayGain/Gapless options", error)
+    }
   }
 
   private fun currentSyncplayPlaybackState(): SyncplayPlaybackState =

@@ -1,8 +1,6 @@
 ﻿/* SPDX-License-Identifier: AGPL-3.0-or-later */
 package app.video.player.ui.player
 
-import app.video.player.domain.jellyfin.JellyfinItem
-import app.video.player.domain.navidrome.NavidromeSong
 import java.util.Locale
 
 enum class AudioQuality {
@@ -159,29 +157,4 @@ internal fun indexedAudioFormatInfo(
     bitrate = bitrate,
   ) ?: return null
   return if (mime == "audio/mpeg") format.copy(codecLabel = "MPEG AUDIO") else format
-}
-
-internal fun navidromeAudioFormatInfo(song: NavidromeSong): AudioFormatInfo? =
-  indexedAudioFormatInfo(
-    mimeType = song.contentType,
-    sampleRate = song.samplingRate,
-    bitsPerSample = song.bitDepth,
-    bitrate = song.bitRate?.toLong()?.times(1000),
-  )
-
-internal fun jellyfinAudioFormatInfo(item: JellyfinItem): AudioFormatInfo? {
-  if (!item.isAudio) return null
-  val codec = when (val name = item.audioCodec?.lowercase(Locale.ROOT)) {
-    "dolby digital" -> "ac3"
-    "e-ac-3" -> "eac3"
-    "dts-hd", "dtshd" -> "dts"
-    else -> name
-  }
-  return resolveAudioFormatInfo(
-    codec = codec,
-    profile = item.audioCodecProfile,
-    sampleRate = item.audioSampleRate,
-    bitsPerSample = item.audioBitDepth?.toString(),
-    bitrate = item.audioBitRate,
-  )
 }

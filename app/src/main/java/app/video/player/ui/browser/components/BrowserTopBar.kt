@@ -217,7 +217,6 @@ fun BrowserTopBar(
   onBackClick: (() -> Unit)? = null,
   onSortClick: (() -> Unit)? = null,
   onSearchClick: (() -> Unit)? = null,
-  onRequestClick: (() -> Unit)? = null,
   onSettingsClick: (() -> Unit)? = null,
   onDeleteClick: (() -> Unit)? = null,
   onRenameClick: (() -> Unit)? = null,
@@ -304,7 +303,6 @@ fun BrowserTopBar(
         onBackClick = onBackClick,
         onSortClick = onSortClick,
         onSearchClick = onSearchClick,
-        onRequestClick = onRequestClick,
         onSettingsClick = onSettingsClick,
         preSearchActions = preSearchActions,
         postSearchActions = postSearchActions,
@@ -857,23 +855,6 @@ private fun NormalTopBar(
     },
     actions = {
       preSearchActions()
-      if (onRequestClick != null) {
-        val discoverLabel = stringResource(R.string.seerr_discover)
-        AppTooltipIconButton(
-          tooltipTitle = discoverLabel,
-          tooltipDescription = "Browse and request movies & shows",
-          onClick = onRequestClick,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Seerr,
-            contentDescription = discoverLabel,
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
       if (onSearchClick != null && showTopBarSearch) {
         val searchLabel = stringResource(R.string.settings_search_title)
         AppTooltipIconButton(

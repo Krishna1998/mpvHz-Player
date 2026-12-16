@@ -103,8 +103,7 @@ class AppToast private constructor(
           R.string.generic_unknown_error, R.string.ui_failed_to_delete,
           R.string.toast_playback_load_failed, R.string.playlist_add_failed,
           R.string.downloads_location_invalid, R.string.app_icon_change_failed,
-          R.string.playback_bookmark_update_failed, R.string.playlist_zip_import_failed,
-          R.string.jellyfin_open_trailer_error -> AppToastType.Error
+          R.string.playback_bookmark_update_failed, R.string.playlist_zip_import_failed -> AppToastType.Error
           R.string.downloads_queued, R.string.downloads_started,
           R.string.playlist_zip_import_success -> AppToastType.Success
           R.string.queue_requires_playback, R.string.video_swipe_recent_disabled,

@@ -92,6 +92,7 @@ object AdvancedPreferencesScreen : Screen {
     val preferences = koinInject<AdvancedPreferences>()
     val mpvConfigCache = koinInject<MpvConfigCache>()
     val settingsManager = koinInject<SettingsManager>()
+    val encryptedBackupManager = koinInject<app.video.player.preferences.EncryptedBackupManager>()
     val downloadLocations = koinInject<DownloadLocations>()
     val foldersPreferences = koinInject<FoldersPreferences>()
     val subtitlesPreferences = koinInject<SubtitlesPreferences>()
@@ -100,6 +101,10 @@ object AdvancedPreferencesScreen : Screen {
     var showExportDialog by remember { mutableStateOf(false) }
     var importStats by remember { mutableStateOf<SettingsManager.ImportStats?>(null) }
     var exportStats by remember { mutableStateOf<SettingsManager.ExportStats?>(null) }
+    var pendingEncryptedExportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingEncryptedImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var encryptedBackupPassword by remember { mutableStateOf("") }
+    var encryptedRestoreStats by remember { mutableStateOf<app.video.player.preferences.EncryptedBackupStats?>(null) }
     val playbackHistoryClearedMessage = stringResource(R.string.pref_advanced_cleared_playback_history)
     val fontsCacheClearedMessage = stringResource(R.string.pref_advanced_cleared_fonts_cache)
     val unknownError = stringResource(R.string.generic_unknown_error)
@@ -159,6 +164,26 @@ object AdvancedPreferencesScreen : Screen {
               },
             )
           }
+        }
+      }
+
+    val encryptedExportLauncher =
+      rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+      ) { uri ->
+        if (uri != null) {
+          encryptedBackupPassword = ""
+          pendingEncryptedExportUri = uri
+        }
+      }
+
+    val encryptedImportLauncher =
+      rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+      ) { uri ->
+        if (uri != null) {
+          encryptedBackupPassword = ""
+          pendingEncryptedImportUri = uri
         }
       }
 
@@ -248,6 +273,100 @@ object AdvancedPreferencesScreen : Screen {
           },
         )
       }
+    }
+
+    if (pendingEncryptedExportUri != null || pendingEncryptedImportUri != null) {
+      val isExport = pendingEncryptedExportUri != null
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = {
+          pendingEncryptedExportUri = null
+          pendingEncryptedImportUri = null
+        },
+        title = {
+          Text(if (isExport) "Encrypt Backup" else "Decrypt Backup")
+        },
+        text = {
+          androidx.compose.foundation.layout.Column(
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              if (isExport) {
+                "Enter a password (min 4 characters) to encrypt settings, playlists, history, bookmarks, EQ profiles, and mpv configs."
+              } else {
+                "Enter the backup password to decrypt and restore your Horizon Player data."
+              },
+            )
+            androidx.compose.material3.OutlinedTextField(
+              value = encryptedBackupPassword,
+              onValueChange = { encryptedBackupPassword = it },
+              label = { Text("Password") },
+              singleLine = true,
+              visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            )
+          }
+        },
+        confirmButton = {
+          androidx.compose.material3.TextButton(
+            enabled = if (isExport) encryptedBackupPassword.length >= 4 else encryptedBackupPassword.isNotEmpty(),
+            onClick = {
+              val uri = pendingEncryptedExportUri ?: pendingEncryptedImportUri ?: return@TextButton
+              val pwd = encryptedBackupPassword
+              pendingEncryptedExportUri = null
+              pendingEncryptedImportUri = null
+              scope.launch {
+                if (isExport) {
+                  encryptedBackupManager.exportEncryptedBackup(uri, pwd).fold(
+                    onSuccess = { stats ->
+                      Toast.makeText(
+                        context,
+                        "Encrypted backup saved (${stats.settingsCount} settings, ${stats.mpvFilesCount} mpv files)",
+                        Toast.LENGTH_LONG,
+                      ).show()
+                    },
+                    onFailure = { err ->
+                      Toast.makeText(context, err.message ?: "Encrypted backup failed", Toast.LENGTH_LONG).show()
+                    },
+                  )
+                } else {
+                  encryptedBackupManager.importEncryptedBackup(uri, pwd).fold(
+                    onSuccess = { stats ->
+                      encryptedRestoreStats = stats
+                    },
+                    onFailure = { err ->
+                      Toast.makeText(context, err.message ?: "Restore failed", Toast.LENGTH_LONG).show()
+                    },
+                  )
+                }
+              }
+            },
+          ) {
+            Text(if (isExport) "Export" else "Restore")
+          }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(
+            onClick = {
+              pendingEncryptedExportUri = null
+              pendingEncryptedImportUri = null
+            },
+          ) {
+            Text(stringResource(R.string.generic_cancel))
+          }
+        },
+      )
+    }
+
+    encryptedRestoreStats?.let { stats ->
+      RestartRequiredDialog(
+        title = "Encrypted Backup Restored",
+        message = "Restored ${stats.settingsCount} settings, ${stats.mpvFilesCount} mpv files${if (stats.databaseIncluded) ", and full database" else ""}. Restart the app to apply all restored data.",
+        confirmLabel = stringResource(R.string.pref_app_language_restart_now),
+        onDismiss = { encryptedRestoreStats = null },
+        onConfirm = {
+          encryptedRestoreStats = null
+          app.video.player.App.closeAppCompletely(context)
+        },
+      )
     }
 
     SettingsScaffold(
@@ -360,6 +479,54 @@ object AdvancedPreferencesScreen : Screen {
                   importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
                 },
               )
+              }
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+                Preference(
+                  title = { Text(text = "Encrypted Full Backup (.hzbackup)") },
+                  summary = {
+                    Text(
+                      text = "Password-encrypted archive of settings, playlists, history, bookmarks, EQ profiles & mpv configs",
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.Security,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
+                  onClick = {
+                    encryptedExportLauncher.launch(encryptedBackupManager.getDefaultBackupFilename())
+                  },
+                )
+              }
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+                Preference(
+                  title = { Text(text = "Restore Encrypted Backup") },
+                  summary = {
+                    Text(
+                      text = "Decrypt and restore a .hzbackup archive",
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.LockOpen,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
+                  onClick = {
+                    encryptedImportLauncher.launch(arrayOf("*/*"))
+                  },
+                )
               }
             }
           }

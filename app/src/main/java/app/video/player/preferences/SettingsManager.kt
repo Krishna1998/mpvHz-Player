@@ -521,8 +521,6 @@ class SettingsManager(
       { koin.get<NetworkBookmarkPreferences>() },
       { koin.get<YtdlPreferences>() },
       { koin.get<SecureFolderPreferences>() },
-      { koin.get<SeerrPreferences>() },
-      { koin.get<MediaServerPreferences>() },
       { koin.get<DownloadPreferences>() },
     ).forEach { resolve -> runCatching { resolve() } }
   }

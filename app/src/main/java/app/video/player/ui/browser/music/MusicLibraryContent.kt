@@ -138,7 +138,6 @@ import app.video.player.presentation.components.RemoteImage
 import app.video.player.presentation.components.pullrefresh.PullRefreshBox
 import app.video.player.preferences.BrowserPreferences
 import app.video.player.preferences.AppearancePreferences
-import app.video.player.preferences.MediaServerPreferences
 import app.video.player.preferences.VideoSwipeAction
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.preferences.PreferencesScreen
@@ -259,8 +258,6 @@ fun MusicLibraryContent(
   val isPlaybackActive by musicViewModel.isPlaybackActive.collectAsState()
 
   val browserPreferences = koinInject<BrowserPreferences>()
-  val mediaServerPreferences = koinInject<MediaServerPreferences>()
-  val currentMusicSource by mediaServerPreferences.musicSourceProvider.collectAsState()
   val foldersPreferences = koinInject<app.video.player.preferences.FoldersPreferences>()
   val folderSortType by browserPreferences.folderSortType.collectAsState()
   val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()

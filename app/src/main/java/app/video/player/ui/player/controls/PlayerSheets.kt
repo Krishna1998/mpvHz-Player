@@ -707,30 +707,14 @@ private fun rememberQualityDownloadAction(viewModel: PlayerViewModel): ((TrackNo
   var pendingRequest by remember { mutableStateOf<PlayerViewModel.QualityDownloadRequest?>(null) }
 
   val enqueueRequest: (PlayerViewModel.QualityDownloadRequest) -> Unit = enqueue@{ request ->
-    if (request.jellyfinItemId != null) {
-      downloadManager.enqueueVideo(
-        url = request.sourceUrl,
-        directory = downloadManager.locations.linksDir(),
-        fileName = "${DownloadLocations.sanitizeName(request.title)}.${request.fileExtension}",
-        meta =
-          DownloadMetadata(
-            source = DownloadSources.JELLYFIN,
-            title = request.title,
-            sourceUrl = request.sourceUrl,
-            jellyfinItemId = request.jellyfinItemId,
-          ),
-        headers = request.headers,
-      )
-    } else {
-      val formatSelector = request.formatSelector ?: return@enqueue
-      ytdlpEngine.enqueue(
-        url = request.sourceUrl,
-        title = request.title,
-        directory = downloadManager.locations.linksDir(),
-        formatSelector = formatSelector,
-        mergeSeparateStreams = request.mergeSeparateStreams,
-      )
-    }
+    val formatSelector = request.formatSelector ?: return@enqueue
+    ytdlpEngine.enqueue(
+      url = request.sourceUrl,
+      title = request.title,
+      directory = downloadManager.locations.linksDir(),
+      formatSelector = formatSelector,
+      mergeSeparateStreams = request.mergeSeparateStreams,
+    )
     Toast.makeText(context, R.string.downloads_queued, Toast.LENGTH_SHORT).show()
   }
   val locationPicker =

@@ -92,7 +92,7 @@
 - **🎬 Pro Video & Movies Hub:**
   - Merged **Movies / Videos** browser (swipeable Folders & All Videos) alongside **Music** and **YouTube** tabs, merged series episode sheets, instant Movie Details with TMDB episode thumbnails/descriptions, **Cinemeta** fallback, watched indicators, and crisp SVG format badges (`MP4`, `H.265`, `AV1`, `10-BIT`, `5.1`, `SRT`).
 - **🌐 Network & Media Servers:**
-  - Stream directly from **Jellyfin**, **Audiobookshelf**, **Navidrome**, SMB/FTP/WebDAV, and custom URLs (HTTPS-enforced for non-local/public servers).
+  - Stream directly from SMB, FTP, WebDAV, and custom URLs (HTTPS-enforced for non-local/public servers).
 - **🔮 Liquid Glass & Tablet Smoothness:**
   - Floating & Full Docked navigation bar styles with per-tab glow, matching frosted translucent top & bottom bars across sub-category strips, **Android 17 Frosted Depth** preference UI, native high-refresh-rate (`90Hz`/`120Hz`) UI scheduling, reduced-motion-aware `AnimatedContent`/`Crossfade`/list-item transitions, non-blocking inline toast overlays, OLED dark theme, squircle iconography, and responsive gesture controls.
 - **🛡️ 100% Private:**

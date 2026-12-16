@@ -44,6 +44,12 @@ class AudioPreferences(
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", true)
   val miniPlayerTrackSwitching = preferenceStore.getBoolean("audio_mini_player_track_switching", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
+  val replayGainMode = preferenceStore.getEnum("audio_replaygain_mode", ReplayGainMode.Off)
+  val replayGainPreampDb = preferenceStore.getFloat("audio_replaygain_preamp_db", 0f)
+  val replayGainPreventClipping = preferenceStore.getBoolean("audio_replaygain_prevent_clipping", true)
+  val loudnormEnabled = preferenceStore.getBoolean("audio_loudnorm_enabled", false)
+  val gaplessPlayback = preferenceStore.getEnum("audio_gapless_playback", GaplessPlaybackMode.Yes)
+  val crossfadeDurationSeconds = preferenceStore.getInt("audio_crossfade_duration_sec", 0)
   val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
   val spatialAudioMode = preferenceStore.getEnum("audio_spatial_audio_mode", SpatialAudioMode.StereoWidening)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
@@ -201,4 +207,22 @@ enum class AudioChannels(
   Mono(R.string.pref_audio_channels_mono, "audio-channels", "mono"),
   Stereo(R.string.pref_audio_channels_stereo, "audio-channels", "stereo"),
   ReverseStereo(R.string.pref_audio_channels_stereo_reversed, "af", "pan=[stereo|c0=c1|c1=c0]"),
+}
+
+enum class ReplayGainMode(
+  val title: String,
+  val mpvValue: String,
+) {
+  Off("Off", "no"),
+  Track("Track", "track"),
+  Album("Album", "album"),
+}
+
+enum class GaplessPlaybackMode(
+  val title: String,
+  val mpvValue: String,
+) {
+  Yes("Enabled (Gapless)", "yes"),
+  Weak("Weak (Same Format Only)", "weak"),
+  No("Disabled", "no"),
 }
