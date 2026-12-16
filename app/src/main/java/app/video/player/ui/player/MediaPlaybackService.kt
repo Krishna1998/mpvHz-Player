@@ -1038,6 +1038,9 @@ class MediaPlaybackService :
       refreshTransportControls()
       return false
     }
+    if (!activityForeground) {
+      AudioCrossfadeController.onLoadStarted()
+    }
     queueLoadJob?.cancel()
     if (!YouTubePlaybackResolver.needsResolution(selected)) {
       queueTransitionSeq++
@@ -2299,6 +2302,12 @@ class MediaPlaybackService :
       val state = PlaybackSession.state.value
       val currentItem = state.currentItem
       val loadGeneration = state.generation
+      if (!activityForeground) {
+        AudioCrossfadeController.onTrackReady(
+          audioPreferences = audioPreferences,
+          onTriggerNext = { playNextFromSession() },
+        )
+      }
       if (!activityForeground && currentItem != null && YouTubePlaybackResolver.hasExternalAudio(currentItem)) {
         serviceScope.launch(Dispatchers.IO) {
           YouTubePlaybackResolver.attachExternalAudioTracks(loadGeneration, currentItem)
@@ -2504,6 +2513,7 @@ class MediaPlaybackService :
   override fun onDestroy() {
     try {
       Log.d(TAG, "Service destroyed")
+      AudioCrossfadeController.resetAndRestoreVolume()
 
       queueTransitionSeq++
       _isTransitioningQueueItem.value = false

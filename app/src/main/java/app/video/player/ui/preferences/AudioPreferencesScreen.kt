@@ -600,6 +600,54 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val bitPerfectAudio by preferences.bitPerfectAudio.collectAsState()
+              val crossfeedEnabled by preferences.crossfeedEnabled.collectAsState()
+              SwitchPreference(
+                value = crossfeedEnabled,
+                enabled = !bitPerfectAudio && "af" !in configOwnedOptions,
+                onValueChange = { preferences.crossfeedEnabled.set(it) },
+                title = { Text("Headphone Crossfeed") },
+                summary = {
+                  Text(
+                    "Blend subtle L/R channels for natural headphone staging and reduced fatigue",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val channelBalance by preferences.channelBalance.collectAsState()
+              SliderPreference(
+                value = channelBalance,
+                onValueChange = { preferences.channelBalance.set(it.coerceIn(-1f, 1f)) },
+                sliderValue = channelBalance,
+                onSliderValueChange = { preferences.channelBalance.set(it.coerceIn(-1f, 1f)) },
+                valueRange = -1f..1f,
+                valueSteps = 39,
+                enabled = !bitPerfectAudio && "af" !in configOwnedOptions,
+                title = { Text("Channel Balance (L / R)") },
+                summary = {
+                  val pct = (kotlin.math.abs(channelBalance) * 100f).toInt()
+                  val label =
+                    when {
+                      pct < 3 -> "Center (0%)"
+                      channelBalance < 0f -> "Left $pct%"
+                      else -> "Right $pct%"
+                    }
+                  Text(
+                    "$label — tap Reset if skewed",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+              if (kotlin.math.abs(channelBalance) >= 0.03f) {
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Reset Channel Balance to Center") },
+                  onClick = { preferences.channelBalance.set(0f) },
+                )
+              }
+
+              PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),
@@ -616,7 +664,6 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-              val bitPerfectAudio by preferences.bitPerfectAudio.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_bit_perfect_title),
                 value = bitPerfectAudio,
@@ -777,6 +824,69 @@ object AudioPreferencesScreen : Screen {
                       androidx.compose.material3.TextButton(onClick = { showTargetDialog = false }) {
                         Text("Close")
                       }
+                    },
+                  )
+                }
+
+                val autoEqCustomPeq by preferences.autoEqCustomPeq.collectAsState()
+                val parsedCustomPeq =
+                  remember(autoEqCustomPeq) {
+                    if (autoEqCustomPeq.isBlank()) null
+                    else app.video.player.audio.autoeq.ParametricEqText.parse(autoEqCustomPeq)
+                  }
+                val peqContext = androidx.compose.ui.platform.LocalContext.current
+                val peqFileLauncher =
+                  androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                  ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    val text =
+                      runCatching {
+                        peqContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                      }.getOrNull()
+                    val parsed = text?.let { app.video.player.audio.autoeq.ParametricEqText.parse(it) }
+                    if (parsed != null) {
+                      preferences.autoEqCustomPeq.set(app.video.player.audio.autoeq.ParametricEqText.format(parsed))
+                      val displayName =
+                        runCatching {
+                          peqContext.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                          }
+                        }.getOrNull() ?: "ParametricEQ.txt"
+                      preferences.autoEqModel.set("Imported: $displayName")
+                      android.widget.Toast.makeText(
+                        peqContext,
+                        "Imported ${parsed.filters.size} PEQ bands (Preamp ${parsed.preampDb} dB)",
+                        android.widget.Toast.LENGTH_SHORT,
+                      ).show()
+                    } else {
+                      android.widget.Toast.makeText(
+                        peqContext,
+                        "Invalid AutoEQ ParametricEQ .txt file",
+                        android.widget.Toast.LENGTH_SHORT,
+                      ).show()
+                    }
+                  }
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Import ParametricEQ (.txt)") },
+                  summary = {
+                    Text(
+                      if (parsedCustomPeq != null) {
+                        "${parsedCustomPeq.filters.size} bands active (Preamp ${parsedCustomPeq.preampDb} dB)"
+                      } else {
+                        "Load an AutoEQ / Equalizer APO ParametricEQ.txt profile"
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = { peqFileLauncher.launch(arrayOf("text/plain", "text/*", "*/*")) },
+                )
+                if (parsedCustomPeq != null) {
+                  me.zhanghai.compose.preference.Preference(
+                    title = { Text("Clear Imported ParametricEQ") },
+                    onClick = {
+                      preferences.autoEqCustomPeq.set("")
+                      preferences.autoEqModel.set("None")
                     },
                   )
                 }

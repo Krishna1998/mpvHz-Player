@@ -1835,9 +1835,59 @@ class PlayerViewModel(
       filterList.add("lavfi=[loudnorm=I=-16:TP=-1.5:LRA=11]")
     }
 
-    // 4. Reverse Stereo filter
-    if (audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo) {
+    // 4. Reverse Stereo, Headphone Crossfeed & Channel Balance
+    val reverseStereo = audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo
+    val bitPerfect = audioPreferences.bitPerfectAudio.get()
+    val crossfeed = !bitPerfect && audioPreferences.crossfeedEnabled.get()
+    val balance = if (bitPerfect) 0f else audioPreferences.channelBalance.get().coerceIn(-1f, 1f)
+    if (reverseStereo) {
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
+    }
+    if (crossfeed || kotlin.math.abs(balance) >= 0.01f) {
+      val leftGain = (1f - balance.coerceAtLeast(0f)).coerceIn(0f, 1f)
+      val rightGain = (1f + balance.coerceAtMost(0f)).coerceIn(0f, 1f)
+      val c0Expr =
+        if (crossfeed) {
+          "${formatEqualizerNumber(0.82f * leftGain)}*c0+${formatEqualizerNumber(0.18f * leftGain)}*c1"
+        } else {
+          "${formatEqualizerNumber(leftGain)}*c0"
+        }
+      val c1Expr =
+        if (crossfeed) {
+          "${formatEqualizerNumber(0.82f * rightGain)}*c1+${formatEqualizerNumber(0.18f * rightGain)}*c0"
+        } else {
+          "${formatEqualizerNumber(rightGain)}*c1"
+        }
+      filterList.add("lavfi=[pan=stereo|c0=$c0Expr|c1=$c1Expr]")
+    }
+
+    // 4b. Imported AutoEQ Parametric EQ profile (when enabled and non-bit-perfect)
+    if (!bitPerfect && audioPreferences.autoEqEnabled.get()) {
+      val rawPeq = audioPreferences.autoEqCustomPeq.get()
+      val peq = if (rawPeq.isNotBlank()) app.video.player.audio.autoeq.ParametricEqText.parse(rawPeq) else null
+      if (peq != null) {
+        if (kotlin.math.abs(peq.preampDb) >= 0.01) {
+          filterList.add("volume=volume=${formatEqualizerNumber(peq.preampDb.toFloat())}dB")
+        }
+        val peqFilters =
+          peq.filters.mapNotNull { f ->
+            if (!f.enabled) return@mapNotNull null
+            if (f.type.hasGain && kotlin.math.abs(f.gainDb) < 0.01) return@mapNotNull null
+            val freq = formatEqualizerNumber(f.frequencyHz.toFloat())
+            val q = formatEqualizerNumber(f.q.toFloat().coerceAtLeast(0.05f))
+            val gain = formatEqualizerNumber(f.gainDb.toFloat())
+            when (f.type) {
+              app.video.player.audio.autoeq.PeqFilterType.PEAKING -> "equalizer=f=$freq:t=q:w=$q:g=$gain"
+              app.video.player.audio.autoeq.PeqFilterType.LOW_SHELF -> "bass=f=$freq:t=q:w=$q:g=$gain"
+              app.video.player.audio.autoeq.PeqFilterType.HIGH_SHELF -> "treble=f=$freq:t=q:w=$q:g=$gain"
+              app.video.player.audio.autoeq.PeqFilterType.LOW_PASS -> "lowpass=f=$freq"
+              app.video.player.audio.autoeq.PeqFilterType.HIGH_PASS -> "highpass=f=$freq"
+            }
+          }
+        if (peqFilters.isNotEmpty()) {
+          filterList.add("lavfi=[${peqFilters.joinToString(",")}]")
+        }
+      }
     }
 
     // 5. Equalizer filters (if enabled). One lavfi graph owns the whole curve so Android AudioFx
@@ -2152,12 +2202,6 @@ fun restartFromBeginning() {
   private val _sleepTimerEndOfTrack = MutableStateFlow(false)
   val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
   private var preTimerVolume: Int? = null
-  private var crossfadeJob: Job? = null
-  private var crossfadeBaselineVolume: Int? = null
-  private var crossfadeMonitorGeneration: Long = -1L
-  @Volatile private var pendingCrossfadeFadeIn: Boolean = false
-  @Volatile private var isCrossfadeFadingOut: Boolean = false
-  @Volatile private var isCrossfadeFadingIn: Boolean = false
 
   // Media title for subtitle association
   var currentMediaTitle: String = ""
@@ -2690,12 +2734,19 @@ fun restartFromBeginning() {
     }
     // Observe audio effect changes to update mpv af filters
     viewModelScope.launch(playbackStateDispatcher) {
-      combine(
-        audioPreferences.volumeNormalization.changes(),
-        audioPreferences.loudnormEnabled.changes(),
-        audioPreferences.drcEnabled.changes(),
-        audioPreferences.audioChannels.changes(),
-      ) { _, _, _, _ -> }
+      combine<Any?, Unit>(
+        listOf(
+          audioPreferences.volumeNormalization.changes(),
+          audioPreferences.loudnormEnabled.changes(),
+          audioPreferences.drcEnabled.changes(),
+          audioPreferences.audioChannels.changes(),
+          audioPreferences.crossfeedEnabled.changes(),
+          audioPreferences.channelBalance.changes(),
+          audioPreferences.autoEqEnabled.changes(),
+          audioPreferences.autoEqCustomPeq.changes(),
+          audioPreferences.bitPerfectAudio.changes(),
+        ),
+      ) { }
         // Re-sending the unchanged filter chain to a playing core rebuilds it and audibly hiccups.
         .drop(if (hostedInBrowser) 1 else 0)
         .collect {
@@ -3013,13 +3064,8 @@ fun restartFromBeginning() {
   }
 
   fun onVideoLoadStarted() {
-    crossfadeJob?.cancel()
-    crossfadeJob = null
-    crossfadeMonitorGeneration = -1L
-    if (isCrossfadeFadingOut || isCrossfadeFadingIn) {
-      pendingCrossfadeFadeIn = true
-      isCrossfadeFadingOut = false
-      isCrossfadeFadingIn = false
+    if (!hostedInBrowser) {
+      AudioCrossfadeController.onLoadStarted()
     }
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()
@@ -3083,100 +3129,15 @@ fun restartFromBeginning() {
   }
 
   private fun scheduleAudioCrossfadeMonitor() {
-    val crossfadeSec = audioPreferences.crossfadeDurationSeconds.get().coerceIn(0, 12)
-    val item = PlaybackSession.state.value.currentItem
-    val isAudioItem = item != null && (item.preferAudioMode || item.isYouTubeMusic || item.mimeType?.startsWith("audio/") == true || item.audiobook != null)
-    if (crossfadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || !isAudioItem) {
-      crossfadeJob?.cancel()
-      crossfadeJob = null
-      crossfadeMonitorGeneration = -1L
-      pendingCrossfadeFadeIn = false
-      isCrossfadeFadingOut = false
-      isCrossfadeFadingIn = false
-      crossfadeBaselineVolume?.let { baseline ->
-        crossfadeBaselineVolume = null
-        changeMPVVolumeTo(baseline)
-      }
-      return
-    }
-    val generation = PlaybackSession.state.value.activeGeneration
-    // FILE_LOADED and PLAYBACK_RESTART both invoke onVideoLoadCompleted() for the same track;
-    // do not cancel an active fade-in or monitor for the current generation.
-    if (crossfadeJob?.isActive == true && crossfadeMonitorGeneration == generation) {
-      return
-    }
-    crossfadeJob?.cancel()
-    crossfadeMonitorGeneration = generation
-    crossfadeJob =
-      viewModelScope.launch {
-        var targetVolume = crossfadeBaselineVolume ?: (PlaybackSession.getPropertyInt("volume") ?: 100)
-        crossfadeBaselineVolume = targetVolume
-        if (pendingCrossfadeFadeIn) {
-          pendingCrossfadeFadeIn = false
-          isCrossfadeFadingIn = true
-          try {
-            val steps = (crossfadeSec * 10).coerceIn(5, 60)
-            val stepDelay = (crossfadeSec * 1000L) / steps
-            for (step in 1..steps) {
-              if (!isActive || audioPreferences.bitPerfectAudio.get()) break
-              val ratio = step.toFloat() / steps
-              changeMPVVolumeTo((targetVolume * ratio).roundToInt().coerceIn(0, targetVolume))
-              delay(stepDelay)
-            }
-            changeMPVVolumeTo(targetVolume)
-          } finally {
-            isCrossfadeFadingIn = false
-          }
-        }
-        while (isActive) {
-          val fadeSec = audioPreferences.crossfadeDurationSeconds.get().coerceIn(0, 12)
-          if (fadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || timerJob?.isActive == true) {
-            if (isCrossfadeFadingOut) {
-              isCrossfadeFadingOut = false
-              changeMPVVolumeTo(targetVolume)
-            }
-            delay(500L)
-            continue
-          }
-          val hasNext = PlaybackSession.hasNext()
-          val isPaused = paused == true || (PlaybackSession.getPropertyBoolean("pause") ?: false)
-          if (!hasNext || isPaused) {
-            if (!hasNext && isCrossfadeFadingOut) {
-              isCrossfadeFadingOut = false
-              changeMPVVolumeTo(targetVolume)
-            }
-            delay(400L)
-            continue
-          }
-          val dur = PlaybackSession.getPropertyDouble("duration")?.takeIf { it > 0.0 } ?: duration?.toDouble() ?: 0.0
-          val pos = PlaybackSession.getPropertyDouble("time-pos") ?: (this@PlayerViewModel.pos?.toDouble() ?: 0.0)
-          val remaining = (dur - pos).coerceAtLeast(0.0)
-          if (dur > fadeSec * 2.0 && remaining <= fadeSec) {
-            isCrossfadeFadingOut = true
-            if (remaining <= 0.15) {
-              isCrossfadeFadingOut = false
-              pendingCrossfadeFadeIn = true
-              playNext()
-              break
-            }
-            val ratio = (remaining.toFloat() / fadeSec).coerceIn(0f, 1f)
-            changeMPVVolumeTo((targetVolume * ratio).roundToInt().coerceIn(0, targetVolume))
-            delay(100L)
-          } else {
-            if (isCrossfadeFadingOut) {
-              isCrossfadeFadingOut = false
-              changeMPVVolumeTo(targetVolume)
-            } else {
-              val currentVol = PlaybackSession.getPropertyInt("volume")
-              if (currentVol != null) {
-                targetVolume = currentVol
-                crossfadeBaselineVolume = currentVol
-              }
-            }
-            delay(350L)
-          }
-        }
-      }
+    if (hostedInBrowser) return
+    AudioCrossfadeController.onTrackReady(
+      audioPreferences = audioPreferences,
+      isTimerActive = { timerJob?.isActive == true },
+      fallbackDurationSeconds = { duration?.toDouble() },
+      fallbackPositionSeconds = { pos?.toDouble() },
+      isPausedOverride = { paused },
+      onTriggerNext = { playNext() },
+    )
   }
 
   fun applyReplayGainAndGaplessOptions() {
@@ -8433,15 +8394,7 @@ fun restartFromBeginning() {
     }
     // The core can outlive this screen (background playback), so never leave the gesture style behind.
     restoreSubtitleGestureHighlight()
-    crossfadeJob?.cancel()
-    crossfadeJob = null
-    if (isCrossfadeFadingOut || isCrossfadeFadingIn || pendingCrossfadeFadeIn) {
-      crossfadeBaselineVolume?.let { changeMPVVolumeTo(it) }
-    }
-    crossfadeBaselineVolume = null
-    pendingCrossfadeFadeIn = false
-    isCrossfadeFadingOut = false
-    isCrossfadeFadingIn = false
+    AudioCrossfadeController.onForegroundOwnerCleared(serviceActive = MediaPlaybackService.isNotificationOwnerReady())
     // Deterministic cleanup of resources that previously relied on GC.
     // viewModelScope is auto-cancelled by ViewModel, but the following
     // resources are not coroutine-scoped and need explicit release.
