@@ -60,6 +60,11 @@ class AudioPreferences(
   val autoEqTarget = preferenceStore.getString("audio_autoeq_target", "AutoEQ Default (Lab Target)")
   val autoEqModel = preferenceStore.getString("audio_autoeq_model", "None")
   val autoEqCustomPeq = preferenceStore.getString("audio_autoeq_custom_peq", "")
+  val perOutputProfilesEnabled = preferenceStore.getBoolean("audio_per_output_profiles_enabled", false)
+  val outputProfileSpeaker = preferenceStore.getString("audio_output_profile_speaker", "")
+  val outputProfileWired = preferenceStore.getString("audio_output_profile_wired", "")
+  val outputProfileBluetooth = preferenceStore.getString("audio_output_profile_bluetooth", "")
+  val outputProfileUsbDac = preferenceStore.getString("audio_output_profile_usb_dac", "")
   val equalizerEnabled = preferenceStore.getBoolean("audio_equalizer_enabled", false)
   val equalizerMode = preferenceStore.getString("audio_equalizer_mode", "DYNAMIC")
   val equalizerBands =

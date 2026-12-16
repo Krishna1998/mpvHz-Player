@@ -1001,14 +1001,17 @@ class PlayerViewModel(
    * chapters for audiobooks. Saved bookmarks are deliberately excluded, so anything deriving a
    * chapter name from this can't feed a bookmark's own title back into the next one.
    */
+  private val cueChapters = MutableStateFlow<List<dev.vivvvek.seeker.Segment>>(emptyList())
+
   val sourceChapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
-    combine(chapters, AudiobookPlayback.book, AudiobookPlayback.chapters, PlaybackSession.state) { native, book, bookChapters, state ->
+    combine(chapters, cueChapters, AudiobookPlayback.book, AudiobookPlayback.chapters, PlaybackSession.state) { native, cue, book, bookChapters, state ->
       val item = state.currentItem
       when {
         item?.audiobook != null ->
           if (book?.book?.id != item.audiobook.bookId) emptyList()
           else bookChapters.map { dev.vivvvek.seeker.Segment(it.title, it.bookStartMs / 1000f) }
         native.isNotEmpty() -> native
+        cue.isNotEmpty() -> cue
         else -> {
           val ytChapters =
             item?.youtubeChapters
@@ -3064,6 +3067,7 @@ fun restartFromBeginning() {
   }
 
   fun onVideoLoadStarted() {
+    cueChapters.value = emptyList()
     if (!hostedInBrowser) {
       AudioCrossfadeController.onLoadStarted()
     }
@@ -3124,8 +3128,26 @@ fun restartFromBeginning() {
     applyEqualizerMpvFilters()
     applyReplayGainAndGaplessOptions()
     scheduleAudioCrossfadeMonitor()
+    if (!hostedInBrowser) {
+      app.video.player.audio.AudioOutputProfileManager.startMonitoring(appContext, audioPreferences)
+    }
+    loadSiblingCueSheetIfPresent()
     if (shouldAutoLoadLyrics()) loadLyricsForCurrentTrack()
     scheduleAutoCropAnalysis()
+  }
+
+  private fun loadSiblingCueSheetIfPresent() {
+    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return
+    val loadGen = PlaybackSession.state.value.activeGeneration
+    viewModelScope.launch(Dispatchers.IO) {
+      val cueFile = app.video.player.utils.media.CueSheetParser.findSiblingCueFile(pathOrUri) ?: return@launch
+      val parsed = runCatching { app.video.player.utils.media.CueSheetParser.parse(cueFile.readText()) }.getOrDefault(emptyList())
+      if (parsed.isNotEmpty() && PlaybackSession.state.value.activeGeneration == loadGen) {
+        cueChapters.value = parsed.map { track ->
+          dev.vivvvek.seeker.Segment(track.title, track.startSeconds.toFloat())
+        }
+      }
+    }
   }
 
   private fun scheduleAudioCrossfadeMonitor() {

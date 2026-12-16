@@ -992,6 +992,81 @@ object AudioPreferencesScreen : Screen {
           item {
             PreferenceSectionHeader(
               position = PreferenceSectionPosition.Middle,
+              title = "Per-Output Audio Profiles",
+            )
+          }
+
+          item {
+            val perOutputCtx = androidx.compose.ui.platform.LocalContext.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+              app.video.player.audio.AudioOutputProfileManager.startMonitoring(perOutputCtx, preferences)
+            }
+            val perOutputEnabled by preferences.perOutputProfilesEnabled.collectAsState()
+            val activeRoute by app.video.player.audio.AudioOutputProfileManager.activeRoute.collectAsState()
+            PreferenceCard {
+              SwitchPreference(
+                value = perOutputEnabled,
+                onValueChange = { preferences.perOutputProfilesEnabled.set(it) },
+                title = { Text("Auto-Switch Profiles by Audio Output") },
+                summary = {
+                  Text(
+                    "Active output: ${activeRoute.label}. Automatically restores EQ, crossfeed, and crossfade per device type.",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              if (perOutputEnabled) {
+                PreferenceDivider()
+                me.zhanghai.compose.preference.Preference(
+                  title = { Text("Save Current Settings to ${activeRoute.label}") },
+                  summary = {
+                    Text(
+                      "Saves current EQ, Crossfeed, and Crossfade for ${activeRoute.label}",
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = {
+                    app.video.player.audio.AudioOutputProfileManager.saveCurrentProfile(activeRoute, preferences)
+                    android.widget.Toast.makeText(
+                      perOutputCtx,
+                      "Saved audio profile for ${activeRoute.label}",
+                      android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                  },
+                )
+
+                app.video.player.audio.AudioOutputRoute.entries.forEach { route ->
+                  val savedRaw by app.video.player.audio.AudioOutputProfileManager.preferenceFor(route, preferences).collectAsState()
+                  val saved = remember(savedRaw) { app.video.player.audio.AudioOutputProfile.deserialize(savedRaw) }
+                  if (saved != null) {
+                    PreferenceDivider()
+                    me.zhanghai.compose.preference.Preference(
+                      title = { Text("${route.label} Profile") },
+                      summary = {
+                        Text(
+                          "EQ ${if (saved.eqEnabled) "On" else "Off"} • Spatial ${if (saved.crossfeedEnabled) "On" else "Off"} • Crossfade ${saved.crossfadeSec}s (Tap to apply)",
+                          color = MaterialTheme.colorScheme.outline,
+                        )
+                      },
+                      onClick = {
+                        app.video.player.audio.AudioOutputProfileManager.applySavedProfile(route, preferences)
+                        android.widget.Toast.makeText(
+                          perOutputCtx,
+                          "Applied ${route.label} profile",
+                          android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                      },
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          item {
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
               title = stringResource(R.string.pref_lyrics_sources_category),
               modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_sources_category),
             )

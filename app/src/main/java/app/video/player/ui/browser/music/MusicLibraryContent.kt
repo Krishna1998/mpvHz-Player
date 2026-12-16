@@ -345,6 +345,7 @@ fun MusicLibraryContent(
 
   var selectedSongForOptions by remember { mutableStateOf<MusicSong?>(null) }
   var selectedSmartPlaylist by remember { mutableStateOf<SmartPlaylistKind?>(null) }
+  var selectedSongForTagEdit by remember { mutableStateOf<MusicSong?>(null) }
   var selectedAlbumForOptions by remember { mutableStateOf<MusicAlbum?>(null) }
   var selectedArtistForOptions by remember { mutableStateOf<MusicArtist?>(null) }
   var selectedPlaylistForOptions by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -1305,6 +1306,15 @@ fun MusicLibraryContent(
                 }
               )
               ListItem(
+                content = { Text("Edit Tags") },
+                leadingContent = { Icon(Icons.RoundedFilled.Edit, contentDescription = null) },
+                modifier = Modifier.clickable {
+                  val target = song
+                  selectedSongForOptions = null
+                  selectedSongForTagEdit = target
+                }
+              )
+              ListItem(
                 content = { Text("Share") },
                 leadingContent = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
                 modifier = Modifier.clickable {
@@ -1324,6 +1334,18 @@ fun MusicLibraryContent(
               )
             }
           }
+        }
+
+        // Song Tag Editor Dialog
+        selectedSongForTagEdit?.let { song ->
+          EditSongTagsDialog(
+            song = song,
+            onDismiss = { selectedSongForTagEdit = null },
+            onSaved = {
+              selectedSongForTagEdit = null
+              musicViewModel.scanLibrary(context)
+            },
+          )
         }
 
         // Single Song Delete Confirmation Dialog
@@ -3631,3 +3653,120 @@ private fun EmptyMusicState(text: String) {
     }
   }
 }
+
+@Composable
+private fun EditSongTagsDialog(
+  song: MusicSong,
+  onDismiss: () -> Unit,
+  onSaved: () -> Unit,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var title by remember(song.id) { mutableStateOf(song.title) }
+  var artist by remember(song.id) { mutableStateOf(song.artist) }
+  var album by remember(song.id) { mutableStateOf(song.album) }
+  var saving by remember { mutableStateOf(false) }
+
+  val writePermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      if (result.resultCode == android.app.Activity.RESULT_OK) {
+        scope.launch {
+          val ok = updateSongMediaStoreTags(context, song.uri, title, artist, album)
+          if (ok) {
+            Toast.makeText(context, "Tags updated", Toast.LENGTH_SHORT).show()
+            onSaved()
+          } else {
+            Toast.makeText(context, "Failed to update tags", Toast.LENGTH_SHORT).show()
+          }
+        }
+      }
+    }
+
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Edit Tags") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = { Text("Title") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = artist,
+          onValueChange = { artist = it },
+          label = { Text("Artist") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = album,
+          onValueChange = { album = it },
+          label = { Text("Album") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(
+        enabled = !saving && title.isNotBlank(),
+        onClick = {
+          saving = true
+          scope.launch {
+            try {
+              val ok = updateSongMediaStoreTags(context, song.uri, title, artist, album)
+              if (ok) {
+                Toast.makeText(context, "Tags updated", Toast.LENGTH_SHORT).show()
+                onSaved()
+              } else {
+                Toast.makeText(context, "Could not update tags for this track", Toast.LENGTH_SHORT).show()
+              }
+            } catch (sec: SecurityException) {
+              if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val pi = android.provider.MediaStore.createWriteRequest(context.contentResolver, listOf(song.uri))
+                writePermissionLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
+              } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                sec is android.app.RecoverableSecurityException
+              ) {
+                writePermissionLauncher.launch(
+                  androidx.activity.result.IntentSenderRequest.Builder(sec.userAction.actionIntent.intentSender).build(),
+                )
+              } else {
+                Toast.makeText(context, "Write permission denied", Toast.LENGTH_SHORT).show()
+              }
+            } finally {
+              saving = false
+            }
+          }
+        },
+      ) {
+        Text("Save")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    },
+  )
+}
+
+private suspend fun updateSongMediaStoreTags(
+  context: android.content.Context,
+  uri: Uri,
+  title: String,
+  artist: String,
+  album: String,
+): Boolean =
+  withContext(Dispatchers.IO) {
+    val values =
+      android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Audio.Media.TITLE, title.trim())
+        put(android.provider.MediaStore.Audio.Media.ARTIST, artist.trim())
+        put(android.provider.MediaStore.Audio.Media.ALBUM, album.trim())
+      }
+    context.contentResolver.update(uri, values, null, null) > 0
+  }
