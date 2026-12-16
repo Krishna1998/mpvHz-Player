@@ -913,6 +913,7 @@ fun AudioPlayerControls(
 
   val audioPreferences = koinInject<AudioPreferences>()
   val carDrivingMode by audioPreferences.carDrivingMode.collectAsState()
+  var showAudioCastDialog by remember { mutableStateOf(false) }
   val appearancePreferences = koinInject<AppearancePreferences>()
   val playerButtonsScale by appearancePreferences.playerButtonsScale.collectAsState()
   val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
@@ -1522,12 +1523,18 @@ fun AudioPlayerControls(
             val canDownloadTrack =
               currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
             val showAudioBgOption = !isAudiobook
+            val lyricsUiStateForMenu by viewModel.lyricsUiState.collectAsState()
+            val hasShareableLyrics =
+              !lyricsUiStateForMenu.lyrics?.synced.isNullOrEmpty() ||
+                !lyricsUiStateForMenu.lyrics?.plain.isNullOrEmpty()
+            val menuScope = rememberCoroutineScope()
             val menuItemCount =
-              5 +
+              7 +
                 (if (canSwitchToVideo) 1 else 0) +
                 (if (canShareTrack) 1 else 0) +
                 (if (canDownloadTrack) 1 else 0) +
-                (if (showAudioBgOption) 1 else 0)
+                (if (showAudioBgOption) 1 else 0) +
+                (if (hasShareableLyrics) 1 else 0)
             var nextMenuIndex = 0
 
             AppDropdownMenu(
@@ -1718,6 +1725,79 @@ fun AudioPlayerControls(
                   },
                 )
               }
+
+              AppDropdownMenuItem(
+                text = { Text("Car / Driving Mode") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Speed,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                selected = carDrivingMode,
+                index = nextMenuIndex++,
+                itemCount = menuItemCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  audioPreferences.carDrivingMode.set(!carDrivingMode)
+                },
+              )
+
+              if (hasShareableLyrics) {
+                AppDropdownMenuItem(
+                  text = { Text("Share Lyric Card") },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Share,
+                      contentDescription = null,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  index = nextMenuIndex++,
+                  itemCount = menuItemCount,
+                  onClick = {
+                    moreMenuExpanded = false
+                    val activeLyrics = lyricsUiStateForMenu.lyrics
+                    val synced = activeLyrics?.synced.orEmpty()
+                    val plain = activeLyrics?.plain.orEmpty()
+                    val snippet =
+                      if (synced.isNotEmpty()) {
+                        val activeIdx = lyricsUiStateForMenu.activeLineIndex.coerceIn(0, synced.lastIndex)
+                        synced.subList(activeIdx, (activeIdx + 4).coerceAtMost(synced.size)).map { it.line }
+                      } else {
+                        plain.take(4)
+                      }
+                    menuScope.launch {
+                      runCatching {
+                        app.video.player.ui.player.controls.components.LyricCardShareHelper.shareLyricCard(
+                          context = context,
+                          title = currentItem?.title?.takeIf { it.isNotBlank() } ?: mediaTitle.orEmpty(),
+                          artist = currentItem?.artist.orEmpty(),
+                          lyricLines = snippet,
+                        )
+                      }
+                    }
+                  },
+                )
+              }
+
+              AppDropdownMenuItem(
+                text = { Text("Cast to TV / DLNA") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Cast,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                index = nextMenuIndex++,
+                itemCount = menuItemCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  showAudioCastDialog = true
+                },
+              )
 
               AppDropdownMenuItem(
                 text = { Text("Audio Details") },
@@ -3617,6 +3697,15 @@ fun AudioPlayerControls(
         usePlayerSheet = true,
       )
     }
+  }
+
+  if (showAudioCastDialog) {
+    val activeCast by app.video.player.cast.DlnaCastManager.activeDevice.collectAsState()
+    DlnaCastDialog(
+      viewModel = viewModel,
+      activeDevice = activeCast,
+      onDismiss = { showAudioCastDialog = false },
+    )
   }
 
   if (carDrivingMode) {

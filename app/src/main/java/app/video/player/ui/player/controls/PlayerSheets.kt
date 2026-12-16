@@ -874,7 +874,7 @@ private fun ChaptersSheetWithBookmarks(
 }
 
 @Composable
-private fun DlnaCastDialog(
+internal fun DlnaCastDialog(
   viewModel: app.video.player.ui.player.PlayerViewModel,
   activeDevice: app.video.player.cast.DlnaDevice?,
   onDismiss: () -> Unit,
