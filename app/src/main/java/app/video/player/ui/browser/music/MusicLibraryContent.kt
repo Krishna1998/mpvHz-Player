@@ -26,6 +26,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -343,6 +344,7 @@ fun MusicLibraryContent(
   }
 
   var selectedSongForOptions by remember { mutableStateOf<MusicSong?>(null) }
+  var selectedSmartPlaylist by remember { mutableStateOf<SmartPlaylistKind?>(null) }
   var selectedAlbumForOptions by remember { mutableStateOf<MusicAlbum?>(null) }
   var selectedArtistForOptions by remember { mutableStateOf<MusicArtist?>(null) }
   var selectedPlaylistForOptions by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -1140,6 +1142,7 @@ fun MusicLibraryContent(
                 viewMode = viewMode,
                 coverArtSizeDp = coverArtSizeDp.dp,
                 gridCoverArtSizeDp = gridCoverArtSizeDp,
+                onSmartPlaylistClick = { selectedSmartPlaylist = it },
                 onPlaylistClick = { playlist ->
                   if (playlistSelectionManager.isInSelectionMode) {
                     playlistSelectionManager.toggleFromUser(playlist)
@@ -1168,6 +1171,25 @@ fun MusicLibraryContent(
         }
         }
       }
+
+        // Smart Playlist Detail Sheet
+        selectedSmartPlaylist?.let { smartKind ->
+          val playStats by SongPlayCountTracker.stats.collectAsState()
+          val smartSongs = remember(smartKind, songs, playStats) {
+            resolveSmartPlaylistSongs(smartKind, songs, playStats)
+          }
+          SmartPlaylistDetailSheet(
+            kind = smartKind,
+            songs = smartSongs,
+            recentlyPlayedFilePath = recentlyPlayedFilePath,
+            isPlaybackActive = isPlaybackActive,
+            onDismiss = { selectedSmartPlaylist = null },
+            onSongClick = { song -> musicViewModel.playSong(context, song, smartSongs) },
+            onSongLongClick = { song -> selectedSongForOptions = song },
+            onPlayAll = { if (smartSongs.isNotEmpty()) musicViewModel.playAllSongs(context, smartSongs, shuffle = false) },
+            onShuffleAll = { if (smartSongs.isNotEmpty()) musicViewModel.playAllSongs(context, smartSongs, shuffle = true) },
+          )
+        }
 
         // Album Detail Sheet
         selectedAlbum?.let { album ->
@@ -3059,6 +3081,7 @@ private fun PlaylistsTabContent(
   viewMode: MusicViewMode,
   coverArtSizeDp: Dp = 52.dp,
   gridCoverArtSizeDp: Int = 145,
+  onSmartPlaylistClick: (SmartPlaylistKind) -> Unit,
   onPlaylistClick: (PlaylistEntity) -> Unit,
   onPlaylistLongClick: (PlaylistEntity) -> Unit,
   selectionManager: app.video.player.ui.browser.selection.SelectionManager<PlaylistEntity, Long>,
@@ -3066,6 +3089,12 @@ private fun PlaylistsTabContent(
   gridState: LazyGridState = rememberLazyGridState(),
 ) {
   val playlistRepository: PlaylistRepository = koinInject()
+  val playStats by SongPlayCountTracker.stats.collectAsState()
+  val smartCounts = remember(songs, playStats) {
+    SmartPlaylistKind.entries.associateWith { kind ->
+      resolveSmartPlaylistSongs(kind, songs, playStats).size
+    }
+  }
 
   val playlistDetails by produceState<Map<Int, Pair<Int, List<MusicSong>>>>(initialValue = emptyMap(), playlists, songs) {
     value = withContext(Dispatchers.IO) {
@@ -3079,98 +3108,281 @@ private fun PlaylistsTabContent(
     }
   }
 
-  if (playlists.isEmpty()) {
-    EmptyMusicState(text = "No playlists found. Create one!")
-  } else {
-    val gridColumns by remember(gridState) {
-      derivedStateOf { gridState.layoutInfo.maxSpan.coerceAtLeast(1) }
-    }
-    val navBarHeight = LocalNavigationBarHeight.current
-    val topBarPadding = LocalBrowserTopBarContentPadding.current
-    Box(modifier = Modifier.fillMaxSize()) {
-      if (viewMode == MusicViewMode.GRID) {
-        LazyVerticalGrid(
-          state = gridState,
-          columns = GridCells.Adaptive(minSize = gridCoverArtSizeDp.dp),
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 8.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
-          verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
-          horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap)
-        ) {
-          item(span = { GridItemSpan(maxLineSpan) }, key = "playlists_count_header") {
-            Text(
-              text = "${playlists.size} Playlists",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-          }
-          items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
-            val playlist = playlists[index]
-            val details = playlistDetails[playlist.id]
-            val itemCount = details?.first ?: 0
-            val artworkSongs = details?.second ?: emptyList()
-            MusicPlaylistCard(
-              playlist = playlist,
-              modifier = mediaItemMotion(),
-              itemCount = itemCount,
-              artworkSongs = artworkSongs,
-              isSelected = selectionManager.isSelected(playlist),
-              selectionNeighbors = mediaSelectionNeighbors(index, playlists.size, gridColumns) { neighbor ->
-            selectionManager.isSelected(playlists[neighbor])
-          },
-              isGridMode = true,
-              onClick = { onPlaylistClick(playlist) },
-              onLongClick = { onPlaylistLongClick(playlist) }
-            )
-          }
+  val gridColumns by remember(gridState) {
+    derivedStateOf { gridState.layoutInfo.maxSpan.coerceAtLeast(1) }
+  }
+  val navBarHeight = LocalNavigationBarHeight.current
+  val topBarPadding = LocalBrowserTopBarContentPadding.current
+  Box(modifier = Modifier.fillMaxSize()) {
+    if (viewMode == MusicViewMode.GRID) {
+      LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Adaptive(minSize = gridCoverArtSizeDp.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 8.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
+        verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
+        horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap)
+      ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "smart_playlists_section") {
+          SmartPlaylistsRow(
+            smartCounts = smartCounts,
+            onSmartPlaylistClick = onSmartPlaylistClick,
+          )
         }
-      } else {
-        LazyColumn(
-          state = listState,
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 4.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
-          verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap)
-        ) {
-          item(key = "playlists_count_header") {
-            Text(
-              text = "${playlists.size} Playlists",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        item(span = { GridItemSpan(maxLineSpan) }, key = "playlists_count_header") {
+          Text(
+            text = if (playlists.isEmpty()) "User Playlists (None yet)" else "${playlists.size} Playlists",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
+          val playlist = playlists[index]
+          val details = playlistDetails[playlist.id]
+          val itemCount = details?.first ?: 0
+          val artworkSongs = details?.second ?: emptyList()
+          MusicPlaylistCard(
+            playlist = playlist,
+            modifier = mediaItemMotion(),
+            itemCount = itemCount,
+            artworkSongs = artworkSongs,
+            isSelected = selectionManager.isSelected(playlist),
+            selectionNeighbors = mediaSelectionNeighbors(index, playlists.size, gridColumns) { neighbor ->
+              selectionManager.isSelected(playlists[neighbor])
+            },
+            isGridMode = true,
+            onClick = { onPlaylistClick(playlist) },
+            onLongClick = { onPlaylistLongClick(playlist) }
+          )
+        }
+      }
+    } else {
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 4.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
+        verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap)
+      ) {
+        item(key = "smart_playlists_section") {
+          SmartPlaylistsRow(
+            smartCounts = smartCounts,
+            onSmartPlaylistClick = onSmartPlaylistClick,
+          )
+        }
+        item(key = "playlists_count_header") {
+          Text(
+            text = if (playlists.isEmpty()) "User Playlists (None yet)" else "${playlists.size} Playlists",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
+          val playlist = playlists[index]
+          val details = playlistDetails[playlist.id]
+          val itemCount = details?.first ?: 0
+          val artworkSongs = details?.second ?: emptyList()
+          MusicPlaylistCard(
+            playlist = playlist,
+            modifier = mediaItemMotion(),
+            itemCount = itemCount,
+            artworkSongs = artworkSongs,
+            isSelected = selectionManager.isSelected(playlist),
+            selectionNeighbors = mediaSelectionNeighbors(index, playlists.size, 1) { neighbor ->
+              selectionManager.isSelected(playlists[neighbor])
+            },
+            isGridMode = false,
+            coverArtSizeDp = coverArtSizeDp,
+            onClick = { onPlaylistClick(playlist) },
+            onLongClick = { onPlaylistLongClick(playlist) }
+          )
+        }
+      }
+    }
+
+    MusicTabScrollBar(
+      viewMode = viewMode,
+      listState = listState,
+      gridState = gridState,
+      bottomPadding = navBarHeight,
+      dragLabelProvider = { index -> fastScrollGlyph(playlists.getOrNull(index)?.name) },
+      modifier = Modifier.align(Alignment.CenterEnd),
+    )
+  }
+}
+
+@Composable
+private fun SmartPlaylistsRow(
+  smartCounts: Map<SmartPlaylistKind, Int>,
+  onSmartPlaylistClick: (SmartPlaylistKind) -> Unit,
+) {
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = "Smart Playlists",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.padding(horizontal = 8.dp),
+    )
+    androidx.compose.foundation.lazy.LazyRow(
+      contentPadding = PaddingValues(horizontal = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      items(SmartPlaylistKind.entries.size) { index ->
+        val kind = SmartPlaylistKind.entries[index]
+        val count = smartCounts[kind] ?: 0
+        val icon =
+          when (kind) {
+            SmartPlaylistKind.MOST_PLAYED -> Icons.RoundedFilled.AutoAwesome
+            SmartPlaylistKind.RECENTLY_ADDED -> Icons.RoundedFilled.NewReleases
+            SmartPlaylistKind.NEVER_PLAYED -> Icons.RoundedFilled.Explore
+            SmartPlaylistKind.LOSSLESS -> Icons.RoundedFilled.Audiotrack
           }
-          items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
-            val playlist = playlists[index]
-            val details = playlistDetails[playlist.id]
-            val itemCount = details?.first ?: 0
-            val artworkSongs = details?.second ?: emptyList()
-            MusicPlaylistCard(
-              playlist = playlist,
-              modifier = mediaItemMotion(),
-              itemCount = itemCount,
-              artworkSongs = artworkSongs,
-              isSelected = selectionManager.isSelected(playlist),
-              selectionNeighbors = mediaSelectionNeighbors(index, playlists.size, 1) { neighbor ->
-            selectionManager.isSelected(playlists[neighbor])
-          },
-              isGridMode = false,
-              coverArtSizeDp = coverArtSizeDp,
-              onClick = { onPlaylistClick(playlist) },
-              onLongClick = { onPlaylistLongClick(playlist) }
+        Surface(
+          onClick = { onSmartPlaylistClick(kind) },
+          shape = AppShapeScale.medium,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+          modifier = Modifier.width(156.dp),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+            Text(
+              text = kind.title,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = kind.subtitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
       }
+    }
+  }
+}
 
-      MusicTabScrollBar(
-        viewMode = viewMode,
-        listState = listState,
-        gridState = gridState,
-        bottomPadding = navBarHeight,
-        dragLabelProvider = { index -> fastScrollGlyph(playlists.getOrNull(index)?.name) },
-        modifier = Modifier.align(Alignment.CenterEnd),
-      )
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SmartPlaylistDetailSheet(
+  kind: SmartPlaylistKind,
+  songs: List<MusicSong>,
+  recentlyPlayedFilePath: String?,
+  isPlaybackActive: Boolean,
+  onDismiss: () -> Unit,
+  onSongClick: (MusicSong) -> Unit,
+  onSongLongClick: (MusicSong) -> Unit,
+  onPlayAll: () -> Unit,
+  onShuffleAll: () -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState =
+      rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+      ),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = kind.title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+          )
+          Text(
+            text = kind.subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = "${songs.size} Tracks",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          androidx.compose.material3.OutlinedButton(onClick = onShuffleAll, enabled = songs.isNotEmpty()) {
+            Icon(imageVector = Icons.RoundedFilled.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Shuffle")
+          }
+          Button(onClick = onPlayAll, enabled = songs.isNotEmpty()) {
+            Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Play")
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      if (songs.isEmpty()) {
+        Box(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "No matching tracks yet.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
+        val playingUri = sessionState.currentItem?.originalUri
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          items(songs.size, key = { idx -> songs[idx].id }) { idx ->
+            val song = songs[idx]
+            val isCurrent = isPlaybackActive && (playingUri == song.uri.toString() || recentlyPlayedFilePath == song.path)
+            SongListItem(
+              song = song,
+              isPlaying = isCurrent,
+              onClick = { onSongClick(song) },
+              onLongClick = { onSongLongClick(song) },
+            )
+          }
+        }
+      }
+      Spacer(modifier = Modifier.height(16.dp))
     }
   }
 }

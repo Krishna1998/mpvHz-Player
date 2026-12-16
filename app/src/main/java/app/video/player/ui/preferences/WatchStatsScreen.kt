@@ -174,6 +174,8 @@ internal fun ProfileWatchStatistics() {
       badgeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
       mediaList = topAudios,
     )
+
+    MusicListeningInsightsBentoCard(stats = stats)
   }
 
   if (confirmReset) {
@@ -867,6 +869,171 @@ private fun findLegacyMediaUri(
     query("${projection[1]} LIKE ?", "$stem.%")?.let { return it }
   }
   return null
+}
+
+@Composable
+private fun MusicListeningInsightsBentoCard(stats: WatchStatsSnapshot) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val playStats by app.video.player.ui.browser.music.SongPlayCountTracker.stats.collectAsStateWithLifecycle()
+  val audioEntries =
+    remember(stats.media) {
+      stats.media.entries.filter { it.value.seconds > 0 && isWatchMediaAudio(it.key, it.value) }
+    }
+  val totalAudioSeconds = remember(audioEntries) { audioEntries.sumOf { it.value.seconds } }
+  val totalTrackPlays = remember(playStats, audioEntries) {
+    val tracked = playStats.values.sumOf { it.playCount.toLong() }
+    if (tracked > 0L) tracked else audioEntries.sumOf { it.value.sessions }
+  }
+  val losslessPlayed = remember(audioEntries) {
+    audioEntries.count { app.video.player.ui.browser.music.isLosslessAudioPath(it.value.sourceUri ?: it.key) }
+  }
+  val lossyPlayed = (audioEntries.size - losslessPlayed).coerceAtLeast(0)
+
+  val topArtists by produceState<List<Pair<String, Int>>>(
+    initialValue = emptyList(),
+    playStats,
+    audioEntries,
+  ) {
+    value =
+      withContext(Dispatchers.IO) {
+        if (playStats.isEmpty()) return@withContext emptyList()
+        val songs = runCatching { app.video.player.ui.browser.music.MusicLibraryScanner.scanSongs(context) }.getOrDefault(emptyList())
+        if (songs.isEmpty()) return@withContext emptyList()
+        songs
+          .mapNotNull { song ->
+            val count = playStats[song.path]?.playCount ?: 0
+            if (count > 0 && song.artist.isNotBlank()) song.artist to count else null
+          }
+          .groupBy({ it.first }, { it.second })
+          .mapValues { (_, counts) -> counts.sum() }
+          .entries
+          .sortedByDescending { it.value }
+          .take(5)
+          .map { it.key to it.value }
+      }
+  }
+
+  BentoCard(modifier = Modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier.padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Surface(
+          shape = AppShapeScale.small,
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          modifier = Modifier.size(32.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Audiotrack,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Music Listening Insights",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "${formatHumanDuration(totalAudioSeconds)} listened • $totalTrackPlays plays",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (audioEntries.isNotEmpty()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Surface(
+            shape = AppShapeScale.small,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.weight(1f),
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+              Text(
+                text = "$losslessPlayed",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = "Lossless / Hi-Res",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Surface(
+            shape = AppShapeScale.small,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+            modifier = Modifier.weight(1f),
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+              Text(
+                text = "$lossyPlayed",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "Standard Audio",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+
+      if (topArtists.isNotEmpty()) {
+        Text(
+          text = "Top Artists",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          topArtists.forEachIndexed { idx, (artist, plays) ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "${idx + 1}. $artist",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+              )
+              Text(
+                text = "$plays plays",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      } else if (audioEntries.isEmpty()) {
+        Text(
+          text = "Play some music to see artist, lossless, and listening time insights.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
 }
 
 private fun formatHumanDuration(seconds: Long): String {
