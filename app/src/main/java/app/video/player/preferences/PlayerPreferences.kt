@@ -92,6 +92,7 @@ class PlayerPreferences(
 
   val rememberBrightness = preferenceStore.getBoolean("remember_brightness")
   val defaultBrightness = preferenceStore.getFloat("default_brightness", -1f)
+  val lockedPlaylistIds = preferenceStore.getStringSet("locked_playlist_ids", emptySet())
 
   val allowGesturesInPanels = preferenceStore.getBoolean("allow_gestures_in_panels")
   val showControlsDrawer = preferenceStore.getBoolean("show_controls_drawer", false)

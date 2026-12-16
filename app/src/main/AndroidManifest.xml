@@ -91,6 +91,19 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
+            android:name=".ui.player.ContinueWatchingWidget"
+            android:exported="false"
+            android:label="Continue Watching">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.video.player.ACTION_REFRESH_CONTINUE_WATCHING_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/continue_watching_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".ui.player.MediaPlayerWidget"
             android:exported="false"
             android:label="@string/media_widget_name">

@@ -80,6 +80,63 @@ fun rememberDeviceCredentialPrompt(
   }
 }
 
+@Composable
+fun rememberBiometricOrCredentialPrompt(
+  title: String,
+  subtitle: String,
+  onUnavailable: () -> Unit,
+  onSuccess: () -> Unit,
+): () -> Unit {
+  val context = LocalContext.current
+  val currentOnSuccess by rememberUpdatedState(onSuccess)
+  val currentOnUnavailable by rememberUpdatedState(onUnavailable)
+
+  val legacyLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      if (result.resultCode == Activity.RESULT_OK) currentOnSuccess()
+    }
+
+  return remember(context, title, subtitle, legacyLauncher) {
+    {
+      val activity = context as? FragmentActivity
+      val biometricManager = BiometricManager.from(context)
+      val canBiometric =
+        biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+          BiometricManager.BIOMETRIC_SUCCESS
+      val canDevice = isDeviceSecure(context)
+      when {
+        !canBiometric && !canDevice -> currentOnUnavailable()
+        activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+          val authenticators =
+            if (canBiometric) {
+              BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            } else {
+              BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            }
+          val callback =
+            object : BiometricPrompt.AuthenticationCallback() {
+              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                currentOnSuccess()
+              }
+            }
+          val info =
+            BiometricPrompt.PromptInfo
+              .Builder()
+              .setTitle(title)
+              .setSubtitle(subtitle)
+              .setAllowedAuthenticators(authenticators)
+              .build()
+          BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback).authenticate(info)
+        }
+        else -> {
+          val intent = legacyCredentialIntent(context, title, subtitle)
+          if (intent != null) legacyLauncher.launch(intent) else currentOnUnavailable()
+        }
+      }
+    }
+  }
+}
+
 private fun isDeviceSecure(context: Context): Boolean =
   context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 

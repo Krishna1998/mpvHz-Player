@@ -455,6 +455,97 @@ data class PlaylistDetailScreen(
       }
     }
 
+    val playerPreferences: app.video.player.preferences.PlayerPreferences = koinInject()
+    val lockedPlaylistIds by playerPreferences.lockedPlaylistIds.collectAsState()
+    val isPlaylistLocked = playlistId > 0 && playlistId.toString() in lockedPlaylistIds
+    var isPlaylistUnlocked by rememberSaveable(playlistId) { mutableStateOf(false) }
+    var autoPromptedUnlock by rememberSaveable(playlistId) { mutableStateOf(false) }
+    val unlockPlaylistPrompt =
+      app.video.player.ui.securefolder.rememberBiometricOrCredentialPrompt(
+        title = "Unlock Playlist",
+        subtitle = "Authenticate to view $playlistTitle",
+        onUnavailable = {
+          android.widget.Toast.makeText(
+            context,
+            "Set a device screen lock (PIN/pattern/biometric) to use playlist lock",
+            android.widget.Toast.LENGTH_SHORT,
+          ).show()
+          isPlaylistUnlocked = true
+        },
+        onSuccess = { isPlaylistUnlocked = true },
+      )
+    val togglePlaylistLockPrompt =
+      app.video.player.ui.securefolder.rememberBiometricOrCredentialPrompt(
+        title = if (isPlaylistLocked) "Unlock Playlist Permanently" else "Lock Playlist",
+        subtitle = if (isPlaylistLocked) "Remove biometric/PIN lock from $playlistTitle" else "Require biometric or PIN to open $playlistTitle",
+        onUnavailable = {
+          android.widget.Toast.makeText(
+            context,
+            "Set a device screen lock (PIN/pattern/biometric) first",
+            android.widget.Toast.LENGTH_SHORT,
+          ).show()
+        },
+        onSuccess = {
+          val idStr = playlistId.toString()
+          val current = playerPreferences.lockedPlaylistIds.get().toMutableSet()
+          if (idStr in current) {
+            current.remove(idStr)
+            isPlaylistUnlocked = false
+            android.widget.Toast.makeText(context, "Playlist unlocked", android.widget.Toast.LENGTH_SHORT).show()
+          } else {
+            current.add(idStr)
+            isPlaylistUnlocked = true
+            android.widget.Toast.makeText(context, "Playlist locked", android.widget.Toast.LENGTH_SHORT).show()
+          }
+          playerPreferences.lockedPlaylistIds.set(current)
+        },
+      )
+
+    if (isPlaylistLocked && !isPlaylistUnlocked) {
+      LaunchedEffect(playlistId) {
+        if (!autoPromptedUnlock) {
+          autoPromptedUnlock = true
+          unlockPlaylistPrompt()
+        }
+      }
+      Box(
+        modifier = Modifier.fillMaxSize().background(app.video.player.ui.theme.wallpaperAwareBackgroundColor()),
+        contentAlignment = Alignment.Center,
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.padding(24.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(56.dp),
+          )
+          Text(
+            text = "$playlistTitle is Locked",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+          )
+          Text(
+            text = "Authenticate with biometrics or your device PIN to open this playlist.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = { backStack.popSafely() }) {
+              Text("Back")
+            }
+            Button(onClick = unlockPlaylistPrompt) {
+              Text("Unlock")
+            }
+          }
+        }
+      }
+      return
+    }
+
     val bottomBarBackdrop = app.video.player.ui.browser.components.rememberBrowserBottomBarBackdrop()
     val showFloatingBottomBar = selectionManager.isInSelectionMode && !isReorderMode
 
@@ -587,6 +678,15 @@ data class PlaylistDetailScreen(
                         browserPreferences.playlistItemSortOrder.set(SortOrder.Ascending)
                         isReorderMode = true
                       },
+                    )
+                  }
+
+                  if (playlistId > 0) {
+                    BrowserTopBarActionButton(
+                      icon = Icons.RoundedFilled.Lock,
+                      contentDescription = if (isPlaylistLocked) "Unlock Playlist" else "Lock Playlist",
+                      onClick = togglePlaylistLockPrompt,
+                      tint = if (isPlaylistLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                   }
 
