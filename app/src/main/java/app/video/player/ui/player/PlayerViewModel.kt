@@ -2758,6 +2758,14 @@ fun restartFromBeginning() {
         }
     }
     viewModelScope.launch(playbackStateDispatcher) {
+      audioPreferences.crossfadeDurationSeconds.changes()
+        .drop(1)
+        .collect {
+          if (!_isMpvCoreReady.value || hostedInBrowser) return@collect
+          withContext(Dispatchers.Main) { scheduleAudioCrossfadeMonitor() }
+        }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
       combine(
         audioPreferences.replayGainMode.changes(),
         audioPreferences.replayGainPreampDb.changes(),
@@ -3216,6 +3224,7 @@ fun restartFromBeginning() {
       fallbackDurationSeconds = { duration?.toDouble() },
       fallbackPositionSeconds = { pos?.toDouble() },
       isPausedOverride = { paused },
+      isAudioItemOverride = { isAudioOnly.value },
       onTriggerNext = { playNext() },
     )
   }

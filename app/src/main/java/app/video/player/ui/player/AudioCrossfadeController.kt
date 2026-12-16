@@ -53,19 +53,33 @@ object AudioCrossfadeController {
     fallbackDurationSeconds: () -> Double? = { null },
     fallbackPositionSeconds: () -> Double? = { null },
     isPausedOverride: () -> Boolean? = { null },
+    isAudioItemOverride: () -> Boolean = { false },
     onTriggerNext: () -> Unit,
   ) {
     triggerNextCallback = onTriggerNext
     val crossfadeSec = audioPreferences.crossfadeDurationSeconds.get().coerceIn(0, 12)
     val item = PlaybackSession.state.value.currentItem
+    val ext =
+      (item?.originalUri?.takeIf { it.isNotBlank() } ?: item?.playableUri)
+        ?.substringBefore('?')
+        ?.substringAfterLast('.', "")
+        ?.lowercase()
+        .orEmpty()
     val isAudioItem =
       item != null &&
-        (item.preferAudioMode ||
+        (isAudioItemOverride() ||
+          item.effectiveMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
+          item.preferAudioMode ||
           item.isYouTubeMusic ||
           item.mimeType?.startsWith("audio/") == true ||
-          item.audiobook != null)
+          item.audiobook != null ||
+          ext in app.video.player.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS)
 
     if (crossfadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || !isAudioItem) {
+      android.util.Log.d(
+        "AudioCrossfade",
+        "Skipping monitor: sec=$crossfadeSec bitPerfect=${audioPreferences.bitPerfectAudio.get()} isAudio=$isAudioItem",
+      )
       resetAndRestoreVolume()
       return
     }
@@ -134,8 +148,12 @@ object AudioCrossfadeController {
           val remaining = (dur - pos).coerceAtLeast(0.0)
 
           if (dur > fadeSec * 2.0 && remaining <= fadeSec) {
+            if (!isFadingOut) {
+              android.util.Log.d("AudioCrossfade", "Fade-out started: dur=$dur pos=$pos fadeSec=$fadeSec targetVol=$targetVolume")
+            }
             isFadingOut = true
             if (remaining <= 0.15) {
+              android.util.Log.d("AudioCrossfade", "Triggering next track at remaining=$remaining")
               isFadingOut = false
               pendingFadeIn = true
               triggerNextCallback?.invoke()
