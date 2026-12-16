@@ -16,7 +16,13 @@ import android.net.Uri
 import app.video.player.ui.components.AppToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -451,6 +457,8 @@ fun PlayerSheets(
       val sleepTimerTimeRemaining by viewModel.remainingTime.composeCollectAsState()
       val sleepTimerFadeOut by viewModel.sleepTimerFadeOut.composeCollectAsState()
       val sleepTimerFadeOutDuration by viewModel.sleepTimerFadeOutDuration.composeCollectAsState()
+      val activeCastDevice by app.video.player.cast.DlnaCastManager.activeDevice.composeCollectAsState()
+      var showDlnaCastDialog by remember { mutableStateOf(false) }
       MoreSheet(
         remainingTime = sleepTimerTimeRemaining,
         onStartTimer = onStartSleepTimer,
@@ -482,6 +490,8 @@ fun PlayerSheets(
             null
           },
         hasFolderRule = !isAudioOnly && viewModel.hasCurrentFolderPlaybackRule(),
+        onOpenCastDialog = { showDlnaCastDialog = true },
+        isCasting = activeCastDevice != null,
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterSettingsPanel =
@@ -494,6 +504,14 @@ fun PlayerSheets(
         equalizerEnabled = "af" !in configOwnedOptions,
         anime4KEnabled = MpvConfigControlledFeatures.ANIME4K.none(configOwnedOptions::contains),
       )
+
+      if (showDlnaCastDialog) {
+        DlnaCastDialog(
+          viewModel = viewModel,
+          activeDevice = activeCastDevice,
+          onDismiss = { showDlnaCastDialog = false },
+        )
+      }
     }
 
     Sheets.PlaybackSpeed -> {
@@ -850,6 +868,135 @@ private fun ChaptersSheetWithBookmarks(
         ) {
           app.video.player.ui.icons.Icon(app.video.player.ui.icons.Icons.RoundedFilled.Delete, deleteBookmarkTitle)
         }
+      }
+    },
+  )
+}
+
+@Composable
+private fun DlnaCastDialog(
+  viewModel: app.video.player.ui.player.PlayerViewModel,
+  activeDevice: app.video.player.cast.DlnaDevice?,
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var scanning by remember { mutableStateOf(true) }
+  var devices by remember { mutableStateOf<List<app.video.player.cast.DlnaDevice>>(emptyList()) }
+  var statusMsg by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(Unit) {
+    scanning = true
+    devices = app.video.player.cast.DlnaCastManager.discoverDevices()
+    scanning = false
+  }
+
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Cast to TV / DLNA") },
+    text = {
+      Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        if (activeDevice != null) {
+          Text(
+            text = "Connected: ${activeDevice.friendlyName}",
+            style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+          )
+          Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(
+              onClick = { scope.launch { app.video.player.cast.DlnaCastManager.pause(activeDevice) } },
+            ) {
+              Text("Pause")
+            }
+            androidx.compose.material3.OutlinedButton(
+              onClick = { scope.launch { app.video.player.cast.DlnaCastManager.resume(activeDevice) } },
+            ) {
+              Text("Play")
+            }
+            androidx.compose.material3.TextButton(
+              onClick = {
+                scope.launch {
+                  app.video.player.cast.DlnaCastManager.stop()
+                  statusMsg = "Stopped casting"
+                }
+              },
+            ) {
+              Text("Stop")
+            }
+          }
+        }
+
+        when {
+          scanning -> Text("Scanning Wi-Fi for DLNA / UPnP devices...")
+          devices.isEmpty() -> Text("No DLNA TVs or speakers found on your Wi-Fi network.")
+          else -> {
+            devices.forEach { device ->
+              androidx.compose.material3.TextButton(
+                onClick = {
+                  val item = app.video.player.ui.player.PlaybackSession.state.value.currentItem
+                  val mediaUri = item?.playableUri?.takeIf { it.isNotBlank() } ?: item?.originalUri
+                  if (mediaUri.isNullOrBlank()) {
+                    statusMsg = "No active media to cast"
+                  } else {
+                    statusMsg = "Casting to ${device.friendlyName}..."
+                    scope.launch {
+                      app.video.player.cast.DlnaCastManager.castMedia(
+                        context = context,
+                        device = device,
+                        mediaUri = mediaUri,
+                        title = item?.title?.ifBlank { viewModel.currentMediaTitle } ?: viewModel.currentMediaTitle,
+                        mimeType = item?.mimeType,
+                      ).onSuccess {
+                        viewModel.pause()
+                        viewModel.showToast("Casting to ${device.friendlyName}")
+                        onDismiss()
+                      }.onFailure { err ->
+                        statusMsg = err.message ?: "Cast failed"
+                      }
+                    }
+                  }
+                },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(
+                  text =
+                    if (device.modelName.isNullOrBlank()) {
+                      device.friendlyName
+                    } else {
+                      "${device.friendlyName} (${device.modelName})"
+                    },
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              }
+            }
+          }
+        }
+        statusMsg?.let { msg ->
+          Text(
+            text = msg,
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      androidx.compose.material3.TextButton(
+        enabled = !scanning,
+        onClick = {
+          scope.launch {
+            scanning = true
+            devices = app.video.player.cast.DlnaCastManager.discoverDevices()
+            scanning = false
+          }
+        },
+      ) {
+        Text("Rescan")
+      }
+    },
+    dismissButton = {
+      androidx.compose.material3.TextButton(onClick = onDismiss) {
+        Text("Close")
       }
     },
   )

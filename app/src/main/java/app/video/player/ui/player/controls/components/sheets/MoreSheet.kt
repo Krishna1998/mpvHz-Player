@@ -103,6 +103,8 @@ fun MoreSheet(
   onSaveFolderRule: (() -> Unit)? = null,
   onClearFolderRule: (() -> Unit)? = null,
   hasFolderRule: Boolean = false,
+  onOpenCastDialog: (() -> Unit)? = null,
+  isCasting: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -239,6 +241,14 @@ fun MoreSheet(
               }
             }
           }
+        }
+      }
+      if (onOpenCastDialog != null) {
+        androidx.compose.material3.OutlinedButton(
+          onClick = onOpenCastDialog,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA")
         }
       }
       if (onSaveFolderRule != null) {
