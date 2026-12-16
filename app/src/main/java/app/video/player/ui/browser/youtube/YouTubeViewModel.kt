@@ -2320,7 +2320,7 @@ class YouTubeViewModel(
     val botRequired = err is YouTubeBotCheckRequiredException
     val msg =
       if (botRequired) {
-        "YouTube requested verification on this network (${err.reason}). Verify or sign in once below, then tap Done & Retry."
+        "YouTube requested verification on this network (${err.reason}). Verify or sign in once below, then tap Done & Retry.\nHint: If you're already signed in, try switching networks (Wi-Fi ↔ mobile data or toggle Airplane mode) or sign out and sign back in."
       } else {
         err.message ?: fallbackMessage
       }
