@@ -649,6 +649,19 @@ open class MainActivity : AppCompatActivity() {
     }
   }
 
+  @Deprecated("Deprecated in Java")
+  override fun onActivityResult(
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?,
+  ) {
+    try {
+      super.onActivityResult(requestCode, resultCode, data)
+    } catch (e: NullPointerException) {
+      Log.w("MainActivity", "Ignored NPE during activity result delivery", e)
+    }
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.getBooleanExtra("open_update_sheet", false)) {
