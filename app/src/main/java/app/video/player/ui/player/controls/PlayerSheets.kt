@@ -887,7 +887,7 @@ internal fun DlnaCastDialog(
 
   LaunchedEffect(Unit) {
     scanning = true
-    devices = app.video.player.cast.DlnaCastManager.discoverDevices()
+    devices = app.video.player.cast.DlnaCastManager.discoverDevices(context = context)
     scanning = false
   }
 
@@ -986,7 +986,7 @@ internal fun DlnaCastDialog(
         onClick = {
           scope.launch {
             scanning = true
-            devices = app.video.player.cast.DlnaCastManager.discoverDevices()
+            devices = app.video.player.cast.DlnaCastManager.discoverDevices(context = context)
             scanning = false
           }
         },

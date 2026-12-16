@@ -50,51 +50,104 @@ object DlnaCastManager {
 
   private var localServer: LocalCastHttpServer? = null
 
-  suspend fun discoverDevices(timeoutMs: Long = 2500L): List<DlnaDevice> =
+  suspend fun discoverDevices(
+    timeoutMs: Long = 3000L,
+    context: Context? = null,
+  ): List<DlnaDevice> =
     withContext(Dispatchers.IO) {
+      val wifiManager = context?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+      val multicastLock =
+        runCatching {
+          wifiManager?.createMulticastLock("mpvHz-dlna-ssdp")?.apply {
+            setReferenceCounted(false)
+            acquire()
+          }
+        }.getOrNull()
+
       val locations = linkedSetOf<String>()
-      val query =
-        (
-          "M-SEARCH * HTTP/1.1\r\n" +
-            "HOST: $SSDP_ADDR:$SSDP_PORT\r\n" +
-            "MAN: \"ssdp:discover\"\r\n" +
-            "MX: 2\r\n" +
-            "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
-        ).toByteArray(Charsets.UTF_8)
+      val searchTargets =
+        listOf(
+          "urn:schemas-upnp-org:device:MediaRenderer:1",
+          "urn:schemas-upnp-org:service:AVTransport:1",
+          "ssdp:all",
+        )
+      val queries =
+        searchTargets.map { st ->
+          (
+            "M-SEARCH * HTTP/1.1\r\n" +
+              "HOST: $SSDP_ADDR:$SSDP_PORT\r\n" +
+              "MAN: \"ssdp:discover\"\r\n" +
+              "MX: 2\r\n" +
+              "ST: $st\r\n\r\n"
+          ).toByteArray(Charsets.UTF_8)
+        }
 
-      var socket: DatagramSocket? = null
       try {
-        socket = DatagramSocket()
-        socket.soTimeout = 400
-        socket.broadcast = true
-        val packet = DatagramPacket(query, query.size, InetAddress.getByName(SSDP_ADDR), SSDP_PORT)
-        socket.send(packet)
+        val lanAddrs = findLanIpv4Addresses()
+        val bindTargets: List<InetAddress?> =
+          if (lanAddrs.isNotEmpty()) lanAddrs + null else listOf(null)
+        val perSocketTimeout = (timeoutMs / bindTargets.size.coerceAtLeast(1)).coerceIn(1200L, 2500L)
+        val groupAddr = InetAddress.getByName(SSDP_ADDR)
 
-        val deadline = System.currentTimeMillis() + timeoutMs
-        val buf = ByteArray(4096)
-        while (System.currentTimeMillis() < deadline) {
-          val resp = DatagramPacket(buf, buf.size)
+        for (bindAddr in bindTargets) {
+          var socket: java.net.MulticastSocket? = null
           try {
-            socket.receive(resp)
-            val text = String(resp.data, 0, resp.length, Charsets.UTF_8)
-            val loc =
-              text
-                .lineSequence()
-                .firstOrNull { it.startsWith("LOCATION:", ignoreCase = true) }
-                ?.substringAfter(':')
-                ?.trim()
-            if (!loc.isNullOrBlank()) locations += loc
-          } catch (_: SocketTimeoutException) {
-            // Continue until deadline
+            socket =
+              if (bindAddr != null) {
+                java.net.MulticastSocket(java.net.InetSocketAddress(bindAddr, 0))
+              } else {
+                java.net.MulticastSocket()
+              }
+            socket.soTimeout = 350
+            socket.broadcast = true
+            socket.timeToLive = 4
+            if (bindAddr != null) {
+              runCatching {
+                NetworkInterface.getByInetAddress(bindAddr)?.let { socket.networkInterface = it }
+              }
+            }
+            repeat(2) {
+              for (query in queries) {
+                runCatching {
+                  socket.send(DatagramPacket(query, query.size, groupAddr, SSDP_PORT))
+                }
+              }
+            }
+
+            val deadline = System.currentTimeMillis() + perSocketTimeout
+            val buf = ByteArray(4096)
+            while (System.currentTimeMillis() < deadline) {
+              val resp = DatagramPacket(buf, buf.size)
+              try {
+                socket.receive(resp)
+                val text = String(resp.data, 0, resp.length, Charsets.UTF_8)
+                val loc =
+                  text
+                    .lineSequence()
+                    .firstOrNull { it.startsWith("LOCATION:", ignoreCase = true) }
+                    ?.substringAfter(':')
+                    ?.trim()
+                if (!loc.isNullOrBlank()) locations += loc
+              } catch (_: SocketTimeoutException) {
+                // Continue until deadline
+              }
+            }
+          } catch (e: Exception) {
+            Log.w(TAG, "SSDP discovery failed on ${bindAddr?.hostAddress ?: "default"}: ${e.message}")
+          } finally {
+            runCatching { socket?.close() }
           }
         }
-      } catch (e: Exception) {
-        Log.w(TAG, "SSDP discovery failed: ${e.message}")
       } finally {
-        runCatching { socket?.close() }
+        runCatching {
+          if (multicastLock?.isHeld == true) multicastLock.release()
+        }
       }
 
-      locations.mapNotNull { loc -> runCatching { fetchAndParseDevice(loc) }.getOrNull() }.distinctBy { it.udn }
+      Log.d(TAG, "Discovered ${locations.size} SSDP locations: $locations")
+      val devices = locations.mapNotNull { loc -> runCatching { fetchAndParseDevice(loc) }.getOrNull() }.distinctBy { it.udn }
+      Log.d(TAG, "Parsed ${devices.size} DLNA MediaRenderer devices")
+      devices
     }
 
   private fun fetchAndParseDevice(locationUrl: String): DlnaDevice? {
@@ -304,18 +357,24 @@ object DlnaCastManager {
     }
   }
 
-  private fun findLanIpv4Address(): String? {
-    val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+  private fun findLanIpv4Addresses(): List<InetAddress> {
+    val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+    val preferred = mutableListOf<InetAddress>()
+    val others = mutableListOf<InetAddress>()
     for (iface in interfaces) {
       if (!iface.isUp || iface.isLoopback) continue
+      val name = iface.name.lowercase()
+      val isLanIface = name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("ap")
       for (addr in iface.inetAddresses) {
         if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-          return addr.hostAddress
+          if (isLanIface) preferred += addr else others += addr
         }
       }
     }
-    return null
+    return preferred + others
   }
+
+  private fun findLanIpv4Address(): String? = findLanIpv4Addresses().firstOrNull()?.hostAddress
 
   private fun guessMimeType(uri: String): String {
     val ext = uri.substringBefore('?').substringAfterLast('.', "").lowercase()
