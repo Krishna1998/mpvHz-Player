@@ -671,7 +671,18 @@ fun MusicLibraryContent(
                   activeSelectionManager.clear()
                 }
               },
-              onRenameClick = null,
+              onRenameClick =
+                if ((selectedTab == MusicTab.SONGS || selectedTab == MusicTab.FAVORITES) && songSelectionManager.isSingleSelection) {
+                  {
+                    val selected = songSelectionManager.getSelectedItems().firstOrNull()
+                    if (selected != null) {
+                      songSelectionManager.clear()
+                      selectedSongForTagEdit = selected
+                    }
+                  }
+                } else {
+                  null
+                },
               isSingleSelection = activeSelectionManager.isSingleSelection,
               onInfoClick = if (selectedTab == MusicTab.SONGS || selectedTab == MusicTab.FAVORITES) showSongSelectionInfo else null,
               titleTrailing = null,
@@ -1660,7 +1671,15 @@ fun MusicLibraryContent(
         isSelectionMode = activeSelectionManager.isInSelectionMode,
         onCopyClick = { },
         onMoveClick = { },
-        onRenameClick = { },
+        onRenameClick = {
+          if (selectedTab == MusicTab.SONGS || selectedTab == MusicTab.FAVORITES) {
+            val selected = songSelectionManager.getSelectedItems().firstOrNull()
+            if (selected != null) {
+              songSelectionManager.clear()
+              selectedSongForTagEdit = selected
+            }
+          }
+        },
         onDeleteClick = { showDeleteSelectedDialog = true },
         onAddToPlaylistClick = {
           val videosToAdd = selectedMusicVideos()
