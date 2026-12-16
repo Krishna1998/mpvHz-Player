@@ -3182,10 +3182,13 @@ fun restartFromBeginning() {
   }
 
   private fun loadSiblingCueSheetIfPresent() {
-    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return
+    val item = PlaybackSession.state.value.currentItem ?: return
     val loadGen = PlaybackSession.state.value.activeGeneration
     viewModelScope.launch(Dispatchers.IO) {
-      val cueFile = app.video.player.utils.media.CueSheetParser.findSiblingCueFile(pathOrUri) ?: return@launch
+      val cueFile =
+        app.video.player.utils.media.CueSheetParser.findSiblingCueFile(item.originalUri, appContext)
+          ?: app.video.player.utils.media.CueSheetParser.findSiblingCueFile(item.playableUri, appContext)
+          ?: return@launch
       val parsed = runCatching { app.video.player.utils.media.CueSheetParser.parse(cueFile.readText()) }.getOrDefault(emptyList())
       if (parsed.isNotEmpty() && PlaybackSession.state.value.activeGeneration == loadGen) {
         cueChapters.value = parsed.map { track ->

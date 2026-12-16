@@ -74,12 +74,17 @@ object CueSheetParser {
     return tracks.sortedBy { it.startSeconds }
   }
 
-  fun findSiblingCueFile(mediaPathOrUri: String?): File? {
+  fun findSiblingCueFile(
+    mediaPathOrUri: String?,
+    context: android.content.Context? = null,
+  ): File? {
     if (mediaPathOrUri.isNullOrBlank()) return null
     val rawPath =
       when {
         mediaPathOrUri.startsWith("file://") -> android.net.Uri.parse(mediaPathOrUri).path
         mediaPathOrUri.startsWith("/") -> mediaPathOrUri
+        mediaPathOrUri.startsWith("content://") && context != null ->
+          resolveContentUriPath(context, android.net.Uri.parse(mediaPathOrUri))
         else -> null
       } ?: return null
 
@@ -94,5 +99,23 @@ object CueSheetParser {
         File(parent, "${mediaFile.name}.cue"),
       )
     return candidates.firstOrNull { it.exists() && it.isFile && it.canRead() }
+  }
+
+  private fun resolveContentUriPath(
+    context: android.content.Context,
+    uri: android.net.Uri,
+  ): String? {
+    return runCatching {
+      context.contentResolver.query(
+        uri,
+        arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+        null,
+        null,
+        null,
+      )?.use { cursor ->
+        val col = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+        if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
+      }
+    }.getOrNull()
   }
 }

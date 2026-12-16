@@ -1426,8 +1426,13 @@ fun AudioPlayerControls(
         val playlistInfo = viewModel.getPlaylistInfo()
         val trackText = if (isAudiobook && bookChapterIndex >= 0) {
           "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
+        } else if (playlistInfo != null && chapters.isNotEmpty()) {
+          "Track $playlistInfo • ${chapters.size} Ch"
         } else if (playlistInfo != null) {
           "Track $playlistInfo"
+        } else if (chapters.isNotEmpty()) {
+          val activeIdx = bookChapterIndex.coerceAtLeast(0)
+          "${stringResource(R.string.audiobook_chapter_number, activeIdx + 1)} / ${chapters.size}"
         } else {
           null
         }
