@@ -461,6 +461,27 @@ fun PlayerSheets(
         onCancelTimer = viewModel::cancelSleepTimer,
         onExtendTimer = viewModel::extendSleepTimer,
         remainingTrackSeconds = viewModel.remainingTrackSeconds(),
+        onSaveFolderRule =
+          if (!isAudioOnly) {
+            {
+              val saved = viewModel.saveCurrentFolderPlaybackRule()
+              viewModel.showToast(if (saved) "Folder playback rule saved" else "Folder rules only apply to local folders")
+              onDismissRequest()
+            }
+          } else {
+            null
+          },
+        onClearFolderRule =
+          if (!isAudioOnly) {
+            {
+              viewModel.clearCurrentFolderPlaybackRule()
+              viewModel.showToast("Folder playback rule cleared")
+              onDismissRequest()
+            }
+          } else {
+            null
+          },
+        hasFolderRule = !isAudioOnly && viewModel.hasCurrentFolderPlaybackRule(),
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterSettingsPanel =

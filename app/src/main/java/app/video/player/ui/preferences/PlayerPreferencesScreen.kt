@@ -421,6 +421,28 @@ val savePositionOnQuit by preferences.savePositionOnQuit.collectAsState()
 
               PreferenceDivider()
 
+              val rawFolderRules by preferences.folderPlaybackRules.collectAsState()
+              val folderRuleCount = remember(rawFolderRules) {
+                app.video.player.preferences.FolderPlaybackRules.parseAll(rawFolderRules).size
+              }
+              me.zhanghai.compose.preference.Preference(
+                title = { Text("Per-Folder Playback Rules") },
+                summary = {
+                  Text(
+                    if (folderRuleCount == 0) {
+                      "None saved — save speed, audio & subtitle language per folder from the player"
+                    } else {
+                      "$folderRuleCount folder rule(s) active (Tap to clear all)"
+                    },
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+                enabled = folderRuleCount > 0,
+                onClick = { preferences.folderPlaybackRules.set("") },
+              )
+
+              PreferenceDivider()
+
               DevicePreference(R.string.pref_player_autoplay_after_screen_unlock_title) {
                 val autoplayAfterScreenUnlock by preferences.autoplayAfterScreenUnlock.collectAsState()
                 SwitchPreference(

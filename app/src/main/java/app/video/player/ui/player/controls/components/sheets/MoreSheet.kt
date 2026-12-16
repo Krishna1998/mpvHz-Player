@@ -100,6 +100,9 @@ fun MoreSheet(
   onCancelTimer: () -> Unit = { onStartTimer(0, false) },
   onExtendTimer: (Int) -> Unit = {},
   remainingTrackSeconds: Int = 0,
+  onSaveFolderRule: (() -> Unit)? = null,
+  onClearFolderRule: (() -> Unit)? = null,
+  hasFolderRule: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -234,6 +237,24 @@ fun MoreSheet(
                 )
                 if (showActionLabels) Text(stringResource(R.string.ui_settings))
               }
+            }
+          }
+        }
+      }
+      if (onSaveFolderRule != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+        ) {
+          androidx.compose.material3.OutlinedButton(
+            onClick = onSaveFolderRule,
+            modifier = Modifier.weight(1f),
+          ) {
+            Text(if (hasFolderRule) "Update Folder Rule" else "Save Folder Rule")
+          }
+          if (hasFolderRule && onClearFolderRule != null) {
+            androidx.compose.material3.TextButton(onClick = onClearFolderRule) {
+              Text("Clear Rule")
             }
           }
         }
