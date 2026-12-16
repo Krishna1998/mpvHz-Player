@@ -2408,14 +2408,6 @@ fun PlayerControls(
               (remaining ?: 0f).takeIf { it > 0f }
                 ?: (seekbarDuration - displayedSeekbarPosition).coerceAtLeast(0f)
 
-            if (isSeeking && !isAudioOnly) {
-              app.video.player.ui.player.controls.components.SeekbarScrubThumbnailPreview(
-                mediaUri = PlaybackSession.state.value.currentItem?.originalUri,
-                positionSeconds = displayedSeekbarPosition,
-                durationSeconds = seekbarDuration,
-              )
-            }
-
             SeekbarWithTimers(
               position = displayedSeekbarPosition,
               committedPosition = precisePosition,
