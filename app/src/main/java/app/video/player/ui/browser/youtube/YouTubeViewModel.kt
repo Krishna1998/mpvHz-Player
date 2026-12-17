@@ -2610,12 +2610,16 @@ class YouTubeViewModel(
         )
         .onSuccess { baseResolved ->
           val resolved =
-            YouTubePlaybackResolver.maybeApplyJioSaavnToAudioStream(
-              resolvedStream = baseResolved,
-              fallbackTitle = video.title,
-              fallbackArtist = video.channelName,
-              fallbackDurationSeconds = video.durationSeconds,
-            )
+            if (baseResolved.video.isLive) {
+              baseResolved
+            } else {
+              YouTubePlaybackResolver.maybeApplyJioSaavnToAudioStream(
+                resolvedStream = baseResolved,
+                fallbackTitle = video.title,
+                fallbackArtist = video.channelName,
+                fallbackDurationSeconds = video.durationSeconds,
+              )
+            }
           val audioOption =
             resolved.qualities.firstOrNull { it.isAudioOnly }
               ?: pickPreferredQuality(resolved.qualities, 0)

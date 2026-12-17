@@ -530,14 +530,15 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync by default for 4K HDR frame pacing, or display-resample +
-    // temporal interpolation when Smooth 60fps Motion is enabled.
+    // Use audio-based video sync by default for 4K HDR frame pacing, or display-vdrop +
+    // temporal interpolation when Smooth 60fps Motion is enabled (keeps audio 100% in sync).
     val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
     if (enableInterpolation) {
-      PlaybackSession.setOptionString("video-sync", "display-resample")
-      PlaybackSession.setOptionString("interpolation", "yes")
+      val displayFps = currentDisplayRefreshRateHz().toInt().coerceIn(60, 240)
+      PlaybackSession.setOptionString("video-sync", "display-vdrop")
+      PlaybackSession.setOptionString("display-fps-override", displayFps.toString())
       PlaybackSession.setOptionString("tscale", "oversample")
-      PlaybackSession.setOptionString("display-fps-override", "60")
+      PlaybackSession.setOptionString("interpolation", "yes")
     } else {
       PlaybackSession.setOptionString("video-sync", "audio")
       PlaybackSession.setOptionString("interpolation", "no")
@@ -766,7 +767,7 @@ class MPVView(
         ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
     val rawFps = content?.toFloat() ?: return
     val isInterpolating = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
-    val requested = if (isInterpolating) maxOf(rawFps, 60f) else rawFps
+    val requested = if (isInterpolating) maxOf(rawFps, currentDisplayRefreshRateHz()) else rawFps
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return
@@ -783,6 +784,17 @@ class MPVView(
     } catch (e: Exception) {
       Log.e(TAG, "Failed to set frame rate on surface", e)
     }
+  }
+
+  private fun currentDisplayRefreshRateHz(): Float {
+    val rate =
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        context.display?.refreshRate
+      } else {
+        @Suppress("DEPRECATION")
+        (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate
+      }
+    return rate?.takeIf { it.isFinite() && it >= 59f && it <= 240f } ?: 60f
   }
 
   private fun applyFrameRate() = updateFrameRate()

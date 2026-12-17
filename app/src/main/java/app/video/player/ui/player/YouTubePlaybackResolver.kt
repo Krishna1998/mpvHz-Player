@@ -264,15 +264,19 @@ internal object YouTubePlaybackResolver {
       return YouTubePlaybackResolveResult.Unavailable("Could not resolve YouTube stream for $videoId")
     }
     val finalSaavnMatch =
-      jioSaavnMatch ?: if (shouldTryJioSaavn) {
-        jioSaavnMatcher.findBestMatch(
-          videoId = videoId,
-          title = baseResolvedStream.video.title,
-          artist = baseResolvedStream.video.channelName,
-          durationSeconds = baseResolvedStream.video.durationSeconds,
-        )
-      } else {
+      if (baseResolvedStream.video.isLive) {
         null
+      } else {
+        jioSaavnMatch ?: if (shouldTryJioSaavn) {
+          jioSaavnMatcher.findBestMatch(
+            videoId = videoId,
+            title = baseResolvedStream.video.title,
+            artist = baseResolvedStream.video.channelName,
+            durationSeconds = baseResolvedStream.video.durationSeconds,
+          )
+        } else {
+          null
+        }
       }
     val streamWithYouTubeAudio =
       if (finalSaavnMatch == null && preferHighYouTubeAudio) {

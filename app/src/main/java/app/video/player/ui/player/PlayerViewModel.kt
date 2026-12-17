@@ -8018,8 +8018,18 @@ fun restartFromBeginning() {
     viewModelScope.launch(playbackStateDispatcher) {
       val effective = enabled && !_isBatterySaver.value
       if (effective) {
-        PlaybackSession.setPropertyString("video-sync", "display-resample")
-        PlaybackSession.setPropertyString("display-fps-override", "60")
+        val displayHz =
+          runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+              appContext.getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?.refreshRate
+            } else {
+              null
+            }
+          }.getOrNull()?.takeIf { it.isFinite() && it >= 59f && it <= 240f }?.toInt() ?: 60
+        PlaybackSession.setPropertyString("video-sync", "display-vdrop")
+        PlaybackSession.setPropertyString("display-fps-override", displayHz.toString())
         PlaybackSession.setPropertyString("tscale", "oversample")
         PlaybackSession.setPropertyString("interpolation", "yes")
       } else {
