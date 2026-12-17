@@ -764,9 +764,14 @@ class MPVView(
     val content =
       (fps ?: PlaybackSession.getPropertyDouble("container-fps"))
         ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-    val rawFps = content?.toFloat() ?: return
     val isInterpolating = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
-    val requested = if (isInterpolating) maxOf(rawFps, 60f) else rawFps
+    val rawFps = content?.toFloat()
+    val requested =
+      when {
+        isInterpolating -> maxOf(rawFps ?: 0f, 60f)
+        rawFps != null -> rawFps
+        else -> return
+      }
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return
