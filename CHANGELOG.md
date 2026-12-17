@@ -2,6 +2,23 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## Unreleased
+
+### 🎧 Audio & Music Library
+- **1-Tap Clear Voice (Dialogue Focus):** Added a 1-tap **Clear Voice (Dialogue Focus)** toggle in the player **More** sheet, **Audio** sheet, and **Settings → Audio** that focuses on the speech band (`280 Hz – 6.5 kHz`), reduces muffled low-end, boosts vocal presence, and compresses quiet dialogue (automatically bypassed when **Bit-Perfect Audio** is enabled).
+- **Crossfade, Loudnorm, Crossfeed, Balance & AutoEQ:** Added gapless/crossfade transitions across foreground and background queues, EBU R128 loudness normalization (`loudnorm`), headphone crossfeed, channel balance (managed cleanly in `PlaybackSession`), AutoEQ `.txt` parametric EQ import, and per-output audio profiles.
+- **Cue Sheets, Tag Editor, Smart Playlists & Insights:** Added `.cue` sheet chapter parsing (including `content://` URI resolution and chapter badges), **Edit Tags** on single-song selection in Songs/Favorites (persisted via `SongTagOverrides`), smart playlists, and a Music Listening Insights stats card.
+
+### 🎬 Video Player, Subtitles & Casting
+- **Smooth 60fps Motion Interpolation:** Added a 1-tap **Smooth 60fps Motion (24→60fps)** toggle in the Video Player **More** sheet using `display-vdrop` and native display refresh rate for proper A/V sync.
+- **OpenSubtitles REST API v1:** Added built-in OpenSubtitles search, download, and API key settings.
+- **DLNA / UPnP Casting:** Added zero-dependency DLNA/UPnP discovery (with multicast permissions, Wi-Fi lock, and interface binding) and media casting from both Video and Audio players.
+- **Car Mode, Gesture Macros, Folder Rules & Widget:** Added **Car / Driving Mode**, custom gesture macros, per-folder playback rules, a **Continue Watching** home-screen widget, encrypted backup/restore, and Android Auto support.
+
+### 📺 YouTube & Stream Reliability
+- **Endless Radio, Swipe-to-Queue & Commute Cache:** Added **Start Endless Radio** (`RD...` Mix queue) in YouTube and YouTube Music, **Skip Non-Music Intro/Outro** (`music_offtopic`), **Swipe-to-Queue** (`Play Next` / `Add to Queue`), **Instant Switch: Video ↔ Lyrics/Art**, and **Commute / Offline Queue Preloader**.
+- **Playback & Stream Fixes:** Restored inline HLS `#EXT-X-MEDIA` variants so live YouTube streams include audio, prevented live streams from auto-closing on live-edge EOF, fixed direct/redirected online stream link playback, fixed YouTube Music HTTP 403 chunking with JioSaavn fallback and verification troubleshooting hints, updated `mpvlib` to `1.1.11.1`, and guarded `onActivityResult` against null system `Bundle` NPEs.
+
 ## 1.5.6
 
 ### 🐛 Bug Fixes
