@@ -637,6 +637,17 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
+      audioPreferences.crossfadeDurationSeconds.changes().drop(1).collect {
+        if (!activityForeground && PlaybackSession.state.value.currentItem != null) {
+          AudioCrossfadeController.onTrackReady(
+            audioPreferences = audioPreferences,
+            onTriggerNext = { playNextFromSession() },
+          )
+        }
+      }
+    }
+
+    serviceScope.launch {
       advancedPreferences.notificationStyle.changes().drop(1).collect {
         if (!notificationsEnabled()) {
           stopDetachedPlaybackIfNeeded()

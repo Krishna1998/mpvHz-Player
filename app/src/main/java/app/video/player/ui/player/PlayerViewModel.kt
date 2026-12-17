@@ -2792,7 +2792,7 @@ fun restartFromBeginning() {
       audioPreferences.crossfadeDurationSeconds.changes()
         .drop(1)
         .collect {
-          if (!_isMpvCoreReady.value || hostedInBrowser) return@collect
+          if (!_isMpvCoreReady.value) return@collect
           withContext(Dispatchers.Main) { scheduleAudioCrossfadeMonitor() }
         }
     }
@@ -3107,9 +3107,7 @@ fun restartFromBeginning() {
 
   fun onVideoLoadStarted() {
     cueChapters.value = emptyList()
-    if (!hostedInBrowser) {
-      AudioCrossfadeController.onLoadStarted()
-    }
+    AudioCrossfadeController.onLoadStarted()
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()
       tvSeekFeedbackJob = null
@@ -3251,7 +3249,6 @@ fun restartFromBeginning() {
   }
 
   private fun scheduleAudioCrossfadeMonitor() {
-    if (hostedInBrowser) return
     AudioCrossfadeController.onTrackReady(
       audioPreferences = audioPreferences,
       isTimerActive = { timerJob?.isActive == true },

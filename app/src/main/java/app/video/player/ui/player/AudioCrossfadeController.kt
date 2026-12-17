@@ -92,6 +92,7 @@ object AudioCrossfadeController {
 
     crossfadeJob?.cancel()
     monitorGeneration = generation
+    android.util.Log.i("AudioCrossfade", "Monitoring started: gen=$generation sec=$crossfadeSec isAudio=$isAudioItem")
     crossfadeJob =
       scope.launch {
         var targetVolume = baselineVolume ?: (PlaybackSession.getPropertyInt("volume") ?: 100)
@@ -152,7 +153,7 @@ object AudioCrossfadeController {
               android.util.Log.d("AudioCrossfade", "Fade-out started: dur=$dur pos=$pos fadeSec=$fadeSec targetVol=$targetVolume")
             }
             isFadingOut = true
-            if (remaining <= 0.15) {
+            if (remaining <= 0.35) {
               android.util.Log.d("AudioCrossfade", "Triggering next track at remaining=$remaining")
               isFadingOut = false
               pendingFadeIn = true
