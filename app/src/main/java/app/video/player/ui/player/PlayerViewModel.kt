@@ -8064,7 +8064,9 @@ fun restartFromBeginning() {
       if (effective) {
         PlaybackSession.setPropertyString("video-sync", "display-vdrop")
         PlaybackSession.setPropertyString("display-fps-override", "60")
-        PlaybackSession.setPropertyString("tscale", "oversample")
+        PlaybackSession.setPropertyString("tscale", "mitchell")
+        PlaybackSession.setPropertyString("tscale-antiring", "0.6")
+        PlaybackSession.setPropertyString("interpolation-preserve", "yes")
         PlaybackSession.setPropertyString("interpolation", "yes")
       } else {
         PlaybackSession.setPropertyString("interpolation", "no")

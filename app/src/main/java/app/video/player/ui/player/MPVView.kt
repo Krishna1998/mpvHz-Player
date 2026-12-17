@@ -536,7 +536,9 @@ class MPVView(
     if (enableInterpolation) {
       PlaybackSession.setOptionString("video-sync", "display-vdrop")
       PlaybackSession.setOptionString("display-fps-override", "60")
-      PlaybackSession.setOptionString("tscale", "oversample")
+      PlaybackSession.setOptionString("tscale", "mitchell")
+      PlaybackSession.setOptionString("tscale-antiring", "0.6")
+      PlaybackSession.setOptionString("interpolation-preserve", "yes")
       PlaybackSession.setOptionString("interpolation", "yes")
     } else {
       PlaybackSession.setOptionString("video-sync", "audio")
