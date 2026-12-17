@@ -534,9 +534,8 @@ class MPVView(
     // temporal interpolation when Smooth 60fps Motion is enabled (keeps audio 100% in sync).
     val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
     if (enableInterpolation) {
-      val displayFps = currentDisplayRefreshRateHz().toInt().coerceIn(60, 240)
       PlaybackSession.setOptionString("video-sync", "display-vdrop")
-      PlaybackSession.setOptionString("display-fps-override", displayFps.toString())
+      PlaybackSession.setOptionString("display-fps-override", "60")
       PlaybackSession.setOptionString("tscale", "oversample")
       PlaybackSession.setOptionString("interpolation", "yes")
     } else {
@@ -767,7 +766,7 @@ class MPVView(
         ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
     val rawFps = content?.toFloat() ?: return
     val isInterpolating = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
-    val requested = if (isInterpolating) maxOf(rawFps, currentDisplayRefreshRateHz()) else rawFps
+    val requested = if (isInterpolating) maxOf(rawFps, 60f) else rawFps
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return

@@ -1034,6 +1034,19 @@ class PlayerActivity :
     }
 
     lifecycleScope.launch {
+      combine(
+        viewModel.isMotionInterpolation,
+        viewModel.isBatterySaver,
+      ) { _, _ -> }
+        .drop(1)
+        .collect {
+          if (mpvInitialized && !player.isExiting && !isFinishing) {
+            player.updateFrameRate()
+          }
+        }
+    }
+
+    lifecycleScope.launch {
       audioPreferences.ignoreAudioFocus.changes().distinctUntilChanged().collect { ignore ->
         if (!mpvInitialized || !ownsPlaybackSession()) return@collect
         if (ignore) {
