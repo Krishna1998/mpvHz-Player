@@ -4813,6 +4813,7 @@ class PlayerActivity :
       return
     }
     if (isAdvancingAtEof) return
+    if (PlaybackSession.state.value.currentItem?.isLiveStream == true) return
     // Enabling background playback while watching does not transfer EOF ownership to the service.
     if (!MediaPlaybackService.activityForeground) return
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
