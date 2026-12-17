@@ -529,29 +529,6 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-              val crossfadeDurationSeconds by preferences.crossfadeDurationSeconds.collectAsState()
-              ExpressivePreferenceItem {
-                SliderPreference(
-                  value = crossfadeDurationSeconds.toFloat(),
-                  onValueChange = { preferences.crossfadeDurationSeconds.set(it.toInt().coerceIn(0, 12)) },
-                  sliderValue = crossfadeDurationSeconds.toFloat(),
-                  onSliderValueChange = { preferences.crossfadeDurationSeconds.set(it.toInt().coerceIn(0, 12)) },
-                  title = { Text("Audio Queue Crossfade") },
-                  valueRange = 0f..12f,
-                  summary = {
-                    Text(
-                      if (crossfadeDurationSeconds == 0) {
-                        stringResource(R.string.generic_disabled)
-                      } else {
-                        "${crossfadeDurationSeconds}s smooth fade between audio tracks"
-                      },
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                )
-              }
-
-              PreferenceDivider()
               val spatialAudio by preferences.spatialAudio.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_spatial_title),
@@ -664,15 +641,30 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val videoClearVoiceEnabled by preferences.videoClearVoiceEnabled.collectAsState()
+              SwitchPreference(
+                value = videoClearVoiceEnabled,
+                enabled = "af" !in configOwnedOptions && !bitPerfectAudio,
+                onValueChange = { preferences.videoClearVoiceEnabled.set(it) },
+                title = { Text("Clear Voice — Video Player (Dialogue Focus)") },
+                summary = {
+                  Text(
+                    "Boost speech clarity and reduce low-end background rumble in Video Player",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val clearVoiceEnabled by preferences.clearVoiceEnabled.collectAsState()
               SwitchPreference(
                 value = clearVoiceEnabled,
                 enabled = "af" !in configOwnedOptions && !bitPerfectAudio,
                 onValueChange = { preferences.clearVoiceEnabled.set(it) },
-                title = { Text("Clear Voice (Dialogue Focus)") },
+                title = { Text("Clear Voice — Audio Player (Dialogue Focus)") },
                 summary = {
                   Text(
-                    "Boost speech clarity and reduce low-end background rumble",
+                    "Boost speech clarity and reduce low-end background rumble in Audio Player",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -1025,7 +1017,7 @@ object AudioPreferencesScreen : Screen {
                 title = { Text("Auto-Switch Profiles by Audio Output") },
                 summary = {
                   Text(
-                    "Active output: ${activeRoute.label}. Automatically restores EQ, crossfeed, and crossfade per device type.",
+                    "Active output: ${activeRoute.label}. Automatically restores EQ and crossfeed per device type.",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -1037,7 +1029,7 @@ object AudioPreferencesScreen : Screen {
                   title = { Text("Save Current Settings to ${activeRoute.label}") },
                   summary = {
                     Text(
-                      "Saves current EQ, Crossfeed, and Crossfade for ${activeRoute.label}",
+                      "Saves current EQ and Crossfeed for ${activeRoute.label}",
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
@@ -1060,7 +1052,7 @@ object AudioPreferencesScreen : Screen {
                       title = { Text("${route.label} Profile") },
                       summary = {
                         Text(
-                          "EQ ${if (saved.eqEnabled) "On" else "Off"} • Spatial ${if (saved.crossfeedEnabled) "On" else "Off"} • Crossfade ${saved.crossfadeSec}s (Tap to apply)",
+                          "EQ ${if (saved.eqEnabled) "On" else "Off"} • Spatial ${if (saved.crossfeedEnabled) "On" else "Off"} (Tap to apply)",
                           color = MaterialTheme.colorScheme.outline,
                         )
                       },

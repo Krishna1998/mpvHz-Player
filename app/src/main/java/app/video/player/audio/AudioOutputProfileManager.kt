@@ -26,7 +26,6 @@ data class AudioOutputProfile(
   val eqEnabled: Boolean,
   val eqBands: List<Float>,
   val crossfeedEnabled: Boolean,
-  val crossfadeSec: Int,
 ) {
   fun serialize(): String =
     buildString {
@@ -35,15 +34,13 @@ data class AudioOutputProfile(
       append(eqBands.joinToString(","))
       append("|")
       append(if (crossfeedEnabled) "1" else "0")
-      append("|")
-      append(crossfadeSec)
     }
 
   companion object {
     fun deserialize(raw: String): AudioOutputProfile? {
       if (raw.isBlank()) return null
       val parts = raw.split("|")
-      if (parts.size < 4) return null
+      if (parts.size < 3) return null
       val eqEnabled = parts[0] == "1"
       val eqBands =
         parts[1]
@@ -51,8 +48,7 @@ data class AudioOutputProfile(
           .mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
           .let { list -> if (list.size == 7) list else List(7) { list.getOrElse(it) { 0f } } }
       val crossfeed = parts[2] == "1"
-      val crossfade = parts[3].toIntOrNull()?.coerceIn(0, 12) ?: 0
-      return AudioOutputProfile(eqEnabled, eqBands, crossfeed, crossfade)
+      return AudioOutputProfile(eqEnabled, eqBands, crossfeed)
     }
   }
 }
@@ -150,7 +146,6 @@ object AudioOutputProfileManager {
         eqEnabled = preferences.equalizerEnabled.get(),
         eqBands = preferences.equalizerBands.get(),
         crossfeedEnabled = preferences.spatialAudio.get(),
-        crossfadeSec = preferences.crossfadeDurationSeconds.get(),
       )
     preferenceFor(route, preferences).set(profile.serialize())
   }
@@ -165,7 +160,6 @@ object AudioOutputProfileManager {
     preferences.equalizerEnabled.set(profile.eqEnabled)
     preferences.equalizerBands.set(profile.eqBands)
     preferences.spatialAudio.set(profile.crossfeedEnabled)
-    preferences.crossfadeDurationSeconds.set(profile.crossfadeSec)
     return true
   }
 }

@@ -76,6 +76,7 @@ fun AudioTracksSheet(
   audioChannelsEnabled: Boolean = true,
   reverseStereoEnabled: Boolean = true,
   audioEffectsEnabled: Boolean = true,
+  isAudioOnly: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val audioPreferences = koinInject<AudioPreferences>()
@@ -180,7 +181,8 @@ fun AudioTracksSheet(
 
             val volumeNormalization by audioPreferences.volumeNormalization.collectAsState()
             val drcEnabled by audioPreferences.drcEnabled.collectAsState()
-            val clearVoiceEnabled by audioPreferences.clearVoiceEnabled.collectAsState()
+            val clearVoicePref = if (isAudioOnly) audioPreferences.clearVoiceEnabled else audioPreferences.videoClearVoiceEnabled
+            val clearVoiceEnabled by clearVoicePref.collectAsState()
 
             PlayerSheetSectionHeader(stringResource(R.string.pref_audio_effects))
             Row(
@@ -213,7 +215,7 @@ fun AudioTracksSheet(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)
                 .animatedPlayerSheetBackground(clearVoiceEnabled, MaterialTheme.shapes.medium)
                 .toggleable(value = clearVoiceEnabled, enabled = audioEffectsEnabled, role = Role.Switch,
-                  onValueChange = audioPreferences.clearVoiceEnabled::set)
+                  onValueChange = clearVoicePref::set)
                 .padding(horizontal = 20.dp, vertical = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(16.dp),
               verticalAlignment = Alignment.CenterVertically,

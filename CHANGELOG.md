@@ -6,7 +6,7 @@ These notes are written in plain English and focus on what changed for real use.
 
 ### 🎧 Audio & Music Library
 - **1-Tap Clear Voice (Dialogue Focus):** Added a 1-tap **Clear Voice (Dialogue Focus)** toggle in the player **More** sheet, **Audio** sheet, and **Settings → Audio** that focuses on the speech band (`280 Hz – 6.5 kHz`), reduces muffled low-end, boosts vocal presence, and compresses quiet dialogue (automatically bypassed when **Bit-Perfect Audio** is enabled).
-- **Crossfade, Loudnorm, Crossfeed, Balance & AutoEQ:** Added gapless/crossfade transitions across foreground and background queues, EBU R128 loudness normalization (`loudnorm`), headphone crossfeed, channel balance (managed cleanly in `PlaybackSession`), AutoEQ `.txt` parametric EQ import, and per-output audio profiles.
+- **Loudnorm, Crossfeed, Balance & AutoEQ:** Added gapless playback, EBU R128 loudness normalization (`loudnorm`), headphone crossfeed, channel balance (managed cleanly in `PlaybackSession`), AutoEQ `.txt` parametric EQ import, and per-output audio profiles.
 - **Cue Sheets, Tag Editor, Smart Playlists & Insights:** Added `.cue` sheet chapter parsing (including `content://` URI resolution and chapter badges), **Edit Tags** on single-song selection in Songs/Favorites (persisted via `SongTagOverrides`), smart playlists, and a Music Listening Insights stats card.
 
 ### 🎬 Video Player, Subtitles & Casting

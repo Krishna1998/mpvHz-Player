@@ -394,6 +394,7 @@ fun PlayerSheets(
         )
       }
 
+      val isAudioOnly by viewModel.isAudioOnly.composeCollectAsState()
       AudioTracksSheet(
         tracks = audioTracks,
         onSelect = { track ->
@@ -413,6 +414,7 @@ fun PlayerSheets(
         equalizerControlEnabled = "af" !in configOwnedOptions,
         audioChannelsEnabled = "audio-channels" !in configOwnedOptions,
         reverseStereoEnabled = "af" !in configOwnedOptions,
+        isAudioOnly = isAudioOnly,
         audioEffectsEnabled = "af" !in configOwnedOptions,
         onDismissRequest = onDismissRequest,
       )

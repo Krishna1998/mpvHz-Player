@@ -1832,8 +1832,14 @@ class PlayerViewModel(
       filterList.add("lavfi=[acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=2]")
     }
 
-    // 2b. Clear Voice (Dialogue Focus Mode)
-    if (!bitPerfect && audioPreferences.clearVoiceEnabled.get()) {
+    // 2b. Clear Voice (Dialogue Focus Mode — separate for Video and Audio players)
+    val clearVoiceActive =
+      if (isAudioOnly.value) {
+        audioPreferences.clearVoiceEnabled.get()
+      } else {
+        audioPreferences.videoClearVoiceEnabled.get()
+      }
+    if (!bitPerfect && clearVoiceActive) {
       filterList.add(
         "lavfi=[highpass=f=280,lowpass=f=6500,equalizer=f=400:t=q:w=0.8:g=-6,equalizer=f=2200:t=q:w=0.7:g=8,acompressor=threshold=-28dB:ratio=6:attack=5:release=120:makeup=4]",
       )
@@ -1906,7 +1912,7 @@ class PlayerViewModel(
     }
 
     val afString = filterList.joinToString(",")
-    Log.i(TAG, "updateMpvAfProperty clearVoice=${audioPreferences.clearVoiceEnabled.get()} bitPerfect=$bitPerfect af=$afString")
+    Log.i(TAG, "updateMpvAfProperty clearVoice=$clearVoiceActive audioOnly=${isAudioOnly.value} bitPerfect=$bitPerfect af=$afString")
     PlaybackSession.setPropertyString("af", afString)
   }
 
@@ -2370,7 +2376,10 @@ fun restartFromBeginning() {
   private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
   val isMotionInterpolation: StateFlow<Boolean> = _isMotionInterpolation.asStateFlow()
 
-  private val _isClearVoiceEnabled = MutableStateFlow(audioPreferences.clearVoiceEnabled.get())
+  private val _isClearVoiceEnabled =
+    MutableStateFlow(
+      if (isAudioOnly.value) audioPreferences.clearVoiceEnabled.get() else audioPreferences.videoClearVoiceEnabled.get(),
+    )
   val isClearVoiceEnabled: StateFlow<Boolean> = _isClearVoiceEnabled.asStateFlow()
 
   private val _commuteCacheStatus = MutableStateFlow<String?>(null)
@@ -2774,6 +2783,8 @@ fun restartFromBeginning() {
           audioPreferences.loudnormEnabled.changes(),
           audioPreferences.drcEnabled.changes(),
           audioPreferences.clearVoiceEnabled.changes(),
+          audioPreferences.videoClearVoiceEnabled.changes(),
+          isAudioOnly,
           audioPreferences.audioChannels.changes(),
           audioPreferences.autoEqEnabled.changes(),
           audioPreferences.autoEqCustomPeq.changes(),
@@ -2783,17 +2794,14 @@ fun restartFromBeginning() {
         // Re-sending the unchanged filter chain to a playing core rebuilds it and audibly hiccups.
         .drop(if (hostedInBrowser) 1 else 0)
         .collect {
-          _isClearVoiceEnabled.value = audioPreferences.clearVoiceEnabled.get()
+          _isClearVoiceEnabled.value =
+            if (isAudioOnly.value) {
+              audioPreferences.clearVoiceEnabled.get()
+            } else {
+              audioPreferences.videoClearVoiceEnabled.get()
+            }
           if (!_isMpvCoreReady.value) return@collect
           applyEqualizerMpvFilters(immediate = true)
-        }
-    }
-    viewModelScope.launch(playbackStateDispatcher) {
-      audioPreferences.crossfadeDurationSeconds.changes()
-        .drop(1)
-        .collect {
-          if (!_isMpvCoreReady.value) return@collect
-          withContext(Dispatchers.Main) { scheduleAudioCrossfadeMonitor() }
         }
     }
     viewModelScope.launch(playbackStateDispatcher) {
@@ -2991,10 +2999,7 @@ fun restartFromBeginning() {
                   startedGeneration = generation
                   loadedGeneration = generation
                   refreshPlaylistItems()
-                  withContext(Dispatchers.Main) {
-                    syncLyricsWithPlayback()
-                    scheduleAudioCrossfadeMonitor()
-                  }
+                  withContext(Dispatchers.Main) { syncLyricsWithPlayback() }
                 }
               else -> Unit
             }
@@ -3110,7 +3115,6 @@ fun restartFromBeginning() {
 
   fun onVideoLoadStarted() {
     cueChapters.value = emptyList()
-    AudioCrossfadeController.onLoadStarted()
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()
       tvSeekFeedbackJob = null
@@ -3167,7 +3171,6 @@ fun restartFromBeginning() {
     syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
     applyReplayGainAndGaplessOptions()
-    scheduleAudioCrossfadeMonitor()
     if (!hostedInBrowser) {
       app.video.player.audio.AudioOutputProfileManager.startMonitoring(appContext, audioPreferences)
     }
@@ -3249,18 +3252,6 @@ fun restartFromBeginning() {
         }
       }
     }
-  }
-
-  private fun scheduleAudioCrossfadeMonitor() {
-    AudioCrossfadeController.onTrackReady(
-      audioPreferences = audioPreferences,
-      isTimerActive = { timerJob?.isActive == true },
-      fallbackDurationSeconds = { duration?.toDouble() },
-      fallbackPositionSeconds = { pos?.toDouble() },
-      isPausedOverride = { paused },
-      isAudioItemOverride = { isAudioOnly.value },
-      onTriggerNext = { playNext() },
-    )
   }
 
   fun applyReplayGainAndGaplessOptions() {
@@ -8026,14 +8017,21 @@ fun restartFromBeginning() {
 
   fun setClearVoiceEnabled(enabled: Boolean) {
     _isClearVoiceEnabled.value = enabled
-    if (audioPreferences.clearVoiceEnabled.get() != enabled) {
-      audioPreferences.clearVoiceEnabled.set(enabled)
+    val targetPref =
+      if (isAudioOnly.value) {
+        audioPreferences.clearVoiceEnabled
+      } else {
+        audioPreferences.videoClearVoiceEnabled
+      }
+    if (targetPref.get() != enabled) {
+      targetPref.set(enabled)
     }
     if (_isMpvCoreReady.value) {
       applyEqualizerMpvFilters(immediate = true)
     }
+    val modeLabel = if (isAudioOnly.value) "Audio" else "Video"
     playerUpdate.value = PlayerUpdates.ShowText(
-      if (enabled) "Clear Voice: ON" else "Clear Voice: OFF",
+      if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF",
     )
   }
 
@@ -8619,7 +8617,6 @@ fun restartFromBeginning() {
     }
     // The core can outlive this screen (background playback), so never leave the gesture style behind.
     restoreSubtitleGestureHighlight()
-    AudioCrossfadeController.onForegroundOwnerCleared(serviceActive = MediaPlaybackService.isNotificationOwnerReady())
     // Deterministic cleanup of resources that previously relied on GC.
     // viewModelScope is auto-cancelled by ViewModel, but the following
     // resources are not coroutine-scoped and need explicit release.
