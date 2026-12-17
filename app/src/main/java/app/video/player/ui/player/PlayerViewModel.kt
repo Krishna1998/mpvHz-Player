@@ -2357,6 +2357,37 @@ fun restartFromBeginning() {
   // ==================== Battery Saver =====================================
   private val _isBatterySaver = MutableStateFlow(decoderPreferences.batterySaver.get())
   val isBatterySaver: StateFlow<Boolean> = _isBatterySaver.asStateFlow()
+
+  private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
+  val isMotionInterpolation: StateFlow<Boolean> = _isMotionInterpolation.asStateFlow()
+
+  private val _commuteCacheStatus = MutableStateFlow<String?>(null)
+  val commuteCacheStatus: StateFlow<String?> = _commuteCacheStatus.asStateFlow()
+
+  private val _isCachingCommuteQueue = MutableStateFlow(false)
+  val isCachingCommuteQueue: StateFlow<Boolean> = _isCachingCommuteQueue.asStateFlow()
+
+  fun preloadCommuteQueue(maxTracks: Int = 10) {
+    if (_isCachingCommuteQueue.value) return
+    _isCachingCommuteQueue.value = true
+    _commuteCacheStatus.value = "Preparing offline cache..."
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        val count =
+          app.video.player.data.youtube.CommuteQueueCache.preloadUpcomingQueue(
+            context = appContext,
+            maxTracks = maxTracks,
+            onStatus = { status -> _commuteCacheStatus.value = status },
+          )
+        playerUpdate.value =
+          PlayerUpdates.ShowText(
+            if (count > 0) "Cached $count track(s) for offline" else (_commuteCacheStatus.value ?: "No tracks cached"),
+          )
+      } finally {
+        _isCachingCommuteQueue.value = false
+      }
+    }
+  }
   private var autoBatterySaverEngaged = false
   private var manualBatterySaverOverride = false
   private var savedScaleMode: String? = null
@@ -2470,6 +2501,13 @@ fun restartFromBeginning() {
       decoderPreferences.batterySaver.changes().collect { enabled ->
         if (enabled != _isBatterySaver.value) {
           setBatterySaver(enabled, manual = true)
+        }
+      }
+    }
+    viewModelScope.launch {
+      decoderPreferences.motionInterpolation.changes().collect { enabled ->
+        if (enabled != _isMotionInterpolation.value) {
+          setMotionInterpolation(enabled)
         }
       }
     }
@@ -4118,10 +4156,15 @@ fun restartFromBeginning() {
           segment !in skippedSegments
       }
 
+    val sbConfig = youTubeTabStore.config.value
+    val isMusicPlayback = isAudioOnly.value || PlaybackSession.state.value.currentItem?.isYouTubeMusic == true
     val autoSkipEnabled =
       when {
         activeSegment == null -> false
-        activeSegment.source == "sponsorblock" -> youTubeTabStore.config.value.sponsorBlockAutoSkip
+        activeSegment.type == SkipSegmentType.NON_MUSIC &&
+          sbConfig.autoSkipNonMusicInAudioMode &&
+          isMusicPlayback -> true
+        activeSegment.source == "sponsorblock" -> sbConfig.sponsorBlockAutoSkip
         activeSegment.type == SkipSegmentType.INTRO || activeSegment.type == SkipSegmentType.RECAP ->
           playerPreferences.autoSkipIntro.get()
         activeSegment.type == SkipSegmentType.OUTRO ||
@@ -4130,7 +4173,7 @@ fun restartFromBeginning() {
         activeSegment.type == SkipSegmentType.SPONSOR ||
           activeSegment.type == SkipSegmentType.SELFPROMO ||
           activeSegment.type == SkipSegmentType.INTERACTION ||
-          activeSegment.type == SkipSegmentType.NON_MUSIC -> youTubeTabStore.config.value.sponsorBlockAutoSkip
+          activeSegment.type == SkipSegmentType.NON_MUSIC -> sbConfig.sponsorBlockAutoSkip
         else -> false
       }
     val manualSegment = activeSegment?.takeUnless { autoSkipEnabled }
@@ -7961,6 +8004,34 @@ fun restartFromBeginning() {
       opacity = ambientPreBatterySaverOpacity,
     )
     playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_ambient_battery_saver_off))
+  }
+
+  fun toggleMotionInterpolation() {
+    setMotionInterpolation(!_isMotionInterpolation.value)
+  }
+
+  fun setMotionInterpolation(enabled: Boolean) {
+    _isMotionInterpolation.value = enabled
+    if (decoderPreferences.motionInterpolation.get() != enabled) {
+      decoderPreferences.motionInterpolation.set(enabled)
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      val effective = enabled && !_isBatterySaver.value
+      if (effective) {
+        PlaybackSession.setPropertyString("video-sync", "display-resample")
+        PlaybackSession.setPropertyString("display-fps-override", "60")
+        PlaybackSession.setPropertyString("tscale", "oversample")
+        PlaybackSession.setPropertyString("interpolation", "yes")
+      } else {
+        PlaybackSession.setPropertyString("interpolation", "no")
+        PlaybackSession.setPropertyString("video-sync", "audio")
+        PlaybackSession.setPropertyString("display-fps-override", "0")
+      }
+      playerUpdate.value =
+        PlayerUpdates.ShowText(
+          if (effective) "Smooth 60fps Motion: ON" else "Smooth 60fps Motion: OFF",
+        )
+    }
   }
 
   fun toggleBatterySaver() {

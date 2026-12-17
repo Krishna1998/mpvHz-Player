@@ -105,6 +105,8 @@ fun MoreSheet(
   hasFolderRule: Boolean = false,
   onOpenCastDialog: (() -> Unit)? = null,
   isCasting: Boolean = false,
+  motionInterpolationEnabled: Boolean = false,
+  onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -242,6 +244,22 @@ fun MoreSheet(
             }
           }
         }
+      }
+      if (onToggleMotionInterpolation != null) {
+        FilterChip(
+          selected = motionInterpolationEnabled,
+          onClick = { onToggleMotionInterpolation(!motionInterpolationEnabled) },
+          label = {
+            Text(
+              if (motionInterpolationEnabled) {
+                "Smooth 60fps Motion: ON"
+              } else {
+                "Smooth 60fps Motion (24→60fps)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
       }
       if (onOpenCastDialog != null) {
         androidx.compose.material3.OutlinedButton(

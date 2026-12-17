@@ -530,10 +530,18 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync for better frame pacing with 4K HDR content.
-    // This prevents timing jitter when the display refresh rate doesn't perfectly
-    // match the video frame rate (e.g., 24fps content on 60Hz display).
-    PlaybackSession.setOptionString("video-sync", "audio")
+    // Use audio-based video sync by default for 4K HDR frame pacing, or display-resample +
+    // temporal interpolation when Smooth 60fps Motion is enabled.
+    val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
+    if (enableInterpolation) {
+      PlaybackSession.setOptionString("video-sync", "display-resample")
+      PlaybackSession.setOptionString("interpolation", "yes")
+      PlaybackSession.setOptionString("tscale", "oversample")
+      PlaybackSession.setOptionString("display-fps-override", "60")
+    } else {
+      PlaybackSession.setOptionString("video-sync", "audio")
+      PlaybackSession.setOptionString("interpolation", "no")
+    }
     // Keep demuxer-lavf-linearize-timestamps on auto (mpv default).
     // Forcing it to "yes" breaks video seeking and causes forward timestamp drift on seeks.
     PlaybackSession.setOptionString("demuxer-lavf-linearize-timestamps", "auto")
@@ -756,7 +764,9 @@ class MPVView(
     val content =
       (fps ?: PlaybackSession.getPropertyDouble("container-fps"))
         ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-    val requested = content?.toFloat() ?: return
+    val rawFps = content?.toFloat() ?: return
+    val isInterpolating = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
+    val requested = if (isInterpolating) maxOf(rawFps, 60f) else rawFps
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return

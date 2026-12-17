@@ -120,6 +120,20 @@ internal object YouTubePlaybackResolver {
   ): YouTubePlaybackResolveResult {
     if (!isYouTubeItem(item)) return YouTubePlaybackResolveResult.Resolved(item)
 
+    if (!forceRefresh && (item.preferAudioMode || item.isYouTubeMusic)) {
+      val cachedVid = extractVideoId(item)
+      val cachedFile = app.video.player.data.youtube.CommuteQueueCache.findCachedAudioFile(context, cachedVid)
+      if (cachedFile != null) {
+        return YouTubePlaybackResolveResult.Resolved(
+          item.copy(
+            playableUri = Uri.fromFile(cachedFile).toString(),
+            mimeType = "audio/*",
+            preferAudioMode = true,
+          ),
+        )
+      }
+    }
+
     val koin = GlobalContext.get()
     val repository = koin.get<YouTubeRepository>()
     val streamProxy = koin.get<YouTubeStreamProxy>()
@@ -268,14 +282,16 @@ internal object YouTubePlaybackResolver {
       }
     val resolvedStream = applyJioSaavnMatch(streamWithYouTubeAudio, finalSaavnMatch)
 
+    val liveAudioRadio = resolvedStream.video.isLive && (item.preferAudioMode || tabStore.config.value.liveStreamAudioRadioMode)
+    val effectivePreferredHeight = if (liveAudioRadio) 0 else preferredHeight
     val chosenQuality =
-      YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, preferredHeight)
+      YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, effectivePreferredHeight)
         ?: return YouTubePlaybackResolveResult.Unavailable("No playable streams for $videoId")
 
     val proxyUrls = streamProxy.registerQualityUrls(chosenQuality, resolvedStream.audioTracks)
     tabStore.recordWatch(resolvedStream.video)
 
-    val isAudio = item.preferAudioMode || chosenQuality.isAudioOnly
+    val isAudio = item.preferAudioMode || liveAudioRadio || chosenQuality.isAudioOnly
     val videoQualityLabel =
       if (chosenQuality.isAudioOnly) {
         item.preferredYoutubeVideoQualityLabel

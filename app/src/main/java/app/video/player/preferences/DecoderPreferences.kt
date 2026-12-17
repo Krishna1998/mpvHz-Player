@@ -64,4 +64,7 @@ class DecoderPreferences(
   // Battery Saver Mode
   val batterySaver = preferenceStore.getBoolean("battery_saver_mode", false)
   val autoBatterySaver = preferenceStore.getBoolean("auto_battery_saver_on_low_battery", true)
+
+  // Smooth 24fps -> 60fps Motion Interpolation
+  val motionInterpolation = preferenceStore.getBoolean("motion_interpolation", false)
 }

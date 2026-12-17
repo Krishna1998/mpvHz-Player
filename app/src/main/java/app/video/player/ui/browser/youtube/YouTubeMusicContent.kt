@@ -105,6 +105,7 @@ internal fun YouTubeMusicHubContent(
   onSelectSearchFilter: (YouTubeMusicSearchFilter) -> Unit,
   onPlayTracks: (tracks: List<YouTubeVideoItem>, startIndex: Int, shuffle: Boolean) -> Unit,
   onQueueTrackNext: (YouTubeVideoItem) -> Unit = {},
+  onStartRadio: (YouTubeVideoItem) -> Unit = {},
   onOpenCollection: (YouTubeMusicCollection) -> Unit,
   onOpenLikedMusic: () -> Unit,
   onOpenDisliked: () -> Unit = {},
@@ -181,6 +182,7 @@ internal fun YouTubeMusicHubContent(
           onBack = onCloseCollection,
           onPlayTracks = onPlayTracks,
           onQueueTrackNext = onQueueTrackNext,
+          onStartRadio = onStartRadio,
           onOpenCollection = onOpenCollection,
           onLoadMore = onLoadMoreCollectionTracks,
           onOpenTrackMenu = onOpenTrackMenu,
@@ -197,6 +199,7 @@ internal fun YouTubeMusicHubContent(
           onSelectSearchFilter = onSelectSearchFilter,
           onPlayTracks = onPlayTracks,
           onQueueTrackNext = onQueueTrackNext,
+          onStartRadio = onStartRadio,
           onOpenCollection = onOpenCollection,
           onLoadMore = onLoadMoreSearch,
           onOpenTrackMenu = onOpenTrackMenu,
@@ -347,6 +350,7 @@ internal fun YouTubeMusicHubContent(
           onPlayAll = { onPlayTracks(likedSongs, 0, false) },
           onTrackClick = { idx -> onPlayTracks(likedSongs, idx, false) },
           onQueueNext = onQueueTrackNext,
+          onStartRadio = onStartRadio,
           onTrackMoreClick = onOpenTrackMenu,
         )
       }
@@ -370,6 +374,7 @@ internal fun YouTubeMusicHubContent(
               onPlayAll = { onPlayTracks(tracks, 0, false) },
               onTrackClick = { idx -> onPlayTracks(tracks, idx, false) },
               onQueueNext = onQueueTrackNext,
+              onStartRadio = onStartRadio,
               onTrackMoreClick = onOpenTrackMenu,
             )
           }
@@ -426,6 +431,7 @@ private fun MusicQuickPicksShelfBlock(
   onPlayAll: () -> Unit,
   onTrackClick: (Int) -> Unit,
   onQueueNext: ((YouTubeVideoItem) -> Unit)? = null,
+  onStartRadio: ((YouTubeVideoItem) -> Unit)? = null,
   onTrackMoreClick: (YouTubeVideoItem) -> Unit,
 ) {
   val configuration = LocalConfiguration.current
@@ -524,6 +530,7 @@ private fun MusicQuickPicksShelfBlock(
                     compact = true,
                     onClick = { onTrackClick(idx) },
                     onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+                    onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
                     onMoreClick = { onTrackMoreClick(track) },
                   )
                 }
@@ -544,6 +551,7 @@ private fun MusicQuickPicksShelfBlock(
               compact = true,
               onClick = { onTrackClick(idx) },
               onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+              onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
               onMoreClick = { onTrackMoreClick(track) },
             )
           }
@@ -569,6 +577,7 @@ private fun MusicQuickPicksShelfBlock(
                 compact = true,
                 onClick = { onTrackClick(absoluteIndex) },
                 onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+                onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
                 onMoreClick = { onTrackMoreClick(track) },
               )
             }
@@ -794,6 +803,7 @@ private fun MusicTrackRow(
   indexNumber: Int? = null,
   onClick: () -> Unit,
   onQueueNext: (() -> Unit)? = null,
+  onStartRadio: (() -> Unit)? = null,
   onMoreClick: () -> Unit,
 ) {
   Surface(
@@ -915,6 +925,21 @@ private fun MusicTrackRow(
           )
         }
       }
+      if (onStartRadio != null) {
+        AppTooltipIconButton(
+          tooltipTitle = "Start Endless Radio",
+          tooltipDescription = "Play this song and queue a YouTube Radio Mix",
+          onClick = onStartRadio,
+          modifier = Modifier.size(34.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.QueueMusic,
+            contentDescription = "Start Endless Radio",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(17.dp),
+          )
+        }
+      }
       if (onQueueNext != null) {
         AppTooltipIconButton(
           tooltipTitle = "Play next",
@@ -1018,6 +1043,7 @@ private fun MusicSearchResultsView(
   onSelectSearchFilter: (YouTubeMusicSearchFilter) -> Unit,
   onPlayTracks: (List<YouTubeVideoItem>, Int, Boolean) -> Unit,
   onQueueTrackNext: (YouTubeVideoItem) -> Unit,
+  onStartRadio: (YouTubeVideoItem) -> Unit = {},
   onOpenCollection: (YouTubeMusicCollection) -> Unit,
   onLoadMore: () -> Unit,
   onOpenTrackMenu: (YouTubeVideoItem) -> Unit,
@@ -1098,6 +1124,7 @@ private fun MusicSearchResultsView(
               isPlaying = activeVideoId == top.video.videoId,
               onClick = { onPlayTracks(listOf(top.video), 0, false) },
               onQueueNext = { onQueueTrackNext(top.video) },
+              onStartRadio = { onStartRadio(top.video) },
               onMoreClick = { onOpenTrackMenu(top.video) },
             )
           }
@@ -1155,6 +1182,7 @@ private fun MusicSearchResultsView(
               isPlaying = activeVideoId == item.video.videoId,
               onClick = { onPlayTracks(shelfTracks, tIdx, false) },
               onQueueNext = { onQueueTrackNext(item.video) },
+              onStartRadio = { onStartRadio(item.video) },
               onMoreClick = { onOpenTrackMenu(item.video) },
             )
           }
@@ -1194,6 +1222,7 @@ private fun MusicCollectionDetailView(
   onBack: () -> Unit,
   onPlayTracks: (List<YouTubeVideoItem>, Int, Boolean) -> Unit,
   onQueueTrackNext: (YouTubeVideoItem) -> Unit,
+  onStartRadio: (YouTubeVideoItem) -> Unit = {},
   onOpenCollection: (YouTubeMusicCollection) -> Unit,
   onLoadMore: () -> Unit,
   onOpenTrackMenu: (YouTubeVideoItem) -> Unit,
@@ -1333,6 +1362,7 @@ private fun MusicCollectionDetailView(
           indexNumber = idx + 1,
           onClick = { onPlayTracks(tracks, idx, false) },
           onQueueNext = { onQueueTrackNext(track) },
+          onStartRadio = { onStartRadio(track) },
           onMoreClick = { onOpenTrackMenu(track) },
         )
       }

@@ -315,6 +315,8 @@ object HttpUtils {
         val disposition = connection.getHeaderField("Content-Disposition")
         val contentTitle = disposition?.let { parseContentDisposition(it) }
 
+        val finalUrl = connection.url?.toString()?.takeIf { it.isNotBlank() } ?: trimmed
+
         // If it's already video/audio or stream media
         if (contentType.startsWith("video/") ||
           contentType.startsWith("audio/") ||
@@ -323,37 +325,59 @@ object HttpUtils {
           contentType.contains("mp4") ||
           contentType.contains("mpegurl")
         ) {
-          return@withContext ResolvedStream(trimmed, contentTitle)
+          return@withContext ResolvedStream(finalUrl, contentTitle)
         }
 
-        // If it returned HTML, inspect the page for video elements or player sources
+        // If it returned HTML, inspect the page for video elements, og:video, or embedded stream URLs
         if (contentType.contains("text/html") && (responseCode in 200..299)) {
-          val html = connection.inputStream.bufferedReader().use { reader ->
-            val chars = CharArray(32768)
-            val read = reader.read(chars, 0, chars.size)
-            if (read > 0) String(chars, 0, read) else ""
-          }
+          val html =
+            runCatching {
+              // If the server honored Range: bytes=0-16384 (206), fetch more of the HTML page.
+              val fullStream =
+                if (responseCode == 206) {
+                  (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECTION_TIMEOUT
+                    readTimeout = READ_TIMEOUT
+                    setRequestProperty(
+                      "User-Agent",
+                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    )
+                    instanceFollowRedirects = true
+                  }.inputStream
+                } else {
+                  connection.inputStream
+                }
+              fullStream.bufferedReader().use { reader ->
+                val chars = CharArray(262_144)
+                val read = reader.read(chars, 0, chars.size)
+                if (read > 0) String(chars, 0, read) else ""
+              }
+            }.getOrDefault("")
 
-          // Extract title from HTML (<p id="myDiv">...</p> or <title>...</title>)
           val extractedHtmlTitle = extractTitleFromHtml(html)
 
-          // Extract video src from HTML
-          // Patterns:
-          // <video ... src="URL" ...>
-          // <source ... src="URL" ...>
-          val videoSrcRegex = Regex("""<(?:video|source)[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-          val match = videoSrcRegex.find(html)
-          if (match != null) {
-            var extractedSrc = match.groupValues[1].trim()
-            if (extractedSrc.startsWith("//")) {
-              extractedSrc = "${uri.scheme ?: "https"}:$extractedSrc"
-            } else if (extractedSrc.startsWith("/")) {
-              extractedSrc = "${uri.scheme ?: "https"}://${uri.host}$extractedSrc"
+          fun normalizeExtracted(raw: String): String? {
+            var s = raw.trim().replace("\\/", "/")
+            if (s.startsWith("//")) {
+              s = "${uri.scheme ?: "https"}:$s"
+            } else if (s.startsWith("/")) {
+              s = "${uri.scheme ?: "https"}://${uri.host}$s"
             }
-            if (isNetworkStream(Uri.parse(extractedSrc))) {
-              Log.d(TAG, "Extracted video source from HTML: $extractedSrc (title: $extractedHtmlTitle)")
-              return@withContext ResolvedStream(extractedSrc, extractedHtmlTitle ?: contentTitle)
-            }
+            return s.takeIf { runCatching { isNetworkStream(Uri.parse(it)) }.getOrDefault(false) }
+          }
+
+          val candidateRegexes =
+            listOf(
+              Regex("""<(?:video|source)[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+              Regex("""<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+              Regex("""(https?:\\?/\\?/[^"'\s<>]+\.(?:m3u8|mpd|mp4|mkv|webm)(?:\?[^"'\s<>]*)?)""", RegexOption.IGNORE_CASE),
+            )
+          for (regex in candidateRegexes) {
+            val match = regex.find(html) ?: continue
+            val extracted = normalizeExtracted(match.groupValues[1]) ?: continue
+            Log.d(TAG, "Extracted video source from HTML: $extracted (title: $extractedHtmlTitle)")
+            return@withContext ResolvedStream(extracted, extractedHtmlTitle ?: contentTitle)
           }
 
           // If /watch/ replacement was not done earlier, try it here as fallback

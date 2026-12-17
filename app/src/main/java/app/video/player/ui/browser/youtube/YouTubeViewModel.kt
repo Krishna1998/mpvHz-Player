@@ -1254,37 +1254,109 @@ class YouTubeViewModel(
       }
   }
 
-  fun enqueueMusicTrackNext(track: YouTubeVideoItem) {
-    if (track.videoId.isBlank()) return
+  private fun toQueuePlaybackItem(
+    item: YouTubeVideoItem,
+    audioOnly: Boolean = item.isYouTubeMusic,
+  ): PlaybackItem {
+    val url = "https://www.youtube.com/watch?v=${item.videoId}"
+    return PlaybackItem(
+      stableId = "youtube:${item.videoId}",
+      originalUri = url,
+      playableUri = url,
+      title = item.title,
+      artist = item.channelName,
+      mimeType = if (audioOnly) "audio/*" else "video/*",
+      artworkUri = item.thumbnailUrl,
+      durationSeconds = item.durationSeconds.takeIf { it > 0 },
+      preferAudioMode = audioOnly,
+      isYouTubeMusic = audioOnly && item.isYouTubeMusic,
+    )
+  }
+
+  private fun hasActivePlaybackQueue(): Boolean {
     val playbackState = PlaybackSession.state.value
-    val hasActiveQueue =
-      playbackState.currentItem != null &&
-        playbackState.phase != PlaybackPhase.STOPPING &&
-        playbackState.phase != PlaybackPhase.IDLE
-    if (!hasActiveQueue) {
-      playMusicTracks(tracks = listOf(track), startIndex = 0, shuffle = false)
+    return playbackState.currentItem != null &&
+      playbackState.phase != PlaybackPhase.STOPPING &&
+      playbackState.phase != PlaybackPhase.IDLE
+  }
+
+  fun enqueueVideoNext(
+    video: YouTubeVideoItem,
+    audioOnly: Boolean = video.isYouTubeMusic,
+  ) {
+    if (video.videoId.isBlank()) return
+    if (!hasActivePlaybackQueue()) {
+      if (audioOnly) {
+        playMusicTracks(tracks = listOf(video), startIndex = 0, shuffle = false)
+      } else {
+        playQuickBest(video)
+      }
       return
     }
-    val url = "https://www.youtube.com/watch?v=${track.videoId}"
-    val nextItem =
-      PlaybackItem(
-        stableId = "youtube:${track.videoId}",
-        originalUri = url,
-        playableUri = url,
-        title = track.title,
-        artist = track.channelName,
-        mimeType = "audio/*",
-        artworkUri = track.thumbnailUrl,
-        durationSeconds = track.durationSeconds.takeIf { it > 0 },
-        preferAudioMode = true,
-        isYouTubeMusic = true,
-      )
+    val nextItem = toQueuePlaybackItem(video, audioOnly)
     if (PlaybackSession.insertQueueItemsNext(listOf(nextItem))) {
       viewModelScope.launch(Dispatchers.IO) {
         YouTubePlaybackResolver.prefetchUpcomingQueueItems(maxAhead = 1)
       }
-      _uiState.update { it.copy(statusBanner = "Playing next: ${track.title}") }
+      _uiState.update { it.copy(statusBanner = "Playing next: ${video.title}") }
     }
+  }
+
+  fun appendVideoToQueue(
+    video: YouTubeVideoItem,
+    audioOnly: Boolean = video.isYouTubeMusic,
+  ) {
+    if (video.videoId.isBlank()) return
+    if (!hasActivePlaybackQueue()) {
+      if (audioOnly) {
+        playMusicTracks(tracks = listOf(video), startIndex = 0, shuffle = false)
+      } else {
+        playQuickBest(video)
+      }
+      return
+    }
+    val queuedItem = toQueuePlaybackItem(video, audioOnly)
+    if (PlaybackSession.appendQueueItems(listOf(queuedItem))) {
+      viewModelScope.launch(Dispatchers.IO) {
+        YouTubePlaybackResolver.prefetchUpcomingQueueItems(maxAhead = 1)
+      }
+      _uiState.update { it.copy(statusBanner = "Added to queue: ${video.title}") }
+    }
+  }
+
+  fun startEndlessRadio(
+    seed: YouTubeVideoItem,
+    audioOnly: Boolean = seed.isYouTubeMusic,
+  ) {
+    if (seed.videoId.isBlank()) return
+    _uiState.update { it.copy(statusBanner = "Starting Endless Radio for \"${seed.title}\"...") }
+    if (audioOnly) {
+      playMusicTracks(tracks = listOf(seed), startIndex = 0, shuffle = false)
+    } else {
+      playQuickBest(seed)
+    }
+    viewModelScope.launch {
+      repository
+        .fetchEndlessRadioMix(seed.videoId)
+        .onSuccess { mixTracks ->
+          if (mixTracks.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "No related radio tracks found") }
+            return@onSuccess
+          }
+          val items = mixTracks.map { toQueuePlaybackItem(it, audioOnly = audioOnly) }
+          PlaybackSession.appendQueueItems(items)
+          viewModelScope.launch(Dispatchers.IO) {
+            YouTubePlaybackResolver.prefetchUpcomingQueueItems(maxAhead = 2)
+          }
+          _uiState.update { it.copy(statusBanner = "Endless Radio: ${mixTracks.size} tracks queued") }
+        }.onFailure {
+          _uiState.update { it.copy(statusBanner = "Could not load Endless Radio mix") }
+        }
+    }
+  }
+
+  fun enqueueMusicTrackNext(track: YouTubeVideoItem) {
+    enqueueVideoNext(track, audioOnly = true)
   }
 
   private fun applyResolvedFeed(
@@ -2268,7 +2340,9 @@ class YouTubeViewModel(
   }
 
   fun onVideoCardClick(video: YouTubeVideoItem) {
-    if (store.config.value.askQualityOnPlay) {
+    if (video.isLive && store.config.value.liveStreamAudioRadioMode) {
+      quickPlayAudioMode(video)
+    } else if (store.config.value.askQualityOnPlay) {
       openVideoSheet(video)
     } else {
       playQuickBest(video)
@@ -2291,7 +2365,15 @@ class YouTubeViewModel(
         repository
           .resolveStream(video.videoId)
           .onSuccess { resolved ->
-            val preferred = pickPreferredQuality(resolved.qualities, store.config.value.preferredQualityHeight)
+            val liveRadio = resolved.video.isLive && store.config.value.liveStreamAudioRadioMode
+            val preferred =
+              if (liveRadio) {
+                (resolved.qualities.firstOrNull { it.isAudioOnly }
+                  ?: pickPreferredQuality(resolved.qualities, 0))
+                  ?.copy(isAudioOnly = true)
+              } else {
+                pickPreferredQuality(resolved.qualities, store.config.value.preferredQualityHeight)
+              }
             if (preferred != null) {
               closeVideoSheet()
               launchPlayback(resolved.video, preferred, resolved.qualities, resolvedStreamOverride = resolved)

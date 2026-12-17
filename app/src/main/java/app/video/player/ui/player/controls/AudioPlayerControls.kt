@@ -1498,6 +1498,30 @@ fun AudioPlayerControls(
               else -> codecUpper
             }
           }
+          if (canSwitchToVideo) {
+            ReactiveIconButton(
+              onClick = { viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet) },
+              tooltipTitle = stringResource(R.string.player_switch_to_video),
+              tooltipDescription = "Instant switch to video at the current timestamp",
+              tooltipAnchorPosition = TooltipAnchorPosition.Below,
+              modifier =
+                Modifier
+                  .audioGlassSurface(
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                    highlightAlpha = 0.28f,
+                    elevation = 3.dp,
+                  )
+                  .size(48.dp * audioButtonScale),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Videocam,
+                contentDescription = stringResource(R.string.player_switch_to_video),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp * audioButtonScale),
+              )
+            }
+          }
           var moreMenuExpanded by remember { mutableStateOf(false) }
           Box {
             ReactiveIconButton(
@@ -4048,6 +4072,14 @@ private fun UpNextPlaylistContent(
   }
 
   Column(modifier = Modifier.fillMaxSize()) {
+    val commuteStatus by viewModel.commuteCacheStatus.collectAsStateWithLifecycle()
+    val isCachingCommute by viewModel.isCachingCommuteQueue.collectAsStateWithLifecycle()
+    val sessionQueue by PlaybackSession.queue.collectAsStateWithLifecycle()
+    val hasYouTubeInQueue =
+      remember(sessionQueue.items) {
+        sessionQueue.items.any { YouTubePlaybackResolver.isYouTubeItem(it) }
+      }
+
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -4061,17 +4093,45 @@ private fun UpNextPlaylistContent(
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
       )
-      Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text(
-          text = "${displayPlaylist.size} tracks",
-          style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
+        if (hasYouTubeInQueue) {
+          Surface(
+            shape = RoundedCornerShape(50),
+            color =
+              if (isCachingCommute) {
+                MaterialTheme.colorScheme.primaryContainer
+              } else {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+              },
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(enabled = !isCachingCommute) { viewModel.preloadCommuteQueue(10) },
+          ) {
+            Text(
+              text = commuteStatus ?: "Cache Next 10",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        ) {
+          Text(
+            text = "${displayPlaylist.size} tracks",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
       }
     }
 

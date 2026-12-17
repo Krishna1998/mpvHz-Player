@@ -52,6 +52,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -799,6 +803,7 @@ fun YouTubeTabScreen(
                 viewModel.playMusicTracks(tracks = tracks, startIndex = startIndex, shuffle = shuffle)
               },
               onQueueTrackNext = viewModel::enqueueMusicTrackNext,
+              onStartRadio = { track -> viewModel.startEndlessRadio(track, audioOnly = true) },
               onOpenCollection = viewModel::openMusicCollection,
               onOpenLikedMusic = viewModel::openLikedMusicCollection,
               onOpenDisliked = {
@@ -1377,7 +1382,11 @@ fun YouTubeTabScreen(
                   }
                   gridItems(displayedVideos, key = { it.videoId }, contentType = { "yt_grid_card" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    Box(modifier = mediaItemMotion()) {
+                    SwipeToQueueCard(
+                      modifier = mediaItemMotion(),
+                      onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
+                      onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
+                    ) {
                       MeeTubeVideoCard(
                         video = video,
                         isSaved = isSaved,
@@ -1421,7 +1430,11 @@ fun YouTubeTabScreen(
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    Box(modifier = mediaItemMotion()) {
+                    SwipeToQueueCard(
+                      modifier = mediaItemMotion(),
+                      onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
+                      onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
+                    ) {
                       MeeTubeVideoListRow(
                         video = video,
                         isSaved = isSaved,
@@ -1463,7 +1476,11 @@ fun YouTubeTabScreen(
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
-                    Box(modifier = mediaItemMotion()) {
+                    SwipeToQueueCard(
+                      modifier = mediaItemMotion(),
+                      onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
+                      onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
+                    ) {
                       MeeTubeVideoCard(
                         video = video,
                         isSaved = isSaved,
@@ -1617,6 +1634,27 @@ fun YouTubeTabScreen(
       onToggleSave = { viewModel.toggleSaved(selected) },
       onToggleSubscribe = { viewModel.toggleSubscription(selected.channelId, selected.channelName) },
       onAddToPlaylist = { playlistPickerVideo = selected },
+      onStartEndlessRadio = {
+        viewModel.startEndlessRadio(selected)
+        viewModel.closeVideoSheet()
+      },
+      onPlayNext = {
+        viewModel.enqueueVideoNext(selected)
+        viewModel.closeVideoSheet()
+      },
+      onAddToQueue = {
+        viewModel.appendVideoToQueue(selected)
+        viewModel.closeVideoSheet()
+      },
+      onPlayLiveRadio =
+        if (selected.isLive) {
+          {
+            viewModel.quickPlayAudioMode(selected)
+            viewModel.closeVideoSheet()
+          }
+        } else {
+          null
+        },
       onOpenRelated = { nextVideo -> viewModel.onVideoCardClick(nextVideo) },
     )
   }
@@ -1971,10 +2009,28 @@ private fun YouTubeOptionsBottomSheet(
         }
         item(key = "sb_intro_outro", contentType = "toggle") {
           YouTubeToggleRow(
-            title = "Skip Intros / Outros / Off-Topic Music",
-            checked = config.skipIntroOutro && config.skipNonMusic,
+            title = "Skip Intros & Outros",
+            checked = config.skipIntroOutro,
             enabled = config.sponsorBlockEnabled,
-            onCheckedChange = { v -> onUpdateConfig { it.copy(skipIntroOutro = v, skipNonMusic = v) } },
+            onCheckedChange = { v -> onUpdateConfig { it.copy(skipIntroOutro = v) } },
+          )
+        }
+        item(key = "sb_non_music", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Music Video: Skip Non-Music Intro/Outro",
+            subtitle = "Skip dialogue skits & non-music sections (SponsorBlock music_offtopic)",
+            checked = config.skipNonMusic,
+            enabled = config.sponsorBlockEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(skipNonMusic = v) } },
+          )
+        }
+        item(key = "sb_auto_non_music_audio", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Auto-Skip Non-Music in Audio / Music Mode",
+            subtitle = "Jump straight to the song when listening in Audio Mode",
+            checked = config.autoSkipNonMusicInAudioMode,
+            enabled = config.sponsorBlockEnabled && config.skipNonMusic,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(autoSkipNonMusicInAudioMode = v) } },
           )
         }
         item(key = "show_shorts", contentType = "toggle") {
@@ -1983,6 +2039,14 @@ private fun YouTubeOptionsBottomSheet(
             subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
             checked = config.showShorts,
             onCheckedChange = { show -> onUpdateConfig { it.copy(showShorts = show) } },
+          )
+        }
+        item(key = "live_audio_radio", contentType = "toggle") {
+          YouTubeToggleRow(
+            title = "Live Streams: Audio-Only Radio Mode",
+            subtitle = "Open live streams in Audio-Only mode to save battery & data",
+            checked = config.liveStreamAudioRadioMode,
+            onCheckedChange = { enabled -> onUpdateConfig { it.copy(liveStreamAudioRadioMode = enabled) } },
           )
         }
         item(key = "country_section", contentType = "chips") {
@@ -3346,8 +3410,8 @@ private fun YouTubePlaylistEpisodeCard(
         )
         MeeTubeCardActionPill(
           icon = Icons.RoundedFilled.Headset,
-          label = "Audio",
-          contentDescription = "Audio Mode",
+          label = if (video.isLive) "Live Radio" else "Audio",
+          contentDescription = if (video.isLive) "Live Radio (Audio-Only)" else "Audio Mode",
           compact = false,
           onClick = onAudio,
         )
@@ -3383,6 +3447,104 @@ private fun YouTubePlaylistEpisodeCard(
           onClick = onMore,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun SwipeToQueueCard(
+  modifier: Modifier = Modifier,
+  onSwipeRightPlayNext: () -> Unit,
+  onSwipeLeftAddToQueue: () -> Unit,
+  content: @Composable () -> Unit,
+) {
+  val density = androidx.compose.ui.platform.LocalDensity.current
+  val thresholdPx = with(density) { 84.dp.toPx() }
+  val maxDragPx = with(density) { 124.dp.toPx() }
+  val offsetX = remember { androidx.compose.animation.core.Animatable(0f) }
+  val scope = rememberCoroutineScope()
+  val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+  var triggeredDirection by remember { mutableIntStateOf(0) }
+
+  Box(modifier = modifier.fillMaxWidth()) {
+    val currentOffset = offsetX.value
+    if (currentOffset > 8f) {
+      Box(
+        modifier =
+          Modifier
+            .matchParentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = (currentOffset / thresholdPx).coerceIn(0.15f, 0.35f)))
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Text(
+          text = "Play Next",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    } else if (currentOffset < -8f) {
+      Box(
+        modifier =
+          Modifier
+            .matchParentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.secondary.copy(alpha = (-currentOffset / thresholdPx).coerceIn(0.15f, 0.35f)))
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        Text(
+          text = "Add to Queue",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.secondary,
+        )
+      }
+    }
+
+    Box(
+      modifier =
+        Modifier
+          .offset { androidx.compose.ui.unit.IntOffset(offsetX.value.toInt(), 0) }
+          .draggable(
+            orientation = Orientation.Horizontal,
+            state =
+              rememberDraggableState { delta ->
+                val target = (offsetX.value + delta).coerceIn(-maxDragPx, maxDragPx)
+                val newDir =
+                  when {
+                    target >= thresholdPx -> 1
+                    target <= -thresholdPx -> -1
+                    else -> 0
+                  }
+                if (newDir != 0 && newDir != triggeredDirection) {
+                  triggeredDirection = newDir
+                  haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                } else if (newDir == 0) {
+                  triggeredDirection = 0
+                }
+                scope.launch { offsetX.snapTo(target) }
+              },
+            onDragStopped = {
+              val finalOffset = offsetX.value
+              if (finalOffset >= thresholdPx) {
+                onSwipeRightPlayNext()
+              } else if (finalOffset <= -thresholdPx) {
+                onSwipeLeftAddToQueue()
+              }
+              triggeredDirection = 0
+              scope.launch {
+                offsetX.animateTo(
+                  0f,
+                  androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                )
+              }
+            },
+          ),
+    ) {
+      content()
     }
   }
 }

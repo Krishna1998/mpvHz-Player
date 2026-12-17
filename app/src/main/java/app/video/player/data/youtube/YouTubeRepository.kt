@@ -1738,6 +1738,36 @@ class YouTubeRepository(
       meta
     }
 
+  suspend fun fetchEndlessRadioMix(videoId: String): Result<List<YouTubeVideoItem>> =
+    withContext(Dispatchers.IO) {
+      try {
+        val gl = activeGl()
+        val body =
+          """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20241126.01.00","hl":"en","gl":"$gl"}},"videoId":"$videoId","playlistId":"RD$videoId"}"""
+        val root = postInnerTube("next", body, WEB_UA)
+        val mixItems =
+          if (root != null) {
+            extractVideoRenderers(root)
+              .filter { it.videoId.isNotBlank() && it.videoId != videoId }
+              .distinctBy { it.videoId }
+              .take(30)
+          } else {
+            emptyList()
+          }
+        val finalItems =
+          if (mixItems.isNotEmpty()) {
+            mixItems
+          } else {
+            fetchVideoDetailsAndRelated(videoId).relatedVideos
+              .filter { it.videoId.isNotBlank() && it.videoId != videoId }
+              .distinctBy { it.videoId }
+          }
+        Result.success(finalItems)
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
+
   suspend fun fetchVideoComments(continuationToken: String): Result<YouTubeCommentsPage> =
     withContext(Dispatchers.IO) {
       try {

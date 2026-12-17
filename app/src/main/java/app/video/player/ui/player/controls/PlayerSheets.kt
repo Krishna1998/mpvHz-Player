@@ -459,6 +459,7 @@ fun PlayerSheets(
       val sleepTimerFadeOutDuration by viewModel.sleepTimerFadeOutDuration.composeCollectAsState()
       val activeCastDevice by app.video.player.cast.DlnaCastManager.activeDevice.composeCollectAsState()
       var showDlnaCastDialog by remember { mutableStateOf(false) }
+      val motionInterpolationEnabled by viewModel.isMotionInterpolation.composeCollectAsState()
       MoreSheet(
         remainingTime = sleepTimerTimeRemaining,
         onStartTimer = onStartSleepTimer,
@@ -492,6 +493,8 @@ fun PlayerSheets(
         hasFolderRule = !isAudioOnly && viewModel.hasCurrentFolderPlaybackRule(),
         onOpenCastDialog = { showDlnaCastDialog = true },
         isCasting = activeCastDevice != null,
+        motionInterpolationEnabled = motionInterpolationEnabled,
+        onToggleMotionInterpolation = if (!isAudioOnly) viewModel::setMotionInterpolation else null,
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterSettingsPanel =

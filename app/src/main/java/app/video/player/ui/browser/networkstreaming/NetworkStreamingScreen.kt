@@ -180,7 +180,29 @@ object NetworkStreamingScreen : Screen {
             if (extractedPlaylist != null) {
               YtdlpManager.playPlaylist(context, extractedPlaylist, "network_stream")
             } else {
-              MediaUtils.playFile(playableSource, context, "network_stream", title = resolvedTitle)
+              val streamHeaders =
+                if (playableSource.startsWith("http://", ignoreCase = true) ||
+                  playableSource.startsWith("https://", ignoreCase = true)
+                ) {
+                  buildMap<String, String> {
+                    put(
+                      "User-Agent",
+                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    )
+                    if (playableSource != url.trim() && url.trim().startsWith("http", ignoreCase = true)) {
+                      put("Referer", url.trim())
+                    }
+                  }
+                } else {
+                  null
+                }
+              MediaUtils.playFile(
+                playableSource,
+                context,
+                "network_stream",
+                title = resolvedTitle,
+                headers = streamHeaders,
+              )
             }
           } finally {
             linkPlaybackJob = null
