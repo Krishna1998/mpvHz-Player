@@ -107,6 +107,8 @@ fun MoreSheet(
   isCasting: Boolean = false,
   motionInterpolationEnabled: Boolean = false,
   onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
+  clearVoiceEnabled: Boolean = false,
+  onToggleClearVoice: ((Boolean) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -244,6 +246,23 @@ fun MoreSheet(
             }
           }
         }
+      }
+      if (onToggleClearVoice != null) {
+        FilterChip(
+          selected = clearVoiceEnabled,
+          enabled = equalizerEnabled,
+          onClick = { onToggleClearVoice(!clearVoiceEnabled) },
+          label = {
+            Text(
+              if (clearVoiceEnabled) {
+                "Clear Voice (Dialogue Focus): ON"
+              } else {
+                "Clear Voice (Dialogue Focus)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
       }
       if (onToggleMotionInterpolation != null) {
         FilterChip(

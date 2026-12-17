@@ -664,6 +664,21 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val clearVoiceEnabled by preferences.clearVoiceEnabled.collectAsState()
+              SwitchPreference(
+                value = clearVoiceEnabled,
+                enabled = "af" !in configOwnedOptions && !bitPerfectAudio,
+                onValueChange = { preferences.clearVoiceEnabled.set(it) },
+                title = { Text("Clear Voice (Dialogue Focus)") },
+                summary = {
+                  Text(
+                    "Boost speech clarity and reduce low-end background rumble",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_bit_perfect_title),
                 value = bitPerfectAudio,

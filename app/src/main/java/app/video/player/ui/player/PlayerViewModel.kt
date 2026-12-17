@@ -1825,9 +1825,18 @@ class PlayerViewModel(
       filterList.add(customAf)
     }
 
+    val bitPerfect = audioPreferences.bitPerfectAudio.get()
+
     // 2. Dynamic Range Compression (DRC) / Night Mode
     if (audioPreferences.drcEnabled.get()) {
       filterList.add("lavfi=[acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=2]")
+    }
+
+    // 2b. Clear Voice (Dialogue Focus Mode)
+    if (!bitPerfect && audioPreferences.clearVoiceEnabled.get()) {
+      filterList.add(
+        "lavfi=[highpass=f=120,equalizer=f=300:t=q:w=1.0:g=-3,equalizer=f=2800:t=q:w=1.2:g=5,acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2]",
+      )
     }
 
     // 3. Volume Normalization (dynaudnorm) & EBU R128 Loudness Normalization (loudnorm)
@@ -1840,7 +1849,6 @@ class PlayerViewModel(
 
     // 4. Reverse Stereo (Crossfeed & Channel Balance are managed by PlaybackSession)
     val reverseStereo = audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo
-    val bitPerfect = audioPreferences.bitPerfectAudio.get()
     if (reverseStereo) {
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
     }
@@ -2361,6 +2369,9 @@ fun restartFromBeginning() {
   private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
   val isMotionInterpolation: StateFlow<Boolean> = _isMotionInterpolation.asStateFlow()
 
+  private val _isClearVoiceEnabled = MutableStateFlow(audioPreferences.clearVoiceEnabled.get())
+  val isClearVoiceEnabled: StateFlow<Boolean> = _isClearVoiceEnabled.asStateFlow()
+
   private val _commuteCacheStatus = MutableStateFlow<String?>(null)
   val commuteCacheStatus: StateFlow<String?> = _commuteCacheStatus.asStateFlow()
 
@@ -2761,6 +2772,7 @@ fun restartFromBeginning() {
           audioPreferences.volumeNormalization.changes(),
           audioPreferences.loudnormEnabled.changes(),
           audioPreferences.drcEnabled.changes(),
+          audioPreferences.clearVoiceEnabled.changes(),
           audioPreferences.audioChannels.changes(),
           audioPreferences.autoEqEnabled.changes(),
           audioPreferences.autoEqCustomPeq.changes(),
@@ -2770,6 +2782,7 @@ fun restartFromBeginning() {
         // Re-sending the unchanged filter chain to a playing core rebuilds it and audibly hiccups.
         .drop(if (hostedInBrowser) 1 else 0)
         .collect {
+          _isClearVoiceEnabled.value = audioPreferences.clearVoiceEnabled.get()
           if (!_isMpvCoreReady.value) return@collect
           applyEqualizerMpvFilters(immediate = true)
         }
@@ -8004,6 +8017,23 @@ fun restartFromBeginning() {
       opacity = ambientPreBatterySaverOpacity,
     )
     playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_ambient_battery_saver_off))
+  }
+
+  fun toggleClearVoice() {
+    setClearVoiceEnabled(!_isClearVoiceEnabled.value)
+  }
+
+  fun setClearVoiceEnabled(enabled: Boolean) {
+    _isClearVoiceEnabled.value = enabled
+    if (audioPreferences.clearVoiceEnabled.get() != enabled) {
+      audioPreferences.clearVoiceEnabled.set(enabled)
+    }
+    if (_isMpvCoreReady.value) {
+      applyEqualizerMpvFilters(immediate = true)
+    }
+    playerUpdate.value = PlayerUpdates.ShowText(
+      if (enabled) "Clear Voice: ON" else "Clear Voice: OFF",
+    )
   }
 
   fun toggleMotionInterpolation() {

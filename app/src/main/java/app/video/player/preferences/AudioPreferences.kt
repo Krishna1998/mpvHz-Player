@@ -55,6 +55,7 @@ class AudioPreferences(
   val crossfeedEnabled = preferenceStore.getBoolean("audio_crossfeed_enabled", false)
   val channelBalance = preferenceStore.getFloat("audio_channel_balance", 0f)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
+  val clearVoiceEnabled = preferenceStore.getBoolean("audio_clear_voice_enabled", false)
   val bitPerfectAudio = preferenceStore.getBoolean("audio_bit_perfect_enabled", false)
   val autoEqEnabled = preferenceStore.getBoolean("audio_autoeq_enabled", false)
   val autoEqTarget = preferenceStore.getString("audio_autoeq_target", "AutoEQ Default (Lab Target)")

@@ -460,6 +460,7 @@ fun PlayerSheets(
       val activeCastDevice by app.video.player.cast.DlnaCastManager.activeDevice.composeCollectAsState()
       var showDlnaCastDialog by remember { mutableStateOf(false) }
       val motionInterpolationEnabled by viewModel.isMotionInterpolation.composeCollectAsState()
+      val clearVoiceEnabled by viewModel.isClearVoiceEnabled.composeCollectAsState()
       MoreSheet(
         remainingTime = sleepTimerTimeRemaining,
         onStartTimer = onStartSleepTimer,
@@ -495,6 +496,8 @@ fun PlayerSheets(
         isCasting = activeCastDevice != null,
         motionInterpolationEnabled = motionInterpolationEnabled,
         onToggleMotionInterpolation = if (!isAudioOnly) viewModel::setMotionInterpolation else null,
+        clearVoiceEnabled = clearVoiceEnabled,
+        onToggleClearVoice = viewModel::setClearVoiceEnabled,
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterSettingsPanel =

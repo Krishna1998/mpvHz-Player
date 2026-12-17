@@ -180,6 +180,7 @@ fun AudioTracksSheet(
 
             val volumeNormalization by audioPreferences.volumeNormalization.collectAsState()
             val drcEnabled by audioPreferences.drcEnabled.collectAsState()
+            val clearVoiceEnabled by audioPreferences.clearVoiceEnabled.collectAsState()
 
             PlayerSheetSectionHeader(stringResource(R.string.pref_audio_effects))
             Row(
@@ -207,6 +208,19 @@ fun AudioTracksSheet(
               Text(stringResource(R.string.pref_audio_drc_title), modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge)
               IconSwitch(checked = drcEnabled, onCheckedChange = null, enabled = audioEffectsEnabled)
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)
+                .animatedPlayerSheetBackground(clearVoiceEnabled, MaterialTheme.shapes.medium)
+                .toggleable(value = clearVoiceEnabled, enabled = audioEffectsEnabled, role = Role.Switch,
+                  onValueChange = audioPreferences.clearVoiceEnabled::set)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Clear Voice (Dialogue Focus)", modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge)
+              IconSwitch(checked = clearVoiceEnabled, onCheckedChange = null, enabled = audioEffectsEnabled)
             }
           }
         }
