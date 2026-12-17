@@ -16,6 +16,7 @@ import android.net.Uri
 import app.video.player.ui.components.AppToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -903,7 +904,10 @@ internal fun DlnaCastDialog(
     onDismissRequest = onDismiss,
     title = { Text("Cast to TV / DLNA") },
     text = {
-      Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.animateContentSize(),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+      ) {
         if (activeDevice != null) {
           Text(
             text = "Connected: ${activeDevice.friendlyName}",

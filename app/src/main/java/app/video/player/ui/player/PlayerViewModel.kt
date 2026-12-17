@@ -1816,6 +1816,8 @@ class PlayerViewModel(
     return afFilters.joinToString(",")
   }
 
+  @Volatile private var lastAppliedAfString: String? = null
+
   private fun updateMpvAfProperty(state: EqualizerState) {
     val filterList = mutableListOf<String>()
 
@@ -1912,6 +1914,8 @@ class PlayerViewModel(
     }
 
     val afString = filterList.joinToString(",")
+    if (afString == lastAppliedAfString) return
+    lastAppliedAfString = afString
     Log.i(TAG, "updateMpvAfProperty clearVoice=$clearVoiceActive audioOnly=${isAudioOnly.value} bitPerfect=$bitPerfect af=$afString")
     PlaybackSession.setPropertyString("af", afString)
   }
@@ -3114,6 +3118,7 @@ fun restartFromBeginning() {
   }
 
   fun onVideoLoadStarted() {
+    lastAppliedAfString = null
     cueChapters.value = emptyList()
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()

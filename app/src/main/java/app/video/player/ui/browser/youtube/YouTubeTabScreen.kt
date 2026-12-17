@@ -3449,40 +3449,38 @@ private fun SwipeToQueueCard(
   val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
   var triggeredDirection by remember { mutableIntStateOf(0) }
 
-  Box(modifier = modifier.fillMaxWidth()) {
-    val currentOffset = offsetX.value
-    if (currentOffset > 8f) {
-      Box(
-        modifier =
-          Modifier
-            .matchParentSize()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = (currentOffset / thresholdPx).coerceIn(0.15f, 0.35f)))
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart,
-      ) {
-        Text(
-          text = "Play Next",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary,
-        )
+  val swipeDirection by remember {
+    androidx.compose.runtime.derivedStateOf {
+      val x = offsetX.value
+      when {
+        x > 8f -> 1
+        x < -8f -> -1
+        else -> 0
       }
-    } else if (currentOffset < -8f) {
+    }
+  }
+
+  Box(modifier = modifier.fillMaxWidth()) {
+    if (swipeDirection != 0) {
+      val isRight = swipeDirection > 0
+      val accent = if (isRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
       Box(
         modifier =
           Modifier
             .matchParentSize()
             .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.secondary.copy(alpha = (-currentOffset / thresholdPx).coerceIn(0.15f, 0.35f)))
+            .graphicsLayer {
+              alpha = (kotlin.math.abs(offsetX.value) / thresholdPx).coerceIn(0.35f, 1f)
+            }
+            .background(accent.copy(alpha = 0.24f))
             .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd,
       ) {
         Text(
-          text = "Add to Queue",
+          text = if (isRight) "Play Next" else "Add to Queue",
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.secondary,
+          color = accent,
         )
       }
     }
@@ -3490,7 +3488,7 @@ private fun SwipeToQueueCard(
     Box(
       modifier =
         Modifier
-          .offset { androidx.compose.ui.unit.IntOffset(offsetX.value.toInt(), 0) }
+          .graphicsLayer { translationX = offsetX.value }
           .draggable(
             orientation = Orientation.Horizontal,
             state =

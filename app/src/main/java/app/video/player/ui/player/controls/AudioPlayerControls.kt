@@ -33,6 +33,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -3673,7 +3674,22 @@ fun AudioPlayerControls(
     )
   }
 
-  if (carDrivingMode) {
+  val reduceCarMotion = AppMotion.playerReducedMotion()
+  AnimatedVisibility(
+    visible = carDrivingMode,
+    enter =
+      if (reduceCarMotion) {
+        fadeIn(snap())
+      } else {
+        fadeIn(AppMotion.Effect.Alpha) + scaleIn(initialScale = 0.96f)
+      },
+    exit =
+      if (reduceCarMotion) {
+        fadeOut(snap())
+      } else {
+        fadeOut(AppMotion.Effect.Alpha) + scaleOut(targetScale = 0.96f)
+      },
+  ) {
     CarDrivingModeOverlay(
       title = currentItem?.title?.takeIf { it.isNotBlank() } ?: mediaTitle.orEmpty(),
       artist = currentItem?.artist.orEmpty(),
@@ -4078,16 +4094,21 @@ private fun UpNextPlaylistContent(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         if (hasYouTubeInQueue) {
-          Surface(
-            shape = RoundedCornerShape(50),
-            color =
+          val commutePillColor by animateColorAsState(
+            targetValue =
               if (isCachingCommute) {
                 MaterialTheme.colorScheme.primaryContainer
               } else {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
               },
+            label = "commute_pill_color",
+          )
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = commutePillColor,
             modifier =
               Modifier
+                .animateContentSize(if (AppMotion.playerReducedMotion()) snap() else AppMotion.IntSizeSpring)
                 .clip(RoundedCornerShape(50))
                 .clickable(enabled = !isCachingCommute) { viewModel.preloadCommuteQueue(10) },
           ) {

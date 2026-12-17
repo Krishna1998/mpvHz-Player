@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 
 import android.content.res.Configuration
 import android.text.format.DateUtils
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +124,13 @@ fun MoreSheet(
       modifier =
         Modifier
           .fillMaxWidth()
+          .animateContentSize(
+            if (app.video.player.ui.theme.AppMotion.playerReducedMotion()) {
+              androidx.compose.animation.core.snap()
+            } else {
+              app.video.player.ui.theme.AppMotion.IntSizeSpring
+            },
+          )
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
