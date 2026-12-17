@@ -18,7 +18,7 @@ These notes are written in plain English and focus on what changed for real use.
 
 ### 📺 YouTube & Stream Reliability
 - **Endless Radio, Swipe-to-Queue & Commute Cache:** Added **Start Endless Radio** (`RD...` Mix queue) in YouTube and YouTube Music, **Skip Non-Music Intro/Outro** (`music_offtopic`), zero-relayout **Swipe-to-Queue** (`Play Next` / `Add to Queue`), **Instant Switch: Video ↔ Lyrics/Art**, and **Commute / Offline Queue Preloader**.
-- **Playback & Stream Fixes:** Restored inline HLS `#EXT-X-MEDIA` variants so live YouTube streams include audio, prevented live streams from auto-closing on live-edge EOF, fixed direct/redirected online stream link playback, fixed YouTube Music HTTP 403 chunking with JioSaavn fallback and verification troubleshooting hints, updated `mpvlib` to `1.1.11.1`, and guarded `onActivityResult` against null system `Bundle` NPEs.
+- **Playback & Stream Fixes:** Restored inline HLS `#EXT-X-MEDIA` variants so live YouTube streams include audio, prevented live streams from auto-closing on live-edge EOF, fixed direct/redirected online stream link playback, fixed YouTube Music HTTP 403 chunking with JioSaavn fallback and verification troubleshooting hints, updated `mpvlib` to `1.1.11.5`, and guarded `onActivityResult` against null system `Bundle` NPEs.
 
 ## 1.5.6
 
