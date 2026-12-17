@@ -1835,7 +1835,7 @@ class PlayerViewModel(
     // 2b. Clear Voice (Dialogue Focus Mode)
     if (!bitPerfect && audioPreferences.clearVoiceEnabled.get()) {
       filterList.add(
-        "lavfi=[highpass=f=220,equalizer=f=320:t=q:w=0.8:g=-5,equalizer=f=1500:t=q:w=0.9:g=5,equalizer=f=3200:t=q:w=0.9:g=7,acompressor=threshold=-24dB:ratio=5:attack=5:release=150:makeup=3]",
+        "lavfi=[highpass=f=280,lowpass=f=6500,equalizer=f=400:t=q:w=0.8:g=-6,equalizer=f=2200:t=q:w=0.7:g=8,acompressor=threshold=-28dB:ratio=6:attack=5:release=120:makeup=4]",
       )
     }
 
@@ -1906,6 +1906,7 @@ class PlayerViewModel(
     }
 
     val afString = filterList.joinToString(",")
+    Log.i(TAG, "updateMpvAfProperty clearVoice=${audioPreferences.clearVoiceEnabled.get()} bitPerfect=$bitPerfect af=$afString")
     PlaybackSession.setPropertyString("af", afString)
   }
 
