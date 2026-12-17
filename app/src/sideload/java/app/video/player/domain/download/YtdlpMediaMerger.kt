@@ -12,5 +12,9 @@ package app.video.player.domain.download
 import java.io.File
 
 internal object YtdlpMediaMerger {
-  fun merge(videoFile: File, audioFile: File, outputFile: File): Boolean = false
+  fun merge(
+    videoFile: File,
+    audioFile: File,
+    outputFile: File,
+  ): Boolean = false
 }

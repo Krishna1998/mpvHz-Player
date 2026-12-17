@@ -56,7 +56,13 @@ class YtdlpDownloadEngine(
   ): Int = nextId.getAndIncrement()
 
   fun cancel(jobId: Int) {}
+
   fun retry(jobId: Int) {}
-  fun remove(jobId: Int, deleteFiles: Boolean = true) {}
+
+  fun remove(
+    jobId: Int,
+    deleteFiles: Boolean = true,
+  ) {}
+
   fun clearAll(deleteFiles: Boolean = true) {}
 }

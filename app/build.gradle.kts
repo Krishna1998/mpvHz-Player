@@ -47,8 +47,9 @@ android {
 
   defaultConfig {
     buildConfigField("boolean", "MEASURE_CONFIGURED", "false")
-    val customAppId = (project.findProperty("customApplicationId") as? String)?.takeIf { it.isNotBlank() }
-      ?: System.getenv("CUSTOM_APPLICATION_ID")?.takeIf { it.isNotBlank() }
+    val customAppId =
+      (project.findProperty("customApplicationId") as? String)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("CUSTOM_APPLICATION_ID")?.takeIf { it.isNotBlank() }
     applicationId = customAppId ?: "video.music.player"
     // libmpv.so in mpvlib links Vulkan 1.1 symbols (e.g. vkGetPhysicalDeviceQueueFamilyProperties2) added in API 28.
     minSdk = 28
@@ -223,11 +224,11 @@ android {
 androidComponents {
   val abiCodes =
     mutableMapOf(
-      "universal"   to 0,
+      "universal" to 0,
       "armeabi-v7a" to 1,
-      "arm64-v8a"   to 2,
-      "x86"         to 3,
-      "x86_64"      to 4,
+      "arm64-v8a" to 2,
+      "x86" to 3,
+      "x86_64" to 4,
     )
 
   onVariants { variant ->

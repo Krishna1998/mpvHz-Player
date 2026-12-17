@@ -789,7 +789,7 @@ class MPVView(
   private fun currentDisplayRefreshRateHz(): Float {
     val rate =
       if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-        context.display?.refreshRate
+        context.display.refreshRate
       } else {
         @Suppress("DEPRECATION")
         (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate

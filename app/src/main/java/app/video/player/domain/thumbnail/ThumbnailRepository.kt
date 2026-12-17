@@ -1209,6 +1209,7 @@ class ThumbnailRepository(
     revision: Long,
   ) {
     val file = File(if (network) networkDiskDir else localDiskDir, keyToFileName(key))
+    @Suppress("DEPRECATION")
     val tempFile = File(file.parentFile, "${file.name}.tmp.${Thread.currentThread().id}")
     val compressed =
       runCatching {

@@ -601,7 +601,7 @@ class MediaPlaybackService :
         when {
           inAppVisible -> true
           item?.audiobook != null -> true
-          isYouTube && item?.effectiveMediaKind() == DeclaredPlaybackMediaKind.AUDIO -> audioEnabled
+          isYouTube && item.effectiveMediaKind() == DeclaredPlaybackMediaKind.AUDIO -> audioEnabled
           isYouTube ->
             ytConfig.videoBackgroundBehavior !=
               app.video.player.data.youtube.YouTubeBackgroundBehavior.PAUSE

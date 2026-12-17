@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package app.video.player.data.youtube
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,37 +18,47 @@ class YouTubeStreamProxyTest {
     val sixMiB = 6 * 1024 * 1024
     val payload = ByteArray(7 * 1024 * 1024) { (it % 251).toByte() }
     val upstream =
-      OkHttpClient.Builder().addInterceptor { chain ->
-        val range = chain.request().header("Range")
-        if (range != null && range.startsWith("bytes=0-")) {
-          val end = sixMiB - 1
-          Response.Builder()
-            .request(chain.request())
-            .protocol(Protocol.HTTP_1_1)
-            .code(206)
-            .message("Partial Content")
-            .header("Content-Range", "bytes 0-$end/${payload.size}")
-            .body(payload.copyOfRange(0, end + 1).toResponseBody())
-            .build()
-        } else {
-          Response.Builder()
-            .request(chain.request())
-            .protocol(Protocol.HTTP_1_1)
-            .code(200)
-            .message("OK")
-            .body(payload.toResponseBody())
-            .build()
-        }
-      }.build()
+      OkHttpClient
+        .Builder()
+        .addInterceptor { chain ->
+          val range = chain.request().header("Range")
+          if (range != null && range.startsWith("bytes=0-")) {
+            val end = sixMiB - 1
+            Response
+              .Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(206)
+              .message("Partial Content")
+              .header("Content-Range", "bytes 0-$end/${payload.size}")
+              .body(payload.copyOfRange(0, end + 1).toResponseBody())
+              .build()
+          } else {
+            Response
+              .Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(payload.toResponseBody())
+              .build()
+          }
+        }.build()
 
     val proxy = YouTubeStreamProxy(upstream)
     try {
-      val localUrl = proxy.registerStream(
-        url = "https://googlevideo.example.com/videoplayback",
-        contentLength = payload.size.toLong(),
-      )
+      val localUrl =
+        proxy.registerStream(
+          url = "https://googlevideo.example.com/videoplayback",
+          contentLength = payload.size.toLong(),
+        )
       val client = OkHttpClient()
-      val req = Request.Builder().url(localUrl).header("Range", "bytes=$sixMiB-").build()
+      val req =
+        Request
+          .Builder()
+          .url(localUrl)
+          .header("Range", "bytes=$sixMiB-")
+          .build()
       val bodySize =
         runCatching {
           client.newCall(req).execute().use { it.body.bytes().size }
@@ -64,15 +74,18 @@ class YouTubeStreamProxyTest {
 
   @Test fun registeringMoreThanMaxStreamsEvictsOldest() {
     val upstream =
-      OkHttpClient.Builder().addInterceptor { chain ->
-        Response.Builder()
-          .request(chain.request())
-          .protocol(Protocol.HTTP_1_1)
-          .code(200)
-          .message("OK")
-          .body("ok".toResponseBody())
-          .build()
-      }.build()
+      OkHttpClient
+        .Builder()
+        .addInterceptor { chain ->
+          Response
+            .Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("ok".toResponseBody())
+            .build()
+        }.build()
     val proxy = YouTubeStreamProxy(upstream)
     try {
       val firstUrl = proxy.registerStream(url = "https://example.com/0", contentLength = 100L)
@@ -80,7 +93,16 @@ class YouTubeStreamProxyTest {
         proxy.registerStream(url = "https://example.com/${idx + 1}", contentLength = 100L)
       }
       val client = OkHttpClient()
-      val status = client.newCall(Request.Builder().url(firstUrl).head().build()).execute().use { it.code }
+      val status =
+        client
+          .newCall(
+            Request
+              .Builder()
+              .url(firstUrl)
+              .head()
+              .build(),
+          ).execute()
+          .use { it.code }
       assertEquals(404, status)
     } finally {
       proxy.stop()

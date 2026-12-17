@@ -22,11 +22,15 @@ object YtdlpManager {
   val installationInfo: StateFlow<YtdlpInstallationInfo?> = _installationInfo.asStateFlow()
 
   fun requiresYtdlp(source: String): Boolean = false
+
   fun isPotentialPlaylistUrl(source: String): Boolean = false
+
   fun isInstalled(context: Context): Boolean = false
+
   fun isPlaybackRuntimeReady(context: Context): Boolean = false
 
   fun getYtdlDir(context: Context): File = File(context.filesDir, "ytdl")
+
   fun getExecutablePath(context: Context): String = ""
 
   suspend fun refreshInstallationInfo(context: Context): YtdlpInstallationInfo {
@@ -82,7 +86,6 @@ object YtdlpManager {
     sourceTag: String,
   ) {}
 
-  fun startPythonProcess(command: List<String>): Process {
+  fun startPythonProcess(command: List<String>): Process =
     throw UnsupportedOperationException("yt-dlp has been removed")
-  }
 }

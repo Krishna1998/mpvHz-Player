@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package app.video.player.data.network
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,7 +53,13 @@ class ServerUrlUtilsTest {
 
   @Test fun sharedHttpClientBlocksPublicCleartextHttp() {
     val request = Request.Builder().url("http://example.com/test").build()
-    val result = runCatching { SharedHttpClient.base.newCall(request).execute().close() }
+    val result =
+      runCatching {
+        SharedHttpClient.base
+          .newCall(request)
+          .execute()
+          .close()
+      }
     val failure = result.exceptionOrNull()
     assertTrue(failure is IOException)
     assertTrue(failure?.message?.contains("HTTPS") == true)
