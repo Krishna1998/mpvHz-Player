@@ -2991,7 +2991,10 @@ fun restartFromBeginning() {
                   startedGeneration = generation
                   loadedGeneration = generation
                   refreshPlaylistItems()
-                  withContext(Dispatchers.Main) { syncLyricsWithPlayback() }
+                  withContext(Dispatchers.Main) {
+                    syncLyricsWithPlayback()
+                    scheduleAudioCrossfadeMonitor()
+                  }
                 }
               else -> Unit
             }

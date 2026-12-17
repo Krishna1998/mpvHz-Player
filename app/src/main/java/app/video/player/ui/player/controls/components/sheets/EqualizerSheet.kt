@@ -341,45 +341,47 @@ private fun ManualEqualizerContent(
   onPresetSelected: (EqualizerPreset) -> Unit,
   onBandChanged: (bandIndex: Int, gainDb: Float) -> Unit,
 ) {
-  val presetsToShow =
-    if (state.currentPreset == EqualizerPreset.CUSTOM) {
-      listOf(EqualizerPreset.CUSTOM) + EqualizerPreset.MUSIC
-    } else {
-      EqualizerPreset.MUSIC
+  Column(modifier = Modifier.fillMaxWidth()) {
+    val presetsToShow =
+      if (state.currentPreset == EqualizerPreset.CUSTOM) {
+        listOf(EqualizerPreset.CUSTOM) + EqualizerPreset.MUSIC
+      } else {
+        EqualizerPreset.MUSIC
+      }
+
+    LazyRow(
+      contentPadding = PaddingValues(horizontal = 0.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      items(presetsToShow, key = { it.name }) { preset ->
+        PresetChip(
+          preset = preset,
+          isSelected = preset == state.currentPreset,
+          isEnabled = state.isEnabled,
+          onClick = if (preset != EqualizerPreset.CUSTOM) ({ onPresetSelected(preset) }) else null,
+        )
+      }
     }
 
-  LazyRow(
-    contentPadding = PaddingValues(horizontal = 0.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    items(presetsToShow, key = { it.name }) { preset ->
-      PresetChip(
-        preset = preset,
-        isSelected = preset == state.currentPreset,
-        isEnabled = state.isEnabled,
-        onClick = if (preset != EqualizerPreset.CUSTOM) ({ onPresetSelected(preset) }) else null,
-      )
-    }
-  }
+    Spacer(modifier = Modifier.height(20.dp))
 
-  Spacer(modifier = Modifier.height(20.dp))
-
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .height(220.dp),
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
-  ) {
-    state.bandGains.forEachIndexed { index, gain ->
-      BandColumn(
-        label = EQ_BAND_LABELS.getOrElse(index) { "" },
-        gainDb = gain,
-        isEnabled = state.isEnabled,
-        onGainChanged = { db -> onBandChanged(index, db) },
-        modifier = Modifier.weight(1f),
-      )
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(220.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      state.bandGains.forEachIndexed { index, gain ->
+        BandColumn(
+          label = EQ_BAND_LABELS.getOrElse(index) { "" },
+          gainDb = gain,
+          isEnabled = state.isEnabled,
+          onGainChanged = { db -> onBandChanged(index, db) },
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
   }
 }
@@ -390,52 +392,54 @@ private fun DynamicEqualizerContent(
   onToneChanged: (x: Int, y: Int) -> Unit,
   onToneFocusChanged: (Boolean) -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-  ) {
-    Text(
-      text = stringResource(R.string.equalizer_tone_warm),
-      style = MaterialTheme.typography.labelMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = stringResource(R.string.equalizer_tone_warm),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = stringResource(R.string.equalizer_tone_forward),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = stringResource(R.string.equalizer_tone_bright),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    TonePad(
+      x = state.toneX,
+      y = state.toneY,
+      enabled = state.isEnabled,
+      onChange = onToneChanged,
     )
     Text(
-      text = stringResource(R.string.equalizer_tone_forward),
-      style = MaterialTheme.typography.labelMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      text =
+        "${stringResource(R.string.equalizer_tilt_format, signed(state.toneX))}  •  " +
+          stringResource(R.string.equalizer_contour_format, signed(state.toneY)),
+      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+      color = if (state.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.fillMaxWidth(),
     )
-    Text(
-      text = stringResource(R.string.equalizer_tone_bright),
-      style = MaterialTheme.typography.labelMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-  }
-  TonePad(
-    x = state.toneX,
-    y = state.toneY,
-    enabled = state.isEnabled,
-    onChange = onToneChanged,
-  )
-  Text(
-    text =
-      "${stringResource(R.string.equalizer_tilt_format, signed(state.toneX))}  •  " +
-        stringResource(R.string.equalizer_contour_format, signed(state.toneY)),
-    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-    color = if (state.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-    textAlign = TextAlign.Center,
-    modifier = Modifier.fillMaxWidth(),
-  )
-  Spacer(modifier = Modifier.height(16.dp))
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-    listOf(false, true).forEachIndexed { index, focused ->
-      SegmentedButton(
-        selected = state.toneFocused == focused,
-        onClick = { onToneFocusChanged(focused) },
-        enabled = state.isEnabled,
-        shape = SegmentedButtonDefaults.itemShape(index, 2),
-        colors = themedSegmentedButtonColors(),
-      ) {
-        Text(stringResource(if (focused) R.string.equalizer_bandwidth_focused else R.string.equalizer_bandwidth_broad))
+    Spacer(modifier = Modifier.height(16.dp))
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+      listOf(false, true).forEachIndexed { index, focused ->
+        SegmentedButton(
+          selected = state.toneFocused == focused,
+          onClick = { onToneFocusChanged(focused) },
+          enabled = state.isEnabled,
+          shape = SegmentedButtonDefaults.itemShape(index, 2),
+          colors = themedSegmentedButtonColors(),
+        ) {
+          Text(stringResource(if (focused) R.string.equalizer_bandwidth_focused else R.string.equalizer_bandwidth_broad))
+        }
       }
     }
   }
