@@ -8021,6 +8021,11 @@ fun restartFromBeginning() {
   }
 
   fun setClearVoiceEnabled(enabled: Boolean) {
+    if (enabled && audioPreferences.bitPerfectAudio.get()) {
+      _isClearVoiceEnabled.value = false
+      playerUpdate.value = PlayerUpdates.ShowText("Disable Bit-Perfect Audio to use Clear Voice")
+      return
+    }
     _isClearVoiceEnabled.value = enabled
     val targetPref =
       if (isAudioOnly.value) {
@@ -8045,6 +8050,11 @@ fun restartFromBeginning() {
   }
 
   fun setMotionInterpolation(enabled: Boolean) {
+    if (enabled && _isBatterySaver.value) {
+      _isMotionInterpolation.value = false
+      playerUpdate.value = PlayerUpdates.ShowText("Disable Battery Saver to use Smooth 60fps Motion")
+      return
+    }
     _isMotionInterpolation.value = enabled
     if (decoderPreferences.motionInterpolation.get() != enabled) {
       decoderPreferences.motionInterpolation.set(enabled)
