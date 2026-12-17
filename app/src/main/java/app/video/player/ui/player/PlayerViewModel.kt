@@ -1835,7 +1835,7 @@ class PlayerViewModel(
     // 2b. Clear Voice (Dialogue Focus Mode)
     if (!bitPerfect && audioPreferences.clearVoiceEnabled.get()) {
       filterList.add(
-        "lavfi=[highpass=f=120,equalizer=f=300:t=q:w=1.0:g=-3,equalizer=f=2800:t=q:w=1.2:g=5,acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2]",
+        "lavfi=[highpass=f=220,equalizer=f=320:t=q:w=0.8:g=-5,equalizer=f=1500:t=q:w=0.9:g=5,equalizer=f=3200:t=q:w=0.9:g=7,acompressor=threshold=-24dB:ratio=5:attack=5:release=150:makeup=3]",
       )
     }
 
