@@ -317,7 +317,7 @@ object HttpUtils {
 
         val finalUrl = connection.url?.toString()?.takeIf { it.isNotBlank() } ?: trimmed
 
-        // If it's already video/audio or stream media
+        // If it's already video/audio or stream media, return original URL so mpv follows redirects natively.
         if (contentType.startsWith("video/") ||
           contentType.startsWith("audio/") ||
           contentType.contains("octet-stream") ||
@@ -325,7 +325,7 @@ object HttpUtils {
           contentType.contains("mp4") ||
           contentType.contains("mpegurl")
         ) {
-          return@withContext ResolvedStream(finalUrl, contentTitle)
+          return@withContext ResolvedStream(trimmed, contentTitle)
         }
 
         // If it returned HTML, inspect the page for video elements, og:video, or embedded stream URLs

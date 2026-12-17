@@ -1646,15 +1646,6 @@ fun YouTubeTabScreen(
         viewModel.appendVideoToQueue(selected)
         viewModel.closeVideoSheet()
       },
-      onPlayLiveRadio =
-        if (selected.isLive) {
-          {
-            viewModel.quickPlayAudioMode(selected)
-            viewModel.closeVideoSheet()
-          }
-        } else {
-          null
-        },
       onOpenRelated = { nextVideo -> viewModel.onVideoCardClick(nextVideo) },
     )
   }
@@ -2039,14 +2030,6 @@ private fun YouTubeOptionsBottomSheet(
             subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
             checked = config.showShorts,
             onCheckedChange = { show -> onUpdateConfig { it.copy(showShorts = show) } },
-          )
-        }
-        item(key = "live_audio_radio", contentType = "toggle") {
-          YouTubeToggleRow(
-            title = "Live Streams: Audio-Only Radio Mode",
-            subtitle = "Open live streams in Audio-Only mode to save battery & data",
-            checked = config.liveStreamAudioRadioMode,
-            onCheckedChange = { enabled -> onUpdateConfig { it.copy(liveStreamAudioRadioMode = enabled) } },
           )
         }
         item(key = "country_section", contentType = "chips") {
@@ -3410,8 +3393,8 @@ private fun YouTubePlaylistEpisodeCard(
         )
         MeeTubeCardActionPill(
           icon = Icons.RoundedFilled.Headset,
-          label = if (video.isLive) "Live Radio" else "Audio",
-          contentDescription = if (video.isLive) "Live Radio (Audio-Only)" else "Audio Mode",
+          label = "Audio",
+          contentDescription = "Audio Mode",
           compact = false,
           onClick = onAudio,
         )

@@ -75,7 +75,7 @@ object AudioCrossfadeController {
           item.audiobook != null ||
           ext in app.video.player.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS)
 
-    if (crossfadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || !isAudioItem || item.isLiveStream) {
+    if (crossfadeSec <= 0 || audioPreferences.bitPerfectAudio.get() || !isAudioItem) {
       android.util.Log.d(
         "AudioCrossfade",
         "Skipping monitor: sec=$crossfadeSec bitPerfect=${audioPreferences.bitPerfectAudio.get()} isAudio=$isAudioItem",

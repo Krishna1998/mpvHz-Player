@@ -1483,19 +1483,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             val loadOptions =
               buildList {
                 add("pause=yes")
-                val useAutoVidForLiveAudio = resolvedItem.isLiveStream && resolvedItem.preferAudioMode
-                add(
-                  if ((selectVideoForNewFile && (!deferVideoSelectionUntilSurface || ytdlVideoRequiresSelection)) ||
-                    useAutoVidForLiveAudio
-                  ) {
-                    "vid=auto"
-                  } else {
-                    "vid=no"
-                  },
-                )
-                if (resolvedItem.isLiveStream) {
-                  add("keep-open=no")
-                }
+                add(if (selectVideoForNewFile && (!deferVideoSelectionUntilSurface || ytdlVideoRequiresSelection)) "vid=auto" else "vid=no")
                 initialPosition?.let { add("start=$it") }
                 // Keep ordinary files on mpv's fast path. Only files with no indexed duration need
                 // stream probing; loadfile scopes these options to the current file.
@@ -2436,13 +2424,6 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             // A Surface can disappear while loadfile/yt-dlp is still selecting tracks. Keep the
             // new file audio-only until a renderer exists; never reuse the outgoing file's id.
             if (!rendererOutputReady || !current.surfaceAttached) suspendVideoTrackLocked()
-            if (current.currentItem?.isLiveStream == true && current.currentItem.preferAudioMode) {
-              val selectedVid = MPVLib.getPropertyString("vid")?.toIntOrNull()
-              if (selectedVid != null && selectedVid > 0) {
-                audioModeSuspendedVideoTrack = selectedVid
-              }
-              MPVLib.setPropertyString("vid", "no")
-            }
             // FILE_LOADED and native renderer activation can arrive in either order. JNI surface
             // attachment alone is not readiness: selecting video before wid/vo are active can
             // make MediaCodec drop the track. Also cover a Surface lost during an in-flight load.

@@ -393,7 +393,6 @@ data class YouTubeTabConfig(
   val autoSyncLyrics: Boolean = true,
   val preferJioSaavn320kbps: Boolean = true,
   val preferHighQualityYouTubeAudio: Boolean = true,
-  val liveStreamAudioRadioMode: Boolean = false,
   val askQualityOnPlay: Boolean = true,
   val showShorts: Boolean = false,
   val autoPlayNext: Boolean = false,
@@ -683,7 +682,6 @@ class YouTubeTabStore(
       .putBoolean(KEY_AUTO_SYNC_LYRICS, updated.autoSyncLyrics)
       .putBoolean(KEY_PREFER_JIOSAAVN_320KBPS, updated.preferJioSaavn320kbps)
       .putBoolean(KEY_PREFER_HIGH_QUALITY_YT_AUDIO, updated.preferHighQualityYouTubeAudio)
-      .putBoolean(KEY_LIVE_STREAM_AUDIO_RADIO, updated.liveStreamAudioRadioMode)
       .putBoolean(KEY_OPEN_DETAILS_ON_TAP, updated.askQualityOnPlay)
       .putBoolean(KEY_SHOW_SHORTS, updated.showShorts)
       .putBoolean(KEY_AUTO_PLAY_NEXT, updated.autoPlayNext)
@@ -1433,7 +1431,6 @@ class YouTubeTabStore(
       autoSyncLyrics = prefs.getBoolean(KEY_AUTO_SYNC_LYRICS, true),
       preferJioSaavn320kbps = prefs.getBoolean(KEY_PREFER_JIOSAAVN_320KBPS, true),
       preferHighQualityYouTubeAudio = prefs.getBoolean(KEY_PREFER_HIGH_QUALITY_YT_AUDIO, true),
-      liveStreamAudioRadioMode = prefs.getBoolean(KEY_LIVE_STREAM_AUDIO_RADIO, false),
       askQualityOnPlay = prefs.getBoolean(KEY_OPEN_DETAILS_ON_TAP, true),
       showShorts = prefs.getBoolean(KEY_SHOW_SHORTS, false),
       autoPlayNext = prefs.getBoolean(KEY_AUTO_PLAY_NEXT, false),
@@ -1482,7 +1479,6 @@ class YouTubeTabStore(
     private const val KEY_AUTO_SYNC_LYRICS = "auto_sync_lyrics"
     private const val KEY_PREFER_JIOSAAVN_320KBPS = "prefer_jiosaavn_320kbps"
     private const val KEY_PREFER_HIGH_QUALITY_YT_AUDIO = "prefer_high_quality_yt_audio"
-    private const val KEY_LIVE_STREAM_AUDIO_RADIO = "live_stream_audio_radio"
     private const val KEY_OPEN_DETAILS_ON_TAP = "open_details_on_tap"
     private const val KEY_SHOW_SHORTS = "show_shorts"
     private const val KEY_SHORTS_DEFAULT_MIGRATED_V2 = "shorts_default_migrated_v2"

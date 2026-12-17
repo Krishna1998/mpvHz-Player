@@ -1460,7 +1460,6 @@ class MediaPlaybackService :
     if (!canHandleDetachedTransport() || !foregroundReady) return
     val state = PlaybackSession.state.value
     if (state.generation != expectedGeneration || handledEofGeneration == expectedGeneration) return
-    if (state.currentItem?.isLiveStream == true) return
     if (state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
       !(naturalEnd && state.phase == PlaybackPhase.IDLE)
     ) return

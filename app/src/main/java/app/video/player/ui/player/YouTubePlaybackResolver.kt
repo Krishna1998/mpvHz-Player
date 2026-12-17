@@ -322,16 +322,14 @@ internal object YouTubePlaybackResolver {
       }
     val resolvedStream = applyJioSaavnMatch(streamWithYouTubeAudio, finalSaavnMatch)
 
-    val liveAudioRadio = resolvedStream.video.isLive && (item.preferAudioMode || tabStore.config.value.liveStreamAudioRadioMode)
-    val effectivePreferredHeight = if (liveAudioRadio) 0 else preferredHeight
     val chosenQuality =
-      YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, effectivePreferredHeight)
+      YouTubeQualityPicker.pickPreferredQuality(context, resolvedStream.qualities, preferredHeight)
         ?: return YouTubePlaybackResolveResult.Unavailable("No playable streams for $videoId")
 
     val proxyUrls = streamProxy.registerQualityUrls(chosenQuality, resolvedStream.audioTracks)
     tabStore.recordWatch(resolvedStream.video)
 
-    val isAudio = item.preferAudioMode || liveAudioRadio || chosenQuality.isAudioOnly
+    val isAudio = item.preferAudioMode || chosenQuality.isAudioOnly
     val videoQualityLabel =
       if (chosenQuality.isAudioOnly) {
         item.preferredYoutubeVideoQualityLabel
@@ -371,8 +369,7 @@ internal object YouTubePlaybackResolver {
         youtubeCaptions = resolvedStream.captions,
         youtubeDescription = mergedDescription,
         youtubeChapters = mergedChapters,
-        preferAudioMode = item.preferAudioMode || liveAudioRadio || chosenQuality.isAudioOnly,
-        isLiveStream = resolvedStream.video.isLive,
+        preferAudioMode = item.preferAudioMode || chosenQuality.isAudioOnly,
         preferredYoutubeVideoQualityLabel = videoQualityLabel,
       )
     return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(resolvedItem))

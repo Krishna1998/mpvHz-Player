@@ -1187,7 +1187,6 @@ internal fun MeeTubeWatchSheet(
   onStartEndlessRadio: (() -> Unit)? = null,
   onPlayNext: (() -> Unit)? = null,
   onAddToQueue: (() -> Unit)? = null,
-  onPlayLiveRadio: (() -> Unit)? = null,
   onOpenRelated: (YouTubeVideoItem) -> Unit,
 ) {
   var showDownloadPicker by remember(selected.videoId) { mutableStateOf(false) }
@@ -1340,14 +1339,6 @@ internal fun MeeTubeWatchSheet(
               highlighted = isSaved,
               onClick = onToggleSave,
             )
-            if (onPlayLiveRadio != null && selected.isLive) {
-              MeeTubeGlassPillButton(
-                text = "Live Radio",
-                icon = Icons.RoundedFilled.Headset,
-                highlighted = true,
-                onClick = onPlayLiveRadio,
-              )
-            }
             if (onStartEndlessRadio != null) {
               MeeTubeGlassPillButton(
                 text = "Radio Mix",

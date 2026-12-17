@@ -1270,7 +1270,6 @@ class YouTubeViewModel(
       durationSeconds = item.durationSeconds.takeIf { it > 0 },
       preferAudioMode = audioOnly,
       isYouTubeMusic = audioOnly && item.isYouTubeMusic,
-      isLiveStream = item.isLive,
     )
   }
 
@@ -2341,9 +2340,7 @@ class YouTubeViewModel(
   }
 
   fun onVideoCardClick(video: YouTubeVideoItem) {
-    if (video.isLive && store.config.value.liveStreamAudioRadioMode) {
-      quickPlayAudioMode(video)
-    } else if (store.config.value.askQualityOnPlay) {
+    if (store.config.value.askQualityOnPlay) {
       openVideoSheet(video)
     } else {
       playQuickBest(video)
@@ -2366,15 +2363,7 @@ class YouTubeViewModel(
         repository
           .resolveStream(video.videoId)
           .onSuccess { resolved ->
-            val liveRadio = resolved.video.isLive && store.config.value.liveStreamAudioRadioMode
-            val preferred =
-              if (liveRadio) {
-                (resolved.qualities.firstOrNull { it.isAudioOnly }
-                  ?: pickPreferredQuality(resolved.qualities, 0))
-                  ?.copy(isAudioOnly = true)
-              } else {
-                pickPreferredQuality(resolved.qualities, store.config.value.preferredQualityHeight)
-              }
+            val preferred = pickPreferredQuality(resolved.qualities, store.config.value.preferredQualityHeight)
             if (preferred != null) {
               closeVideoSheet()
               launchPlayback(resolved.video, preferred, resolved.qualities, resolvedStreamOverride = resolved)
@@ -2484,7 +2473,6 @@ class YouTubeViewModel(
         youtubeDescription = description,
         youtubeChapters = resolvedChapters,
         preferAudioMode = quality.isAudioOnly,
-        isLiveStream = video.isLive || (activeStream?.video?.isLive == true),
         preferredYoutubeVideoQualityLabel = initialVideoQualityLabel,
       )
 
