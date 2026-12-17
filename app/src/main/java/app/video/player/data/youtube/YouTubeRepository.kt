@@ -2769,7 +2769,7 @@ class YouTubeRepository(
             userAgent = userAgent,
             isHls = true,
             useAuthCookies = useAuthCookies,
-            inlineHlsManifest = variant.inlineManifest,
+            inlineHlsManifest = if (isLive) null else variant.inlineManifest,
           ),
         )
       }

@@ -1556,7 +1556,6 @@ fun AudioPlayerControls(
             val showAudioBgOption = !isAudiobook
             val menuItemCount =
               7 +
-                (if (canSwitchToVideo) 1 else 0) +
                 (if (canShareTrack) 1 else 0) +
                 (if (canDownloadTrack) 1 else 0) +
                 (if (showAudioBgOption) 1 else 0)
@@ -1567,25 +1566,6 @@ fun AudioPlayerControls(
               onDismissRequest = { moreMenuExpanded = false },
               offset = DpOffset(0.dp, 8.dp),
             ) {
-              if (canSwitchToVideo) {
-                AppDropdownMenuItem(
-                  text = { Text(stringResource(R.string.player_switch_to_video)) },
-                  leadingIcon = {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Videocam,
-                      contentDescription = null,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  },
-                  index = nextMenuIndex++,
-                  itemCount = menuItemCount,
-                  onClick = {
-                    moreMenuExpanded = false
-                    viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet)
-                  },
-                )
-              }
-
               val speedActive = kotlin.math.abs((playbackSpeed ?: 1f) - 1f) > 0.001f
               val speedLabel =
                 if (speedActive) {
