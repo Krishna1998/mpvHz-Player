@@ -1270,6 +1270,7 @@ class YouTubeViewModel(
       durationSeconds = item.durationSeconds.takeIf { it > 0 },
       preferAudioMode = audioOnly,
       isYouTubeMusic = audioOnly && item.isYouTubeMusic,
+      isLiveStream = item.isLive,
     )
   }
 
@@ -2483,6 +2484,7 @@ class YouTubeViewModel(
         youtubeDescription = description,
         youtubeChapters = resolvedChapters,
         preferAudioMode = quality.isAudioOnly,
+        isLiveStream = video.isLive || (activeStream?.video?.isLive == true),
         preferredYoutubeVideoQualityLabel = initialVideoQualityLabel,
       )
 

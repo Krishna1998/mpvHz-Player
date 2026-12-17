@@ -78,6 +78,8 @@ data class PlaybackItem(
   val preferAudioMode: Boolean = false,
   /** True when the item originates from YouTube Music. */
   val isYouTubeMusic: Boolean = false,
+  /** True when the item is a live broadcast stream. */
+  val isLiveStream: Boolean = false,
   /** Remembers the last video quality label while temporarily switched to YouTube Audio Only. */
   val preferredYoutubeVideoQualityLabel: String? = null,
   /** UI identity for this queue entry; copies and moves retain it even for duplicate media. */

@@ -1424,7 +1424,9 @@ fun AudioPlayerControls(
         }
 
         val playlistInfo = viewModel.getPlaylistInfo()
-        val trackText = if (isAudiobook && bookChapterIndex >= 0) {
+        val trackText = if (currentItem?.isLiveStream == true) {
+          "LIVE RADIO"
+        } else if (isAudiobook && bookChapterIndex >= 0) {
           "${stringResource(R.string.audiobook_chapter_number, bookChapterIndex + 1)} / ${chapters.size}"
         } else if (playlistInfo != null && chapters.isNotEmpty()) {
           "Track $playlistInfo • ${chapters.size} Ch"
@@ -2922,6 +2924,44 @@ fun AudioPlayerControls(
           (remaining ?: 0f).takeIf { it > 0f } ?: (currentDurSec - currentPosSec).coerceAtLeast(0f)
         }
 
+      if (currentItem?.isLiveStream == true) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.error.copy(alpha = 0.2f),
+          ) {
+            Text(
+              text = "● LIVE",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+          if (timelineDuration > 5f && (timelineDuration - timelinePosition) > 8f) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primaryContainer,
+              modifier =
+                Modifier
+                  .clip(CircleShape)
+                  .clickable { viewModel.seekAudioTo((timelineDuration - 2f).coerceAtLeast(0f)) },
+            ) {
+              Text(
+                text = "Jump to Live",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+      }
       androidx.compose.runtime.key(audiobook?.book?.id ?: currentItem?.stableId) {
       SeekbarWithTimers(
         position = timelinePosition,

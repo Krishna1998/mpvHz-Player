@@ -259,30 +259,66 @@ internal object YouTubePlaybackResolver {
           }
         ytDeferred.await() to saavnDeferred?.await()
       }
-    if (baseResolvedStream == null) {
-      Log.w(TAG, "Failed to resolve YouTube stream for $videoId")
-      return YouTubePlaybackResolveResult.Unavailable("Could not resolve YouTube stream for $videoId")
-    }
+    val fallbackSaavnMatch =
+      if (baseResolvedStream == null &&
+        jioSaavnMatch == null &&
+        (item.isYouTubeMusic || item.preferAudioMode) &&
+        !item.title.isNullOrBlank()
+      ) {
+        jioSaavnMatcher.findBestMatch(
+          videoId = videoId,
+          title = item.title.orEmpty(),
+          artist = item.artist.orEmpty(),
+          durationSeconds = item.durationSeconds ?: 0,
+        )
+      } else {
+        jioSaavnMatch
+      }
+    val effectiveBaseStream =
+      baseResolvedStream
+        ?: if (fallbackSaavnMatch != null && (item.isYouTubeMusic || item.preferAudioMode)) {
+          YouTubeStreamResult(
+            video =
+              toYouTubeVideoItem(item)
+                ?: YouTubeVideoItem(
+                  videoId = videoId,
+                  title = item.title?.takeIf { it.isNotBlank() } ?: "YouTube Audio",
+                  channelName = item.artist?.takeIf { it.isNotBlank() } ?: "YouTube",
+                  durationSeconds = item.durationSeconds ?: 0,
+                  durationText = "",
+                  thumbnailUrl = item.artworkUri.orEmpty(),
+                  isYouTubeMusic = item.isYouTubeMusic,
+                ),
+            qualities = emptyList(),
+            audioTracks = emptyList(),
+            captions = emptyList(),
+          )
+        } else {
+          Log.w(TAG, "Failed to resolve YouTube stream for $videoId")
+          return YouTubePlaybackResolveResult.Unavailable(
+            "YouTube verification required or stream unavailable for $videoId — tap Settings → Verify / Sign in",
+          )
+        }
     val finalSaavnMatch =
-      if (baseResolvedStream.video.isLive) {
+      if (effectiveBaseStream.video.isLive) {
         null
       } else {
-        jioSaavnMatch ?: if (shouldTryJioSaavn) {
+        fallbackSaavnMatch ?: if (shouldTryJioSaavn) {
           jioSaavnMatcher.findBestMatch(
             videoId = videoId,
-            title = baseResolvedStream.video.title,
-            artist = baseResolvedStream.video.channelName,
-            durationSeconds = baseResolvedStream.video.durationSeconds,
+            title = effectiveBaseStream.video.title,
+            artist = effectiveBaseStream.video.channelName,
+            durationSeconds = effectiveBaseStream.video.durationSeconds,
           )
         } else {
           null
         }
       }
     val streamWithYouTubeAudio =
-      if (finalSaavnMatch == null && preferHighYouTubeAudio) {
-        applyHighQualityYouTubeAudio(baseResolvedStream)
+      if (finalSaavnMatch == null && preferHighYouTubeAudio && baseResolvedStream != null) {
+        applyHighQualityYouTubeAudio(effectiveBaseStream)
       } else {
-        baseResolvedStream
+        effectiveBaseStream
       }
     val resolvedStream = applyJioSaavnMatch(streamWithYouTubeAudio, finalSaavnMatch)
 
@@ -335,7 +371,8 @@ internal object YouTubePlaybackResolver {
         youtubeCaptions = resolvedStream.captions,
         youtubeDescription = mergedDescription,
         youtubeChapters = mergedChapters,
-        preferAudioMode = item.preferAudioMode || chosenQuality.isAudioOnly,
+        preferAudioMode = item.preferAudioMode || liveAudioRadio || chosenQuality.isAudioOnly,
+        isLiveStream = resolvedStream.video.isLive,
         preferredYoutubeVideoQualityLabel = videoQualityLabel,
       )
     return YouTubePlaybackResolveResult.Resolved(enrichMetadataIfMissing(resolvedItem))
