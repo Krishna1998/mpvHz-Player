@@ -1513,6 +1513,7 @@ object YouTubeQualityPicker {
     if (targetHeight == -1) return pickAutoQuality(context, options)
     if (targetHeight == 0) {
       return options.firstOrNull { it.isAudioOnly }
+        ?: options.firstOrNull { it.isHls && it.height == 1 }
         ?: options.filter { it.height in 144..480 }.minByOrNull { it.height }
         ?: options.filter { it.height > 1 }.minByOrNull { it.height }
         ?: options.firstOrNull()

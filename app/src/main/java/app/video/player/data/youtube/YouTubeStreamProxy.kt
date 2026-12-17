@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicLong
 class YouTubeStreamProxy(
   okHttpClient: OkHttpClient,
 ) : NanoHTTPD("127.0.0.1", 0) {
+  override fun useGzipWhenAccepted(r: Response?): Boolean = false
   companion object {
     private const val TAG = "YouTubeStreamProxy"
     private const val CHUNK_SIZE_BYTES = 1024L * 1024L
