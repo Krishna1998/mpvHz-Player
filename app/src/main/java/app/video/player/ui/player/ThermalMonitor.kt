@@ -56,6 +56,16 @@ object ThermalMonitor {
     return lastHeadroom
   }
 
+  fun isThermalThrottling(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val status = runCatching {
+        context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
+      }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+      if (status >= PowerManager.THERMAL_STATUS_MODERATE) return true
+    }
+    return getHeadroom(context) >= 0.70f
+  }
+
   /**
    * Maps [headroom] to a capped ambient-shader sample budget.
    *

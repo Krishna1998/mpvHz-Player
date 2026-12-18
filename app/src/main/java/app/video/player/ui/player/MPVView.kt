@@ -495,7 +495,7 @@ class MPVView(
     // Let mpv choose the safest path for the active decoder/backend.
     PlaybackSession.setOptionString("vd-lavc-film-grain", "auto")
 
-    val isBatterySaverInitial = decoderPreferences.batterySaver.get()
+    val isBatterySaverInitial = decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get()
     if (isBatterySaverInitial) {
       PlaybackSession.setOptionString("scale", "bilinear")
       PlaybackSession.setOptionString("cscale", "bilinear")

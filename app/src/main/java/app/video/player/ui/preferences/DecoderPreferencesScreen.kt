@@ -114,6 +114,19 @@ object DecoderPreferencesScreen : Screen {
 
           item {
             PreferenceCard {
+              val alwaysCoolThermal by preferences.alwaysCoolThermalMode.collectAsState()
+              SwitchPreference(
+                value = alwaysCoolThermal,
+                onValueChange = { preferences.alwaysCoolThermalMode.set(it) },
+                title = { Text("Always-Cool Thermal Mode") },
+                summary = {
+                  Text(
+                    "Keeps GPU/CPU cool during playback with low-heat scaling, fast decode, and automatic thermal throttling",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
               val batterySaver by preferences.batterySaver.collectAsState()
               val autoBatterySaver by preferences.autoBatterySaver.collectAsState()
 

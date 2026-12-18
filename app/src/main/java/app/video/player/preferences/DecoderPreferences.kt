@@ -51,8 +51,9 @@ class DecoderPreferences(
       deserializer = { stored -> CustomFilterPreset.decodeAll(stored) },
     )
 
-  // Battery Saver Mode
+  // Battery Saver & Always-Cool Thermal Mode
   val batterySaver = preferenceStore.getBoolean("battery_saver_mode", false)
   val autoBatterySaver = preferenceStore.getBoolean("auto_battery_saver_on_low_battery", true)
+  val alwaysCoolThermalMode = preferenceStore.getBoolean("always_cool_thermal_mode", true)
   val motionInterpolation = preferenceStore.getBoolean("motion_interpolation", false)
 }

@@ -2322,7 +2322,8 @@ fun restartFromBeginning() {
   private var androidSystemInfoBridgeJob: Job? = null
 
   // ==================== Battery Saver =====================================
-  private val _isBatterySaver = MutableStateFlow(decoderPreferences.batterySaver.get())
+  private val _isBatterySaver =
+    MutableStateFlow(decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get())
   val isBatterySaver: StateFlow<Boolean> = _isBatterySaver.asStateFlow()
 
   private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
@@ -2472,8 +2473,17 @@ fun restartFromBeginning() {
     }
     viewModelScope.launch {
       decoderPreferences.batterySaver.changes().collect { enabled ->
-        if (enabled != _isBatterySaver.value) {
-          setBatterySaver(enabled, manual = true)
+        val effective = enabled || decoderPreferences.alwaysCoolThermalMode.get()
+        if (effective != _isBatterySaver.value) {
+          setBatterySaver(effective, manual = enabled)
+        }
+      }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      decoderPreferences.alwaysCoolThermalMode.changes().collect { alwaysCool ->
+        val effective = alwaysCool || decoderPreferences.batterySaver.get()
+        if (effective != _isBatterySaver.value) {
+          setBatterySaver(effective, manual = false)
         }
       }
     }
@@ -2546,24 +2556,34 @@ fun restartFromBeginning() {
     }
 
     // ── Thermal monitor ────────────────────────────────────────────────────────
-    // Sample only while ambient is active. Recompile when a budget boundary is crossed;
-    // small changes within one tier must not rebuild shaders or hide a threshold crossing.
+    // Continuously monitor device thermals during playback; keep cool mode engaged when
+    // Always-Cool Thermal Mode is enabled or when thermal pressure rises.
     viewModelScope.launch(playbackStateDispatcher) {
       while (isActive) {
-        if (_isMpvCoreReady.value && paused == false && _isAmbientEnabled.value) {
+        if (_isMpvCoreReady.value && paused == false) {
           val newHeadroom = ThermalMonitor.getHeadroom(appContext)
-          if (newHeadroom != thermalHeadroom) {
+          val throttling = ThermalMonitor.isThermalThrottling(appContext)
+          if (throttling || decoderPreferences.alwaysCoolThermalMode.get()) {
+            if (!_isBatterySaver.value && !manualBatterySaverOverride) {
+              autoBatterySaverEngaged = true
+              setBatterySaver(true, manual = false)
+            }
+            if (throttling && _isMotionInterpolation.value) {
+              setMotionInterpolation(false)
+            }
+          }
+          if (_isAmbientEnabled.value && newHeadroom != thermalHeadroom) {
             val oldBudget = ThermalMonitor.clampAmbientSampleBudget(_ambientBlurSamples.value, thermalHeadroom)
             val newBudget = ThermalMonitor.clampAmbientSampleBudget(_ambientBlurSamples.value, newHeadroom)
             thermalHeadroom = newHeadroom
             if (newBudget != oldBudget) {
-              // Invalidate both spec caches so the new budget cap is applied on the
-              // next scheduled ambient update.
               lastCompiledSpec = null
               lastCompiledFxSpec = null
               scheduleAmbientUpdate()
             }
             Log.d(TAG, "Thermal headroom updated: %.2f".format(newHeadroom))
+          } else {
+            thermalHeadroom = newHeadroom
           }
         }
         delay(10_000L)
