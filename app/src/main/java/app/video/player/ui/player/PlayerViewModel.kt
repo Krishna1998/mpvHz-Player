@@ -2342,6 +2342,10 @@ fun restartFromBeginning() {
   private val _isSkipSilenceEnabled = MutableStateFlow(audioPreferences.skipSilenceEnabled.get())
   val isSkipSilenceEnabled: StateFlow<Boolean> = _isSkipSilenceEnabled.asStateFlow()
 
+  private val _skipSilenceSpeed =
+    MutableStateFlow(audioPreferences.skipSilenceSpeed.get().coerceIn(1.25f, 4.0f))
+  val skipSilenceSpeed: StateFlow<Float> = _skipSilenceSpeed.asStateFlow()
+
   private val _commuteCacheStatus = MutableStateFlow<String?>(null)
   val commuteCacheStatus: StateFlow<String?> = _commuteCacheStatus.asStateFlow()
 
@@ -7871,17 +7875,36 @@ fun restartFromBeginning() {
       syncSkipSilenceRuntimeState()
       applyEqualizerMpvFilters(immediate = true)
     }
+    val speedLabel = formatEqualizerNumber(_skipSilenceSpeed.value)
     playerUpdate.value = PlayerUpdates.ShowText(
-      if (enabled) "Skip Silence (2x): ON" else "Skip Silence (2x): OFF",
+      if (enabled) "Skip Silence (${speedLabel}x): ON" else "Skip Silence (${speedLabel}x): OFF",
     )
+  }
+
+  fun setSkipSilenceSpeed(speed: Float) {
+    val clamped = speed.coerceIn(1.25f, 4.0f)
+    _skipSilenceSpeed.value = clamped
+    if (audioPreferences.skipSilenceSpeed.get() != clamped) {
+      audioPreferences.skipSilenceSpeed.set(clamped)
+    }
+    if (_isMpvCoreReady.value) {
+      syncSkipSilenceRuntimeState()
+    }
+    val speedLabel = formatEqualizerNumber(clamped)
+    playerUpdate.value = PlayerUpdates.ShowText("Skip Silence Speed: ${speedLabel}x")
   }
 
   private fun syncSkipSilenceRuntimeState() {
     val active = audioPreferences.skipSilenceEnabled.get() && !audioPreferences.bitPerfectAudio.get()
+    val targetSpeed = audioPreferences.skipSilenceSpeed.get().coerceIn(1.25f, 4.0f)
     if (active) {
       ensureSkipSilenceScriptLoaded()
     }
     runCatching {
+      PlaybackSession.setPropertyString(
+        "user-data/horizonplayer/skip-silence-speed",
+        String.format(java.util.Locale.US, "%.2f", targetSpeed),
+      )
       PlaybackSession.setPropertyString("user-data/horizonplayer/skip-silence", if (active) "1" else "0")
     }
   }
@@ -7900,18 +7923,26 @@ fun restartFromBeginning() {
         mp.set_property("user-data/horizonplayer/skip-silence-loaded", "1")
         local active = false
         local saved_speed = 1.0
+        local function get_target_speed()
+          local v = tonumber(mp.get_property("user-data/horizonplayer/skip-silence-speed"))
+          if not v or v < 1.1 or v > 6.0 then
+            return 2.0
+          end
+          return v
+        end
         local function restore()
           if active then
             active = false
             mp.set_property_number("speed", saved_speed or 1.0)
           end
         end
-        local function activate_2x()
+        local function activate_skip()
+          local target = get_target_speed()
           if not active then
             saved_speed = mp.get_property_number("speed", 1.0)
             active = true
-            mp.set_property_number("speed", 2.0)
           end
+          mp.set_property_number("speed", target)
         end
         local function has_audio_track()
           local count = mp.get_property_number("track-list/count", 0)
@@ -7929,7 +7960,7 @@ fun restartFromBeginning() {
             return
           end
           if not has_audio_track() then
-            activate_2x()
+            activate_skip()
           end
         end
         mp.enable_messages("info")
@@ -7938,7 +7969,7 @@ fun restartFromBeginning() {
           local text = msg and msg.text
           if not text then return end
           if text:find("silence_start:", 1, true) then
-            activate_2x()
+            activate_skip()
           elseif text:find("silence_end:", 1, true) then
             restore()
           end
@@ -7948,6 +7979,11 @@ fun restartFromBeginning() {
             restore()
           else
             check_no_audio()
+          end
+        end)
+        mp.observe_property("user-data/horizonplayer/skip-silence-speed", "string", function(_, _)
+          if active and mp.get_property("user-data/horizonplayer/skip-silence") == "1" then
+            mp.set_property_number("speed", get_target_speed())
           end
         end)
         mp.register_event("file-loaded", check_no_audio)

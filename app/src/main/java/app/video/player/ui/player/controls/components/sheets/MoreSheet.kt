@@ -107,6 +107,8 @@ fun MoreSheet(
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
   skipSilenceEnabled: Boolean = false,
   onToggleSkipSilence: ((Boolean) -> Unit)? = null,
+  skipSilenceSpeed: Float = 2.0f,
+  onChangeSkipSilenceSpeed: ((Float) -> Unit)? = null,
   monoAudioEnabled: Boolean = false,
   onToggleMonoAudio: ((Boolean) -> Unit)? = null,
   nightWarmTintEnabled: Boolean = false,
@@ -276,6 +278,12 @@ fun MoreSheet(
         )
       }
       if (onToggleSkipSilence != null) {
+        val speedLabel =
+          if (skipSilenceSpeed % 1f == 0f) {
+            "${skipSilenceSpeed.toInt()}x"
+          } else {
+            "${String.format(java.util.Locale.US, "%.2f", skipSilenceSpeed).trimEnd('0').trimEnd('.')}x"
+          }
         FilterChip(
           selected = skipSilenceEnabled,
           enabled = equalizerEnabled,
@@ -283,14 +291,32 @@ fun MoreSheet(
           label = {
             Text(
               if (skipSilenceEnabled) {
-                "Skip Silence (2x): ON"
+                "Skip Silence ($speedLabel): ON"
               } else {
-                "Skip Silence (2x Silent Parts)"
+                "Skip Silence ($speedLabel Silent Parts)"
               },
             )
           },
           modifier = Modifier.fillMaxWidth(),
         )
+        if (onChangeSkipSilenceSpeed != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f).forEach { speedOption ->
+              val isSelected = kotlin.math.abs(skipSilenceSpeed - speedOption) < 0.05f
+              val optionLabel =
+                if (speedOption % 1f == 0f) "${speedOption.toInt()}x" else "${speedOption}x"
+              FilterChip(
+                selected = isSelected,
+                onClick = { onChangeSkipSilenceSpeed(speedOption) },
+                label = { Text(optionLabel) },
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
       }
       if (onToggleMonoAudio != null) {
         FilterChip(

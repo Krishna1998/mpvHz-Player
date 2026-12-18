@@ -466,6 +466,7 @@ fun PlayerSheets(
       val playerPreferences = koinInject<app.video.player.preferences.PlayerPreferences>()
       val clearVoiceEnabled by viewModel.isClearVoiceEnabled.composeCollectAsState()
       val skipSilenceEnabled by viewModel.isSkipSilenceEnabled.composeCollectAsState()
+      val skipSilenceSpeed by viewModel.skipSilenceSpeed.composeCollectAsState()
       val audioChannels by audioPreferences.audioChannels.collectAsState()
       val monoAudioEnabled = audioChannels == app.video.player.preferences.AudioChannels.Mono
       val nightWarmTintEnabled by playerPreferences.nightWarmTint.collectAsState()
@@ -509,6 +510,8 @@ fun PlayerSheets(
         onToggleClearVoice = viewModel::setClearVoiceEnabled,
         skipSilenceEnabled = skipSilenceEnabled,
         onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
+        skipSilenceSpeed = skipSilenceSpeed,
+        onChangeSkipSilenceSpeed = viewModel::setSkipSilenceSpeed,
         monoAudioEnabled = monoAudioEnabled,
         onToggleMonoAudio = { enabled ->
           audioPreferences.audioChannels.set(
