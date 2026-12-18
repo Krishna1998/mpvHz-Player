@@ -416,6 +416,12 @@ internal fun MeeTubeVideoCard(
         modifier = Modifier.fillMaxSize(),
       )
 
+      if (video.isMembersOnly) {
+        MeeTubeMembersOnlyBadge(
+          modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 8.dp),
+        )
+      }
+
       if (video.badgeLabel().isNotBlank()) {
         MeeTubeDurationBadge(
           durationText = video.badgeLabel(),
@@ -902,6 +908,11 @@ internal fun MeeTubeVideoListRow(
         maxDimensionPx = 512,
         modifier = Modifier.fillMaxSize(),
       )
+      if (video.isMembersOnly) {
+        MeeTubeMembersOnlyBadge(
+          modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+        )
+      }
       if (video.badgeLabel().isNotBlank()) {
         MeeTubeDurationBadge(
           durationText = video.badgeLabel(),
@@ -1054,6 +1065,35 @@ private fun YouTubeVideoItem.badgeLabel(): String =
     isLive -> "LIVE"
     else -> durationText
   }
+
+@Composable
+internal fun MeeTubeMembersOnlyBadge(
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(Color(0xFF0F9D58).copy(alpha = 0.92f))
+        .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+        .padding(horizontal = 7.dp, vertical = 3.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Icon(
+      imageVector = Icons.RoundedFilled.Star,
+      contentDescription = null,
+      tint = Color.White,
+      modifier = Modifier.size(11.dp),
+    )
+    Text(
+      text = "Members only",
+      color = Color.White,
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
 
 @Composable
 internal fun MeeTubeDurationBadge(
@@ -1229,6 +1269,11 @@ internal fun MeeTubeWatchSheet(
                 contentScale = ContentScale.Crop,
                 maxDimensionPx = 720,
                 modifier = Modifier.fillMaxSize(),
+              )
+            }
+            if (selected.isMembersOnly) {
+              MeeTubeMembersOnlyBadge(
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
               )
             }
             if (watchProgress?.isWatched == true) {

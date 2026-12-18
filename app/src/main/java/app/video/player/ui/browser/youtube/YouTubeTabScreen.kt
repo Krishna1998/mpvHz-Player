@@ -3312,6 +3312,11 @@ private fun YouTubePlaylistEpisodeCard(
             fontWeight = FontWeight.Bold,
           )
         }
+        if (video.isMembersOnly) {
+          MeeTubeMembersOnlyBadge(
+            modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+          )
+        }
         val badge =
           when {
             video.isLive -> "LIVE"

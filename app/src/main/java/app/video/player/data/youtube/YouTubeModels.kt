@@ -47,6 +47,7 @@ data class YouTubeVideoItem(
   val channelAvatarUrl: String = "",
   val isLive: Boolean = false,
   val isUpcoming: Boolean = false,
+  val isMembersOnly: Boolean = false,
   val upcomingText: String = "",
   val isShort: Boolean = false,
   val publishedEpochMs: Long = 0L,

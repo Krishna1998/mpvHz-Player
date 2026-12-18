@@ -3515,6 +3515,7 @@ class YouTubeRepository(
 
     var lengthText = ""
     var badgeStyle = ""
+    var isMembersOnly = metaParts.any { it.contains("members only", ignoreCase = true) }
     thumbObj
       ?.get("overlays")
       ?.jsonArray
@@ -3529,10 +3530,13 @@ class YouTubeRepository(
             .orEmpty()
         badges.forEach { b ->
           val bvm = (b as? JsonObject)?.get("thumbnailBadgeViewModel")?.jsonObject
-          val t = bvm?.get("text")?.jsonPrimitive?.contentOrNull
-          if (!t.isNullOrBlank() && lengthText.isBlank()) {
-            lengthText = t.trim()
-            badgeStyle = bvm["badgeStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          val t = bvm?.get("text")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          val style = bvm?.get("badgeStyle")?.jsonPrimitive?.contentOrNull.orEmpty()
+          if (style.contains("MEMBERS_ONLY", ignoreCase = true) || t.contains("members only", ignoreCase = true)) {
+            isMembersOnly = true
+          } else if (t.isNotBlank() && lengthText.isBlank()) {
+            lengthText = t
+            badgeStyle = style
           }
         }
       }
@@ -3585,6 +3589,7 @@ class YouTubeRepository(
       channelAvatarUrl = lockupAvatar.ifBlank { fallbackChannelAvatarUrl }.ifBlank { channelAvatarCache[fallbackChannelId].orEmpty() },
       isLive = isLive,
       isUpcoming = isUpcoming,
+      isMembersOnly = isMembersOnly,
       upcomingText = normalizedUpcomingText,
       isShort = isShort,
       publishedEpochMs = publishedEpochMs,
@@ -3649,6 +3654,7 @@ class YouTubeRepository(
           extractRunText(it["text"])?.equals("UPCOMING", ignoreCase = true) == true
       }
     val badgesText = extractRunText(obj["badges"]).orEmpty()
+    val isMembersOnly = isMembersOnlyBadges(obj["badges"]) || badgesText.contains("members only", ignoreCase = true)
     val isUpcoming =
       upcomingObj != null ||
         overlayIsUpcoming ||
@@ -3731,6 +3737,7 @@ class YouTubeRepository(
       channelAvatarUrl = channelAvatar.ifBlank { fallbackChannelAvatarUrl }.ifBlank { channelAvatarCache[channelId].orEmpty() },
       isLive = isLive,
       isUpcoming = isUpcoming,
+      isMembersOnly = isMembersOnly,
       upcomingText = upcomingText,
       isShort = isShort,
       publishedEpochMs = publishedEpochMs,
@@ -3752,6 +3759,35 @@ class YouTubeRepository(
       if (!browseId.isNullOrBlank()) return browseId
     }
     return null
+  }
+
+  private fun isMembersOnlyBadges(element: JsonElement?): Boolean {
+    val arr = element as? JsonArray ?: return false
+    return arr.any { entry ->
+      val obj = entry as? JsonObject ?: return@any false
+      val mbr = obj["metadataBadgeRenderer"]?.jsonObject
+      if (mbr != null) {
+        val style = mbr["style"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val label = mbr["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val icon = mbr["icon"]?.jsonObject?.get("iconType")?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (
+          style.contains("MEMBERS_ONLY", ignoreCase = true) ||
+          label.contains("members only", ignoreCase = true) ||
+          icon.contains("SPONSORSHIP", ignoreCase = true)
+        ) {
+          return@any true
+        }
+      }
+      val tvm = obj["thumbnailBadgeViewModel"]?.jsonObject
+      if (tvm != null) {
+        val style = tvm["badgeStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val text = tvm["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (style.contains("MEMBERS_ONLY", ignoreCase = true) || text.contains("members only", ignoreCase = true)) {
+          return@any true
+        }
+      }
+      false
+    }
   }
 
   private fun extractRunText(element: JsonElement?): String? {
