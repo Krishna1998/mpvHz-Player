@@ -463,6 +463,7 @@ fun PlayerSheets(
       var showDlnaCastDialog by remember { mutableStateOf(false) }
       val motionInterpolationEnabled by viewModel.isMotionInterpolation.composeCollectAsState()
       val clearVoiceEnabled by viewModel.isClearVoiceEnabled.composeCollectAsState()
+      val skipSilenceEnabled by viewModel.isSkipSilenceEnabled.composeCollectAsState()
       MoreSheet(
         remainingTime = sleepTimerTimeRemaining,
         onStartTimer = onStartSleepTimer,
@@ -500,6 +501,8 @@ fun PlayerSheets(
         onToggleMotionInterpolation = if (!isAudioOnly) viewModel::setMotionInterpolation else null,
         clearVoiceEnabled = clearVoiceEnabled,
         onToggleClearVoice = viewModel::setClearVoiceEnabled,
+        skipSilenceEnabled = skipSilenceEnabled,
+        onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterSettingsPanel =

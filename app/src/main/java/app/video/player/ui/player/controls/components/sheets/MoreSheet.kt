@@ -105,6 +105,8 @@ fun MoreSheet(
   onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
   clearVoiceEnabled: Boolean = false,
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
+  skipSilenceEnabled: Boolean = false,
+  onToggleSkipSilence: ((Boolean) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -261,6 +263,23 @@ fun MoreSheet(
                 "Clear Voice (Dialogue Focus): ON"
               } else {
                 "Clear Voice (Dialogue Focus)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      if (onToggleSkipSilence != null) {
+        FilterChip(
+          selected = skipSilenceEnabled,
+          enabled = equalizerEnabled,
+          onClick = { onToggleSkipSilence(!skipSilenceEnabled) },
+          label = {
+            Text(
+              if (skipSilenceEnabled) {
+                "Skip Silence (2x): ON"
+              } else {
+                "Skip Silence (2x Silent Parts)"
               },
             )
           },

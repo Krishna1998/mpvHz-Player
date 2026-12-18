@@ -224,6 +224,20 @@ fun AudioTracksSheet(
                 style = MaterialTheme.typography.bodyLarge)
               IconSwitch(checked = clearVoiceEnabled, onCheckedChange = null, enabled = audioEffectsEnabled)
             }
+            val skipSilenceEnabled by audioPreferences.skipSilenceEnabled.collectAsState()
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)
+                .animatedPlayerSheetBackground(skipSilenceEnabled, MaterialTheme.shapes.medium)
+                .toggleable(value = skipSilenceEnabled, enabled = audioEffectsEnabled, role = Role.Switch,
+                  onValueChange = audioPreferences.skipSilenceEnabled::set)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Skip Silence (2x)", modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge)
+              IconSwitch(checked = skipSilenceEnabled, onCheckedChange = null, enabled = audioEffectsEnabled)
+            }
           }
         }
       }

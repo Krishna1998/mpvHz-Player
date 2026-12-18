@@ -671,6 +671,21 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val skipSilenceEnabled by preferences.skipSilenceEnabled.collectAsState()
+              SwitchPreference(
+                value = skipSilenceEnabled,
+                enabled = "af" !in configOwnedOptions && !bitPerfectAudio,
+                onValueChange = { preferences.skipSilenceEnabled.set(it) },
+                title = { Text("Skip Silence (2x Fast-Forward)") },
+                summary = {
+                  Text(
+                    "Automatically speed up silent pauses (2x) in lectures, podcasts, and tutorials",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_bit_perfect_title),
                 value = bitPerfectAudio,
