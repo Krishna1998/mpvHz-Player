@@ -8074,28 +8074,27 @@ fun restartFromBeginning() {
     }
     viewModelScope.launch(playbackStateDispatcher) {
       val effective = enabled && !_isBatterySaver.value
-      PlaybackSession.setPropertyString("interpolation", "no")
-      PlaybackSession.setPropertyString("video-sync", "audio")
-      PlaybackSession.setPropertyString("display-fps-override", "0")
       if (effective) {
-        if (decoderPreferences.tryHWDecoding.get() &&
-          !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)
-        ) {
-          PlaybackSession.setPropertyString("hwdec", "mediacodec-copy,no")
-        }
-        runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
-        PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[framerate=fps=60]")
+        val displayHz =
+          runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+              appContext.getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?.refreshRate
+            } else {
+              null
+            }
+          }.getOrNull()?.takeIf { it.isFinite() && it >= 59f && it <= 240f }?.toInt() ?: 60
+        PlaybackSession.setPropertyString("video-sync", "display-resample")
+        PlaybackSession.setPropertyString("display-fps-override", displayHz.toString())
+        PlaybackSession.setPropertyString("tscale", "mitchell")
+        PlaybackSession.setPropertyString("tscale-antiring", "0.6")
+        PlaybackSession.setPropertyString("interpolation-preserve", "yes")
+        PlaybackSession.setPropertyString("interpolation", "yes")
       } else {
-        runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
-        if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)) {
-          val restoreHwdec =
-            RendererBackendPolicy.preferredHwdecMode(
-              hardwareDecodingEnabled = decoderPreferences.tryHWDecoding.get(),
-              usesVulkan = PlaybackSession.getPropertyString("gpu-api") == "vulkan",
-              buildSupportsMediaCodecVulkan = app.video.player.BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
-            )
-          PlaybackSession.setPropertyString("hwdec", restoreHwdec)
-        }
+        PlaybackSession.setPropertyString("interpolation", "no")
+        PlaybackSession.setPropertyString("video-sync", "audio")
+        PlaybackSession.setPropertyString("display-fps-override", "0")
       }
       playerUpdate.value =
         PlayerUpdates.ShowText(
