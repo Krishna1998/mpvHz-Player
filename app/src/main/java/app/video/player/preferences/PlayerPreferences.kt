@@ -168,6 +168,8 @@ class PlayerPreferences(
   val enableVideoMiniPlayer = preferenceStore.getBoolean("enable_video_mini_player", false)
 
   val keepScreenOnWhenPaused = preferenceStore.getBoolean("keep_screen_on_when_paused", false)
+  val nightWarmTint = preferenceStore.getBoolean("night_warm_tint", false)
+  val dimScreenOnLongPause = preferenceStore.getBoolean("dim_screen_on_long_pause", false)
   val externalDisplayProjection = preferenceStore.getBoolean("external_display_projection", false)
   val autoplayAfterScreenUnlock = preferenceStore.getBoolean("autoplay_after_screen_unlock", false)
   val enableMediaInfoIntent = preferenceStore.getBoolean("enable_mediainfo_intent", false)

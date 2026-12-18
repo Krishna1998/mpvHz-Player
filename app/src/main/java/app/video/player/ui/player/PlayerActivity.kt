@@ -53,6 +53,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
+import app.video.player.preferences.preference.collectAsState as prefCollectAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1418,17 +1420,58 @@ class PlayerActivity :
             ),
             label = "playerRootFadeIn",
           )
+          val isAudioOnly by viewModel.isAudioOnly.collectAsState()
+          val nightWarmTint by playerPreferences.nightWarmTint.prefCollectAsState()
+          val nightTintAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (nightWarmTint && !isAudioOnly) 0.16f else 0f,
+            label = "nightWarmTintAlpha",
+          )
+          val dimOnLongPause by playerPreferences.dimScreenOnLongPause.prefCollectAsState()
+          val isPaused by PlaybackSession.propBoolean["pause"].collectAsState()
+          val controlsShown by viewModel.controlsShown.collectAsState()
+          var isLongPauseDimmed by androidx.compose.runtime.remember { mutableStateOf(false) }
+          LaunchedEffect(dimOnLongPause, isPaused, isAudioOnly, controlsShown) {
+            if (dimOnLongPause && isPaused == true && !isAudioOnly && !isInPictureInPictureMode && !controlsShown) {
+              delay(15_000L)
+              isLongPauseDimmed = true
+            } else if (dimOnLongPause && isPaused == true && !isAudioOnly && !isInPictureInPictureMode && controlsShown) {
+              isLongPauseDimmed = false
+              delay(15_000L)
+              isLongPauseDimmed = true
+              viewModel.hideControls()
+            } else {
+              isLongPauseDimmed = false
+            }
+          }
+          val dimOverlayAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (isLongPauseDimmed) 0.72f else 0f,
+            label = "longPauseDimAlpha",
+          )
           Box(
             modifier = Modifier
               .fillMaxSize()
               .graphicsLayer { alpha = enterAlpha.value },
           ) {
+            if (nightTintAlpha > 0f) {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(androidx.compose.ui.graphics.Color(0xFFFF8C28).copy(alpha = nightTintAlpha)),
+              )
+            }
             if (playerControlsReady) {
               PlayerControls(
                 viewModel = viewModel,
                 onBackPress = ::handleBackPress,
                 videoSurface = binding.player,
                 modifier = Modifier,
+              )
+            }
+            if (dimOverlayAlpha > 0f) {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dimOverlayAlpha)),
               )
             }
             PlayerSheetTransitionOverlay(

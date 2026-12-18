@@ -107,6 +107,12 @@ fun MoreSheet(
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
   skipSilenceEnabled: Boolean = false,
   onToggleSkipSilence: ((Boolean) -> Unit)? = null,
+  monoAudioEnabled: Boolean = false,
+  onToggleMonoAudio: ((Boolean) -> Unit)? = null,
+  nightWarmTintEnabled: Boolean = false,
+  onToggleNightWarmTint: ((Boolean) -> Unit)? = null,
+  dimOnLongPauseEnabled: Boolean = false,
+  onToggleDimOnLongPause: ((Boolean) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -280,6 +286,54 @@ fun MoreSheet(
                 "Skip Silence (2x): ON"
               } else {
                 "Skip Silence (2x Silent Parts)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      if (onToggleMonoAudio != null) {
+        FilterChip(
+          selected = monoAudioEnabled,
+          onClick = { onToggleMonoAudio(!monoAudioEnabled) },
+          label = {
+            Text(
+              if (monoAudioEnabled) {
+                "Mono Audio (Single Earphone): ON"
+              } else {
+                "Mono Audio (Single Earphone)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      if (onToggleNightWarmTint != null) {
+        FilterChip(
+          selected = nightWarmTintEnabled,
+          onClick = { onToggleNightWarmTint(!nightWarmTintEnabled) },
+          label = {
+            Text(
+              if (nightWarmTintEnabled) {
+                "Night Warm Tint (Eye Comfort): ON"
+              } else {
+                "Night Warm Tint (Eye Comfort)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      if (onToggleDimOnLongPause != null) {
+        FilterChip(
+          selected = dimOnLongPauseEnabled,
+          onClick = { onToggleDimOnLongPause(!dimOnLongPauseEnabled) },
+          label = {
+            Text(
+              if (dimOnLongPauseEnabled) {
+                "Dim Screen on Long Pause: ON"
+              } else {
+                "Dim Screen on Long Pause"
               },
             )
           },
