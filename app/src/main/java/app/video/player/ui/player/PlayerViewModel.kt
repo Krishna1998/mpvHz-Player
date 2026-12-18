@@ -2480,11 +2480,18 @@ fun restartFromBeginning() {
       }
     }
     viewModelScope.launch(playbackStateDispatcher) {
-      decoderPreferences.alwaysCoolThermalMode.changes().collect { alwaysCool ->
+      decoderPreferences.alwaysCoolThermalMode.changes().drop(1).collect { alwaysCool ->
         val effective = alwaysCool || decoderPreferences.batterySaver.get()
         if (effective != _isBatterySaver.value) {
           setBatterySaver(effective, manual = false)
         }
+        val hint = if (alwaysCool) {
+          "Always-Cool Thermal Mode: ON (low-heat playback)"
+        } else {
+          "Always-Cool Thermal Mode: OFF"
+        }
+        playerUpdate.value = PlayerUpdates.ShowText(hint)
+        withContext(Dispatchers.Main) { showToast(hint) }
       }
     }
     viewModelScope.launch {
@@ -7874,7 +7881,9 @@ fun restartFromBeginning() {
         if (_isAmbientEnabled.value) {
           applyBatterySaverPolicy()
         }
-        playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_battery_saver_on))
+        val msg = appContext.getString(R.string.player_battery_saver_on)
+        playerUpdate.value = PlayerUpdates.ShowText(msg)
+        withContext(Dispatchers.Main) { showToast(msg) }
       } else {
         savedScaleMode?.let { PlaybackSession.setPropertyString("scale", it) }
         savedCscaleMode?.let { PlaybackSession.setPropertyString("cscale", it) }
@@ -7895,7 +7904,9 @@ fun restartFromBeginning() {
         if (ambientWasOnBattery) {
           restoreFromBatterySaver()
         }
-        playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_battery_saver_off))
+        val msg = appContext.getString(R.string.player_battery_saver_off)
+        playerUpdate.value = PlayerUpdates.ShowText(msg)
+        withContext(Dispatchers.Main) { showToast(msg) }
       }
     }
   }

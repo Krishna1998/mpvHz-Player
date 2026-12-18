@@ -117,7 +117,18 @@ object DecoderPreferencesScreen : Screen {
               val alwaysCoolThermal by preferences.alwaysCoolThermalMode.collectAsState()
               SwitchPreference(
                 value = alwaysCoolThermal,
-                onValueChange = { preferences.alwaysCoolThermalMode.set(it) },
+                onValueChange = { enabled ->
+                  preferences.alwaysCoolThermalMode.set(enabled)
+                  android.widget.Toast.makeText(
+                    context,
+                    if (enabled) {
+                      "Always-Cool Thermal Mode ON: low-heat scaling & auto thermal throttling active"
+                    } else {
+                      "Always-Cool Thermal Mode OFF"
+                    },
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+                },
                 title = { Text("Always-Cool Thermal Mode") },
                 summary = {
                   Text(
@@ -133,7 +144,18 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_battery_saver_title),
                 value = batterySaver,
-                onValueChange = { preferences.batterySaver.set(it) },
+                onValueChange = { enabled ->
+                  preferences.batterySaver.set(enabled)
+                  android.widget.Toast.makeText(
+                    context,
+                    if (enabled) {
+                      "Battery Saver ON: fast bilinear scaling & heavy shaders paused"
+                    } else {
+                      "Battery Saver OFF"
+                    },
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+                },
                 title = { Text(stringResource(R.string.pref_battery_saver_title)) },
                 summary = {
                   Text(
