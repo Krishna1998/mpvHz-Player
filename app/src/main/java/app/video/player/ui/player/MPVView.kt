@@ -507,8 +507,12 @@ class MPVView(
       PlaybackSession.setOptionString("dscale-antiring", "0")
       PlaybackSession.setOptionString("deband", "no")
       PlaybackSession.setOptionString("hdr-compute-peak", "no")
+      PlaybackSession.setOptionString("dither-depth", "no")
+      PlaybackSession.setOptionString("temporal-dither", "no")
+      PlaybackSession.setOptionString("tone-mapping", "clip")
       PlaybackSession.setOptionString("vd-lavc-fast", "yes")
-      PlaybackSession.setOptionString("demuxer-readahead-secs", "20")
+      PlaybackSession.setOptionString("vd-lavc-threads", "2")
+      PlaybackSession.setOptionString("demuxer-readahead-secs", "10")
     }
 
     // Cache, TLS, cookie and reconnect settings are applied by PlaybackSession on the first

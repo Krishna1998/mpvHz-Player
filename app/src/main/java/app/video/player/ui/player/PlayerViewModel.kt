@@ -2366,6 +2366,9 @@ fun restartFromBeginning() {
   private var savedDscaleMode: String? = null
   private var savedDeband: String? = null
   private var savedHdrComputePeak: String? = null
+  private var savedGlslShaders: String? = null
+  private var savedDitherDepth: String? = null
+  private var savedToneMapping: String? = null
 
   // ==================== Post-Processing ===================================
   private val _isPostProcessingEnabled = MutableStateFlow(playerPreferences.isPostProcessingEnabled.get())
@@ -2469,10 +2472,15 @@ fun restartFromBeginning() {
       }
     }
     viewModelScope.launch {
-      decoderPreferences.batterySaver.changes().collect { enabled ->
-        val effective = enabled || decoderPreferences.alwaysCoolThermalMode.get()
-        if (effective != _isBatterySaver.value) {
-          setBatterySaver(effective, manual = enabled)
+      decoderPreferences.batterySaver.changes().drop(1).collect { enabled ->
+        if (enabled) {
+          if (!_isBatterySaver.value) {
+            setBatterySaver(true, manual = true)
+          }
+        } else if (!autoBatterySaverEngaged && !decoderPreferences.alwaysCoolThermalMode.get()) {
+          if (_isBatterySaver.value) {
+            setBatterySaver(false, manual = true)
+          }
         }
       }
     }
@@ -7819,6 +7827,9 @@ fun restartFromBeginning() {
           savedDscaleMode = PlaybackSession.getPropertyString("dscale")
           savedDeband = PlaybackSession.getPropertyString("deband")
           savedHdrComputePeak = PlaybackSession.getPropertyString("hdr-compute-peak")
+          savedGlslShaders = PlaybackSession.getPropertyString("glsl-shaders")
+          savedDitherDepth = PlaybackSession.getPropertyString("dither-depth")
+          savedToneMapping = PlaybackSession.getPropertyString("tone-mapping")
         }
         PlaybackSession.setPropertyString("scale", "bilinear")
         PlaybackSession.setPropertyString("cscale", "bilinear")
@@ -7830,8 +7841,13 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("dscale-antiring", "0")
         PlaybackSession.setPropertyString("deband", "no")
         PlaybackSession.setPropertyString("hdr-compute-peak", "no")
+        PlaybackSession.setPropertyString("dither-depth", "no")
+        PlaybackSession.setPropertyString("temporal-dither", "no")
+        PlaybackSession.setPropertyString("tone-mapping", "clip")
+        PlaybackSession.setPropertyString("glsl-shaders", "")
         PlaybackSession.setPropertyString("vd-lavc-fast", "yes")
-        PlaybackSession.setPropertyString("demuxer-readahead-secs", "20")
+        PlaybackSession.setPropertyString("vd-lavc-threads", "2")
+        PlaybackSession.setPropertyString("demuxer-readahead-secs", "10")
 
         if (_isAmbientEnabled.value) {
           applyBatterySaverPolicy()
@@ -7847,14 +7863,21 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("sigmoid-upscaling", "yes")
         savedDeband?.let { PlaybackSession.setPropertyString("deband", it) }
         savedHdrComputePeak?.let { PlaybackSession.setPropertyString("hdr-compute-peak", it) }
+        savedDitherDepth?.let { PlaybackSession.setPropertyString("dither-depth", it) }
+        savedToneMapping?.let { PlaybackSession.setPropertyString("tone-mapping", it) }
+        savedGlslShaders?.let { PlaybackSession.setPropertyString("glsl-shaders", it) }
         PlaybackSession.setPropertyString("vd-lavc-fast", "no")
-        PlaybackSession.setPropertyString("demuxer-readahead-secs", "10")
+        PlaybackSession.setPropertyString("vd-lavc-threads", "0")
+        PlaybackSession.setPropertyString("demuxer-readahead-secs", "20")
 
         savedScaleMode = null
         savedCscaleMode = null
         savedDscaleMode = null
         savedDeband = null
         savedHdrComputePeak = null
+        savedGlslShaders = null
+        savedDitherDepth = null
+        savedToneMapping = null
 
         if (ambientWasOnBattery) {
           restoreFromBatterySaver()
