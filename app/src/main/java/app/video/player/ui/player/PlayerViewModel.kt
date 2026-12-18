@@ -7817,7 +7817,9 @@ fun restartFromBeginning() {
   fun setMotionInterpolation(enabled: Boolean) {
     if (enabled && _isBatterySaver.value) {
       _isMotionInterpolation.value = false
-      playerUpdate.value = PlayerUpdates.ShowText("Disable Battery Saver to use Motion Smoothing")
+      val blockedMsg = "Disable Battery Saver / Always-Cool Thermal Mode to use Motion Smoothing"
+      playerUpdate.value = PlayerUpdates.ShowText(blockedMsg)
+      showToast(blockedMsg)
       return
     }
     _isMotionInterpolation.value = enabled
@@ -7835,10 +7837,9 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("interpolation", "no")
         PlaybackSession.setPropertyString("video-sync", "audio")
       }
-      playerUpdate.value =
-        PlayerUpdates.ShowText(
-          if (effective) "Motion Smoothing: ON" else "Motion Smoothing: OFF",
-        )
+      val msg = if (effective) "Motion Smoothing: ON" else "Motion Smoothing: OFF"
+      playerUpdate.value = PlayerUpdates.ShowText(msg)
+      withContext(Dispatchers.Main) { showToast(msg) }
     }
   }
 
