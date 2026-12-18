@@ -8071,7 +8071,7 @@ fun restartFromBeginning() {
           PlaybackSession.setPropertyString("hwdec", "mediacodec-copy,no")
         }
         runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
-        PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[minterpolate=fps=60:mi_mode=blend]")
+        PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[framerate=fps=60]")
       } else {
         runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
         if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)) {

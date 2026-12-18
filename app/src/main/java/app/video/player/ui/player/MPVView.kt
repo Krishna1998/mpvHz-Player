@@ -620,7 +620,7 @@ class MPVView(
     }
 
     if (decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()) {
-      PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[minterpolate=fps=60:mi_mode=blend]")
+      PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[framerate=fps=60]")
     }
 
   }
