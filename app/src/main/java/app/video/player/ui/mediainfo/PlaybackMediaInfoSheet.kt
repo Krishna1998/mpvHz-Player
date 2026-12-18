@@ -6,6 +6,13 @@ import android.net.Uri
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.util.Log
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -81,14 +88,28 @@ internal fun PlaybackMediaInfoSheet(onDismissRequest: () -> Unit) {
         PlayerSheetAction(Icons.RoundedFilled.Close, stringResource(R.string.ui_close), onClick = onDismissRequest)
       },
     ) {
-      when {
-        report != null -> MediaInfoDetails.Content(
-          report, fileName, uri.takeIf { fileReport != null },
-          inPlayer = true, playbackSnapshot = fileReport == null,
-        )
-        readingFile || useSnapshot && snapshot == null || item != null && state.phase == PlaybackPhase.LOADING ->
-          MediaInfoDetails.LoadingContent()
-        else -> MediaInfoDetails.ErrorContent(stringResource(R.string.media_info_unavailable))
+      val viewState = when {
+        report != null -> 2
+        readingFile || useSnapshot && snapshot == null || item != null && state.phase == PlaybackPhase.LOADING -> 1
+        else -> 0
+      }
+      Box(modifier = androidx.compose.ui.Modifier.animateContentSize()) {
+        AnimatedContent(
+          targetState = viewState,
+          transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+          label = "PlaybackMediaInfoState",
+        ) { target ->
+          when (target) {
+            2 -> report?.let {
+              MediaInfoDetails.Content(
+                it, fileName, uri.takeIf { fileReport != null },
+                inPlayer = true, playbackSnapshot = fileReport == null,
+              )
+            }
+            1 -> MediaInfoDetails.LoadingContent()
+            else -> MediaInfoDetails.ErrorContent(stringResource(R.string.media_info_unavailable))
+          }
+        }
       }
     }
   }

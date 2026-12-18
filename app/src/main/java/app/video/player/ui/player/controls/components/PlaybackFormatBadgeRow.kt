@@ -10,6 +10,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.util.LruCache
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -100,17 +101,37 @@ internal fun PlaybackFormatBadgeRow(
   }
 
   if (showAudioInfoDialog) {
-    val dacName = androidx.compose.runtime.remember {
-      app.video.player.audio.UsbDacMonitor.getConnectedDacName(context)
+    val outputInfo by androidx.compose.runtime.produceState<Triple<String?, String, String>?>(
+      initialValue = null,
+      context,
+    ) {
+      value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val dac = app.video.player.audio.UsbDacMonitor.getConnectedDacName(context)
+        val probe = app.video.player.audio.InternalDirectStream.probe(2)
+        val route =
+          if (probe != null && probe.usable) {
+            "${probe.sampleRateHz} Hz • ${probe.channelCount} ch • Exclusive${if (probe.mmap) " (MMAP)" else ""}"
+          } else {
+            "Standard Android Audio"
+          }
+        val suffix =
+          if (probe != null && probe.usable) {
+            " • Exclusive${if (probe.mmap) " MMAP" else ""}"
+          } else {
+            ""
+          }
+        Triple(dac, route, suffix)
+      }
     }
-    val probe = androidx.compose.runtime.remember {
-      app.video.player.audio.InternalDirectStream.probe(2)
-    }
+    val dacName = outputInfo?.first
+    val routeText = outputInfo?.second ?: "Probing hardware route..."
+    val exclusiveSuffix = outputInfo?.third.orEmpty()
     androidx.compose.material3.AlertDialog(
       onDismissRequest = { showAudioInfoDialog = false },
       title = { androidx.compose.material3.Text("Audio & DAC Info") },
       text = {
         androidx.compose.foundation.layout.Column(
+          modifier = Modifier.animateContentSize(),
           verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
         ) {
           androidx.compose.material3.Text(
@@ -119,15 +140,9 @@ internal fun PlaybackFormatBadgeRow(
           androidx.compose.material3.Text(
             "Bit-Perfect Mode: ${if (bitPerfectEnabled) "ON" else "OFF"}",
           )
-          if (probe != null && probe.usable) {
-            androidx.compose.material3.Text(
-              "Hardware Route: ${probe.sampleRateHz} Hz • ${probe.channelCount} ch • Exclusive${if (probe.mmap) " (MMAP)" else ""}",
-            )
-          } else {
-            androidx.compose.material3.Text(
-              "Hardware Route: Standard Android Audio",
-            )
-          }
+          androidx.compose.material3.Text(
+            "Hardware Route: $routeText",
+          )
           androidx.compose.material3.HorizontalDivider()
           androidx.compose.material3.Text(
             "Signal Path",
@@ -140,7 +155,7 @@ internal fun PlaybackFormatBadgeRow(
             "2. Processing: ${if (bitPerfectEnabled) "Bypassed (Bit-Perfect)" else "Android Mixer / DSP"}",
           )
           androidx.compose.material3.Text(
-            "3. Output: ${dacName ?: "Internal Speaker"}${if (probe != null && probe.usable) " • Exclusive${if (probe.mmap) " MMAP" else ""}" else ""}",
+            "3. Output: ${dacName ?: "Internal Speaker"}$exclusiveSuffix",
           )
         }
       },

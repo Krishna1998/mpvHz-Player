@@ -49,7 +49,7 @@ object SongPlayCountTracker {
     }
   }
 
-  private fun loadStats(context: Context) {
+  private suspend fun loadStats(context: Context) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val map = mutableMapOf<String, SongPlayStat>()
 
@@ -64,7 +64,7 @@ object SongPlayCountTracker {
     // Seed from RecentlyPlayedDao history for existing user listens
     runCatching {
       val recentlyPlayedDao: RecentlyPlayedDao by inject(RecentlyPlayedDao::class.java)
-      val recentList = kotlinx.coroutines.runBlocking { recentlyPlayedDao.getRecentlyPlayed(limit = 200) }
+      val recentList = recentlyPlayedDao.getRecentlyPlayed(limit = 200)
       for (entity in recentList) {
         val existing = map[entity.filePath]
         if (existing == null) {
