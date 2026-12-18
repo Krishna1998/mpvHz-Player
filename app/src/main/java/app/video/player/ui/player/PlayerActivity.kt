@@ -2687,15 +2687,10 @@ class PlayerActivity :
     applyVideoDisplayRefreshRate()
   }
 
-  private fun applyVideoDisplayRefreshRate(fpsOverride: Float? = null) {
+  private fun applyVideoDisplayRefreshRate() {
     if (isFinishing || isDestroyed) return
-    if (isSessionOrIntentAudioMode()) {
+    if (isSessionOrIntentAudioMode() || !isInPictureInPictureMode) {
       app.video.player.utils.device.DeviceFormFactor.preferLowestDisplayRefreshRate(this)
-    } else if (!isInPictureInPictureMode) {
-      val fps = fpsOverride
-        ?: player.currentRequestedFrameRate()
-        ?: PlaybackSession.getPropertyDouble("container-fps")?.toFloat()
-      app.video.player.utils.device.DeviceFormFactor.preferVideoDisplayRefreshRate(this, fps)
     }
   }
 
@@ -3340,8 +3335,8 @@ class PlayerActivity :
   }
 
   private fun initializePlayerWithRendererFallback(): String? {
-    player.onContentFrameRateChanged = { fps ->
-      runOnUiThread { applyVideoDisplayRefreshRate(fps) }
+    player.onContentFrameRateChanged = { _ ->
+      runOnUiThread { applyVideoDisplayRefreshRate() }
     }
     player.forceOpenGlFallback = false
     val firstAttempt = player.initializeCoreSession(filesDir.path, cacheDir.path)
