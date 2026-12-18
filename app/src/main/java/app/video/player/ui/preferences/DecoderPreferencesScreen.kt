@@ -181,28 +181,6 @@ object DecoderPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-
-              val motionInterpolation by preferences.motionInterpolation.collectAsState()
-              SwitchPreference(
-                value = motionInterpolation,
-                onValueChange = { enabled ->
-                  preferences.motionInterpolation.set(enabled)
-                  val cooled = preferences.batterySaver.get() || preferences.alwaysCoolThermalMode.get()
-                  val msg = when {
-                    enabled && cooled -> "Motion Smoothing ON (paused while Battery Saver / Always-Cool Thermal is active)"
-                    enabled -> "Motion Smoothing: ON"
-                    else -> "Motion Smoothing: OFF"
-                  }
-                  android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                },
-                title = { Text("Motion Smoothing (Experimental)") },
-                summary = {
-                  Text(
-                    "GPU temporal frame smoothing (display-resample + robidoux). May cause A/V drift on some devices.",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
             }
           }
 

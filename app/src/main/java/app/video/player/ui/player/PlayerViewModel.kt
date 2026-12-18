@@ -2326,9 +2326,6 @@ fun restartFromBeginning() {
     MutableStateFlow(decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get())
   val isBatterySaver: StateFlow<Boolean> = _isBatterySaver.asStateFlow()
 
-  private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
-  val isMotionInterpolation: StateFlow<Boolean> = _isMotionInterpolation.asStateFlow()
-
   private val _isClearVoiceEnabled =
     MutableStateFlow(
       if (isAudioOnly.value) audioPreferences.clearVoiceEnabled.get() else audioPreferences.videoClearVoiceEnabled.get(),
@@ -2494,13 +2491,6 @@ fun restartFromBeginning() {
         withContext(Dispatchers.Main) { showToast(hint) }
       }
     }
-    viewModelScope.launch {
-      decoderPreferences.motionInterpolation.changes().collect { enabled ->
-        if (enabled != _isMotionInterpolation.value) {
-          setMotionInterpolation(enabled)
-        }
-      }
-    }
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
         playerPreferences.autoSkipIntro.changes(),
@@ -2574,9 +2564,6 @@ fun restartFromBeginning() {
             if (!_isBatterySaver.value && !manualBatterySaverOverride) {
               autoBatterySaverEngaged = true
               setBatterySaver(true, manual = false)
-            }
-            if (throttling && _isMotionInterpolation.value) {
-              setMotionInterpolation(false)
             }
           }
           if (_isAmbientEnabled.value && newHeadroom != thermalHeadroom) {
@@ -7808,39 +7795,6 @@ fun restartFromBeginning() {
     playerUpdate.value = PlayerUpdates.ShowText(
       if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF",
     )
-  }
-
-  fun toggleMotionInterpolation() {
-    setMotionInterpolation(!_isMotionInterpolation.value)
-  }
-
-  fun setMotionInterpolation(enabled: Boolean) {
-    if (enabled && _isBatterySaver.value) {
-      _isMotionInterpolation.value = false
-      val blockedMsg = "Disable Battery Saver / Always-Cool Thermal Mode to use Motion Smoothing"
-      playerUpdate.value = PlayerUpdates.ShowText(blockedMsg)
-      showToast(blockedMsg)
-      return
-    }
-    _isMotionInterpolation.value = enabled
-    if (decoderPreferences.motionInterpolation.get() != enabled) {
-      decoderPreferences.motionInterpolation.set(enabled)
-    }
-    viewModelScope.launch(playbackStateDispatcher) {
-      val effective = enabled && !_isBatterySaver.value
-      if (effective) {
-        PlaybackSession.setPropertyString("video-sync", "display-resample")
-        PlaybackSession.setPropertyString("tscale", "robidoux")
-        PlaybackSession.setPropertyString("interpolation-threshold", "-1")
-        PlaybackSession.setPropertyString("interpolation", "yes")
-      } else {
-        PlaybackSession.setPropertyString("interpolation", "no")
-        PlaybackSession.setPropertyString("video-sync", "audio")
-      }
-      val msg = if (effective) "Motion Smoothing: ON" else "Motion Smoothing: OFF"
-      playerUpdate.value = PlayerUpdates.ShowText(msg)
-      withContext(Dispatchers.Main) { showToast(msg) }
-    }
   }
 
   fun toggleBatterySaver() {

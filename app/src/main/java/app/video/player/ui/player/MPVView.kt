@@ -517,17 +517,9 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync by default, or display-resample + robidoux motion smoothing when enabled.
-    val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
-    if (enableInterpolation) {
-      PlaybackSession.setOptionString("video-sync", "display-resample")
-      PlaybackSession.setOptionString("tscale", "robidoux")
-      PlaybackSession.setOptionString("interpolation-threshold", "-1")
-      PlaybackSession.setOptionString("interpolation", "yes")
-    } else {
-      PlaybackSession.setOptionString("video-sync", "audio")
-      PlaybackSession.setOptionString("interpolation", "no")
-    }
+    // Use audio-based video sync by default.
+    PlaybackSession.setOptionString("video-sync", "audio")
+    PlaybackSession.setOptionString("interpolation", "no")
     // Keep demuxer-lavf-linearize-timestamps on auto (mpv default).
     // Forcing it to "yes" breaks video seeking and causes forward timestamp drift on seeks.
     PlaybackSession.setOptionString("demuxer-lavf-linearize-timestamps", "auto")

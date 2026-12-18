@@ -55,5 +55,4 @@ class DecoderPreferences(
   val batterySaver = preferenceStore.getBoolean("battery_saver_mode", false)
   val autoBatterySaver = preferenceStore.getBoolean("auto_battery_saver_on_low_battery", true)
   val alwaysCoolThermalMode = preferenceStore.getBoolean("always_cool_thermal_mode", false)
-  val motionInterpolation = preferenceStore.getBoolean("motion_interpolation", false)
 }

@@ -98,8 +98,6 @@ fun MoreSheet(
   remainingTrackSeconds: Int = 0,
   onOpenCastDialog: (() -> Unit)? = null,
   isCasting: Boolean = false,
-  motionInterpolationEnabled: Boolean = false,
-  onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
   clearVoiceEnabled: Boolean = false,
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
   nightWarmTintEnabled: Boolean = false,
@@ -294,22 +292,6 @@ fun MoreSheet(
                 "Dim Screen on Long Pause: ON"
               } else {
                 "Dim Screen on Long Pause"
-              },
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-      if (onToggleMotionInterpolation != null) {
-        FilterChip(
-          selected = motionInterpolationEnabled,
-          onClick = { onToggleMotionInterpolation(!motionInterpolationEnabled) },
-          label = {
-            Text(
-              if (motionInterpolationEnabled) {
-                "Motion Smoothing: ON"
-              } else {
-                "Motion Smoothing (Experimental)"
               },
             )
           },
