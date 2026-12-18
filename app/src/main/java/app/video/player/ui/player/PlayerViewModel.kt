@@ -8077,6 +8077,7 @@ fun restartFromBeginning() {
       if (effective) {
         PlaybackSession.setPropertyString("video-sync", "display-resample")
         PlaybackSession.setPropertyString("tscale", "robidoux")
+        PlaybackSession.setPropertyString("interpolation-threshold", "-1")
         PlaybackSession.setPropertyString("interpolation", "yes")
       } else {
         PlaybackSession.setPropertyString("interpolation", "no")

@@ -535,6 +535,7 @@ class MPVView(
     if (enableInterpolation) {
       PlaybackSession.setOptionString("video-sync", "display-resample")
       PlaybackSession.setOptionString("tscale", "robidoux")
+      PlaybackSession.setOptionString("interpolation-threshold", "-1")
       PlaybackSession.setOptionString("interpolation", "yes")
     } else {
       PlaybackSession.setOptionString("video-sync", "audio")
