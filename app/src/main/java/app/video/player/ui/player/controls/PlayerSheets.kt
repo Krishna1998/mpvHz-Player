@@ -462,13 +462,8 @@ fun PlayerSheets(
       val activeCastDevice by app.video.player.cast.DlnaCastManager.activeDevice.composeCollectAsState()
       var showDlnaCastDialog by remember { mutableStateOf(false) }
       val motionInterpolationEnabled by viewModel.isMotionInterpolation.composeCollectAsState()
-      val audioPreferences = koinInject<app.video.player.preferences.AudioPreferences>()
       val playerPreferences = koinInject<app.video.player.preferences.PlayerPreferences>()
       val clearVoiceEnabled by viewModel.isClearVoiceEnabled.composeCollectAsState()
-      val skipSilenceEnabled by viewModel.isSkipSilenceEnabled.composeCollectAsState()
-      val skipSilenceSpeed by viewModel.skipSilenceSpeed.composeCollectAsState()
-      val audioChannels by audioPreferences.audioChannels.collectAsState()
-      val monoAudioEnabled = audioChannels == app.video.player.preferences.AudioChannels.Mono
       val nightWarmTintEnabled by playerPreferences.nightWarmTint.collectAsState()
       val dimOnLongPauseEnabled by playerPreferences.dimScreenOnLongPause.collectAsState()
       MoreSheet(
@@ -508,21 +503,6 @@ fun PlayerSheets(
         onToggleMotionInterpolation = if (!isAudioOnly) viewModel::setMotionInterpolation else null,
         clearVoiceEnabled = clearVoiceEnabled,
         onToggleClearVoice = viewModel::setClearVoiceEnabled,
-        skipSilenceEnabled = skipSilenceEnabled,
-        onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
-        skipSilenceSpeed = skipSilenceSpeed,
-        onChangeSkipSilenceSpeed = viewModel::setSkipSilenceSpeed,
-        monoAudioEnabled = monoAudioEnabled,
-        onToggleMonoAudio = { enabled ->
-          audioPreferences.audioChannels.set(
-            if (enabled) {
-              app.video.player.preferences.AudioChannels.Mono
-            } else {
-              app.video.player.preferences.AudioChannels.AutoSafe
-            },
-          )
-          viewModel.showToast(if (enabled) "Mono Audio: ON" else "Mono Audio: OFF")
-        },
         nightWarmTintEnabled = nightWarmTintEnabled,
         onToggleNightWarmTint = if (!isAudioOnly) {
           { enabled ->

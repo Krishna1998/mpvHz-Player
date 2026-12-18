@@ -1795,11 +1795,6 @@ class PlayerViewModel(
       )
     }
 
-    // 2c. Skip Silence (detect silent pauses for 2x fast-forward via skipsilence.lua)
-    if (!bitPerfect && audioPreferences.skipSilenceEnabled.get()) {
-      filterList.add("lavfi=[silencedetect=n=-32dB:d=0.6]")
-    }
-
     // 3. Volume Normalization (dynaudnorm) & EBU R128 Loudness Normalization (loudnorm)
     if (audioPreferences.volumeNormalization.get()) {
       filterList.add("dynaudnorm")
@@ -2339,13 +2334,6 @@ fun restartFromBeginning() {
     )
   val isClearVoiceEnabled: StateFlow<Boolean> = _isClearVoiceEnabled.asStateFlow()
 
-  private val _isSkipSilenceEnabled = MutableStateFlow(audioPreferences.skipSilenceEnabled.get())
-  val isSkipSilenceEnabled: StateFlow<Boolean> = _isSkipSilenceEnabled.asStateFlow()
-
-  private val _skipSilenceSpeed =
-    MutableStateFlow(audioPreferences.skipSilenceSpeed.get().coerceIn(1.25f, 4.0f))
-  val skipSilenceSpeed: StateFlow<Float> = _skipSilenceSpeed.asStateFlow()
-
   private val _commuteCacheStatus = MutableStateFlow<String?>(null)
   val commuteCacheStatus: StateFlow<String?> = _commuteCacheStatus.asStateFlow()
 
@@ -2718,7 +2706,6 @@ fun restartFromBeginning() {
           audioPreferences.drcEnabled.changes(),
           audioPreferences.clearVoiceEnabled.changes(),
           audioPreferences.videoClearVoiceEnabled.changes(),
-          audioPreferences.skipSilenceEnabled.changes(),
           isAudioOnly,
           audioPreferences.audioChannels.changes(),
           audioPreferences.autoEqEnabled.changes(),
@@ -2735,9 +2722,7 @@ fun restartFromBeginning() {
             } else {
               audioPreferences.videoClearVoiceEnabled.get()
             }
-          _isSkipSilenceEnabled.value = audioPreferences.skipSilenceEnabled.get()
           if (!_isMpvCoreReady.value) return@collect
-          syncSkipSilenceRuntimeState()
           applyEqualizerMpvFilters(immediate = true)
         }
     }
@@ -3108,7 +3093,6 @@ fun restartFromBeginning() {
       }
     }
     applyEqualizerMpvFilters()
-    syncSkipSilenceRuntimeState()
     applyReplayGainAndGaplessOptions()
     if (!hostedInBrowser) {
       app.video.player.audio.AudioOutputProfileManager.startMonitoring(appContext, audioPreferences)
@@ -7855,145 +7839,6 @@ fun restartFromBeginning() {
     playerUpdate.value = PlayerUpdates.ShowText(
       if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF",
     )
-  }
-
-  fun toggleSkipSilence() {
-    setSkipSilenceEnabled(!_isSkipSilenceEnabled.value)
-  }
-
-  fun setSkipSilenceEnabled(enabled: Boolean) {
-    if (enabled && audioPreferences.bitPerfectAudio.get()) {
-      _isSkipSilenceEnabled.value = false
-      playerUpdate.value = PlayerUpdates.ShowText("Disable Bit-Perfect Audio to use Skip Silence")
-      return
-    }
-    _isSkipSilenceEnabled.value = enabled
-    if (audioPreferences.skipSilenceEnabled.get() != enabled) {
-      audioPreferences.skipSilenceEnabled.set(enabled)
-    }
-    if (_isMpvCoreReady.value) {
-      syncSkipSilenceRuntimeState()
-      applyEqualizerMpvFilters(immediate = true)
-    }
-    val speedLabel = formatEqualizerNumber(_skipSilenceSpeed.value)
-    playerUpdate.value = PlayerUpdates.ShowText(
-      if (enabled) "Skip Silence (${speedLabel}x): ON" else "Skip Silence (${speedLabel}x): OFF",
-    )
-  }
-
-  fun setSkipSilenceSpeed(speed: Float) {
-    val clamped = speed.coerceIn(1.25f, 4.0f)
-    _skipSilenceSpeed.value = clamped
-    if (audioPreferences.skipSilenceSpeed.get() != clamped) {
-      audioPreferences.skipSilenceSpeed.set(clamped)
-    }
-    if (_isMpvCoreReady.value) {
-      syncSkipSilenceRuntimeState()
-    }
-    val speedLabel = formatEqualizerNumber(clamped)
-    playerUpdate.value = PlayerUpdates.ShowText("Skip Silence Speed: ${speedLabel}x")
-  }
-
-  private fun syncSkipSilenceRuntimeState() {
-    val active = audioPreferences.skipSilenceEnabled.get() && !audioPreferences.bitPerfectAudio.get()
-    val targetSpeed = audioPreferences.skipSilenceSpeed.get().coerceIn(1.25f, 4.0f)
-    if (active) {
-      ensureSkipSilenceScriptLoaded()
-    }
-    runCatching {
-      PlaybackSession.setPropertyString(
-        "user-data/horizonplayer/skip-silence-speed",
-        String.format(java.util.Locale.US, "%.2f", targetSpeed),
-      )
-      PlaybackSession.setPropertyString("user-data/horizonplayer/skip-silence", if (active) "1" else "0")
-    }
-  }
-
-  private fun ensureSkipSilenceScriptLoaded() {
-    runCatching {
-      if (PlaybackSession.getPropertyString("user-data/horizonplayer/skip-silence-loaded") == "1") return
-      val scriptsDir = MpvScriptAssets.generatedDirectory(appContext.filesDir)
-      if (!scriptsDir.exists()) scriptsDir.mkdirs()
-      val scriptFile = File(scriptsDir, "skipsilence.lua")
-      val scriptBody =
-        """
-        if mp.get_property("user-data/horizonplayer/skip-silence-loaded") == "1" then
-          return
-        end
-        mp.set_property("user-data/horizonplayer/skip-silence-loaded", "1")
-        local active = false
-        local saved_speed = 1.0
-        local function get_target_speed()
-          local v = tonumber(mp.get_property("user-data/horizonplayer/skip-silence-speed"))
-          if not v or v < 1.1 or v > 6.0 then
-            return 2.0
-          end
-          return v
-        end
-        local function restore()
-          if active then
-            active = false
-            mp.set_property_number("speed", saved_speed or 1.0)
-          end
-        end
-        local function activate_skip()
-          local target = get_target_speed()
-          if not active then
-            saved_speed = mp.get_property_number("speed", 1.0)
-            active = true
-          end
-          mp.set_property_number("speed", target)
-        end
-        local function has_audio_track()
-          local count = mp.get_property_number("track-list/count", 0)
-          if count <= 0 then return true end
-          for i = 0, count - 1 do
-            if mp.get_property("track-list/" .. i .. "/type") == "audio" then
-              return true
-            end
-          end
-          return false
-        end
-        local function check_no_audio()
-          if mp.get_property("user-data/horizonplayer/skip-silence") ~= "1" then
-            restore()
-            return
-          end
-          if not has_audio_track() then
-            activate_skip()
-          end
-        end
-        mp.enable_messages("info")
-        mp.register_event("log-message", function(msg)
-          if mp.get_property("user-data/horizonplayer/skip-silence") ~= "1" then return end
-          local text = msg and msg.text
-          if not text then return end
-          if text:find("silence_start:", 1, true) then
-            activate_skip()
-          elseif text:find("silence_end:", 1, true) then
-            restore()
-          end
-        end)
-        mp.observe_property("user-data/horizonplayer/skip-silence", "string", function(_, val)
-          if val ~= "1" then
-            restore()
-          else
-            check_no_audio()
-          end
-        end)
-        mp.observe_property("user-data/horizonplayer/skip-silence-speed", "string", function(_, _)
-          if active and mp.get_property("user-data/horizonplayer/skip-silence") == "1" then
-            mp.set_property_number("speed", get_target_speed())
-          end
-        end)
-        mp.register_event("file-loaded", check_no_audio)
-        mp.register_event("end-file", restore)
-        """.trimIndent()
-      if (!scriptFile.isFile || scriptFile.readText() != scriptBody) {
-        scriptFile.writeText(scriptBody)
-      }
-      PlaybackSession.command("load-script", scriptFile.absolutePath)
-    }
   }
 
   fun toggleMotionInterpolation() {

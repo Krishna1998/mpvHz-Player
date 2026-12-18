@@ -105,12 +105,6 @@ fun MoreSheet(
   onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
   clearVoiceEnabled: Boolean = false,
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
-  skipSilenceEnabled: Boolean = false,
-  onToggleSkipSilence: ((Boolean) -> Unit)? = null,
-  skipSilenceSpeed: Float = 2.0f,
-  onChangeSkipSilenceSpeed: ((Float) -> Unit)? = null,
-  monoAudioEnabled: Boolean = false,
-  onToggleMonoAudio: ((Boolean) -> Unit)? = null,
   nightWarmTintEnabled: Boolean = false,
   onToggleNightWarmTint: ((Boolean) -> Unit)? = null,
   dimOnLongPauseEnabled: Boolean = false,
@@ -271,63 +265,6 @@ fun MoreSheet(
                 "Clear Voice (Dialogue Focus): ON"
               } else {
                 "Clear Voice (Dialogue Focus)"
-              },
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-      if (onToggleSkipSilence != null) {
-        val speedLabel =
-          if (skipSilenceSpeed % 1f == 0f) {
-            "${skipSilenceSpeed.toInt()}x"
-          } else {
-            "${String.format(java.util.Locale.US, "%.2f", skipSilenceSpeed).trimEnd('0').trimEnd('.')}x"
-          }
-        FilterChip(
-          selected = skipSilenceEnabled,
-          enabled = equalizerEnabled,
-          onClick = { onToggleSkipSilence(!skipSilenceEnabled) },
-          label = {
-            Text(
-              if (skipSilenceEnabled) {
-                "Skip Silence ($speedLabel): ON"
-              } else {
-                "Skip Silence ($speedLabel Silent Parts)"
-              },
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
-        )
-        if (onChangeSkipSilenceSpeed != null) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f).forEach { speedOption ->
-              val isSelected = kotlin.math.abs(skipSilenceSpeed - speedOption) < 0.05f
-              val optionLabel =
-                if (speedOption % 1f == 0f) "${speedOption.toInt()}x" else "${speedOption}x"
-              FilterChip(
-                selected = isSelected,
-                onClick = { onChangeSkipSilenceSpeed(speedOption) },
-                label = { Text(optionLabel) },
-                modifier = Modifier.weight(1f),
-              )
-            }
-          }
-        }
-      }
-      if (onToggleMonoAudio != null) {
-        FilterChip(
-          selected = monoAudioEnabled,
-          onClick = { onToggleMonoAudio(!monoAudioEnabled) },
-          label = {
-            Text(
-              if (monoAudioEnabled) {
-                "Mono Audio (Single Earphone): ON"
-              } else {
-                "Mono Audio (Single Earphone)"
               },
             )
           },
