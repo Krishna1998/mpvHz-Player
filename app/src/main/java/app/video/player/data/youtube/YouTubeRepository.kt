@@ -3515,7 +3515,9 @@ class YouTubeRepository(
 
     var lengthText = ""
     var badgeStyle = ""
-    var isMembersOnly = metaParts.any { it.contains("members only", ignoreCase = true) }
+    var isMembersOnly =
+      metaParts.any { it.contains("members only", ignoreCase = true) } ||
+        rows.any { row -> isMembersOnlyBadges((row as? JsonObject)?.get("badges")) }
     thumbObj
       ?.get("overlays")
       ?.jsonArray
@@ -3783,6 +3785,19 @@ class YouTubeRepository(
         val style = tvm["badgeStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val text = tvm["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (style.contains("MEMBERS_ONLY", ignoreCase = true) || text.contains("members only", ignoreCase = true)) {
+          return@any true
+        }
+      }
+      val bvm = obj["badgeViewModel"]?.jsonObject
+      if (bvm != null) {
+        val style = bvm["badgeStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val text = bvm["badgeText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val icon = bvm["iconName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (
+          style.contains("MEMBERS_ONLY", ignoreCase = true) ||
+          text.contains("members only", ignoreCase = true) ||
+          icon.contains("SPONSORSHIP", ignoreCase = true)
+        ) {
           return@any true
         }
       }
