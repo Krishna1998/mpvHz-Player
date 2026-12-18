@@ -53,6 +53,24 @@ object AudioSpectrogramAnalyzer {
     (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
   }
 
+  private val bitReversed = IntArray(FFT_SIZE) { i ->
+    var x = i
+    var r = 0
+    repeat(10) {
+      r = (r shl 1) or (x and 1)
+      x = x ushr 1
+    }
+    r
+  }
+
+  private val cosTable = FloatArray(HALF_FFT) { k -> cos(-2.0 * PI * k / FFT_SIZE).toFloat() }
+  private val sinTable = FloatArray(HALF_FFT) { k -> sin(-2.0 * PI * k / FFT_SIZE).toFloat() }
+
+  private val rowBinStart = IntArray(SPEC_HEIGHT) { row -> (row * HALF_FFT) / SPEC_HEIGHT }
+  private val rowBinEnd = IntArray(SPEC_HEIGHT) { row ->
+    min(HALF_FFT, max(rowBinStart[row] + 1, ((row + 1) * HALF_FFT) / SPEC_HEIGHT))
+  }
+
   fun isSupportedUri(uriOrPath: String?): Boolean {
     if (uriOrPath.isNullOrBlank()) return false
     val lower = uriOrPath.lowercase()
@@ -313,46 +331,39 @@ object AudioSpectrogramAnalyzer {
 
     val normFactor = FFT_SIZE * 0.5f
     for (row in 0 until SPEC_HEIGHT) {
-      val binStart = (row * HALF_FFT) / SPEC_HEIGHT
-      val binEnd = max(binStart + 1, ((row + 1) * HALF_FFT) / SPEC_HEIGHT)
-      var peakMag = 0f
-      for (b in binStart until min(binEnd, HALF_FFT)) {
+      val binStart = rowBinStart[row]
+      val binEnd = rowBinEnd[row]
+      var peakMagSq = 0f
+      for (b in binStart until binEnd) {
         val re = real[b]
         val im = imag[b]
-        val mag = sqrt(re * re + im * im) / normFactor
-        if (mag > peakMag) peakMag = mag
+        val magSq = re * re + im * im
+        if (magSq > peakMagSq) peakMagSq = magSq
       }
+      val peakMag = sqrt(peakMagSq) / normFactor
       val db = if (peakMag > 1e-5f) (20f * (ln(peakMag) / ln(10f))).coerceIn(-96f, 0f) else -96f
       if (db > outBins[row]) outBins[row] = db
     }
   }
 
   private fun fftInPlace(real: FloatArray, imag: FloatArray) {
-    val n = real.size
-    var j = 0
-    for (i in 1 until n) {
-      var bit = n shr 1
-      while ((j and bit) != 0) {
-        j = j xor bit
-        bit = bit shr 1
-      }
-      j = j xor bit
+    for (i in 0 until FFT_SIZE) {
+      val j = bitReversed[i]
       if (i < j) {
         val tr = real[i]; real[i] = real[j]; real[j] = tr
         val ti = imag[i]; imag[i] = imag[j]; imag[j] = ti
       }
     }
     var len = 2
-    while (len <= n) {
-      val ang = (-2.0 * PI / len)
-      val wLenRe = cos(ang).toFloat()
-      val wLenIm = sin(ang).toFloat()
+    var step = HALF_FFT
+    while (len <= FFT_SIZE) {
       val half = len shr 1
       var i = 0
-      while (i < n) {
-        var wRe = 1f
-        var wIm = 0f
+      while (i < FFT_SIZE) {
+        var twIdx = 0
         for (k in 0 until half) {
+          val wRe = cosTable[twIdx]
+          val wIm = sinTable[twIdx]
           val uRe = real[i + k]
           val uIm = imag[i + k]
           val vRe = real[i + k + half] * wRe - imag[i + k + half] * wIm
@@ -361,13 +372,12 @@ object AudioSpectrogramAnalyzer {
           imag[i + k] = uIm + vIm
           real[i + k + half] = uRe - vRe
           imag[i + k + half] = uIm - vIm
-          val nextRe = wRe * wLenRe - wIm * wLenIm
-          wIm = wRe * wLenIm + wIm * wLenRe
-          wRe = nextRe
+          twIdx += step
         }
         i += len
       }
       len = len shl 1
+      step = step shr 1
     }
   }
 
