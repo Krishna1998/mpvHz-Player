@@ -8061,17 +8061,28 @@ fun restartFromBeginning() {
     }
     viewModelScope.launch(playbackStateDispatcher) {
       val effective = enabled && !_isBatterySaver.value
+      PlaybackSession.setPropertyString("interpolation", "no")
+      PlaybackSession.setPropertyString("video-sync", "audio")
+      PlaybackSession.setPropertyString("display-fps-override", "0")
       if (effective) {
-        PlaybackSession.setPropertyString("video-sync", "display-vdrop")
-        PlaybackSession.setPropertyString("display-fps-override", "60")
-        PlaybackSession.setPropertyString("tscale", "mitchell")
-        PlaybackSession.setPropertyString("tscale-antiring", "0.6")
-        PlaybackSession.setPropertyString("interpolation-preserve", "yes")
-        PlaybackSession.setPropertyString("interpolation", "yes")
+        if (decoderPreferences.tryHWDecoding.get() &&
+          !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)
+        ) {
+          PlaybackSession.setPropertyString("hwdec", "mediacodec-copy,no")
+        }
+        runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
+        PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[minterpolate=fps=60:mi_mode=blend]")
       } else {
-        PlaybackSession.setPropertyString("interpolation", "no")
-        PlaybackSession.setPropertyString("video-sync", "audio")
-        PlaybackSession.setPropertyString("display-fps-override", "0")
+        runCatching { PlaybackSession.command("vf", "remove", "@horizonplayer_60fps") }
+        if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)) {
+          val restoreHwdec =
+            RendererBackendPolicy.preferredHwdecMode(
+              hardwareDecodingEnabled = decoderPreferences.tryHWDecoding.get(),
+              usesVulkan = PlaybackSession.getPropertyString("gpu-api") == "vulkan",
+              buildSupportsMediaCodecVulkan = app.video.player.BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
+            )
+          PlaybackSession.setPropertyString("hwdec", restoreHwdec)
+        }
       }
       playerUpdate.value =
         PlayerUpdates.ShowText(

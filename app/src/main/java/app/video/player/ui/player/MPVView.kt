@@ -479,13 +479,17 @@ class MPVView(
       )
     }
 
+    val enableInterpolation = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
     // Fongmi can map direct MediaCodec frames into Vulkan; other Vulkan builds start with copy mode.
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER)) {
       val hardwareDecoderCodecs = inputs.hardwareDecoderCodecs
-      PlaybackSession.setOptionString(
-        "hwdec",
-        if (hardwareDecoderCodecs.isEmpty()) "no" else hwdecMode,
-      )
+      val effectiveHwdec =
+        when {
+          hardwareDecoderCodecs.isEmpty() -> "no"
+          enableInterpolation -> "mediacodec-copy,no"
+          else -> hwdecMode
+        }
+      PlaybackSession.setOptionString("hwdec", effectiveHwdec)
       if (hardwareDecoderCodecs.isNotEmpty()) {
         PlaybackSession.setOptionString("hwdec-codecs", hardwareDecoderCodecs.joinToString(","))
       }
@@ -530,20 +534,10 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync by default for 4K HDR frame pacing, or display-vdrop +
-    // temporal interpolation when Smooth 60fps Motion is enabled (keeps audio 100% in sync).
-    val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
-    if (enableInterpolation) {
-      PlaybackSession.setOptionString("video-sync", "display-vdrop")
-      PlaybackSession.setOptionString("display-fps-override", "60")
-      PlaybackSession.setOptionString("tscale", "mitchell")
-      PlaybackSession.setOptionString("tscale-antiring", "0.6")
-      PlaybackSession.setOptionString("interpolation-preserve", "yes")
-      PlaybackSession.setOptionString("interpolation", "yes")
-    } else {
-      PlaybackSession.setOptionString("video-sync", "audio")
-      PlaybackSession.setOptionString("interpolation", "no")
-    }
+    // Always keep audio-based video sync so lip-sync never drifts.
+    // Smooth 60fps Motion uses lavfi minterpolate (applied in postInitOptions) under audio sync.
+    PlaybackSession.setOptionString("video-sync", "audio")
+    PlaybackSession.setOptionString("interpolation", "no")
     // Keep demuxer-lavf-linearize-timestamps on auto (mpv default).
     // Forcing it to "yes" breaks video seeking and causes forward timestamp drift on seeks.
     PlaybackSession.setOptionString("demuxer-lavf-linearize-timestamps", "auto")
@@ -623,6 +617,10 @@ class MPVView(
       Debanding.None -> {}
       Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
       Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
+    }
+
+    if (decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()) {
+      PlaybackSession.command("vf", "add", "@horizonplayer_60fps:lavfi=[minterpolate=fps=60:mi_mode=blend]")
     }
 
   }
