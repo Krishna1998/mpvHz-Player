@@ -11,49 +11,23 @@ package app.video.player.ui.player
 
 import androidx.annotation.StringRes
 import app.video.player.R
-import app.video.player.domain.hdr.HdrToysProfile
 import app.video.player.preferences.MpvConfigOverridePolicy
 
 /**
  * Available HDR screen output modes.
  *
- * Every mode below owns the mpv HDR/color-output state needed by its pipeline. Tone and gamut
- * mapping remain under mpv/user control rather than being overwritten by mode transitions.
- *
- * - [OFF]         — restore mpv's normal automatic SDR/HDR handling.
- * - [BT_2100_PQ]  — HDR10 hdr-toys pipeline.
- * - [BT_2100_HLG] — HLG hdr-toys pipeline.
- * - [BT_2020]     — BT.2020 hdr-toys gamut pipeline.
- * - [LINEAR]      — mpv-native gpu-next HDR path, without hdr-toys shaders.
+ * - [OFF]    — restore mpv's normal automatic SDR/HDR handling.
+ * - [LINEAR] — mpv-native gpu-next HDR path.
  */
 enum class HdrScreenMode(
   @StringRes val titleRes: Int,
   @StringRes val shortTitleRes: Int,
   @StringRes val descriptionRes: Int,
-  val hdrToysProfile: HdrToysProfile? = null,
 ) {
   OFF(
     titleRes = R.string.hdr_mode_off,
     shortTitleRes = R.string.hdr_mode_off,
     descriptionRes = R.string.hdr_mode_off_description,
-  ),
-  BT_2100_PQ(
-    titleRes = R.string.hdr_mode_bt2100_pq,
-    shortTitleRes = R.string.hdr_mode_pq_short,
-    descriptionRes = R.string.hdr_mode_bt2100_pq_description,
-    hdrToysProfile = HdrToysProfile.BT_2100_PQ,
-  ),
-  BT_2100_HLG(
-    titleRes = R.string.hdr_mode_bt2100_hlg,
-    shortTitleRes = R.string.hdr_mode_hlg_short,
-    descriptionRes = R.string.hdr_mode_bt2100_hlg_description,
-    hdrToysProfile = HdrToysProfile.BT_2100_HLG,
-  ),
-  BT_2020(
-    titleRes = R.string.hdr_mode_bt2020,
-    shortTitleRes = R.string.hdr_mode_bt2020,
-    descriptionRes = R.string.hdr_mode_bt2020_description,
-    hdrToysProfile = HdrToysProfile.BT_2020,
   ),
   LINEAR(
     titleRes = R.string.hdr_mode_linear,
@@ -63,10 +37,9 @@ enum class HdrScreenMode(
   ;
 
   companion object {
-    val selectableModes = listOf(BT_2100_PQ, BT_2100_HLG, BT_2020, LINEAR)
+    val selectableModes = listOf(LINEAR)
 
-    // The lightest hdr-toys profile; also works on the legacy GPU renderer.
-    val defaultEnabledMode = BT_2020
+    val defaultEnabledMode = LINEAR
   }
 }
 
@@ -99,7 +72,6 @@ internal fun hdrScreenOutputSettings(
     when (activeMode) {
       HdrScreenMode.OFF -> offSettings()
       HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
-      else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
     }
 
   // Defensive invariant for future modes: never allow a partial color-state profile to ship.
@@ -142,20 +114,6 @@ private fun offSettings(): List<Pair<String, String>> =
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
     shaderOptions = "",
-  )
-
-private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>> =
-  commonSettings(
-    // hdr-toys owns transfer/gamut/tone processing in GLSL. Do not ask gpu-next to negotiate a
-    // second HDR output transform on top of the shader pipeline.
-    targetColorspaceHint = "no",
-    targetColorspaceHintMode = "target",
-    targetPrim = profile.targetPrim,
-    targetTrc = profile.targetTrc,
-    targetPeak = "auto",
-    inverseToneMapping = "no",
-    hdrComputePeak = "no",
-    shaderOptions = profile.shaderOptionsValue,
   )
 
 private fun linearHdrSettings(boostSdrToHdr: Boolean): List<Pair<String, String>> =

@@ -70,13 +70,9 @@ class AppearancePreferences(
   val customTheme = preferenceStore.getString("custom_theme", "")
   val selectedCustomThemeName = preferenceStore.getString("selected_custom_theme_name", "")
   val customWallpaperUri = preferenceStore.getString(CUSTOM_WALLPAPER_URI_KEY, "")
-  val customWallpaperZoom = preferenceStore.getFloat("custom_wallpaper_zoom", 1f)
-  val customWallpaperOffsetX = preferenceStore.getFloat("custom_wallpaper_offset_x", 0f)
-  val customWallpaperOffsetY = preferenceStore.getFloat("custom_wallpaper_offset_y", 0f)
   val customWallpaperScaleMode = preferenceStore.getEnum("custom_wallpaper_scale_mode", WallpaperScaleMode.Fill)
   val customWallpaperBlur = preferenceStore.getFloat("custom_wallpaper_blur", 0f)
   val customWallpaperAlpha = preferenceStore.getFloat("custom_wallpaper_alpha", 1f)
-  val customWallpaperUseColors = preferenceStore.getBoolean("custom_wallpaper_use_colors", false)
   val amoledMode = preferenceStore.getBoolean("amoled_mode", true)
   // Opt-in: glass records the screen behind it every frame and moves player video to a TextureView.
   val liquidGlassEnabled =
@@ -158,15 +154,8 @@ class AppearancePreferences(
   )
   val quickPlayFabDirect = preferenceStore.getBoolean("quick_play_fab_direct", false)
 
-  // Background animation (see ui/background)
-  val backgroundType = preferenceStore.getEnum("background_type", BackgroundType.NONE)
-  val backgroundParallax = preferenceStore.getBoolean("background_parallax", true)
-  val backgroundOverWallpaper = preferenceStore.getBoolean("background_over_wallpaper", true)
   // Seasonal backdrops animate behind every screen; TV boxes start without them.
   val seasonalThemes = preferenceStore.getBoolean("seasonal_themes", !television)
-  val randomBackgroundInterval = preferenceStore.getEnum("random_background_interval", RandomInterval.EACH_LAUNCH)
-  val lastRandomBackground = preferenceStore.getString("last_random_background", "")
-  val lastRandomBackgroundDay = preferenceStore.getLong("last_random_background_day", 0L)
 
   fun resetLiquidGlassOptions() {
     listOf<Preference<*>>(

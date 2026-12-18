@@ -21,7 +21,6 @@ import android.view.KeyEvent
 import android.view.Surface
 import androidx.core.view.WindowInsetsCompat
 import app.video.player.BuildConfig
-import app.video.player.domain.hdr.HdrToysManager
 import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.AudioPreferences
@@ -70,8 +69,6 @@ class MPVView(
   private val mpvConfigCache: MpvConfigCache by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
   private val ytdlPreferences: YtdlPreferences by inject()
-  private val hdrToysManager: HdrToysManager by inject()
-
   var isExiting = false
   private var lastRequestedFrameRate = Float.NaN
   var forceOpenGlFallback = false
@@ -595,11 +592,6 @@ class MPVView(
 
     // libmpv is initialized here, but no file has been loaded yet. Unlike initOptions(),
     // it is safe to run change-list and shader property commands here.
-    pendingStartupShaders?.let { selection ->
-      if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
-        applyHdrToysMode(selection.hdrMode, selection.hdrPipelineReady)
-      }
-    }
     pendingStartupShaders = null
 
     when (decoderPreferences.debanding.get()) {
@@ -928,30 +920,6 @@ class MPVView(
   private fun setupAudioOptions() {
     awaitInitInputs().audioOptionValues.forEach { (property, value) ->
       PlaybackSession.setOptionString(property, value)
-    }
-  }
-
-  /**
-   * Copies bundled hdr-toys GLSL shaders to filesDir on first use, then appends
-   * the chosen profile's shader chain to mpv's glsl-shaders list.
-   * Safe to call on every init — clears previous hdr-toys shaders before re-applying.
-   */
-  fun applyHdrToysMode(
-    mode: HdrScreenMode,
-    pipelineReady: Boolean,
-  ) {
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
-    val profile = mode.hdrToysProfile
-    if (!pipelineReady || profile == null) {
-      // A newly initialized core has no app HDR shaders to remove. Avoid a burst of
-      // redundant change-list commands (and native work) on every normal video open.
-      if (PlaybackSession.getPropertyString("glsl-shaders")?.contains("hdr-toys", ignoreCase = true) == true) {
-        hdrToysManager.clear()
-      }
-      return
-    }
-    if (!hdrToysManager.apply(profile)) {
-      Log.w(TAG, "Skipping HDR Toys mode — bundled shaders unavailable: ${mode.name}")
     }
   }
 

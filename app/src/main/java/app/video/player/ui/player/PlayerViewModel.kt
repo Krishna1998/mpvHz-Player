@@ -43,11 +43,8 @@ import app.video.player.data.network.client.NetworkMimeTypes
 import app.video.player.data.network.proxy.NetworkStreamingProxy
 import app.video.player.domain.autocrop.AutoCropAnalyzer
 import app.video.player.domain.autocrop.AutoCropEdges
-import app.video.player.domain.hdr.HdrToysManager
 import app.video.player.domain.network.NetworkPlaybackUri
 import app.video.player.domain.network.XtreamPlaybackUri
-import app.video.player.domain.syncplay.SyncplayFile
-import app.video.player.domain.syncplay.SyncplayPlaybackState
 import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.AudioChannels
 import app.video.player.preferences.AudioPreferences
@@ -218,13 +215,11 @@ class PlayerViewModel(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
-  private val hdrToysManager: HdrToysManager by inject()
   private val json: Json by inject()
   private val playbackBookmarkDao: app.video.player.database.dao.PlaybackBookmarkDao by inject()
   private val wyzieRepository: WyzieSearchRepository by inject()
   private val onlineSubtitleOrchestrator: OnlineSubtitleOrchestrator by inject()
   private val introDbRepository: IntroDbRepository by inject()
-  val syncplayManager: app.video.player.domain.syncplay.SyncplayManager by inject()
   private val lyricsRepository: app.video.player.repository.lyrics.LyricsRepository by inject()
   private val lyricsTranslationService: app.video.player.data.lyrics.LyricsTranslationService by inject()
   private val sponsorBlockRepository: app.video.player.data.youtube.SponsorBlockRepository by inject()
@@ -2489,35 +2484,6 @@ fun restartFromBeginning() {
         }
       }
     }
-    // Syncplay keeps one set of player bindings; the in-app sheet must not steal the player's.
-    if (!hostedInBrowser) {
-      syncplayManager.playbackStateProvider = { currentSyncplayPlaybackState() }
-      syncplayManager.fileInfoProvider = { currentSyncplayFileInfo() }
-      syncplayManager.onRemotePause = { shouldPause ->
-        viewModelScope.launch(playbackStateDispatcher) {
-          val currentlyPaused = PlaybackSession.getPropertyBoolean("pause") ?: false
-          if (currentlyPaused != shouldPause) {
-            if (!shouldPause) {
-              val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
-              if (!focusGranted) return@launch
-            }
-            PlaybackSession.setPropertyBoolean("pause", shouldPause)
-            if (shouldPause) {
-              withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
-            }
-          }
-        }
-      }
-      syncplayManager.onRemoteSeek = { pos ->
-        viewModelScope.launch(Dispatchers.IO) {
-          val currentPos = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0
-          if (kotlin.math.abs(currentPos - pos) > 0.75) {
-            PlaybackSession.command("seek", pos.toString(), "absolute+exact")
-          }
-        }
-      }
-    }
-
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
         playerPreferences.autoSkipIntro.changes(),
@@ -2620,7 +2586,6 @@ fun restartFromBeginning() {
           // the new duration is known.
           refreshChapterDerivedSegments(sourceChapters.value)
           checkPendingIntroLookup()
-          syncplayManager.updateFileInfo(currentSyncplayFileInfo())
 
           // --- AMBIENT FIX: Adapt shader to new file dimensions by @Chinna95P ---
           if (_isAmbientEnabled.value) {
@@ -2889,7 +2854,6 @@ fun restartFromBeginning() {
     disableAmbientShader()
     _isMpvCoreReady.value = false
     isMpvReadyForCustomButtons = false
-    runCatching { syncplayManager.clearPlayerBindings() }
     mpvStateCollectorsJob?.cancel()
     mpvStateCollectorsJob = null
     androidSystemInfoBridgeJob?.cancel()
@@ -3128,7 +3092,6 @@ fun restartFromBeginning() {
         current
       }
     }
-    syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
     applyReplayGainAndGaplessOptions()
     if (!hostedInBrowser) {
@@ -3229,49 +3192,6 @@ fun restartFromBeginning() {
     }.onFailure { error ->
       Log.w(TAG, "Failed to apply ReplayGain/Gapless options", error)
     }
-  }
-
-  private fun currentSyncplayPlaybackState(): SyncplayPlaybackState =
-    SyncplayPlaybackState(
-      position =
-        runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
-          ?: precisePosition.value.toDouble(),
-      paused =
-        runCatching { PlaybackSession.getPropertyBoolean("pause") }.getOrNull()
-          ?: (paused ?: true),
-    )
-
-  private fun currentSyncplayFileInfo(): SyncplayFile? {
-    val name =
-      listOfNotNull(
-        runCatching { PlaybackSession.getPropertyString("filename") }.getOrNull(),
-        currentMediaTitle,
-        runCatching { PlaybackSession.getPropertyString("media-title") }.getOrNull(),
-        runCatching { PlaybackSession.getPropertyString("stream-open-filename") }
-          .getOrNull()
-          ?.substringAfterLast('/'),
-        runCatching { PlaybackSession.getPropertyString("path") }
-          .getOrNull()
-          ?.substringAfterLast('/'),
-      ).map { it.trim() }
-        .firstOrNull { it.isNotBlank() }
-        ?: return null
-
-    val durationSeconds =
-      runCatching { PlaybackSession.getPropertyDouble("duration") }.getOrNull()?.takeIf { it > 0.0 }
-        ?: _preciseDuration.value.toDouble().takeIf { it > 0.0 }
-        ?: 0.0
-    val sizeBytes =
-      listOfNotNull(
-        runCatching { PlaybackSession.getPropertyDouble("file-size")?.toLong() }.getOrNull(),
-        runCatching { PlaybackSession.getPropertyDouble("stream-end")?.toLong() }.getOrNull(),
-      ).firstOrNull { it > 0L } ?: 0L
-
-    return SyncplayFile(
-      duration = durationSeconds,
-      name = name,
-      size = JsonPrimitive(sizeBytes),
-    )
   }
 
   private fun setupCustomButtons() {
@@ -4085,7 +4005,6 @@ fun restartFromBeginning() {
       // Reset subtitle hash when media changes.
       _videoHash.value = null
       scanLocalSubtitles(mediaTitle)
-      syncplayManager.updateFileInfo(currentSyncplayFileInfo())
 
       restoreSavedVideoAspect(showUpdate = false)
       skippedSegments.clear()
@@ -4173,11 +4092,6 @@ fun restartFromBeginning() {
   ) {
     val seekTarget = SkipMarkerResolver.seekTarget(segment, currentDurationSeconds())
     PlaybackSession.setPropertyDouble("time-pos", seekTarget)
-    syncplayManager.updatePlayerState(
-      seekTarget,
-      PlaybackSession.getPropertyBoolean("pause") ?: false,
-      doSeek = true,
-    )
     showToast(if (auto) "${segment.label} (auto)" else segment.label)
   }
 
@@ -5008,10 +4922,8 @@ fun restartFromBeginning() {
           return@launch
         }
         PlaybackSession.setPropertyBoolean("pause", false)
-        syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
       } else {
         PlaybackSession.setPropertyBoolean("pause", true)
-        syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
         withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
       }
     }
@@ -5021,7 +4933,6 @@ fun restartFromBeginning() {
     PlaybackCallMonitor.clearPausedByCall()
     viewModelScope.launch(playbackStateDispatcher) {
       PlaybackSession.setPropertyBoolean("pause", true)
-      syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
       withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
     }
   }
@@ -5032,7 +4943,6 @@ fun restartFromBeginning() {
       val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
       if (!focusGranted) return@launch
       PlaybackSession.setPropertyBoolean("pause", false)
-      syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
     }
   }
 
@@ -5125,11 +5035,6 @@ fun restartFromBeginning() {
       val useExact = shouldUseExactSeek()
       PlaybackSession.command("seek", offset.toString(), if (useExact) "relative+exact" else "relative")
     }
-    syncplayManager.updatePlayerState(
-      if (reachesEnd) durationSeconds else (currentPos + offset).coerceAtLeast(0.0),
-      paused ?: false,
-      doSeek = true,
-    )
   }
 
   /** TV scrubbing never consults the phone's touch/double-tap mappings or saved duration. */
@@ -5182,7 +5087,6 @@ fun restartFromBeginning() {
     val useExact = shouldUseExactSeek()
     PlaybackSession.command("seek", target.toString(), if (useExact) "absolute+exact" else "absolute+keyframes")
     _precisePosition.value = target.toFloat()
-    syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
   /** Horizontal swipe, as mpv-android's seek gesture: throttled fast keyframe seeks as the finger moves. */
@@ -5209,7 +5113,6 @@ fun restartFromBeginning() {
       val useExact = shouldUseExactSeek()
       PlaybackSession.command("seek", target.toString(), if (useExact) "absolute+exact" else "absolute+keyframes")
       _precisePosition.value = target.toFloat()
-      syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
     } else {
       PlaybackSession.getPropertyDouble("time-pos")?.let(::publishPrecisePosition)
     }
@@ -5222,7 +5125,6 @@ fun restartFromBeginning() {
     val target = clampSeekTarget(position.toDouble())
     val useFast = fast && PlaybackSession.state.value.currentItem?.externalAudioUrl.isNullOrBlank()
     PlaybackSession.command("seek", target.toString(), if (useFast) "absolute+keyframes" else "absolute+exact")
-    syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
   fun leftSeek() {
@@ -6478,8 +6380,6 @@ fun restartFromBeginning() {
 
         if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
         updateFrameInfo()
-        val actualPosition = PlaybackSession.getPropertyDouble("time-pos") ?: refinedPosition
-        syncplayManager.updatePlayerState(actualPosition, true, doSeek = true)
       }
   }
 
@@ -7317,7 +7217,6 @@ fun restartFromBeginning() {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
       // Init-time options are already applied by MPVView. Runtime transitions only need properties.
       applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr)
-      applyHdrToysMode(mode, pipelineReady)
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
     }
@@ -7332,20 +7231,6 @@ fun restartFromBeginning() {
     refreshHdrScreenOutputForCurrentVideo()
     restartPostProcessingIfActive()
     restartAmbientIfActive()
-  }
-
-  private fun applyHdrToysMode(
-    mode: HdrScreenMode,
-    pipelineReady: Boolean,
-  ) {
-    val profile = mode.hdrToysProfile
-    if (!pipelineReady || profile == null) {
-      hdrToysManager.clear()
-      return
-    }
-    if (!hdrToysManager.apply(profile)) {
-      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_hdr_shaders_unavailable))
-    }
   }
 
   // ==================== Ambient Mode Integration ====================
@@ -8545,7 +8430,6 @@ fun restartFromBeginning() {
     // here keeps the working set fresh for the next session.
     runCatching { metadataCache.evictAll() }
 
-    runCatching { syncplayManager.clearPlayerBindings() }
     _isAmbientLifecycleActive.value = false
     runCatching { disableAmbientShader() }
     runCatching { clearPostProcessingShaders() }

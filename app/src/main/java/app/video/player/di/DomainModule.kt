@@ -10,8 +10,6 @@
 package app.video.player.di
 
 import app.video.player.domain.fonts.GoogleFontsRepository
-import app.video.player.domain.hdr.HdrToysManager
-import app.video.player.domain.hdr.MpvShaderRuntime
 import app.video.player.network.AndroidCookieJar
 import app.video.player.network.SharedHttpClient
 import app.video.player.repository.IntroDbRepository
@@ -20,7 +18,6 @@ import app.video.player.repository.subtitle.OnlineSubtitleOrchestrator
 import app.video.player.repository.subtitlehub.HorizonPlayerSubtitleHubRepository
 import app.video.player.repository.wyzie.WyzieSearchRepository
 import app.video.player.ui.player.MpvConfigCache
-import app.video.player.ui.player.PlaybackSessionShaderRuntime
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
@@ -35,19 +32,13 @@ val domainModule =
         cookieJar(get<AndroidCookieJar>())
       }
     }
-    single<MpvShaderRuntime> { PlaybackSessionShaderRuntime }
     single { MpvConfigCache(androidContext(), get()) }
-    single { HdrToysManager(androidContext(), get()) }
     single { GoogleFontsRepository(androidContext(), get()) }
     single { OnlineSubtitleFileStore(androidContext(), get()) }
     single { WyzieSearchRepository(androidContext(), get(), get(), get(), get()) }
     single { HorizonPlayerSubtitleHubRepository(get(), get(), get(), get()) }
     single { OnlineSubtitleOrchestrator(get<WyzieSearchRepository>(), get<HorizonPlayerSubtitleHubRepository>()) }
     single { IntroDbRepository(get(), get(), androidContext()) }
-    single {
-      app.video.player.domain.syncplay
-        .SyncplayManager(androidContext())
-    }
     single { app.video.player.data.lyrics.LrcLibApiService(get()) }
     single { app.video.player.data.lyrics.LyricsTranslationService(get()) }
     single { app.video.player.repository.lyrics.LyricsRepository(androidContext(), get(), get()) }

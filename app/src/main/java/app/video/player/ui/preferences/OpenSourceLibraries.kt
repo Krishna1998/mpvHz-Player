@@ -287,11 +287,4 @@ internal val OPEN_SOURCE_LIBRARIES =
       license = "Apache-2.0",
       url = "https://github.com/square/leakcanary",
     ),
-    OpenSourceLibrary(
-      name = "HDR Toys",
-      artifact = "hdr-toys GLSL shaders",
-      descriptionRes = R.string.oss_hdr_toys_description,
-      license = "MIT",
-      url = "https://github.com/natural-harmonia-gropius/hdr-toys",
-    ),
   ).sortedBy { library -> library.name.lowercase(Locale.ROOT) }

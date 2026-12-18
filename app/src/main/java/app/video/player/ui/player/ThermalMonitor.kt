@@ -83,13 +83,4 @@ object ThermalMonitor {
       headroom >= 0.60f -> baselineBudget.coerceAtMost(12)
       else -> baselineBudget
     }
-
-  /**
-   * Returns **true** when the device's thermal state is severe enough that
-   * Anime4K should be reduced or disabled to avoid worsening throttling.
-   *
-   * Anime4K requires significant GPU shader compute (especially in HQ/UHQ
-   * modes) and is one of the largest contributors to thermal load.
-   */
-  fun shouldThrottleAnime4K(headroom: Float): Boolean = headroom >= 0.80f
 }
