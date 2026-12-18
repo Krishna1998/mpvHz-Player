@@ -50,6 +50,34 @@ object DeviceFormFactor {
     }
   }
 
+  /** Request the lowest refresh rate mode matching current physical resolution (e.g., 60Hz for Audio Mode). */
+  fun preferLowestDisplayRefreshRate(activity: Activity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val display =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        activity.display
+      } else {
+        @Suppress("DEPRECATION")
+        activity.windowManager.defaultDisplay
+      } ?: return
+    val currentMode = display.mode ?: return
+    val lowestMode =
+      display.supportedModes
+        .asSequence()
+        .filter {
+          it.physicalWidth == currentMode.physicalWidth &&
+            it.physicalHeight == currentMode.physicalHeight
+        }
+        .minByOrNull { it.refreshRate }
+        ?: return
+    val attrs = activity.window.attributes
+    if (attrs.preferredDisplayModeId != lowestMode.modeId) {
+      activity.window.attributes = attrs.apply {
+        preferredDisplayModeId = lowestMode.modeId
+      }
+    }
+  }
+
   /**
    * Drop display refresh rate down to 60 Hz when playing <= 60 fps video, or restore highest
    * refresh rate for > 60 fps content (e.g. 90/120 fps).

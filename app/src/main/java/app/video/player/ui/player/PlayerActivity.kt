@@ -2690,7 +2690,7 @@ class PlayerActivity :
   private fun applyVideoDisplayRefreshRate(fpsOverride: Float? = null) {
     if (isFinishing || isDestroyed) return
     if (isSessionOrIntentAudioMode()) {
-      app.video.player.utils.device.DeviceFormFactor.preferHighestDisplayRefreshRate(this)
+      app.video.player.utils.device.DeviceFormFactor.preferLowestDisplayRefreshRate(this)
     } else if (!isInPictureInPictureMode) {
       val fps = fpsOverride
         ?: player.currentRequestedFrameRate()
