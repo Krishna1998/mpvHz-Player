@@ -7906,24 +7906,51 @@ fun restartFromBeginning() {
             mp.set_property_number("speed", saved_speed or 1.0)
           end
         end
+        local function activate_2x()
+          if not active then
+            saved_speed = mp.get_property_number("speed", 1.0)
+            active = true
+            mp.set_property_number("speed", 2.0)
+          end
+        end
+        local function has_audio_track()
+          local count = mp.get_property_number("track-list/count", 0)
+          if count <= 0 then return true end
+          for i = 0, count - 1 do
+            if mp.get_property("track-list/" .. i .. "/type") == "audio" then
+              return true
+            end
+          end
+          return false
+        end
+        local function check_no_audio()
+          if mp.get_property("user-data/horizonplayer/skip-silence") ~= "1" then
+            restore()
+            return
+          end
+          if not has_audio_track() then
+            activate_2x()
+          end
+        end
         mp.enable_messages("info")
         mp.register_event("log-message", function(msg)
           if mp.get_property("user-data/horizonplayer/skip-silence") ~= "1" then return end
           local text = msg and msg.text
           if not text then return end
           if text:find("silence_start:", 1, true) then
-            if not active then
-              saved_speed = mp.get_property_number("speed", 1.0)
-              active = true
-              mp.set_property_number("speed", 2.0)
-            end
+            activate_2x()
           elseif text:find("silence_end:", 1, true) then
             restore()
           end
         end)
         mp.observe_property("user-data/horizonplayer/skip-silence", "string", function(_, val)
-          if val ~= "1" then restore() end
+          if val ~= "1" then
+            restore()
+          else
+            check_no_audio()
+          end
         end)
+        mp.register_event("file-loaded", check_no_audio)
         mp.register_event("end-file", restore)
         """.trimIndent()
       if (!scriptFile.isFile || scriptFile.readText() != scriptBody) {
