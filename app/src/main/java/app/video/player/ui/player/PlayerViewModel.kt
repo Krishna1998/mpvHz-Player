@@ -8065,7 +8065,7 @@ fun restartFromBeginning() {
   fun setMotionInterpolation(enabled: Boolean) {
     if (enabled && _isBatterySaver.value) {
       _isMotionInterpolation.value = false
-      playerUpdate.value = PlayerUpdates.ShowText("Disable Battery Saver to use Motion Interpolation")
+      playerUpdate.value = PlayerUpdates.ShowText("Disable Battery Saver to use Motion Smoothing")
       return
     }
     _isMotionInterpolation.value = enabled
@@ -8085,7 +8085,7 @@ fun restartFromBeginning() {
       }
       playerUpdate.value =
         PlayerUpdates.ShowText(
-          if (effective) "Motion Interpolation: ON" else "Motion Interpolation: OFF",
+          if (effective) "Motion Smoothing: ON" else "Motion Smoothing: OFF",
         )
     }
   }

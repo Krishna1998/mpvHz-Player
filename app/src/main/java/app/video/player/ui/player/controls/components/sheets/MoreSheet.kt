@@ -279,9 +279,9 @@ fun MoreSheet(
           label = {
             Text(
               if (motionInterpolationEnabled) {
-                "Motion Interpolation: ON"
+                "Motion Smoothing: ON"
               } else {
-                "Motion Interpolation (Experimental)"
+                "Motion Smoothing (Experimental)"
               },
             )
           },

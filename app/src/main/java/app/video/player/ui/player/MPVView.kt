@@ -530,7 +530,7 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync by default, or mpvRx-style display-resample + robidoux interpolation when enabled.
+    // Use audio-based video sync by default, or display-resample + robidoux motion smoothing when enabled.
     val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
     if (enableInterpolation) {
       PlaybackSession.setOptionString("video-sync", "display-resample")

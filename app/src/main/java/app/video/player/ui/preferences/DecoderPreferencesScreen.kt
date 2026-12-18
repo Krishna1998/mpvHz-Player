@@ -151,10 +151,10 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 value = motionInterpolation,
                 onValueChange = { preferences.motionInterpolation.set(it) },
-                title = { Text("Motion Interpolation (Experimental)") },
+                title = { Text("Motion Smoothing (Experimental)") },
                 summary = {
                   Text(
-                    "mpvRx-style GPU interpolation (display-resample + tscale=robidoux). May cause A/V drift on some devices.",
+                    "GPU temporal frame smoothing (display-resample + robidoux). May cause A/V drift on some devices.",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -345,10 +345,10 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 value = motionInterpolation,
                 onValueChange = { preferences.motionInterpolation.set(it) },
-                title = { Text("Motion Interpolation (Experimental)") },
+                title = { Text("Motion Smoothing (Experimental)") },
                 summary = {
                   Text(
-                    "mpvRx-style GPU interpolation (display-resample + tscale=robidoux). May cause A/V drift on some devices.",
+                    "GPU temporal frame smoothing (display-resample + robidoux). May cause A/V drift on some devices.",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
