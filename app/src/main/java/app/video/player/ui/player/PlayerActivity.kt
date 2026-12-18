@@ -1894,6 +1894,7 @@ class PlayerActivity :
     restoreForegroundVideoAndAmbientIfUnlocked()
     // Restore bars requested with controls after keyguard, dialogs and OEM immersive resets.
     applySystemBarsForPlayback()
+    updateKeepScreenOn()
     if (shouldAutoHideSystemBars()) {
       scheduleSystemBarsAutoHide(delayMs = 250L)
     }
@@ -2685,9 +2686,11 @@ class PlayerActivity :
   }
 
   private fun updateKeepScreenOn(isPaused: Boolean = viewModel.paused == true) {
+    val effectivePaused = isPaused && PlaybackSession.getPropertyBoolean("pause") != false
     val shouldKeepScreenOn =
       externalDisplayManager?.isActive != true &&
-        (!isPaused || playerPreferences.keepScreenOnWhenPaused.get())
+        (!effectivePaused || playerPreferences.keepScreenOnWhenPaused.get())
+    player.keepScreenOn = shouldKeepScreenOn
     if (shouldKeepScreenOn) {
       window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     } else {
@@ -4007,6 +4010,7 @@ class PlayerActivity :
       PlaybackSession.setPropertyBoolean("sub-visibility", true)
     }
     updateVolume()
+    updateKeepScreenOn()
     resumePlaybackAfterScreenUnlockIfNeeded()
     if (!screenUnlockPlaybackController.hasPendingResume()) wasPlayingBeforePause = false
   }
@@ -6911,6 +6915,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
     viewModel.setAmbientPipActive(isInPictureInPictureMode)
     if (isInPictureInPictureMode) setVideoAmbientPresentationActive(false)
     pipHelper.onPictureInPictureModeChanged(isInPictureInPictureMode)
+    updateKeepScreenOn()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       val showWhenLocked = isInPictureInPictureMode && !playerPreferences.pipPauseOnScreenLock.get()
       setShowWhenLocked(showWhenLocked)
