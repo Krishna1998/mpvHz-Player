@@ -106,6 +106,8 @@ fun MoreSheet(
   hasFolderRule: Boolean = false,
   onOpenCastDialog: (() -> Unit)? = null,
   isCasting: Boolean = false,
+  motionInterpolationEnabled: Boolean = false,
+  onToggleMotionInterpolation: ((Boolean) -> Unit)? = null,
   clearVoiceEnabled: Boolean = false,
   onToggleClearVoice: ((Boolean) -> Unit)? = null,
   modifier: Modifier = Modifier,
@@ -264,6 +266,22 @@ fun MoreSheet(
                 "Clear Voice (Dialogue Focus): ON"
               } else {
                 "Clear Voice (Dialogue Focus)"
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      if (onToggleMotionInterpolation != null) {
+        FilterChip(
+          selected = motionInterpolationEnabled,
+          onClick = { onToggleMotionInterpolation(!motionInterpolationEnabled) },
+          label = {
+            Text(
+              if (motionInterpolationEnabled) {
+                "Motion Interpolation: ON"
+              } else {
+                "Motion Interpolation (Experimental)"
               },
             )
           },

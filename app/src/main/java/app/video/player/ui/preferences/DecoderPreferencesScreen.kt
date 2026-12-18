@@ -144,6 +144,21 @@ object DecoderPreferencesScreen : Screen {
                   )
                 },
               )
+
+              PreferenceDivider()
+
+              val motionInterpolation by preferences.motionInterpolation.collectAsState()
+              SwitchPreference(
+                value = motionInterpolation,
+                onValueChange = { preferences.motionInterpolation.set(it) },
+                title = { Text("Motion Interpolation (Experimental)") },
+                summary = {
+                  Text(
+                    "mpvRx-style GPU interpolation (display-resample + tscale=robidoux). May cause A/V drift on some devices.",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
             }
           }
 
@@ -319,6 +334,21 @@ object DecoderPreferencesScreen : Screen {
                 summary = {
                   Text(
                     stringResource(R.string.pref_decoder_yuv420p_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              val motionInterpolation by preferences.motionInterpolation.collectAsState()
+              SwitchPreference(
+                value = motionInterpolation,
+                onValueChange = { preferences.motionInterpolation.set(it) },
+                title = { Text("Motion Interpolation (Experimental)") },
+                summary = {
+                  Text(
+                    "mpvRx-style GPU interpolation (display-resample + tscale=robidoux). May cause A/V drift on some devices.",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
