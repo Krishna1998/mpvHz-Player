@@ -1895,6 +1895,7 @@ class PlayerActivity :
     // Restore bars requested with controls after keyguard, dialogs and OEM immersive resets.
     applySystemBarsForPlayback()
     updateKeepScreenOn()
+    applyVideoDisplayRefreshRate()
     if (shouldAutoHideSystemBars()) {
       scheduleSystemBarsAutoHide(delayMs = 250L)
     }
@@ -2683,6 +2684,19 @@ class PlayerActivity :
     // safeDrawing insets; changing decor fitting here double-pads audio on older Android versions
     // and has no effect on Android 15+.
     updateKeepScreenOn()
+    applyVideoDisplayRefreshRate()
+  }
+
+  private fun applyVideoDisplayRefreshRate(fpsOverride: Float? = null) {
+    if (isFinishing || isDestroyed) return
+    if (isSessionOrIntentAudioMode()) {
+      app.video.player.utils.device.DeviceFormFactor.preferHighestDisplayRefreshRate(this)
+    } else if (!isInPictureInPictureMode) {
+      val fps = fpsOverride
+        ?: player.currentRequestedFrameRate()
+        ?: PlaybackSession.getPropertyDouble("container-fps")?.toFloat()
+      app.video.player.utils.device.DeviceFormFactor.preferVideoDisplayRefreshRate(this, fps)
+    }
   }
 
   private fun updateKeepScreenOn(isPaused: Boolean = viewModel.paused == true) {
@@ -3326,6 +3340,9 @@ class PlayerActivity :
   }
 
   private fun initializePlayerWithRendererFallback(): String? {
+    player.onContentFrameRateChanged = { fps ->
+      runOnUiThread { applyVideoDisplayRefreshRate(fps) }
+    }
     player.forceOpenGlFallback = false
     val firstAttempt = player.initializeCoreSession(filesDir.path, cacheDir.path)
     if (firstAttempt.isSuccess) return null
@@ -4011,6 +4028,7 @@ class PlayerActivity :
     }
     updateVolume()
     updateKeepScreenOn()
+    applyVideoDisplayRefreshRate()
     resumePlaybackAfterScreenUnlockIfNeeded()
     if (!screenUnlockPlaybackController.hasPendingResume()) wasPlayingBeforePause = false
   }

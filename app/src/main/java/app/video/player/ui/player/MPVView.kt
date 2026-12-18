@@ -725,6 +725,11 @@ class MPVView(
    * container-fps observer converge here, avoiding duplicate vendor display-mode requests.
    * While motion interpolation runs, the display follows its target instead.
    */
+  internal var onContentFrameRateChanged: ((Float) -> Unit)? = null
+
+  internal fun currentRequestedFrameRate(): Float? =
+    lastRequestedFrameRate.takeIf { it.isFinite() && it > 0f }
+
   internal fun updateFrameRate(fps: Double? = null) {
     if (
       android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || isExiting ||
@@ -741,11 +746,20 @@ class MPVView(
     if (lastRequestedFrameRate.isFinite() && abs(lastRequestedFrameRate - requested) < 0.01f) return
 
     try {
-      surface.setFrameRate(
-        requested,
-        android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-      )
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        surface.setFrameRate(
+          requested,
+          android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+          android.view.Surface.CHANGE_FRAME_RATE_ALWAYS,
+        )
+      } else {
+        surface.setFrameRate(
+          requested,
+          android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+        )
+      }
       lastRequestedFrameRate = requested
+      onContentFrameRateChanged?.invoke(requested)
       Log.d(TAG, "Requested content frame rate ${"%.3f".format(requested)} Hz")
     } catch (e: Exception) {
       Log.e(TAG, "Failed to set frame rate on surface", e)

@@ -50,6 +50,50 @@ object DeviceFormFactor {
     }
   }
 
+  /**
+   * Drop display refresh rate down to 60 Hz when playing <= 60 fps video, or restore highest
+   * refresh rate for > 60 fps content (e.g. 90/120 fps).
+   */
+  fun preferVideoDisplayRefreshRate(activity: Activity, videoFps: Float? = null) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val display =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        activity.display
+      } else {
+        @Suppress("DEPRECATION")
+        activity.windowManager.defaultDisplay
+      } ?: return
+    val currentMode = display.mode ?: return
+    val sameResModes =
+      display.supportedModes
+        .asSequence()
+        .filter {
+          it.physicalWidth == currentMode.physicalWidth &&
+            it.physicalHeight == currentMode.physicalHeight
+        }
+        .toList()
+    if (sameResModes.isEmpty()) return
+
+    val targetMode =
+      if (videoFps != null && videoFps > 61f) {
+        sameResModes.maxByOrNull { it.refreshRate }
+      } else {
+        sameResModes
+          .filter { it.refreshRate in 58f..62f }
+          .minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+          ?: sameResModes
+            .filter { it.refreshRate >= 49f }
+            .minByOrNull { it.refreshRate }
+      } ?: return
+
+    val attrs = activity.window.attributes
+    if (attrs.preferredDisplayModeId != targetMode.modeId) {
+      activity.window.attributes = attrs.apply {
+        preferredDisplayModeId = targetMode.modeId
+      }
+    }
+  }
+
   // TV PiP is reserved for communication, smart-home, health and ticker use cases,
   // not media playback. Ignore a restored phone PiP preference on a television.
   fun supportsPlaybackPictureInPicture(context: Context): Boolean {
