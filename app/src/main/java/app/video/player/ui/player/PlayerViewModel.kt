@@ -3098,66 +3098,8 @@ fun restartFromBeginning() {
       app.video.player.audio.AudioOutputProfileManager.startMonitoring(appContext, audioPreferences)
     }
     loadSiblingCueSheetIfPresent()
-    if (!hostedInBrowser) {
-      applyFolderPlaybackRuleIfPresent()
-    }
     if (shouldAutoLoadLyrics()) loadLyricsForCurrentTrack()
     scheduleAutoCropAnalysis()
-  }
-
-  private fun applyFolderPlaybackRuleIfPresent() {
-    if (isAudioOnly.value) return
-    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return
-    val rule = app.video.player.preferences.FolderPlaybackRules.getRule(playerPreferences, pathOrUri) ?: return
-    val loadGen = PlaybackSession.state.value.activeGeneration
-    viewModelScope.launch(Dispatchers.Main) {
-      // Wait briefly for mpv track-list to settle after FILE_LOADED
-      kotlinx.coroutines.delay(200L)
-      if (PlaybackSession.state.value.activeGeneration != loadGen) return@launch
-      rule.speed?.let { speed ->
-        runCatching { PlaybackSession.setPropertyDouble("speed", speed.toDouble()) }
-      }
-      rule.audioLang?.let { lang ->
-        val match = audioTracks.value.firstOrNull { it.lang.equals(lang, ignoreCase = true) }
-        if (match != null && getTrackSelectionId("aid") != match.id) {
-          setTrackSelectionId("aid", match.id)
-        }
-      }
-      rule.subtitleLang?.let { lang ->
-        val match = subtitleTracks.value.firstOrNull { it.lang.equals(lang, ignoreCase = true) }
-        if (match != null && getTrackSelectionId("sid") != match.id) {
-          setTrackSelectionId("sid", match.id)
-        }
-      }
-    }
-  }
-
-  fun saveCurrentFolderPlaybackRule(): Boolean {
-    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return false
-    val speed = PlaybackSession.getPropertyDouble("speed")?.toFloat()
-    val aid = getTrackSelectionId("aid")
-    val sid = getTrackSelectionId("sid")
-    val audioLang = audioTracks.value.firstOrNull { it.id == aid }?.lang?.takeIf { it.isNotBlank() }
-    val subLang = subtitleTracks.value.firstOrNull { it.id == sid }?.lang?.takeIf { it.isNotBlank() }
-    return app.video.player.preferences.FolderPlaybackRules.saveRule(
-      playerPreferences,
-      pathOrUri,
-      app.video.player.preferences.FolderPlaybackRule(
-        speed = speed,
-        audioLang = audioLang,
-        subtitleLang = subLang,
-      ),
-    )
-  }
-
-  fun clearCurrentFolderPlaybackRule(): Boolean {
-    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return false
-    return app.video.player.preferences.FolderPlaybackRules.clearRule(playerPreferences, pathOrUri)
-  }
-
-  fun hasCurrentFolderPlaybackRule(): Boolean {
-    val pathOrUri = PlaybackSession.state.value.currentItem?.originalUri ?: return false
-    return app.video.player.preferences.FolderPlaybackRules.getRule(playerPreferences, pathOrUri) != null
   }
 
   private fun loadSiblingCueSheetIfPresent() {

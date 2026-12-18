@@ -92,7 +92,6 @@ class PlayerPreferences(
 
   val rememberBrightness = preferenceStore.getBoolean("remember_brightness")
   val defaultBrightness = preferenceStore.getFloat("default_brightness", -1f)
-  val folderPlaybackRules = preferenceStore.getString("folder_playback_rules", "")
 
   val allowGesturesInPanels = preferenceStore.getBoolean("allow_gestures_in_panels")
   val showControlsDrawer = preferenceStore.getBoolean("show_controls_drawer", false)

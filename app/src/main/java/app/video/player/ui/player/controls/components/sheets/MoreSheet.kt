@@ -96,9 +96,6 @@ fun MoreSheet(
   onCancelTimer: () -> Unit = { onStartTimer(0, false) },
   onExtendTimer: (Int) -> Unit = {},
   remainingTrackSeconds: Int = 0,
-  onSaveFolderRule: (() -> Unit)? = null,
-  onClearFolderRule: (() -> Unit)? = null,
-  hasFolderRule: Boolean = false,
   onOpenCastDialog: (() -> Unit)? = null,
   isCasting: Boolean = false,
   motionInterpolationEnabled: Boolean = false,
@@ -325,24 +322,6 @@ fun MoreSheet(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA")
-        }
-      }
-      if (onSaveFolderRule != null) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-        ) {
-          androidx.compose.material3.OutlinedButton(
-            onClick = onSaveFolderRule,
-            modifier = Modifier.weight(1f),
-          ) {
-            Text(if (hasFolderRule) "Update Folder Rule" else "Save Folder Rule")
-          }
-          if (hasFolderRule && onClearFolderRule != null) {
-            androidx.compose.material3.TextButton(onClick = onClearFolderRule) {
-              Text("Clear Rule")
-            }
-          }
         }
       }
       Text(
