@@ -715,6 +715,7 @@ fun PlayerSheets(
           artwork = artwork,
           mediaTitle = playback.currentItem?.title,
           artistName = playback.currentItem?.artist,
+          mediaUri = playback.currentItem?.originalUri,
         )
       }
     }
