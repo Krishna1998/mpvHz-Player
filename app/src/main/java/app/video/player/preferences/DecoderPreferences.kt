@@ -9,7 +9,6 @@
 
 package app.video.player.preferences
 
-import app.video.player.domain.anime4k.Anime4KManager
 import app.video.player.preferences.preference.PreferenceStore
 import app.video.player.preferences.preference.getEnum
 import app.video.player.ui.player.Debanding
@@ -51,15 +50,6 @@ class DecoderPreferences(
       serializer = { presets -> CustomFilterPreset.encodeAll(presets) },
       deserializer = { stored -> CustomFilterPreset.decodeAll(stored) },
     )
-
-  // Anime4K Preferences
-  val enableAnime4K = preferenceStore.getBoolean("enable_anime4k", false)
-  val anime4kMode = preferenceStore.getString("anime4k_mode", "OFF")
-  val anime4kQuality = preferenceStore.getEnum("anime4k_quality", Anime4KManager.DEFAULT_QUALITY)
-  val anime4kIn4k = preferenceStore.getBoolean("anime4k_in_4k", false)
-  val anime4kDarken = preferenceStore.getBoolean("anime4k_darken", false)
-  val anime4kThin = preferenceStore.getBoolean("anime4k_thin", false)
-  val anime4kDeblur = preferenceStore.getBoolean("anime4k_deblur", false)
 
   // Battery Saver Mode
   val batterySaver = preferenceStore.getBoolean("battery_saver_mode", false)

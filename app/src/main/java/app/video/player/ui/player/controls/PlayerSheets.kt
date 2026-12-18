@@ -453,7 +453,6 @@ fun PlayerSheets(
     }
 
     Sheets.More -> {
-      val anime4KUiState by viewModel.anime4KUiState.composeCollectAsState()
       val isAudioOnly by viewModel.isAudioOnly.composeCollectAsState()
       // Read here: an active sleep timer ticks every second, and collecting it in PlayerControls
       // re-ran the entire controls tree on each tick even while this sheet was closed.
@@ -507,11 +506,8 @@ fun PlayerSheets(
           if (!isTelevision && !isAudioOnly) ({ onOpenPanel(Panels.PlayerSettings) }) else null,
         onEnterEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
         onEnterChaptersSheet = if (chapters.isNotEmpty()) ({ onShowSheet(Sheets.Chapters) }) else null,
-        anime4KUiState = anime4KUiState,
-        onAnime4KModeSelected = viewModel::selectAnime4KMode,
         filtersEnabled = MpvConfigOverride.VIDEO_FILTERS.optionNames.any { it !in configOwnedOptions },
         equalizerEnabled = "af" !in configOwnedOptions,
-        anime4KEnabled = MpvConfigControlledFeatures.ANIME4K.none(configOwnedOptions::contains),
       )
 
       if (showDlnaCastDialog) {

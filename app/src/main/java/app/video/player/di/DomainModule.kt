@@ -9,7 +9,6 @@
 
 package app.video.player.di
 
-import app.video.player.domain.anime4k.Anime4KManager
 import app.video.player.domain.fonts.GoogleFontsRepository
 import app.video.player.domain.hdr.HdrToysManager
 import app.video.player.domain.hdr.MpvShaderRuntime
@@ -36,7 +35,6 @@ val domainModule =
         cookieJar(get<AndroidCookieJar>())
       }
     }
-    single { Anime4KManager(androidContext()) }
     single<MpvShaderRuntime> { PlaybackSessionShaderRuntime }
     single { MpvConfigCache(androidContext(), get()) }
     single { HdrToysManager(androidContext(), get()) }

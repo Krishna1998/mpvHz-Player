@@ -86,7 +86,6 @@ import app.video.player.database.entities.PlaylistEntity
 import app.video.player.database.entities.PlaylistItemEntity
 import app.video.player.database.repository.NetworkStreamEntryRepository
 import app.video.player.databinding.PlayerLayoutBinding
-import app.video.player.domain.anime4k.Anime4KManager
 import app.video.player.domain.fonts.GoogleFontsRepository
 import app.video.player.domain.network.NetworkPlaybackUri
 import app.video.player.domain.playbackstate.repository.PlaybackStateRepository
@@ -3505,7 +3504,7 @@ class PlayerActivity :
         sourceDir = sourceDir,
         destinationDir = shadersDir,
         includeFile = { name -> name.substringAfterLast('.', "").lowercase() in shaderExtensions },
-        protectedNames = Anime4KManager.BUILT_IN_SHADER_FILES,
+        protectedNames = emptySet(),
         deleteMissing = true,
       )
 
@@ -4991,7 +4990,6 @@ class PlayerActivity :
         if (pendingVideoParamRefreshRequiresShaderReload) {
           pendingVideoParamRefreshRequiresShaderReload = false
           withContext(playbackRenderDispatcher) {
-            player.applyAnime4KShaders()
             viewModel.restartHdrScreenOutputAndAmbientIfActive()
           }
         }
@@ -5265,7 +5263,6 @@ class PlayerActivity :
     lifecycleScope.launch {
       withContext(playbackRenderDispatcher) {
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
-        player.applyAnime4KShaders()
         viewModel.restartHdrScreenOutputAndAmbientIfActive()
       }
     }

@@ -23,7 +23,7 @@
 
 | Layer | Technology | Capability |
 | :--- | :--- | :--- |
-| **Video Engine** | `mpv` + `FFmpeg` | `HW+ Direct` decoding, 10-bit HDR, Anime4K shaders, portrait & landscape PiP (`standard` Vulkan + GLES on Android 9.0+, `noVulkan` OpenGL ES-only on Android 8.0+) |
+| **Video Engine** | `mpv` + `FFmpeg` | `HW+ Direct` decoding, 10-bit HDR, portrait & landscape PiP (`standard` Vulkan + GLES on Android 9.0+, `noVulkan` OpenGL ES-only on Android 8.0+) |
 | **Renderer** | `libplacebo` | High-precision tone-mapping, custom GLSL shaders & reference color accuracy |
 | **Bit-Perfect Audio** | `Oboe C++` (Exclusive MMAP) | Bypasses Android AudioFlinger resampling for raw USB DAC lossless output |
 | **Audiophile DSP** | `15-Band Parametric EQ` | Native C++ PEQ + searchable **AutoEQ** headphone & IEM catalog |

@@ -41,7 +41,6 @@ import app.video.player.ui.player.resolveAudioFormatInfo
 import app.video.player.data.lyrics.LyricsLanguageOptions
 import app.video.player.data.network.client.NetworkMimeTypes
 import app.video.player.data.network.proxy.NetworkStreamingProxy
-import app.video.player.domain.anime4k.Anime4KManager
 import app.video.player.domain.autocrop.AutoCropAnalyzer
 import app.video.player.domain.autocrop.AutoCropEdges
 import app.video.player.domain.hdr.HdrToysManager
@@ -68,11 +67,6 @@ import app.video.player.repository.subtitle.OnlineSubtitleSearchMode
 import app.video.player.repository.subtitle.OnlineSubtitleSearchRequest
 import app.video.player.repository.wyzie.WyzieSearchRepository
 import app.video.player.ui.player.ScriptCurlBridge
-import app.video.player.ui.player.anime4k.Anime4KUiState
-import app.video.player.ui.player.anime4k.applyAnime4KShaderChain
-import app.video.player.ui.player.anime4k.applyAnime4KStabilityOptions
-import app.video.player.ui.player.anime4k.clearAnime4KShaders
-import app.video.player.ui.player.anime4k.selectRuntimeStableAnime4K
 import app.video.player.ui.player.controls.components.panels.toColorHexString
 import app.video.player.ui.player.controls.components.sheets.EQ_MAX_DB
 import app.video.player.ui.player.controls.components.sheets.EQ_MIN_DB
@@ -224,7 +218,6 @@ class PlayerViewModel(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
-  private val anime4kManager: Anime4KManager by inject()
   private val hdrToysManager: HdrToysManager by inject()
   private val json: Json by inject()
   private val playbackBookmarkDao: app.video.player.database.dao.PlaybackBookmarkDao by inject()
@@ -239,46 +232,6 @@ class PlayerViewModel(
   private val introMarkerCachePrefs by lazy {
     appContext.getSharedPreferences(INTRO_MARKER_CACHE_PREFS, Context.MODE_PRIVATE)
   }
-
-  private val initialAnime4KUiState
-    get() =
-      Anime4KUiState(
-        isEnabled = decoderPreferences.enableAnime4K.get(),
-        selectedMode = decoderPreferences.anime4kMode.get(),
-        usesGpuNext = decoderPreferences.gpuNext.get(),
-        usesVulkan = decoderPreferences.useVulkan.get(),
-        enableIn4k = decoderPreferences.anime4kIn4k.get(),
-      )
-
-  private val anime4KPreferenceState =
-    combine(
-      decoderPreferences.enableAnime4K.changes(),
-      decoderPreferences.anime4kMode.changes(),
-      decoderPreferences.gpuNext.changes(),
-      decoderPreferences.useVulkan.changes(),
-      decoderPreferences.anime4kIn4k.changes(),
-    ) { enabled, mode, gpuNext, useVulkan, enableIn4k ->
-      Anime4KUiState(
-        isEnabled = enabled,
-        selectedMode = mode,
-        usesGpuNext = gpuNext,
-        usesVulkan = useVulkan,
-        enableIn4k = enableIn4k,
-      )
-    }
-
-  val anime4KUiState =
-    anime4KPreferenceState
-      .combine(PlaybackSession.propInt["video-params/w"]) { state, width ->
-        state.copy(videoWidth = width ?: 0)
-      }.combine(PlaybackSession.propInt["video-params/h"]) { state, height ->
-        state.copy(videoHeight = height ?: 0)
-      }.distinctUntilChanged()
-      .stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = initialAnime4KUiState,
-      )
 
   // HTTP bridge for Lua/JS scripts — executes curl_request payloads via native libcurl
   private val scriptCurlBridge = ScriptCurlBridge(scope = viewModelScope)
@@ -7375,61 +7328,6 @@ fun restartFromBeginning() {
     applyHdrScreenOutput(_hdrScreenMode.value)
   }
 
-  fun selectAnime4KMode(mode: Anime4KManager.Mode) {
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) return
-    // ArtCNN only hooks the LUMA plane, which HW+ frames don't have.
-    if (mode == Anime4KManager.Mode.ARTCNN &&
-      HwPlusGuard.blocks(appContext, R.string.anime4k_mode_artcnn) { selectAnime4KMode(mode) }
-    ) {
-      return
-    }
-    decoderPreferences.anime4kMode.set(mode.name)
-    viewModelScope.launch(Dispatchers.Default) {
-      runCatching {
-        val shouldRefreshShaderStack =
-          if (mode == Anime4KManager.Mode.OFF) {
-            clearAnime4KShaders()
-            true
-          } else {
-            val selection =
-              selectRuntimeStableAnime4K(
-                mode = mode,
-                quality = decoderPreferences.anime4kQuality.get(),
-                context = appContext,
-                enableIn4k = decoderPreferences.anime4kIn4k.get(),
-              )
-            if (selection.mode == Anime4KManager.Mode.OFF) {
-              clearAnime4KShaders()
-              true
-            } else {
-              anime4kManager.setPostFilters(
-                darken = decoderPreferences.anime4kDarken.get(),
-                thin = decoderPreferences.anime4kThin.get(),
-                deblur = decoderPreferences.anime4kDeblur.get(),
-              )
-              applyAnime4KShaderChain(anime4kManager, selection.mode, selection.quality).also { applied ->
-                if (applied) {
-                  applyAnime4KStabilityOptions(
-                    useVulkan = PlaybackSession.getPropertyString("gpu-api") == "vulkan",
-                  )
-                }
-              }
-            }
-          }
-
-        if (shouldRefreshShaderStack) {
-          restartHdrScreenOutputAndAmbientIfActive()
-        }
-      }.onFailure { error ->
-        Log.e(TAG, "Failed to apply Anime4K mode ${mode.name}", error)
-      }
-    }
-  }
-
-  /**
-   * Called after Anime4K or file changes so HDR remains layered with the rest of
-   * the shader stack, then the ambient shader is moved back to the final pass.
-   */
   fun restartHdrScreenOutputAndAmbientIfActive() {
     refreshHdrScreenOutputForCurrentVideo()
     restartPostProcessingIfActive()

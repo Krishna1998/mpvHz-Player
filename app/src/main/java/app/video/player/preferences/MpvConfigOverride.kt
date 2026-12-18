@@ -240,16 +240,6 @@ object MpvConfigControlledFeatures {
       "glsl-shaders",
     )
 
-  val ANIME4K =
-    setOf(
-      "gpu-api",
-      "gpu-context",
-      "glsl-shaders",
-      "opengl-pbo",
-      "opengl-early-flush",
-      "vd-lavc-dr",
-    )
-
   val AMBIENT =
     setOf(
       "glsl-shaders",

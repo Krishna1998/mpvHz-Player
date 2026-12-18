@@ -68,13 +68,11 @@ import androidx.compose.ui.unit.dp
 import app.video.player.presentation.components.AppAlertDialog
 import androidx.compose.ui.window.DialogProperties
 import app.video.player.R
-import app.video.player.domain.anime4k.Anime4KManager
 import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.PlayerSheet
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
-import app.video.player.ui.player.anime4k.Anime4KUiState
 import app.video.player.ui.theme.spacing
 import org.koin.compose.koinInject
 
@@ -89,11 +87,8 @@ fun MoreSheet(
   onEnterEqualizerSheet: (() -> Unit)? = null,
   onEnterChaptersSheet: (() -> Unit)? = null,
   onEnterSettingsPanel: (() -> Unit)? = null,
-  anime4KUiState: Anime4KUiState,
-  onAnime4KModeSelected: (Anime4KManager.Mode) -> Unit,
   filtersEnabled: Boolean = true,
   equalizerEnabled: Boolean = true,
-  anime4KEnabled: Boolean = true,
   fadeOutEnabled: Boolean = true,
   onToggleFadeOut: (Boolean) -> Unit = {},
   fadeOutDurationSeconds: Int = 10,
