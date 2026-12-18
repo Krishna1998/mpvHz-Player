@@ -1656,7 +1656,7 @@ fun AudioPlayerControls(
                   onClick = {
                     moreMenuExpanded = false
                     actionHaptics.confirm()
-                    youtubeDownloadController.triggerDownload(currentItem!!)
+                    youtubeDownloadController.triggerDownload(currentItem)
                   },
                 )
               }

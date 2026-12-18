@@ -28,6 +28,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
 
+@Suppress("DEPRECATION")
 internal class AndroidAutoMediaBrowser(
   private val context: Context,
   private val scope: CoroutineScope,
@@ -222,7 +223,7 @@ internal class AndroidAutoMediaBrowser(
       val desc = MediaDescriptionCompat.Builder()
         .setMediaId("$PREFIX_AUDIOBOOK${book.id}")
         .setTitle(book.title)
-        .setSubtitle(book.author ?: "Audiobook")
+        .setSubtitle(book.author.ifBlank { "Audiobook" })
         .build()
       MediaBrowserCompat.MediaItem(desc, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
     }.toMutableList()

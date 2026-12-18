@@ -2162,7 +2162,7 @@ class YouTubeViewModel(
             val rel = meta?.relatedVideos?.takeIf { it.isNotEmpty() } ?: state.relatedVideos
             val resolvedDurationSec =
               state.resolvedStream?.video?.durationSeconds?.takeIf { it > 0 }
-                ?: state.selectedVideo?.durationSeconds
+                ?: state.selectedVideo.durationSeconds.takeIf { it > 0 }
                 ?: video.durationSeconds
             val fetchedChapters =
               meta?.chapters

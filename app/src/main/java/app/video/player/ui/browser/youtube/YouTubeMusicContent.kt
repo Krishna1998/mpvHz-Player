@@ -242,7 +242,7 @@ internal fun YouTubeMusicHubContent(
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 2
           }.collect { nearEnd ->
-            if (nearEnd && !uiState.isLoading && !uiState.isLoadingMore && home.continuationToken != null) {
+            if (nearEnd && !uiState.isLoading && !uiState.isLoadingMore) {
               onLoadMoreHome()
             }
           }

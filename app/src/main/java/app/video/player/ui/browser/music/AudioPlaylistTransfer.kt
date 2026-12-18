@@ -169,7 +169,7 @@ object AudioPlaylistTransfer {
       is M3UParseResult.Error -> error(parsed.message)
     }
 
-    val rawName = (parsed as M3UParseResult.Success).playlistName
+    val rawName = parsed.playlistName
       .takeIf { it.isNotBlank() && it != "M3U Playlist" }
       ?: uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
       ?: "Imported Playlist"

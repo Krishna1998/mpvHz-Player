@@ -50,7 +50,7 @@ object CueSheetParser {
           val ss = match.groupValues[2].toIntOrNull() ?: 0
           val ff = match.groupValues[3].toIntOrNull() ?: 0
           val seconds = (mm * 60.0) + ss + (ff / 75.0)
-          val num = currentTrackNum ?: (tracks.size + 1)
+          val num = currentTrackNum
           val title =
             buildString {
               append("%02d. ".format(num))

@@ -261,7 +261,7 @@ class YouTubeDownloadHelper(
               async {
                 downloadChunkedToFile(
                   downloadId = rowId,
-                  url = quality.audioUrl!!,
+                  url = quality.audioUrl,
                   dest = tmpAudio,
                   userAgent = quality.userAgent,
                   knownLength = quality.audioContentLength,
