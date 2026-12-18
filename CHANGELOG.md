@@ -10,7 +10,6 @@ These notes are written in plain English and focus on what changed for real use.
 - **Cue Sheets, Tag Editor, Smart Playlists & Insights:** Added `.cue` sheet chapter parsing (including `content://` URI resolution and chapter badges), **Edit Tags** on single-song selection in Songs/Favorites (persisted via `SongTagOverrides`), smart playlists, and a Music Listening Insights stats card.
 
 ### 🎬 Video Player, Subtitles, Casting & Polish
-- **Smooth 60fps Motion Interpolation:** Added a 1-tap **Smooth 60fps Motion (24→60fps)** toggle in the Video Player **More** sheet using `display-vdrop` and native display refresh rate for proper A/V sync.
 - **OpenSubtitles REST API v1:** Added built-in OpenSubtitles search, download, and API key settings.
 - **DLNA / UPnP Casting:** Added zero-dependency DLNA/UPnP discovery (with multicast permissions, Wi-Fi lock, and interface binding) and media casting from both Video and Audio players.
 - **Car Mode, Gesture Macros, Folder Rules & Widget:** Added **Car / Driving Mode** (with smooth reduced-motion-aware `AnimatedVisibility`), custom gesture macros, per-folder playback rules, a **Continue Watching** home-screen widget, encrypted backup/restore, and Android Auto support.

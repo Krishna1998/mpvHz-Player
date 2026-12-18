@@ -530,21 +530,9 @@ class MPVView(
     // This prevents long-term jitter buildup without aggressively sacrificing smoothness.
     PlaybackSession.setOptionString("framedrop", "vo")
 
-    // Use audio-based video sync by default for 4K HDR frame pacing, or display-resample +
-    // GPU temporal interpolation matching the device's native refresh rate when Smooth 60fps Motion is enabled.
-    val enableInterpolation = decoderPreferences.motionInterpolation.get() && !isBatterySaverInitial
-    if (enableInterpolation) {
-      val displayFps = currentDisplayRefreshRateHz().toInt().coerceIn(60, 240)
-      PlaybackSession.setOptionString("video-sync", "display-resample")
-      PlaybackSession.setOptionString("display-fps-override", displayFps.toString())
-      PlaybackSession.setOptionString("tscale", "linear")
-      PlaybackSession.setOptionString("interpolation-threshold", "-1")
-      PlaybackSession.setOptionString("interpolation-preserve", "yes")
-      PlaybackSession.setOptionString("interpolation", "yes")
-    } else {
-      PlaybackSession.setOptionString("video-sync", "audio")
-      PlaybackSession.setOptionString("interpolation", "no")
-    }
+    // Use audio-based video sync for locked lip-sync and 4K HDR frame pacing.
+    PlaybackSession.setOptionString("video-sync", "audio")
+    PlaybackSession.setOptionString("interpolation", "no")
     // Keep demuxer-lavf-linearize-timestamps on auto (mpv default).
     // Forcing it to "yes" breaks video seeking and causes forward timestamp drift on seeks.
     PlaybackSession.setOptionString("demuxer-lavf-linearize-timestamps", "auto")
@@ -767,14 +755,7 @@ class MPVView(
     val content =
       (fps ?: PlaybackSession.getPropertyDouble("container-fps"))
         ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-    val isInterpolating = decoderPreferences.motionInterpolation.get() && !decoderPreferences.batterySaver.get()
-    val rawFps = content?.toFloat()
-    val requested =
-      when {
-        isInterpolating -> maxOf(rawFps ?: 0f, currentDisplayRefreshRateHz())
-        rawFps != null -> rawFps
-        else -> return
-      }
+    val requested = content?.toFloat() ?: return
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return

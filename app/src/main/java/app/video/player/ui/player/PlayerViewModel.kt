@@ -2377,9 +2377,6 @@ fun restartFromBeginning() {
   private val _isBatterySaver = MutableStateFlow(decoderPreferences.batterySaver.get())
   val isBatterySaver: StateFlow<Boolean> = _isBatterySaver.asStateFlow()
 
-  private val _isMotionInterpolation = MutableStateFlow(decoderPreferences.motionInterpolation.get())
-  val isMotionInterpolation: StateFlow<Boolean> = _isMotionInterpolation.asStateFlow()
-
   private val _isClearVoiceEnabled =
     MutableStateFlow(
       if (isAudioOnly.value) audioPreferences.clearVoiceEnabled.get() else audioPreferences.videoClearVoiceEnabled.get(),
@@ -2526,13 +2523,6 @@ fun restartFromBeginning() {
       decoderPreferences.batterySaver.changes().collect { enabled ->
         if (enabled != _isBatterySaver.value) {
           setBatterySaver(enabled, manual = true)
-        }
-      }
-    }
-    viewModelScope.launch {
-      decoderPreferences.motionInterpolation.changes().collect { enabled ->
-        if (enabled != _isMotionInterpolation.value) {
-          setMotionInterpolation(enabled)
         }
       }
     }
@@ -8056,51 +8046,6 @@ fun restartFromBeginning() {
     playerUpdate.value = PlayerUpdates.ShowText(
       if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF",
     )
-  }
-
-  fun toggleMotionInterpolation() {
-    setMotionInterpolation(!_isMotionInterpolation.value)
-  }
-
-  fun setMotionInterpolation(enabled: Boolean) {
-    if (enabled && _isBatterySaver.value) {
-      _isMotionInterpolation.value = false
-      playerUpdate.value = PlayerUpdates.ShowText("Disable Battery Saver to use Smooth 60fps Motion")
-      return
-    }
-    _isMotionInterpolation.value = enabled
-    if (decoderPreferences.motionInterpolation.get() != enabled) {
-      decoderPreferences.motionInterpolation.set(enabled)
-    }
-    viewModelScope.launch(playbackStateDispatcher) {
-      val effective = enabled && !_isBatterySaver.value
-      if (effective) {
-        val displayHz =
-          runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-              appContext.getSystemService(android.hardware.display.DisplayManager::class.java)
-                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                ?.refreshRate
-            } else {
-              null
-            }
-          }.getOrNull()?.takeIf { it.isFinite() && it >= 59f && it <= 240f }?.toInt() ?: 60
-        PlaybackSession.setPropertyString("video-sync", "display-resample")
-        PlaybackSession.setPropertyString("display-fps-override", displayHz.toString())
-        PlaybackSession.setPropertyString("tscale", "linear")
-        PlaybackSession.setPropertyString("interpolation-threshold", "-1")
-        PlaybackSession.setPropertyString("interpolation-preserve", "yes")
-        PlaybackSession.setPropertyString("interpolation", "yes")
-      } else {
-        PlaybackSession.setPropertyString("interpolation", "no")
-        PlaybackSession.setPropertyString("video-sync", "audio")
-        PlaybackSession.setPropertyString("display-fps-override", "0")
-      }
-      playerUpdate.value =
-        PlayerUpdates.ShowText(
-          if (effective) "Smooth 60fps Motion: ON" else "Smooth 60fps Motion: OFF",
-        )
-    }
   }
 
   fun toggleBatterySaver() {

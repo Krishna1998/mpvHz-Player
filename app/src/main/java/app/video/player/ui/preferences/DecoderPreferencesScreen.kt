@@ -144,21 +144,6 @@ object DecoderPreferencesScreen : Screen {
                   )
                 },
               )
-
-              PreferenceDivider()
-
-              val motionInterpolation by preferences.motionInterpolation.collectAsState()
-              SwitchPreference(
-                value = motionInterpolation,
-                onValueChange = { preferences.motionInterpolation.set(it) },
-                title = { Text("Smooth 60fps Motion (Interpolation)") },
-                summary = {
-                  Text(
-                    "Interpolate 24fps/30fps video to 60fps using mpv display-resample (uses extra GPU)",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
             }
           }
 
