@@ -8087,8 +8087,8 @@ fun restartFromBeginning() {
           }.getOrNull()?.takeIf { it.isFinite() && it >= 59f && it <= 240f }?.toInt() ?: 60
         PlaybackSession.setPropertyString("video-sync", "display-resample")
         PlaybackSession.setPropertyString("display-fps-override", displayHz.toString())
-        PlaybackSession.setPropertyString("tscale", "mitchell")
-        PlaybackSession.setPropertyString("tscale-antiring", "0.6")
+        PlaybackSession.setPropertyString("tscale", "linear")
+        PlaybackSession.setPropertyString("interpolation-threshold", "-1")
         PlaybackSession.setPropertyString("interpolation-preserve", "yes")
         PlaybackSession.setPropertyString("interpolation", "yes")
       } else {

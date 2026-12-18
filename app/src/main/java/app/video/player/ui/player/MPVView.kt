@@ -537,8 +537,8 @@ class MPVView(
       val displayFps = currentDisplayRefreshRateHz().toInt().coerceIn(60, 240)
       PlaybackSession.setOptionString("video-sync", "display-resample")
       PlaybackSession.setOptionString("display-fps-override", displayFps.toString())
-      PlaybackSession.setOptionString("tscale", "mitchell")
-      PlaybackSession.setOptionString("tscale-antiring", "0.6")
+      PlaybackSession.setOptionString("tscale", "linear")
+      PlaybackSession.setOptionString("interpolation-threshold", "-1")
       PlaybackSession.setOptionString("interpolation-preserve", "yes")
       PlaybackSession.setOptionString("interpolation", "yes")
     } else {
