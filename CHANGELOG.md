@@ -2,23 +2,35 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.8
+
+### 🎧 Audio Analysis & Spectrogram
+- **Audio Analysis & Spectrogram:** Added full PCM decoding and FFT frequency analysis (`AudioSpectrogramAnalyzer`) inside **Audio information** (`AudioPropertiesSheet`), featuring **Analyze audio**, **Compare a file**, **Sample peak / RMS / Peak-to-RMS / Full-scale sample count**, per-channel **Spectrogram** tabs (`Channel 1` / `Channel 2`), **Save spectrogram** (PNG to `Pictures/HorizonPlayer`), precomputed FFT lookup tables, and smooth spring/crossfade animations.
+
+### 🎬 Video Player, Battery, Thermals & Refresh Rate
+- **Battery Saver & Always-Cool Thermal Mode:** Fixed `batterySaver` state conflicts with `autoBatterySaver` and manual toggles, added **Always-Cool Thermal Mode** (default OFF in **Settings → Decoder**) with continuous `ThermalMonitor` protection, paused `glsl-shaders`, disabled `dither-depth` / `temporal-dither`, set `tone-mapping=clip`, capped `vd-lavc-threads=2`, fixed `demuxer-readahead-secs` (`10s`), and added reliable `Toast` hints when toggling Battery Saver or Always-Cool Thermal Mode.
+- **Lowest Display Refresh Rate in Player:** Automatically switches Video Mode and Audio Mode (`PlayerActivity`) to the lowest supported display refresh rate (e.g. `60 Hz` instead of `120 Hz`) using `CHANGE_FRAME_RATE_ALWAYS` on Android 12+ and `preferredDisplayModeId`, while keeping `120 Hz` in `MainActivity` browsing.
+- **Keep-Screen-On Reliability Fix:** Updated `PlayerActivity.updateKeepScreenOn()` to set both `player.keepScreenOn` and `FLAG_KEEP_SCREEN_ON`, verify the live `PlaybackSession` pause state, and re-sync on resume, window focus, and PiP transitions so devices do not auto-lock while watching movies.
+- **Night Warm Tint & Dim Screen on Long Pause:** Added **Night Warm Tint** (eye-comfort warm amber overlay) and **Dim Screen on Long Pause** (hides controls and dims to an OLED-friendly overlay after 15s while paused) in the player **More** sheet.
+- **Performance, Animations & Cleanup:** Offloaded DAC/hardware route probing (`PlaybackFormatBadgeRow`) to `Dispatchers.IO`, removed `runBlocking` in `SongPlayCountTracker`, added `AnimatedContent` / `animateContentSize` to `PlaybackMediaInfoSheet` and `PlaybackFormatBadgeRow`, resolved Kotlin compilation warnings, and completely removed Motion Smoothing and Per-Folder Playback Rules.
+
+### 📺 YouTube
+- **Members-Only Video Badge:** Added `Members only` badge detection (`metadataBadgeRenderer`, `thumbnailBadgeViewModel`, and `lockupMetadataViewModel` `metadataRows` `badgeViewModel`) and `MeeTubeMembersOnlyBadge` tags across YouTube cards, rows, and detail sheets.
+
 ## 1.5.7
 
-### 🎧 Audio, Analysis & Music Library
-- **Audio Analysis & Spectrogram:** Added full PCM decoding and FFT frequency analysis (`AudioSpectrogramAnalyzer`) inside **Audio information** (`AudioPropertiesSheet`), featuring **Analyze audio**, **Compare a file**, **Sample peak / RMS / Peak-to-RMS / Full-scale sample count**, per-channel **Spectrogram** tabs (`Channel 1` / `Channel 2`), **Save spectrogram** (PNG to `Pictures/HorizonPlayer`), precomputed FFT lookup tables, and smooth spring/crossfade animations.
+### 🎧 Audio & Music Library
 - **1-Tap Clear Voice (Dialogue Focus — Separate Video & Audio):** Added independent 1-tap **Clear Voice (Dialogue Focus)** toggles for Video Player (`video_clear_voice_enabled`) and Audio Player (`audio_clear_voice_enabled`) in the player **More** sheet, **Audio** sheet, and **Settings → Audio**, focusing on the speech band (`280 Hz – 6.5 kHz`) with vocal presence boost and dialogue compression (automatically bypassed in **Bit-Perfect Audio** mode).
 - **Loudnorm, Crossfeed, Balance & AutoEQ:** Added gapless playback, EBU R128 loudness normalization (`loudnorm`), headphone crossfeed, channel balance (managed cleanly in `PlaybackSession`), AutoEQ `.txt` parametric EQ import, per-output audio profiles, and `af` filter-graph deduplication to avoid audible hiccups.
 - **Cue Sheets, Tag Editor, Smart Playlists & Insights:** Added `.cue` sheet chapter parsing (including `content://` URI resolution and chapter badges), **Edit Tags** on single-song selection in Songs/Favorites (persisted via `SongTagOverrides`), smart playlists, and a Music Listening Insights stats card.
 
-### 🎬 Video Player, Thermal Control, Casting & Polish
-- **Night Warm Tint & Dim Screen on Long Pause:** Added **Night Warm Tint** (eye-comfort warm amber overlay) and **Dim Screen on Long Pause** (hides controls and dims to an OLED-friendly overlay after 15s while paused) in the player **More** sheet.
-- **Always-Cool Thermal Mode & Hints:** Added **Always-Cool Thermal Mode** (default OFF in **Settings → Decoder**) for low-heat bilinear scaling, fast decode, and continuous `ThermalMonitor` throttling (`currentThermalStatus` / `getThermalHeadroom`), with reliable `Toast` hints for both **Battery Saver** and **Always-Cool Thermal Mode**.
-- **Keep-Screen-On Reliability Fix:** Updated `PlayerActivity.updateKeepScreenOn()` to set both `player.keepScreenOn` and `FLAG_KEEP_SCREEN_ON`, verify the live `PlaybackSession` pause state, and re-sync on resume, window focus, and PiP transitions so devices do not auto-lock during playback.
-- **OpenSubtitles & DLNA Casting:** Added built-in OpenSubtitles REST API v1 search/download, zero-dependency DLNA/UPnP discovery and casting from Video and Audio players, **Car / Driving Mode**, custom gesture macros, a **Continue Watching** home-screen widget, encrypted backup/restore, and Android Auto support.
-- **Performance, Animations & Cleanup:** Offloaded DAC/hardware route probing (`PlaybackFormatBadgeRow`) to `Dispatchers.IO`, removed `runBlocking` in `SongPlayCountTracker`, added `AnimatedContent` / `animateContentSize` to `PlaybackMediaInfoSheet`, `PlaybackFormatBadgeRow`, `MoreSheet`, `DlnaCastDialog`, and `EqualizerSheet`, fixed overlapping Equalizer labels, and removed Anime4K, HDR Toys, Syncplay, Motion Smoothing, and Per-Folder Playback Rules.
+### 🎬 Video Player, Subtitles, Casting & Polish
+- **OpenSubtitles REST API v1:** Added built-in OpenSubtitles search, download, and API key settings.
+- **DLNA / UPnP Casting:** Added zero-dependency DLNA/UPnP discovery (with multicast permissions, Wi-Fi lock, and interface binding) and media casting from both Video and Audio players.
+- **Car Mode, Gesture Macros & Widget:** Added **Car / Driving Mode** (with smooth reduced-motion-aware `AnimatedVisibility`), custom gesture macros, a **Continue Watching** home-screen widget, encrypted backup/restore, and Android Auto support.
+- **Equalizer UI & Animation Fixes:** Fixed overlapping text/chips in `EqualizerSheet` **Tone** and **Bands** tabs, and added smooth `animateContentSize` / `AnimatedVisibility` transitions across `MoreSheet`, `DlnaCastDialog`, `EqualizerSheet`, and `AudioPlayerControls`.
 
 ### 📺 YouTube & Stream Reliability
-- **Members-Only Video Badge:** Added `Members only` badge detection (`metadataBadgeRenderer`, `thumbnailBadgeViewModel`, and `lockupMetadataViewModel` `metadataRows` `badgeViewModel`) and `MeeTubeMembersOnlyBadge` tags across YouTube cards, rows, and detail sheets.
 - **Endless Radio, Swipe-to-Queue & Commute Cache:** Added **Start Endless Radio** (`RD...` Mix queue) in YouTube and YouTube Music, **Skip Non-Music Intro/Outro** (`music_offtopic`), zero-relayout **Swipe-to-Queue** (`Play Next` / `Add to Queue`), **Instant Switch: Video ↔ Lyrics/Art**, and **Commute / Offline Queue Preloader**.
 - **Playback & Stream Fixes:** Restored inline HLS `#EXT-X-MEDIA` variants so live YouTube streams include audio, prevented live streams from auto-closing on live-edge EOF, fixed direct/redirected online stream link playback, fixed YouTube Music HTTP 403 chunking with JioSaavn fallback and verification troubleshooting hints, updated `mpvlib` to `1.1.11.5`, and guarded `onActivityResult` against null system `Bundle` NPEs.
 
