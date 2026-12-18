@@ -3119,6 +3119,8 @@ fun restartFromBeginning() {
 
   fun onVideoLoadStarted() {
     lastAppliedAfString = null
+    isScrubbingSeekbar = false
+    lastScrubSeekElapsedMs = 0L
     cueChapters.value = emptyList()
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()
@@ -3679,12 +3681,14 @@ fun restartFromBeginning() {
 
   // Like mpv-android's userIsOperatingSeekbar: playback positions never move the thumb mid-swipe.
   @Volatile private var isGestureSeeking = false
+  @Volatile private var isScrubbingSeekbar = false
   private var lastScrubTarget = Double.NaN
+  private var lastScrubSeekElapsedMs = 0L
   private var frameSeekJob: Job? = null
 
   private fun publishPrecisePosition(time: Double) {
     val posFloat = time.toFloat()
-    if (isGestureSeeking || _precisePosition.value == posFloat) return
+    if (isGestureSeeking || isScrubbingSeekbar || _precisePosition.value == posFloat) return
     val isAudio = PlaybackSession.state.value.currentItem?.isDefinitelyAudioOnly() == true
     val isPlaying = paused == false && PlaybackSession.state.value.paused == false
     val isSeeking = isGestureSeeking || !lastScrubTarget.isNaN() || PlaybackSession.propBoolean["seeking"].value == true
@@ -5200,37 +5204,45 @@ fun restartFromBeginning() {
     return if (loopA != null && loopB != null) target.coerceIn(minOf(loopA, loopB), maxOf(loopA, loopB)) else target
   }
 
-  /** Seekbar drag, as in mpv-android: time-pos follows the thumb at once, in 0.5 s steps. */
+  /** Seekbar drag: thumb moves at 60/120fps while mpv gets throttled keyframe seeks. */
   fun scrubTo(position: Float) {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
-    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
+    isScrubbingSeekbar = true
+    _precisePosition.value = target.toFloat()
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < 90L) return
+    cancelFrameSeek()
     lastScrubTarget = target
-    PlaybackSession.setPropertyDouble("time-pos", target)
+    lastScrubSeekElapsedMs = nowMs
+    PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
   }
 
-  /** Ends a seekbar drag. The drag already seeked live, so only a different target seeks again. */
+  /** Ends a seekbar drag and lands cleanly on the exact final position. */
   fun seekFromScrub(position: Float) {
+    isScrubbingSeekbar = false
+    lastScrubTarget = Double.NaN
+    lastScrubSeekElapsedMs = 0L
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
-    if (target != lastScrubTarget) {
-      cancelFrameSeek()
-      PlaybackSession.setPropertyDouble("time-pos", target)
-    }
-    lastScrubTarget = Double.NaN
+    cancelFrameSeek()
+    val useExact = shouldUseExactSeek()
+    PlaybackSession.command("seek", target.toString(), if (useExact) "absolute+exact" else "absolute+keyframes")
     _precisePosition.value = target.toFloat()
     syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
-  /** Horizontal swipe, as mpv-android's seek gesture: a fast keyframe seek as the finger moves. */
+  /** Horizontal swipe, as mpv-android's seek gesture: throttled fast keyframe seeks as the finger moves. */
   fun gestureSeekTo(position: Float) {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
     isGestureSeeking = true
     _precisePosition.value = target.toFloat()
-    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < 90L) return
     cancelFrameSeek()
     lastScrubTarget = target
+    lastScrubSeekElapsedMs = nowMs
     PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
   }
 
@@ -5238,6 +5250,7 @@ fun restartFromBeginning() {
   fun finishGestureSeek(position: Float?) {
     isGestureSeeking = false
     lastScrubTarget = Double.NaN
+    lastScrubSeekElapsedMs = 0L
     val target = position?.takeIf { it.isFinite() }?.let { clampSeekTarget(it.toDouble()) }
     if (target != null) {
       val useExact = shouldUseExactSeek()
