@@ -211,11 +211,25 @@ fun AudioTracksSheet(
                 style = MaterialTheme.typography.bodyLarge)
               IconSwitch(checked = drcEnabled, onCheckedChange = null, enabled = audioEffectsEnabled)
             }
+            val cvContext = androidx.compose.ui.platform.LocalContext.current
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)
-                .animatedPlayerSheetBackground(clearVoiceEnabled, MaterialTheme.shapes.medium)
-                .toggleable(value = clearVoiceEnabled, enabled = audioEffectsEnabled, role = Role.Switch,
-                  onValueChange = clearVoicePref::set)
+                .animatedPlayerSheetBackground(clearVoiceEnabled && audioEffectsEnabled, MaterialTheme.shapes.medium)
+                .toggleable(
+                  value = clearVoiceEnabled && audioEffectsEnabled,
+                  role = Role.Switch,
+                  onValueChange = { next ->
+                    if (!audioEffectsEnabled) {
+                      android.widget.Toast.makeText(
+                        cvContext,
+                        "Disable Bit-Perfect Audio to use Clear Voice",
+                        android.widget.Toast.LENGTH_SHORT,
+                      ).show()
+                    } else {
+                      clearVoicePref.set(next)
+                    }
+                  },
+                )
                 .padding(horizontal = 20.dp, vertical = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(16.dp),
               verticalAlignment = Alignment.CenterVertically,

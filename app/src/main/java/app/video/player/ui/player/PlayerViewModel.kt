@@ -7783,7 +7783,9 @@ fun restartFromBeginning() {
   fun setClearVoiceEnabled(enabled: Boolean) {
     if (enabled && audioPreferences.bitPerfectAudio.get()) {
       _isClearVoiceEnabled.value = false
-      playerUpdate.value = PlayerUpdates.ShowText("Disable Bit-Perfect Audio to use Clear Voice")
+      val blockedMsg = "Disable Bit-Perfect Audio to use Clear Voice"
+      playerUpdate.value = PlayerUpdates.ShowText(blockedMsg)
+      showToast(blockedMsg)
       return
     }
     _isClearVoiceEnabled.value = enabled
@@ -7800,9 +7802,9 @@ fun restartFromBeginning() {
       applyEqualizerMpvFilters(immediate = true)
     }
     val modeLabel = if (isAudioOnly.value) "Audio" else "Video"
-    playerUpdate.value = PlayerUpdates.ShowText(
-      if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF",
-    )
+    val msg = if (enabled) "Clear Voice ($modeLabel): ON" else "Clear Voice ($modeLabel): OFF"
+    playerUpdate.value = PlayerUpdates.ShowText(msg)
+    showToast(msg)
   }
 
   fun toggleBatterySaver() {
