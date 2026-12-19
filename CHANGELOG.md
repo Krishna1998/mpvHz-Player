@@ -2,6 +2,15 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## 1.5.9
+
+### 🎧 USB DAC & Audio Fixes
+- **Dedicated USB DAC Auto-Detection:** Restricted `UsbDacMonitor` to `AudioDeviceInfo.TYPE_USB_DEVICE` only so normal USB-C earphones and adapters (`TYPE_USB_HEADSET`) no longer auto-enable **Bit-Perfect Audio**, and persisted `bitPerfectAutoEnabled` so Bit-Perfect resets cleanly on startup if the DAC was unplugged while the app was closed.
+- **Clear Voice Bit-Perfect Toast Hint:** Updated `PlayerViewModel.setClearVoiceEnabled()` and `AudioTracksSheet` to always show a `Toast` hint (`"Disable Bit-Perfect Audio to use Clear Voice"`) when Clear Voice is blocked by Bit-Perfect Mode or toggled ON/OFF.
+
+### 🛠️ Build & CI
+- **Unified NDK Version:** Pinned `ndkVersion = "28.0.13004108"` in `audio/decent-usb-audio-driver/build.gradle.kts` to match `:app` and prevent duplicate NDK downloads in CI.
+
 ## 1.5.8
 
 ### 🎧 Audio Analysis & Spectrogram

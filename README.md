@@ -80,7 +80,7 @@
 ## ✨ Feature Matrix
 
 - **🎧 Bit-Perfect USB DAC & Signal Path:**
-  - Exclusive AAudio/MMAP native C++ output (`horizonplayer_audio`) with USB DAC userspace driver, bit-perfect mixer bypass, and automatic USB DAC detection.
+  - Exclusive AAudio/MMAP native C++ output (`horizonplayer_audio`) with USB DAC userspace driver, bit-perfect mixer bypass, and dedicated external USB DAC (`TYPE_USB_DEVICE`) auto-detection.
   - Real-time **Signal Path** & hardware route inspection inside Audio Information and codec badges, plus **Audio Analysis & Spectrogram** (PCM peak/RMS/full-scale metrics, **Compare a file**, per-channel FFT spectrograms, and PNG export).
 - **🎛️ 15-Band Parametric EQ, Clear Voice & AutoEQ:**
   - Native C++ 15-band PEQ with target curve presets, **AutoEQ `.txt` parametric EQ import** & online searchable headphone/IEM catalog, **EBU R128 Loudnorm**, **Headphone Crossfeed**, **Channel Balance**, **Per-Output Audio Profiles**, and separate **1-Tap Clear Voice (Dialogue Focus)** for Video & Audio players.
