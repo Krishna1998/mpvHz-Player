@@ -28,7 +28,6 @@ class UsbDacMonitor(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val _isUsbDacConnected = MutableStateFlow(false)
   val isUsbDacConnected: StateFlow<Boolean> = _isUsbDacConnected.asStateFlow()
-  @Volatile private var autoEnabledByMonitor = false
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
@@ -36,7 +35,7 @@ class UsbDacMonitor(
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
         if (!wasConnected && !audioPreferences.bitPerfectAudio.get()) {
-          autoEnabledByMonitor = true
+          audioPreferences.bitPerfectAutoEnabled.set(true)
           audioPreferences.bitPerfectAudio.set(true)
         }
       }
@@ -45,8 +44,8 @@ class UsbDacMonitor(
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
-      if (!stillConnected && autoEnabledByMonitor) {
-        autoEnabledByMonitor = false
+      if (!stillConnected && audioPreferences.bitPerfectAutoEnabled.get()) {
+        audioPreferences.bitPerfectAutoEnabled.set(false)
         audioPreferences.bitPerfectAudio.set(false)
       }
     }
@@ -58,6 +57,10 @@ class UsbDacMonitor(
     scope.launch {
       val connected = hasConnectedUsbDac()
       _isUsbDacConnected.value = connected
+      if (!connected && audioPreferences.bitPerfectAutoEnabled.get()) {
+        audioPreferences.bitPerfectAutoEnabled.set(false)
+        audioPreferences.bitPerfectAudio.set(false)
+      }
     }
   }
 
@@ -70,14 +73,16 @@ class UsbDacMonitor(
     return devices.any { it.isUsbDacSink() }
   }
 
+  // Only treat dedicated external USB DAC interfaces (TYPE_USB_DEVICE) as USB DACs,
+  // not normal USB-C earphones/headsets (TYPE_USB_HEADSET).
   private fun AudioDeviceInfo.isUsbDacSink(): Boolean =
-    isSink && (type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET)
+    isSink && type == AudioDeviceInfo.TYPE_USB_DEVICE
 
   companion object {
     fun getConnectedDacName(context: Context): String? {
       val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
       val dac = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-        it.isSink && (it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+        it.isSink && it.type == AudioDeviceInfo.TYPE_USB_DEVICE
       } ?: return null
       return dac.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB DAC"
     }

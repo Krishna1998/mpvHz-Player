@@ -675,6 +675,7 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_bit_perfect_title),
                 value = bitPerfectAudio,
                 onValueChange = { enabled ->
+                  preferences.bitPerfectAutoEnabled.set(false)
                   preferences.bitPerfectAudio.set(enabled)
                   if (enabled) preferences.autoEqEnabled.set(false)
                 },
