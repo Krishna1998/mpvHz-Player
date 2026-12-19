@@ -100,7 +100,7 @@ object UpdatePreferencesScreen : Screen {
     val backstack = LocalBackStack.current
     val updateViewModel = LocalUpdateViewModel.current
 
-    val isAutoUpdate = updateViewModel?.isAutoUpdateEnabled?.collectAsState()?.value ?: false
+    val isAutoUpdate = updateViewModel?.isAutoUpdateEnabled?.collectAsState()?.value ?: true
     val isAutoInstall = updateViewModel?.isAutoInstallEnabled?.collectAsState()?.value ?: false
     val updateChannel = updateViewModel?.updateChannel?.collectAsState()?.value ?: AppUpdateChannel.STABLE
     val updateState = updateViewModel?.uiState?.collectAsState()?.value ?: UpdateUiState()

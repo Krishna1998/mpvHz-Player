@@ -57,7 +57,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
   private val updateManager = UpdateManager(application)
   private val prefs = application.getSharedPreferences("horizonplayer_prefs", Context.MODE_PRIVATE)
   private val _isAutoUpdateEnabled = MutableStateFlow(
-    BuildConfig.ENABLE_UPDATE_FEATURE && prefs.getBoolean("auto_update", false),
+    BuildConfig.ENABLE_UPDATE_FEATURE && prefs.getBoolean("auto_update", true),
   )
   val isAutoUpdateEnabled = _isAutoUpdateEnabled.asStateFlow()
   private val _isAutoInstallEnabled = MutableStateFlow(UpdateWork.automaticEnabled(application))
