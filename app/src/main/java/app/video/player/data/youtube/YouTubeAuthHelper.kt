@@ -29,6 +29,33 @@ object YouTubeAuthHelper {
   private const val COOKIE_CACHE_TTL_MS = 2_000L
 
   @Volatile private var cachedCookieSnapshot: Pair<Long, Map<String, String>>? = null
+  @Volatile var authUser: String = "0"
+    private set
+  @Volatile var delegatedSessionId: String? = null
+    private set
+  @Volatile var datasyncId: String? = null
+    private set
+  @Volatile var authenticatedVisitorData: String? = null
+    private set
+
+  fun updateSessionMetadata(
+    authUser: String? = null,
+    delegatedSessionId: String? = null,
+    datasyncId: String? = null,
+    visitorData: String? = null,
+  ) {
+    authUser?.trim()?.takeIf { it.isNotEmpty() }?.let { this.authUser = it }
+    delegatedSessionId?.trim()?.takeIf { it.isNotEmpty() }?.let { this.delegatedSessionId = it }
+    datasyncId?.trim()?.takeIf { it.isNotEmpty() }?.let { this.datasyncId = it }
+    visitorData?.trim()?.takeIf { it.isNotEmpty() }?.let { this.authenticatedVisitorData = it }
+  }
+
+  fun clearSessionMetadata() {
+    authUser = "0"
+    delegatedSessionId = null
+    datasyncId = null
+    authenticatedVisitorData = null
+  }
 
   fun invalidateCookieCache() {
     cachedCookieSnapshot = null
@@ -148,6 +175,7 @@ object YouTubeAuthHelper {
 
   fun clearYouTubeCookies() {
     invalidateCookieCache()
+    clearSessionMetadata()
     val cm = cookieManagerOrNull() ?: return
     runCatching {
       buildCookieDeletionOps(cm).forEach { (url, header) ->
@@ -160,6 +188,7 @@ object YouTubeAuthHelper {
 
   suspend fun clearYouTubeCookiesAsync() {
     invalidateCookieCache()
+    clearSessionMetadata()
     val cm = cookieManagerOrNull() ?: return
     withContext(Dispatchers.Main) {
       runCatching {

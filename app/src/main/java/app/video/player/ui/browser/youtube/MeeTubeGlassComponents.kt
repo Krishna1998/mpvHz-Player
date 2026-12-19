@@ -2131,7 +2131,31 @@ internal fun MeeTubeVerifyWebViewDialog(
           Button(
             onClick = {
               runCatching { CookieManager.getInstance().flush() }
-              onDoneAndRetry()
+              val wv = webViewRef[0]
+              if (wv != null) {
+                wv.evaluateJavascript(
+                  "(function(){try{if(window.ytcfg&&ytcfg.get){return JSON.stringify({authUser:ytcfg.get('SESSION_INDEX'),delegatedSessionId:ytcfg.get('DELEGATED_SESSION_ID'),datasyncId:ytcfg.get('DATASYNC_ID'),visitorData:ytcfg.get('VISITOR_DATA')});}}catch(e){}return '{}';})()",
+                ) { rawJson ->
+                  runCatching {
+                    val unquoted =
+                      if (rawJson != null && rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
+                        org.json.JSONTokener(rawJson).nextValue() as? String ?: rawJson
+                      } else {
+                        rawJson.orEmpty()
+                      }
+                    val obj = org.json.JSONObject(unquoted)
+                    app.video.player.data.youtube.YouTubeAuthHelper.updateSessionMetadata(
+                      authUser = obj.opt("authUser")?.toString()?.takeUnless { it == "null" },
+                      delegatedSessionId = obj.optString("delegatedSessionId").takeIf { it.isNotBlank() && it != "null" },
+                      datasyncId = obj.optString("datasyncId").takeIf { it.isNotBlank() && it != "null" },
+                      visitorData = obj.optString("visitorData").takeIf { it.isNotBlank() && it != "null" },
+                    )
+                  }
+                  onDoneAndRetry()
+                }
+              } else {
+                onDoneAndRetry()
+              }
             },
             shape = Capsule(),
             colors =

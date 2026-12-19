@@ -220,8 +220,15 @@ class YouTubeBotGuardHelper(
     gl: String,
   ): String? {
     // 1. Request BotGuard challenge from InnerTube /att/get
+    val delegatedId = YouTubeAuthHelper.delegatedSessionId?.takeIf { it.isNotBlank() }
+    val userField =
+      if (delegatedId != null) {
+        ""","user":{"onBehalfOfUser":"${delegatedId.replace("\"", "\\\"")}"}"""
+      } else {
+        ""
+      }
     val attReqJson =
-      """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250312.04.00","hl":"en","gl":"$gl"}},"engagementType":"ENGAGEMENT_TYPE_UNBOUND"}"""
+      """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250312.04.00","hl":"en","gl":"$gl"}$userField},"engagementType":"ENGAGEMENT_TYPE_UNBOUND"}"""
     val attReqBuilder =
       Request
         .Builder()
@@ -232,7 +239,8 @@ class YouTubeBotGuardHelper(
     YouTubeAuthHelper.buildSapIsidAuthHeader()?.let { auth ->
       attReqBuilder.header("Authorization", auth)
       attReqBuilder.header("X-Origin", "https://www.youtube.com")
-      attReqBuilder.header("X-Goog-AuthUser", "0")
+      attReqBuilder.header("X-Goog-AuthUser", YouTubeAuthHelper.authUser)
+      delegatedId?.let { attReqBuilder.header("X-Goog-PageId", it) }
     }
     YouTubeAuthHelper.cookieHeaderString()?.let { cookie ->
       attReqBuilder.header("Cookie", cookie)

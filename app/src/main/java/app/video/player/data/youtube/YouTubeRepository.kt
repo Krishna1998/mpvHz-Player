@@ -106,6 +106,10 @@ class YouTubeRepository(
       "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 
     private val VISITOR_DATA_REGEX = Regex(""""visitorData":"([^"]+)"""")
+    private val YTCFG_VISITOR_REGEX = Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""")
+    private val YTCFG_DATASYNC_REGEX = Regex(""""DATASYNC_ID"\s*:\s*"([^"]+)"""")
+    private val YTCFG_DELEGATED_REGEX = Regex(""""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)"""")
+    private val YTCFG_AUTHUSER_REGEX = Regex(""""SESSION_INDEX"\s*:\s*"?(\d+)"?""")
     private val CHANNEL_ID_REGEX = Regex(""""(?:externalId|channelId)":"(UC[A-Za-z0-9_-]{18,28})"""")
     private val OG_IMAGE_REGEX = Regex("""<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"""")
     private val CHANNEL_AVATAR_REGEX = Regex(""""avatar":\{"thumbnails":\[\{"url":"([^"]+)"""")
@@ -173,7 +177,7 @@ class YouTubeRepository(
       .readTimeout(6, TimeUnit.SECONDS)
       .build()
   private val botGuardHelper = YouTubeBotGuardHelper(context, client)
-  private val playerCipherHelper = YouTubePlayerCipherHelper(cookieFreeClient)
+  private val playerCipherHelper = YouTubePlayerCipherHelper(cookieFreeClient, context)
   private val musicApi =
     YouTubeMusicApi(
       client = client,
@@ -1284,6 +1288,7 @@ class YouTubeRepository(
       var metaDeferred: Deferred<YouTubeNextMetadata>? = null
       try {
         val botCheckReason = AtomicReference<String?>(null)
+        val authPlayabilityError = AtomicReference<String?>(null)
         val hasAuthSession = YouTubeAuthHelper.hasAuthenticatedSession()
         if (includeMetadata) {
           // Fetch /next (chapters/description/related) in parallel with /player to cut switch latency.
@@ -1339,6 +1344,7 @@ class YouTubeRepository(
                 thirdPartyEmbedUrl = thirdPartyEmbedUrl,
                 originOverride = originOverride,
                 botCheckReasonOut = botCheckReason,
+                authErrorOut = if (sendSessionAuth) authPlayabilityError else null,
               )
             }.getOrNull(),
           )
@@ -1381,41 +1387,43 @@ class YouTubeRepository(
         val visitorData by lazy { warmVisitorData }
 
         // 2. If signed in / verified via Chromium WebView, try authenticated cookie-backed clients
-        // with signatureTimestamp + signatureCipher decoding + PoToken + HLS fallback.
+        // with authenticated visitorData/datasyncId + signatureTimestamp + signatureCipher/n decoding + PoToken.
         if (playerResult == null && hasAuthSession) {
           val playerDataDeferred = async { playerCipherHelper.getPlayerData(videoId) }
-          val resolvedVisitor = visitorDeferred.await()
-          mintedPoToken = botGuardHelper.getOrMintPoToken(resolvedVisitor ?: videoId, gl = gl)
+          val authCtxDeferred = async { fetchAuthenticatedSessionContext() }
+          authCtxDeferred.await()
+          val authVisitor = YouTubeAuthHelper.authenticatedVisitorData
+          val poTokenIdentifier = YouTubeAuthHelper.datasyncId ?: authVisitor ?: videoId
+          mintedPoToken = botGuardHelper.getOrMintPoToken(poTokenIdentifier, gl = gl)
           cachedPlayerData = playerDataDeferred.await()
           playerResult =
             tryClient(
-              "WEB_EMBEDDED_PLAYER",
-              "1.20250312.01.00",
+              "WEB",
+              "2.20250312.04.00",
               WEB_UA,
-              "56",
-              vData = resolvedVisitor,
+              "1",
+              vData = authVisitor,
               poToken = mintedPoToken,
               sendSessionAuth = true,
               playerData = cachedPlayerData,
-              thirdPartyEmbedUrl = "https://www.youtube.com/",
             )
               ?: tryClient(
                 "MWEB",
                 "2.20250312.04.00",
                 MWEB_UA,
                 "2",
-                vData = resolvedVisitor,
+                vData = authVisitor,
                 poToken = mintedPoToken,
                 sendSessionAuth = true,
                 playerData = cachedPlayerData,
                 originOverride = "https://m.youtube.com",
               )
               ?: tryClient(
-                "WEB",
-                "2.20250312.04.00",
-                WEB_UA,
-                "1",
-                vData = resolvedVisitor,
+                "TVHTML5",
+                "7.20250312.16.00",
+                TV_UA,
+                "7",
+                vData = authVisitor,
                 poToken = mintedPoToken,
                 sendSessionAuth = true,
                 playerData = cachedPlayerData,
@@ -1425,20 +1433,21 @@ class YouTubeRepository(
                 "2.20250312.04.00",
                 WEB_SAFARI_UA,
                 "1",
-                vData = resolvedVisitor,
+                vData = authVisitor,
                 poToken = mintedPoToken,
                 sendSessionAuth = true,
                 playerData = cachedPlayerData,
               )
               ?: tryClient(
-                "TVHTML5",
-                "7.20250312.16.00",
-                TV_UA,
-                "7",
-                vData = resolvedVisitor,
+                "WEB_EMBEDDED_PLAYER",
+                "1.20250312.01.00",
+                WEB_UA,
+                "56",
+                vData = authVisitor,
                 poToken = mintedPoToken,
                 sendSessionAuth = true,
                 playerData = cachedPlayerData,
+                thirdPartyEmbedUrl = "https://www.youtube.com/",
               )
         }
 
@@ -1505,6 +1514,10 @@ class YouTubeRepository(
               val botReason = botCheckReason.get()
               if (!botReason.isNullOrBlank()) {
                 throw YouTubeBotCheckRequiredException(videoId, botReason)
+              }
+              val authReason = authPlayabilityError.get()
+              if (!authReason.isNullOrBlank()) {
+                error(authReason)
               }
               error("Could not resolve playable streams for video $videoId")
             }
@@ -1623,6 +1636,46 @@ class YouTubeRepository(
   /** Fetches captions via secondary mobile InnerTube clients when primary streams lacked tracks. */
   suspend fun fetchCaptionsFallback(videoId: String): List<YouTubeCaptionTrack> =
     fetchCaptionsFallback(videoId = videoId, visitorData = fetchVisitorData(videoId))
+
+  private suspend fun fetchAuthenticatedSessionContext() {
+    if (!YouTubeAuthHelper.hasAuthenticatedSession()) return
+    if (!YouTubeAuthHelper.authenticatedVisitorData.isNullOrBlank() &&
+      !YouTubeAuthHelper.datasyncId.isNullOrBlank()
+    ) {
+      return
+    }
+    val cookieHeader = YouTubeAuthHelper.cookieHeaderString() ?: return
+    for (url in listOf("https://www.youtube.com/sw.js_data", "https://www.youtube.com/")) {
+      val text =
+        runCatching {
+          val req =
+            Request
+              .Builder()
+              .url(url)
+              .header("User-Agent", WEB_UA)
+              .header("Accept-Language", "en-US,en;q=0.9")
+              .header("Cookie", cookieHeader)
+              .get()
+              .build()
+          client.newCall(req).awaitResponse().use { resp ->
+            if (!resp.isSuccessful) null else resp.body.string()
+          }
+        }.getOrNull() ?: continue
+      val visitor = YTCFG_VISITOR_REGEX.find(text)?.groupValues?.getOrNull(1)
+      val datasync = YTCFG_DATASYNC_REGEX.find(text)?.groupValues?.getOrNull(1)
+      val delegated = YTCFG_DELEGATED_REGEX.find(text)?.groupValues?.getOrNull(1)
+      val authUser = YTCFG_AUTHUSER_REGEX.find(text)?.groupValues?.getOrNull(1)
+      if (!visitor.isNullOrBlank() || !datasync.isNullOrBlank() || !delegated.isNullOrBlank()) {
+        YouTubeAuthHelper.updateSessionMetadata(
+          authUser = authUser,
+          delegatedSessionId = delegated,
+          datasyncId = datasync,
+          visitorData = visitor,
+        )
+        return
+      }
+    }
+  }
 
   private suspend fun fetchVisitorData(videoId: String): String? {
     val now = System.currentTimeMillis()
@@ -2040,6 +2093,7 @@ class YouTubeRepository(
     thirdPartyEmbedUrl: String? = null,
     originOverride: String? = null,
     botCheckReasonOut: AtomicReference<String?>? = null,
+    authErrorOut: AtomicReference<String?>? = null,
   ): YouTubeStreamResult? {
     val isWebClient =
       clientName == "WEB" ||
@@ -2077,8 +2131,20 @@ class YouTubeRepository(
           "WEB", "TVHTML5", "WEB_EMBEDDED_PLAYER" -> "https://www.youtube.com"
           else -> null
         }
+    val delegatedId =
+      if (sendSessionAuth && isWebClient) {
+        YouTubeAuthHelper.delegatedSessionId?.takeIf { it.isNotBlank() }
+      } else {
+        null
+      }
+    val userField =
+      if (delegatedId != null) {
+        ""","user":{"onBehalfOfUser":"${jsonEscape(delegatedId)}"}"""
+      } else {
+        ""
+      }
     val body =
-      """{"context":{"client":{"clientName":"$clientName","clientVersion":"$clientVersion","hl":"en","gl":"${activeGl()}"$visitorField$extraClientFields}$thirdPartyField},"videoId":"$videoId"$playbackContextField,"contentCheckOk":true,"racyCheckOk":true$poTokenField}"""
+      """{"context":{"client":{"clientName":"$clientName","clientVersion":"$clientVersion","hl":"en","gl":"${activeGl()}"$visitorField$extraClientFields}$thirdPartyField$userField},"videoId":"$videoId"$playbackContextField,"contentCheckOk":true,"racyCheckOk":true$poTokenField}"""
     val root =
       postInnerTube(
         endpoint = "player",
@@ -2096,6 +2162,9 @@ class YouTubeRepository(
     if (status != null && status != "OK") {
       val reason = playability["reason"]?.jsonPrimitive?.contentOrNull.orEmpty()
       Log.w(TAG, "$clientName playability $status ($reason) for $videoId")
+      if (reason.isNotBlank()) {
+        authErrorOut?.compareAndSet(null, reason)
+      }
       if (status == "LOGIN_REQUIRED" || reason.contains("bot", ignoreCase = true) || reason.contains("Sign in", ignoreCase = true)) {
         cachedVisitorData = null
         cachedVisitorFetchedAtMs = 0L
@@ -2133,12 +2202,12 @@ class YouTubeRepository(
 
     val resolvedAdaptive =
       adaptive.mapNotNull { fmt ->
-        val resolvedUrl = playerCipherHelper.extractFormatUrl(fmt, playerData)?.let { appendPoToken(it, poToken) }
+        val resolvedUrl = playerCipherHelper.extractFormatUrlAsync(fmt, playerData)?.let { appendPoToken(it, poToken) }
         if (resolvedUrl.isNullOrBlank()) null else fmt to resolvedUrl
       }
     val resolvedMuxed =
       muxed.mapNotNull { fmt ->
-        val resolvedUrl = playerCipherHelper.extractFormatUrl(fmt, playerData)?.let { appendPoToken(it, poToken) }
+        val resolvedUrl = playerCipherHelper.extractFormatUrlAsync(fmt, playerData)?.let { appendPoToken(it, poToken) }
         if (resolvedUrl.isNullOrBlank()) null else fmt to resolvedUrl
       }
 
@@ -3033,7 +3102,10 @@ class YouTubeRepository(
       YouTubeAuthHelper.buildSapIsidAuthHeader(authOrigin)?.let { auth ->
         builder.header("Authorization", auth)
         builder.header("X-Origin", authOrigin)
-        builder.header("X-Goog-AuthUser", "0")
+        builder.header("X-Goog-AuthUser", YouTubeAuthHelper.authUser)
+        YouTubeAuthHelper.delegatedSessionId?.takeIf { it.isNotBlank() }?.let { pageId ->
+          builder.header("X-Goog-PageId", pageId)
+        }
       }
       YouTubeAuthHelper.cookieHeaderString()?.let { cookieHeader ->
         builder.header("Cookie", cookieHeader)
