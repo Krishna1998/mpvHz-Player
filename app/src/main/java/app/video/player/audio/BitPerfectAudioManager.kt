@@ -473,7 +473,8 @@ class BitPerfectAudioManager(
         .setBufferSizeInBytes(byteCount)
         .setTransferMode(AudioTrack.MODE_STATIC)
         .build()
-      if (track.state != AudioTrack.STATE_INITIALIZED) {
+      if (track.state == AudioTrack.STATE_UNINITIALIZED) {
+        Log.w(TAG, "Keep-alive AudioTrack failed to initialize (STATE_UNINITIALIZED)")
         track.release()
         return
       }
@@ -487,11 +488,22 @@ class BitPerfectAudioManager(
         keepAlivePcm[frame * 2 + 1] = ((sample shr 8) and 0xFF).toByte()
         frame++
       }
-      track.write(keepAlivePcm, 0, byteCount)
-      track.setLoopPoints(0, KEEP_ALIVE_FRAMES, -1)
+      // For MODE_STATIC, state starts as STATE_NO_STATIC_DATA (2) until write() populates data.
+      val written = track.write(keepAlivePcm, 0, byteCount)
+      if (written <= 0 || track.state != AudioTrack.STATE_INITIALIZED) {
+        Log.w(TAG, "Keep-alive AudioTrack write failed: written=$written state=${track.state}")
+        track.release()
+        return
+      }
+      val loopRes = track.setLoopPoints(0, KEEP_ALIVE_FRAMES, -1)
       track.setVolume(0.01f)
       track.play()
       keepAliveTrack = track
+      Log.i(
+        TAG,
+        "Keep-alive AudioTrack STARTED: session=${track.audioSessionId} " +
+          "state=${track.state} playState=${track.playState} loopRes=$loopRes",
+      )
     }.onFailure {
       Log.w(TAG, "Failed to start silent keep-alive AudioTrack", it)
     }
