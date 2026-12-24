@@ -230,6 +230,7 @@ fun AudioPropertiesSheet(
           val outputInfo by produceState<Pair<String?, String>?>(
             initialValue = null,
             dacContext,
+            bitPerfectEnabled,
           ) {
             value = withContext(Dispatchers.IO) {
               val dac = app.video.player.audio.UsbDacMonitor.getConnectedDacName(dacContext)

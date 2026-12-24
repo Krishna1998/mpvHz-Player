@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
+import app.video.player.audio.BitPerfectLocalAudioPlayer
 import app.video.player.data.network.proxy.NetworkStreamingProxy
 import app.video.player.data.network.proxy.XtreamStreamingProxy
 import app.video.player.domain.network.NetworkPlaybackUri
@@ -311,6 +312,52 @@ object PlaybackSession : MPVLib.EventObserver {
   ) {
     _videoPanX.value = x
     _videoPanY.value = y
+  }
+
+  @Volatile private var bitPerfectPlayer: BitPerfectLocalAudioPlayer? = null
+  @Volatile private var bitPerfectActive = false
+  @Volatile private var bitPerfectGeneration = 0L
+  @Volatile private var bitPerfectDurationSec: Double? = null
+  @Volatile private var bitPerfectPositionSec = 0.0
+  @Volatile private var bitPerfectSampleRate: Int? = null
+  @Volatile private var bitPerfectChannelCount: Int? = null
+  @Volatile private var bitPerfectFormat: String? = null
+  @Volatile private var bitPerfectCodec: String? = null
+  @Volatile private var bitPerfectEofReached = false
+
+  private fun stopBitPerfectLocked() {
+    bitPerfectActive = false
+    bitPerfectGeneration = 0L
+    bitPerfectDurationSec = null
+    bitPerfectPositionSec = 0.0
+    bitPerfectSampleRate = null
+    bitPerfectChannelCount = null
+    bitPerfectFormat = null
+    bitPerfectCodec = null
+    bitPerfectEofReached = false
+    bitPerfectPlayer?.stop()
+    bitPerfectPlayer = null
+  }
+
+  private fun handleBitPerfectSeekLocked(command: Array<out String>): Boolean {
+    if (!bitPerfectActive) return false
+    if (command.firstOrNull() != "seek") return true
+    val target = command.getOrNull(1)?.toDoubleOrNull() ?: return true
+    val flags = command.getOrNull(2)?.split('+') ?: listOf("relative")
+    val duration = bitPerfectDurationSec ?: 0.0
+    val targetSec =
+      when {
+        "absolute-percent" in flags && duration > 0.0 -> (target / 100.0) * duration
+        "absolute" in flags -> target
+        else -> bitPerfectPositionSec + target
+      }.coerceIn(0.0, duration.takeIf { it > 0.0 } ?: Double.MAX_VALUE)
+    bitPerfectEofReached = false
+    bitPerfectPositionSec = targetSec
+    bitPerfectPlayer?.seekTo((targetSec * 1000.0).toLong())
+    propDouble.emit("time-pos", targetSec)
+    if (duration > 0.0) propDouble.emit("time-remaining", (duration - targetSec).coerceAtLeast(0.0))
+    propBoolean.emit("eof-reached", false)
+    return true
   }
 
   @Volatile private var initialized = false
@@ -809,6 +856,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
 
             // Stop/quit must silence the native audio output before its decoder/output queues are torn
             // down, so no buffered tail escapes after the Activity had already disappeared.
+            val wasBitPerfect = bitPerfectActive
+            stopBitPerfectLocked()
             beginPlaybackTransitionAudioGuardLocked(canRestore = false)
             runCatching { MPVLib.setPropertyBoolean("pause", true) }
             pendingStopClearQueue = clearQueue
@@ -825,7 +874,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             clearTimelinePropertiesLocked()
             PlaybackPerformanceTrace.mark("MPV_STOP_SENT", "generation=$nextGeneration")
 
-            if (previousPhase !in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
+            if (wasBitPerfect || previousPhase !in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
               finalizeStopLocked()
               false
             } else {
@@ -1377,6 +1426,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         val loadParams =
           stateLock.withLock {
             if (!nativeCoreReady || _state.value.phase == PlaybackPhase.STOPPING) return@withLock null
+            val wasMpvPlaying = !bitPerfectActive && loadedGeneration > 0L
+            stopBitPerfectLocked()
             applyStreamingOptionsLocked(playableUri)
             AudiobookPlayback.capture()
             val resolvedItem = item ?: PlaybackItem.fromUri(playableUri)
@@ -1496,10 +1547,122 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               }.joinToString(",")
             PlaybackPerformanceTrace.mark("LOADFILE_SENT", "generation=$generation")
             propBoolean.emit("pause", holdForPositionRestore || desiredPaused)
-            generation to loadOptions
+            val useBitPerfectLocal =
+              audioPreferences.bitPerfectAudio.get() &&
+                resolvedItem.isDefinitelyAudioOnly() &&
+                !HttpUtils.isNetworkStream(Uri.parse(playableUri)) &&
+                !playableUri.startsWith("smb://", ignoreCase = true) &&
+                !playableUri.startsWith("ftp://", ignoreCase = true) &&
+                applicationContext != null
+            if (useBitPerfectLocal) {
+              bitPerfectActive = true
+              bitPerfectGeneration = generation
+              bitPerfectEofReached = false
+            }
+            Triple(generation, loadOptions, Triple(useBitPerfectLocal, wasMpvPlaying, resolvedItem to (initialPosition ?: 0.0)))
           } ?: return@withLock -1L
-        val (generation, loadOptions) = loadParams
-        MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
+        val (generation, loadOptions, bitPerfectMeta) = loadParams
+        val (useBitPerfectLocal, wasMpvPlaying, itemAndPos) = bitPerfectMeta
+        if (useBitPerfectLocal) {
+          if (wasMpvPlaying) {
+            runCatching { MPVLib.command("stop") }
+          }
+          val ctx = applicationContext!!
+          val startPaused = pendingPositionRestoreGeneration == generation || desiredPaused
+          val startPosMs = (itemAndPos.second * 1000.0).toLong().coerceAtLeast(0L)
+          val player = BitPerfectLocalAudioPlayer(ctx).also { bitPerfectPlayer = it }
+          player.play(
+            filePath = playableUri,
+            startPaused = startPaused,
+            startPositionMs = startPosMs,
+            onPrepared = { info ->
+              stateLock.withLock {
+                if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
+                  return@withLock
+                }
+                loadedGeneration = generation
+                loadedPlaybackItem = itemAndPos.first
+                bitPerfectDurationSec = info.durationMs / 1000.0
+                bitPerfectSampleRate = info.sampleRateHz
+                bitPerfectChannelCount = info.channelCount
+                bitPerfectFormat = info.formatLabel
+                bitPerfectCodec = info.codecName
+                bitPerfectPositionSec = startPosMs / 1000.0
+                propDouble.emit("duration", bitPerfectDurationSec)
+                propDouble.emit("time-pos", bitPerfectPositionSec)
+                propDouble.emit("time-remaining", ((bitPerfectDurationSec ?: 0.0) - bitPerfectPositionSec).coerceAtLeast(0.0))
+                propInt.emit("audio-params/samplerate", info.sampleRateHz)
+                propInt.emit("audio-params/channel-count", info.channelCount)
+                propString.emit("audio-params/format", info.formatLabel)
+                propString.emit("audio-codec-name", info.codecName)
+                propBoolean.emit("seekable", true)
+                propBoolean.emit("eof-reached", false)
+                val pausedNow = desiredPaused
+                propBoolean.emit("pause", pausedNow)
+                updateState {
+                  it.copy(
+                    phase = if (it.phase == PlaybackPhase.BACKGROUND) PlaybackPhase.BACKGROUND else PlaybackPhase.READY,
+                    activeGeneration = generation,
+                    paused = pausedNow,
+                    error = null,
+                  )
+                }
+              }
+              observerSnapshot().forEach { observer ->
+                runCatching { observer.event(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED, MPVNode.BooleanNode(true)) }
+              }
+            },
+            onProgress = { posMs, durMs ->
+              if (!bitPerfectActive || bitPerfectGeneration != generation) return@play
+              val posSec = posMs / 1000.0
+              val durSec = durMs / 1000.0
+              bitPerfectPositionSec = posSec
+              if (durSec > 0.0) bitPerfectDurationSec = durSec
+              propDouble.emit("time-pos", posSec)
+              if (durSec > 0.0) {
+                propDouble.emit("duration", durSec)
+                propDouble.emit("time-remaining", (durSec - posSec).coerceAtLeast(0.0))
+              }
+            },
+            onError = { error ->
+              Log.w(TAG, "BitPerfectLocalAudioPlayer failed, falling back to libmpv", error)
+              val shouldFallback =
+                stateLock.withLock {
+                  if (bitPerfectActive && bitPerfectGeneration == generation && _state.value.generation == generation) {
+                    stopBitPerfectLocked()
+                    true
+                  } else {
+                    false
+                  }
+                }
+              if (shouldFallback && nativeCoreReady) {
+                MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
+              }
+            },
+            onCompleted = {
+              val isCurrent =
+                stateLock.withLock {
+                  if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
+                    false
+                  } else {
+                    bitPerfectEofReached = true
+                    desiredPaused = true
+                    propBoolean.emit("eof-reached", true)
+                    propBoolean.emit("pause", true)
+                    updateState { it.copy(paused = true) }
+                    true
+                  }
+                }
+              if (isCurrent) {
+                observerSnapshot().forEach { observer ->
+                  runCatching { observer.eventProperty("eof-reached", true) }
+                }
+              }
+            },
+          )
+        } else {
+          MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
+        }
         generation
       }
     }
@@ -1586,6 +1749,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     withNativeRead(Unit) {
       val preparedCommand =
         stateLock.withLock {
+          if (bitPerfectActive) {
+            handleBitPerfectSeekLocked(command)
+            return@withLock null
+          }
           if (!nativeCoreReady) return@withLock null
           val prepared = prepareSeekCommandLocked(command)
           if (handleAmbientShaderCommandLocked(prepared)) return@withLock null
@@ -1605,6 +1772,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       val preparedCommand =
         stateLock.withLock {
           if (!initialized || _state.value.generation != expectedGeneration) return@withLock null
+          if (bitPerfectActive) {
+            handleBitPerfectSeekLocked(command)
+            return@withLock emptyArray<String>()
+          }
           if (MpvConfigOverridePolicy.shouldSuppress(command)) return@withLock emptyArray<String>()
           val prepared = prepareSeekCommandLocked(command)
           if (handleAmbientShaderCommandLocked(prepared)) return@withLock emptyArray<String>()
@@ -1690,7 +1861,18 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     return 0
   }
 
-  fun getPropertyInt(property: String): Int? = withReadyNativeRead(null) { MPVLib.getPropertyInt(property) }
+  fun getPropertyInt(property: String): Int? {
+    if (bitPerfectActive) {
+      return when (property) {
+        "time-pos" -> bitPerfectPositionSec.toInt()
+        "duration" -> bitPerfectDurationSec?.toInt()
+        "audio-params/samplerate" -> bitPerfectSampleRate
+        "audio-params/channel-count" -> bitPerfectChannelCount
+        else -> null
+      }
+    }
+    return withReadyNativeRead(null) { MPVLib.getPropertyInt(property) }
+  }
 
   // mpvlib's getPropertyLong delegates through Int; string conversion preserves all 64 bits.
   fun getPropertyLong(property: String): Long? =
@@ -1737,9 +1919,20 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     }
   }
 
-  fun getPropertyDouble(property: String): Double? = withReadyNativeRead(null) {
-    val cached = stateLock.withLock { ambientVideoTransform?.get(property) }
-    cached ?: MPVLib.getPropertyDouble(property)
+  fun getPropertyDouble(property: String): Double? {
+    if (bitPerfectActive) {
+      return when (property) {
+        "time-pos" -> bitPerfectPositionSec
+        "duration" -> bitPerfectDurationSec
+        "time-remaining" -> bitPerfectDurationSec?.let { (it - bitPerfectPositionSec).coerceAtLeast(0.0) }
+        "speed" -> 1.0
+        else -> null
+      }
+    }
+    return withReadyNativeRead(null) {
+      val cached = stateLock.withLock { ambientVideoTransform?.get(property) }
+      cached ?: MPVLib.getPropertyDouble(property)
+    }
   }
 
   fun setPropertyDouble(
@@ -1781,7 +1974,18 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     }
   }
 
-  fun getPropertyBoolean(property: String): Boolean? = withReadyNativeRead(null) { MPVLib.getPropertyBoolean(property) }
+  fun getPropertyBoolean(property: String): Boolean? {
+    if (bitPerfectActive) {
+      return when (property) {
+        "pause" -> desiredPaused
+        "eof-reached" -> bitPerfectEofReached
+        "seekable" -> true
+        "paused-for-cache", "seeking", "demuxer-via-network" -> false
+        else -> null
+      }
+    }
+    return withReadyNativeRead(null) { MPVLib.getPropertyBoolean(property) }
+  }
 
   internal fun audiobookProgress(reachedEnd: Boolean = false): AudiobookProgress? = withCore(null) {
     val book = loadedPlaybackItem?.audiobook ?: return@withCore null
@@ -1843,6 +2047,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           var seekCmd: Array<out String>? = null
           if (property == "pause") {
             AudiobookPlayback.onPauseRequested(value)
+            if (bitPerfectActive) {
+              desiredPaused = value
+              if (value) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+              updateState { it.copy(paused = value) }
+              propBoolean.emit(property, value)
+              return@withLock null
+            }
             if (!value && _state.value.phase != PlaybackPhase.LOADING) {
               seekCmd = prepareResumeFromEofCommandLocked()
             }
@@ -1939,6 +2150,14 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       var resumeSeekCommand: Array<out String>? = null
       val nextPaused =
         stateLock.withLock {
+          if (bitPerfectActive) {
+            val next = !desiredPaused
+            desiredPaused = next
+            if (next) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+            updateState { it.copy(paused = next) }
+            propBoolean.emit("pause", next)
+            return@withLock next
+          }
           if (!nativeCoreReady) return@withLock null
           val currentPaused =
             if (_state.value.phase == PlaybackPhase.LOADING) {
@@ -1964,7 +2183,23 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       nextPaused
     }
 
-  fun getPropertyString(property: String): String? = withReadyNativeRead(null) { MPVLib.getPropertyString(property) }
+  fun getPropertyString(property: String): String? {
+    if (bitPerfectActive) {
+      return when (property) {
+        "audio-params/format" -> bitPerfectFormat
+        "audio-codec-name" -> bitPerfectCodec
+        "audio-params/channels", "audio-params/hr-channels" ->
+          when (bitPerfectChannelCount) {
+            1 -> "mono"
+            2 -> "stereo"
+            else -> bitPerfectChannelCount?.toString()
+          }
+        "path" -> _state.value.currentItem?.playableUri
+        else -> null
+      }
+    }
+    return withReadyNativeRead(null) { MPVLib.getPropertyString(property) }
+  }
 
   /**
    * The current item's source in a form that still resolves after this session ends.

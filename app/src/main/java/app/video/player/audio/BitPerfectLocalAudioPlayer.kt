@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Decodes local lossless audio files (FLAC, WAV, ALAC, etc.) via [MediaExtractor] +
@@ -21,25 +23,52 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android AudioFlinger resampling.
  */
 class BitPerfectLocalAudioPlayer(
-  context: Context? = null,
+  private val context: Context? = null,
   private val bitPerfectManager: BitPerfectAudioManager = BitPerfectAudioManager(context),
 ) {
+  data class PreparedInfo(
+    val sampleRateHz: Int,
+    val channelCount: Int,
+    val encoding: Int,
+    val durationMs: Long,
+    val codecName: String,
+    val formatLabel: String,
+  )
+
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var playbackJob: Job? = null
   private val isPaused = AtomicBoolean(false)
+  private val pendingSeekUs = AtomicLong(-1L)
 
   fun play(
     filePath: String,
+    startPaused: Boolean = false,
+    startPositionMs: Long = 0L,
+    onPrepared: (PreparedInfo) -> Unit = {},
+    onProgress: (positionMs: Long, durationMs: Long) -> Unit = { _, _ -> },
     onError: (Throwable) -> Unit = {},
     onCompleted: () -> Unit = {},
   ) {
     stop()
-    isPaused.set(false)
+    isPaused.set(startPaused)
+    pendingSeekUs.set(if (startPositionMs > 0L) startPositionMs * 1000L else -1L)
     playbackJob = scope.launch {
       var extractor: MediaExtractor? = null
       var codec: MediaCodec? = null
       try {
-        extractor = MediaExtractor().apply { setDataSource(filePath) }
+        extractor = MediaExtractor().apply {
+          if (filePath.startsWith("content://", ignoreCase = true)) {
+            val ctx = context ?: error("Context required for content:// URI playback")
+            setDataSource(ctx, Uri.parse(filePath), null)
+          } else {
+            val cleanPath = if (filePath.startsWith("file://", ignoreCase = true)) {
+              Uri.parse(filePath).path ?: filePath.removePrefix("file://")
+            } else {
+              filePath
+            }
+            setDataSource(cleanPath)
+          }
+        }
         val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { index ->
           extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
         } ?: error("No audio track found in $filePath")
@@ -47,6 +76,12 @@ class BitPerfectLocalAudioPlayer(
         extractor.selectTrack(audioTrackIndex)
         val format = extractor.getTrackFormat(audioTrackIndex)
         val mime = format.getString(MediaFormat.KEY_MIME) ?: error("Missing MIME type")
+        val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+          (format.getLong(MediaFormat.KEY_DURATION) / 1000L).coerceAtLeast(0L)
+        } else {
+          0L
+        }
+        val codecName = mimeToCodecName(mime)
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var directEncoding = resolveDirectEncoding(format)
@@ -60,7 +95,9 @@ class BitPerfectLocalAudioPlayer(
         var inputDone = false
         var outputDone = false
         var streamOpened = false
+        var preparedNotified = false
         var reusableDirectBuf: ByteBuffer? = null
+        var lastProgressEmitMs = 0L
 
         fun ensureDirectStreamOpen(targetFormat: MediaFormat) {
           val newRate = targetFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -73,11 +110,39 @@ class BitPerfectLocalAudioPlayer(
             if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
               error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
             }
+            if (isPaused.get()) {
+              bitPerfectManager.pause()
+            }
             streamOpened = true
+          }
+          if (!preparedNotified) {
+            preparedNotified = true
+            onPrepared(
+              PreparedInfo(
+                sampleRateHz = sampleRate,
+                channelCount = channelCount,
+                encoding = directEncoding,
+                durationMs = durationMs,
+                codecName = codecName,
+                formatLabel = encodingToFormatLabel(directEncoding),
+              ),
+            )
           }
         }
 
         while (isActive && !outputDone) {
+          val seekUs = pendingSeekUs.getAndSet(-1L)
+          if (seekUs >= 0L) {
+            extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            codec.flush()
+            if (streamOpened) {
+              bitPerfectManager.flush()
+            }
+            inputDone = false
+            outputDone = false
+            onProgress(seekUs / 1000L, durationMs)
+          }
+
           if (isPaused.get()) {
             Thread.sleep(20)
             continue
@@ -120,6 +185,7 @@ class BitPerfectLocalAudioPlayer(
               directBuf.put(outputBuffer)
               directBuf.flip()
               while (directBuf.hasRemaining() && isActive) {
+                if (pendingSeekUs.get() >= 0L) break
                 if (isPaused.get()) {
                   Thread.sleep(20)
                   continue
@@ -130,6 +196,11 @@ class BitPerfectLocalAudioPlayer(
                 val written = bitPerfectManager.write(directBuf, directEncoding, channelCount)
                 if (written <= 0) Thread.sleep(2)
               }
+              val now = System.currentTimeMillis()
+              if (now - lastProgressEmitMs >= 200L) {
+                lastProgressEmitMs = now
+                onProgress((bufferInfo.presentationTimeUs / 1000L).coerceAtLeast(0L), durationMs)
+              }
             }
             codec.releaseOutputBuffer(outputIndex, false)
             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -138,7 +209,7 @@ class BitPerfectLocalAudioPlayer(
           }
         }
 
-        if (outputDone) {
+        if (outputDone && isActive) {
           // Wait for the native lock-free ring buffer to finish draining before closing the stream.
           val drainDeadlineMs = System.currentTimeMillis() + 1_500L
           while (
@@ -149,10 +220,13 @@ class BitPerfectLocalAudioPlayer(
           ) {
             Thread.sleep(10)
           }
+          onProgress(durationMs, durationMs)
           onCompleted()
         }
       } catch (t: Throwable) {
-        onError(t)
+        if (t !is kotlinx.coroutines.CancellationException) {
+          onError(t)
+        }
       } finally {
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
@@ -160,6 +234,10 @@ class BitPerfectLocalAudioPlayer(
         bitPerfectManager.close()
       }
     }
+  }
+
+  fun seekTo(positionMs: Long) {
+    pendingSeekUs.set(positionMs.coerceAtLeast(0L) * 1000L)
   }
 
   fun pause() {
@@ -177,6 +255,26 @@ class BitPerfectLocalAudioPlayer(
     playbackJob = null
     bitPerfectManager.close()
   }
+
+  private fun mimeToCodecName(mime: String): String =
+    when (mime.lowercase()) {
+      "audio/flac" -> "flac"
+      "audio/alac" -> "alac"
+      "audio/raw" -> "pcm"
+      "audio/mp4a-latm" -> "aac"
+      "audio/mpeg" -> "mp3"
+      "audio/opus" -> "opus"
+      "audio/vorbis" -> "vorbis"
+      else -> mime.substringAfter('/')
+    }
+
+  private fun encodingToFormatLabel(encoding: Int): String =
+    when (encoding) {
+      InternalDirectStream.ENC_FLOAT -> "float"
+      InternalDirectStream.ENC_I32 -> "s32"
+      InternalDirectStream.ENC_I24 -> "s24"
+      else -> "s16"
+    }
 
   private fun resolveDirectEncoding(format: MediaFormat): Int {
     val pcmEncoding =
