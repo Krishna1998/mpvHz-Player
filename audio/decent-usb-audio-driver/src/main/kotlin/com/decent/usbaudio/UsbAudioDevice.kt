@@ -167,7 +167,7 @@ class UsbAudioDevice private constructor(private val context: Context) {
                 if (intent.action == context.packageName + ACTION_USB_PERMISSION_SUFFIX) {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     Log.i(TAG, "USB permission result: granted=$granted for ${device.productName}")
-                    context.unregisterReceiver(this)
+                    runCatching { context.unregisterReceiver(this) }
                     callback(granted)
                 }
             }
@@ -795,6 +795,51 @@ class UsbAudioDevice private constructor(private val context: Context) {
         }
         trace("findAltSetting(bits=$targetBitDepth, rate=$rateHz, ch=$channelCount) -> alt=${pick.first} wireBits=${pick.second}")
         return pick
+    }
+
+    data class AltEndpointInfo(
+        val endpointOut: Int,
+        val maxPacketSize: Int,
+        val dataInterval: Int,
+        val endpointFeedback: Int,
+        val feedbackPacketSize: Int,
+        val feedbackInterval: Int,
+    )
+
+    /**
+     * Returns endpoint descriptors specific to [altSetting] on the playback
+     * AudioStreaming interface, or null if not found. Using the selected alt's
+     * descriptors (rather than bestAlt's) avoids packet-size/interval mismatches
+     * when playing 16-bit audio on a multi-alt DAC.
+     */
+    fun getEndpointsForAlt(altSetting: Int): AltEndpointInfo? {
+        val device = currentDevice ?: return null
+        val iface = (0 until device.interfaceCount)
+            .map { device.getInterface(it) }
+            .firstOrNull {
+                it.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
+                    it.interfaceSubclass == 2 &&
+                    it.alternateSetting == altSetting &&
+                    isPlaybackId(it.id)
+            } ?: return null
+        val epOut = (0 until iface.endpointCount).map { iface.getEndpoint(it) }
+            .firstOrNull {
+                it.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
+                    it.direction == UsbConstants.USB_DIR_OUT
+            } ?: return null
+        val epFb = (0 until iface.endpointCount).map { iface.getEndpoint(it) }
+            .firstOrNull {
+                it.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
+                    it.direction == UsbConstants.USB_DIR_IN
+            }
+        return AltEndpointInfo(
+            endpointOut = epOut.address,
+            maxPacketSize = epOut.maxPacketSize,
+            dataInterval = epOut.interval,
+            endpointFeedback = epFb?.address ?: -1,
+            feedbackPacketSize = epFb?.maxPacketSize ?: 4,
+            feedbackInterval = epFb?.interval ?: epOut.interval,
+        )
     }
 
     /** Rates every playback alt states (UAC1); empty when the descriptors do not say. */

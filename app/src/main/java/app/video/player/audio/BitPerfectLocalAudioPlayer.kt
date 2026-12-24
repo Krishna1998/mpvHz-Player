@@ -7,6 +7,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.os.Process
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,9 +20,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Decodes local lossless audio files (FLAC, WAV, ALAC, etc.) via [MediaExtractor] +
+ * Decodes local audio files (FLAC, WAV, ALAC, MP3, AAC, Opus, etc.) via [MediaExtractor] +
  * [MediaCodec] and streams raw PCM directly to [BitPerfectAudioManager] without
  * Android AudioFlinger resampling.
+ *
+ * All [bitPerfectManager] lifecycle calls (open, write, pause/drain, resume, flush, close)
+ * run exclusively on the single decoder thread to prevent native USB URB races and
+ * use-after-free crashes.
  */
 class BitPerfectLocalAudioPlayer(
   private val context: Context? = null,
@@ -33,12 +39,17 @@ class BitPerfectLocalAudioPlayer(
     val durationMs: Long,
     val codecName: String,
     val formatLabel: String,
+    val isUsingUserspaceUsb: Boolean,
   )
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private var playbackJob: Job? = null
+  @Volatile private var playbackJob: Job? = null
+  @Volatile private var lastStoppedJob: Job? = null
   private val isPaused = AtomicBoolean(false)
   private val pendingSeekUs = AtomicLong(-1L)
+
+  val isUsingUserspaceUsb: Boolean
+    get() = bitPerfectManager.isUsingUserspaceUsb
 
   fun play(
     filePath: String,
@@ -49,10 +60,16 @@ class BitPerfectLocalAudioPlayer(
     onError: (Throwable) -> Unit = {},
     onCompleted: () -> Unit = {},
   ) {
-    stop()
+    val previousJob = playbackJob ?: lastStoppedJob
+    playbackJob?.cancel()
     isPaused.set(startPaused)
     pendingSeekUs.set(if (startPositionMs > 0L) startPositionMs * 1000L else -1L)
     playbackJob = scope.launch {
+      // Wait for the previous stream to fully drain & close its USB handle before opening the new one.
+      previousJob?.join()
+      if (!isActive) return@launch
+      runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+
       var extractor: MediaExtractor? = null
       var codec: MediaCodec? = null
       try {
@@ -95,6 +112,7 @@ class BitPerfectLocalAudioPlayer(
         var inputDone = false
         var outputDone = false
         var streamOpened = false
+        var streamPaused = false
         var preparedNotified = false
         var reusableDirectBuf: ByteBuffer? = null
         var lastProgressEmitMs = 0L
@@ -112,6 +130,9 @@ class BitPerfectLocalAudioPlayer(
             }
             if (isPaused.get()) {
               bitPerfectManager.pause()
+              streamPaused = true
+            } else {
+              streamPaused = false
             }
             streamOpened = true
           }
@@ -125,8 +146,21 @@ class BitPerfectLocalAudioPlayer(
                 durationMs = durationMs,
                 codecName = codecName,
                 formatLabel = encodingToFormatLabel(directEncoding),
+                isUsingUserspaceUsb = bitPerfectManager.isUsingUserspaceUsb,
               ),
             )
+          }
+        }
+
+        fun syncPauseState() {
+          if (!streamOpened) return
+          val wantPaused = isPaused.get()
+          if (wantPaused && !streamPaused) {
+            bitPerfectManager.pause()
+            streamPaused = true
+          } else if (!wantPaused && streamPaused) {
+            bitPerfectManager.resume()
+            streamPaused = false
           }
         }
 
@@ -144,9 +178,11 @@ class BitPerfectLocalAudioPlayer(
           }
 
           if (isPaused.get()) {
+            syncPauseState()
             Thread.sleep(20)
             continue
           }
+          syncPauseState()
 
           if (!inputDone) {
             val inputIndex = codec.dequeueInputBuffer(10_000)
@@ -157,7 +193,8 @@ class BitPerfectLocalAudioPlayer(
                 codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 inputDone = true
               } else {
-                codec.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
+                val sampleTime = extractor.sampleTime.coerceAtLeast(0L)
+                codec.queueInputBuffer(inputIndex, 0, sampleSize, sampleTime, 0)
                 extractor.advance()
               }
             }
@@ -187,9 +224,11 @@ class BitPerfectLocalAudioPlayer(
               while (directBuf.hasRemaining() && isActive) {
                 if (pendingSeekUs.get() >= 0L) break
                 if (isPaused.get()) {
+                  syncPauseState()
                   Thread.sleep(20)
                   continue
                 }
+                syncPauseState()
                 if (!bitPerfectManager.isStreamAlive()) {
                   error("Bit-perfect direct stream disconnected")
                 }
@@ -224,7 +263,7 @@ class BitPerfectLocalAudioPlayer(
           onCompleted()
         }
       } catch (t: Throwable) {
-        if (t !is kotlinx.coroutines.CancellationException) {
+        if (t !is CancellationException) {
           onError(t)
         }
       } finally {
@@ -242,18 +281,20 @@ class BitPerfectLocalAudioPlayer(
 
   fun pause() {
     isPaused.set(true)
-    bitPerfectManager.pause()
   }
 
   fun resume() {
     isPaused.set(false)
-    bitPerfectManager.resume()
   }
 
   fun stop() {
-    playbackJob?.cancel()
+    isPaused.set(true)
+    val job = playbackJob
     playbackJob = null
-    bitPerfectManager.close()
+    if (job != null) {
+      lastStoppedJob = job
+      job.cancel()
+    }
   }
 
   private fun mimeToCodecName(mime: String): String =

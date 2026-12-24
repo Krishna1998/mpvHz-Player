@@ -169,7 +169,8 @@ static void handleFeedbackCompletion(UsbAudioContext *ctx) {
     ctx->feedbackInFlight = false;
     g_feedbackCount++;
 
-    if (ctx->feedbackUrb->iso_frame_desc[0].actual_length >=
+    if (ctx->feedbackUrb->iso_frame_desc[0].status == 0 &&
+            ctx->feedbackUrb->iso_frame_desc[0].actual_length >=
             static_cast<unsigned>(ctx->feedbackPacketSize)) {
         uint8_t *fb = ctx->feedbackBuffer;
         uint32_t raw = fb[0] | (fb[1] << 8) | (fb[2] << 16);

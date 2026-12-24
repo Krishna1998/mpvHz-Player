@@ -9,14 +9,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import app.video.player.preferences.AudioPreferences
+import app.video.player.ui.player.PlaybackSession
 import com.decent.usbaudio.UsbAudioDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Monitors USB DAC connections via [AudioManager.registerAudioDeviceCallback]
@@ -34,6 +37,7 @@ class UsbDacMonitor(
   val isUsbDacConnected: StateFlow<Boolean> = _isUsbDacConnected.asStateFlow()
   @Volatile
   private var lastPermissionRequestedDeviceId: Int? = null
+  private val permissionRequestInFlight = AtomicBoolean(false)
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
@@ -53,6 +57,7 @@ class UsbDacMonitor(
       _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {
         lastPermissionRequestedDeviceId = null
+        permissionRequestInFlight.set(false)
         if (audioPreferences.bitPerfectAutoEnabled.get()) {
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
@@ -76,6 +81,15 @@ class UsbDacMonitor(
         audioPreferences.bitPerfectAudio.set(false)
       }
     }
+    // If the user manually enables Bit-Perfect while a DAC is already connected, request USB
+    // host permission right away so the userspace driver activates without unplug/replug.
+    scope.launch {
+      audioPreferences.bitPerfectAudio.changes().collect { enabled ->
+        if (enabled && hasConnectedUsbDac()) {
+          requestUsbHostPermissionIfNeeded()
+        }
+      }
+    }
   }
 
   fun stop() {
@@ -92,11 +106,35 @@ class UsbDacMonitor(
     scope.launch {
       runCatching {
         val usbAudio = UsbAudioDevice.getInstance(appContext)
-        val usbDev = usbAudio.findUsbAudioDevice() ?: return@runCatching
-        if (!usbAudio.hasPermission(usbDev) && lastPermissionRequestedDeviceId != usbDev.deviceId) {
-          lastPermissionRequestedDeviceId = usbDev.deviceId
-          usbAudio.requestPermission(usbDev) { _ -> }
+        // UsbManager.deviceList can briefly lag behind AudioManager.onAudioDevicesAdded.
+        var usbDev = usbAudio.findUsbAudioDevice()
+        if (usbDev == null) {
+          delay(400L)
+          usbDev = usbAudio.findUsbAudioDevice()
         }
+        if (usbDev == null) {
+          delay(600L)
+          usbDev = usbAudio.findUsbAudioDevice()
+        }
+        val target = usbDev ?: return@runCatching
+        if (usbAudio.hasPermission(target)) {
+          PlaybackSession.onUsbPermissionGranted()
+          return@runCatching
+        }
+        if (lastPermissionRequestedDeviceId == target.deviceId) return@runCatching
+        if (!permissionRequestInFlight.compareAndSet(false, true)) return@runCatching
+        lastPermissionRequestedDeviceId = target.deviceId
+        usbAudio.requestPermission(target) { granted ->
+          permissionRequestInFlight.set(false)
+          if (granted) {
+            PlaybackSession.onUsbPermissionGranted()
+          } else {
+            // Allow retrying on the next plug-in / toggle.
+            lastPermissionRequestedDeviceId = null
+          }
+        }
+      }.onFailure {
+        permissionRequestInFlight.set(false)
       }
     }
   }

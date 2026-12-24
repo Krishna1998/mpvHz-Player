@@ -176,6 +176,15 @@ class UsbAudioStream(
         nativePump(nativeHandle)
     }
 
+    /**
+     * Stop accepting new writes and drain all in-flight URBs so [start] can
+     * cleanly restart streaming on resume without hitting `urbsInFlight > 0`.
+     */
+    fun drain(): Boolean {
+        if (nativeHandle == 0L) return true
+        return nativeDrainUrbs(nativeHandle)
+    }
+
     /** Drain transfers before freeing their buffers. Close the device if the drain fails. */
     fun release(closeDevice: () -> Unit) {
         if (nativeHandle == 0L) return

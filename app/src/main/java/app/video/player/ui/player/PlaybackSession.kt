@@ -316,6 +316,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
   @Volatile private var bitPerfectPlayer: BitPerfectLocalAudioPlayer? = null
   @Volatile private var bitPerfectActive = false
+  @Volatile private var bitPerfectUsingUserspaceUsb = false
   @Volatile private var bitPerfectGeneration = 0L
   @Volatile private var bitPerfectDurationSec: Double? = null
   @Volatile private var bitPerfectPositionSec = 0.0
@@ -327,6 +328,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
   private fun stopBitPerfectLocked() {
     bitPerfectActive = false
+    bitPerfectUsingUserspaceUsb = false
     bitPerfectGeneration = 0L
     bitPerfectDurationSec = null
     bitPerfectPositionSec = 0.0
@@ -335,8 +337,55 @@ object PlaybackSession : MPVLib.EventObserver {
     bitPerfectFormat = null
     bitPerfectCodec = null
     bitPerfectEofReached = false
+    // Keep the reusable player instance so the next play() joins its teardown job before
+    // opening the USB device again.
     bitPerfectPlayer?.stop()
-    bitPerfectPlayer = null
+  }
+
+  /**
+   * Called by [app.video.player.audio.UsbDacMonitor] when USB host permission is granted.
+   * Seamlessly switches an active local audio track onto the userspace USB DAC driver so the
+   * user never has to unplug and replug on first connection.
+   */
+  fun onUsbPermissionGranted() {
+    val reload =
+      stateLock.withLock {
+        if (!initialized || !audioPreferences.bitPerfectAudio.get()) return@withLock null
+        val current = _state.value
+        val item = current.currentItem ?: return@withLock null
+        if (!item.isDefinitelyAudioOnly()) return@withLock null
+        if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
+          return@withLock null
+        }
+        if (bitPerfectActive && bitPerfectUsingUserspaceUsb) return@withLock null
+        val uri = item.playableUri
+        if (HttpUtils.isNetworkStream(Uri.parse(uri)) ||
+          uri.startsWith("smb://", ignoreCase = true) ||
+          uri.startsWith("ftp://", ignoreCase = true)
+        ) {
+          return@withLock null
+        }
+        val posSec =
+          if (bitPerfectActive) {
+            bitPerfectPositionSec
+          } else {
+            runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
+          }
+        Triple(item, posSec.coerceAtLeast(0.0), desiredPaused)
+      } ?: return
+    val (item, posSec, wasPaused) = reload
+    Log.i(TAG, "USB DAC permission granted; switching active audio to userspace USB driver at ${posSec}s")
+    nativeEvents.launch(Dispatchers.IO) {
+      val gen =
+        load(
+          item = item,
+          restoreSavedPosition = false,
+          initialPositionSeconds = posSec,
+        )
+      if (gen > 0L && wasPaused) {
+        setPausedForGeneration(gen, true)
+      }
+    }
   }
 
   private fun handleBitPerfectSeekLocked(command: Array<out String>): Boolean {
@@ -1570,7 +1619,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           val ctx = applicationContext!!
           val startPaused = pendingPositionRestoreGeneration == generation || desiredPaused
           val startPosMs = (itemAndPos.second * 1000.0).toLong().coerceAtLeast(0L)
-          val player = BitPerfectLocalAudioPlayer(ctx).also { bitPerfectPlayer = it }
+          val player = bitPerfectPlayer ?: BitPerfectLocalAudioPlayer(ctx).also { bitPerfectPlayer = it }
           player.play(
             filePath = playableUri,
             startPaused = startPaused,
@@ -1582,6 +1631,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 }
                 loadedGeneration = generation
                 loadedPlaybackItem = itemAndPos.first
+                bitPerfectUsingUserspaceUsb = info.isUsingUserspaceUsb
                 bitPerfectDurationSec = info.durationMs / 1000.0
                 bitPerfectSampleRate = info.sampleRateHz
                 bitPerfectChannelCount = info.channelCount
