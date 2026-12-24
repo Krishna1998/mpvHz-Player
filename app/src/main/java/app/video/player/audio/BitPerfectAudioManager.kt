@@ -26,6 +26,11 @@ class BitPerfectAudioManager(
 ) {
   private var activeUsbDevice: UsbAudioDevice? = null
   private var activeUsbStream: UsbAudioStream? = null
+  private var usbDeviceId: Int = -1
+  private var usbSampleRate: Int = -1
+  private var usbChannelCount: Int = -1
+  private var usbSelectedAlt: Int = -1
+  private var usbWireBits: Int = -1
   private var usbInputEncoding: Int = InternalDirectStream.ENC_I16
   private var usbScratchBytes: ByteArray = ByteArray(0)
   private var usbFloatScratch: FloatArray = FloatArray(0)
@@ -33,6 +38,15 @@ class BitPerfectAudioManager(
   @Volatile
   var isUsingUserspaceUsb: Boolean = false
     private set
+
+  // Normalized volume in 0f..1f (1f = exact bit-perfect passthrough with zero DSP).
+  @Volatile
+  private var targetVolume: Float = 1f
+  private var lastAppliedGain: Float = 1f
+
+  fun setVolume(volume: Float) {
+    targetVolume = volume.coerceIn(0f, 1f)
+  }
 
   private var activeDirectTrack: DirectTrackStream? = null
   private var usbBitPerfectOutput: UsbBitPerfectOutput? = null
@@ -54,11 +68,11 @@ class BitPerfectAudioManager(
     channelCount: Int,
     encoding: Int,
   ): Boolean {
-    close()
-
     if (tryOpenUserspaceUsb(sampleRateHz, channelCount, encoding)) {
       return true
     }
+
+    close()
 
     if (tryOpenDirectTrack(sampleRateHz, channelCount, encoding)) {
       return true
@@ -88,21 +102,13 @@ class BitPerfectAudioManager(
   ): Boolean {
     val ctx = context ?: return false
     val usbAudio = UsbAudioDevice.getInstance(ctx)
-    val usbDev = usbAudio.findUsbAudioDevice() ?: return false
-    if (!usbAudio.hasPermission(usbDev)) return false
-
-    val info = usbAudio.openDevice(usbDev) ?: return false
-    fun failAndClose(): Boolean {
-      runCatching { usbAudio.closeDevice() }
+    val usbDev = usbAudio.findUsbAudioDevice() ?: run {
+      closeUsbOnly()
       return false
     }
-
-    // Query supported hardware rates first so dual-crystal UAC2 DACs populate clockSourceRateMap
-    // before we issue SET_CUR.
-    val supportedRates = runCatching { usbAudio.querySupportedSampleRates() }.getOrDefault(emptyList())
-    if (supportedRates.isNotEmpty() && sampleRateHz !in supportedRates) {
-      Log.w(TAG, "USB DAC does not support ${sampleRateHz}Hz (supported=$supportedRates); falling back")
-      return failAndClose()
+    if (!usbAudio.hasPermission(usbDev)) {
+      closeUsbOnly()
+      return false
     }
 
     val targetBits = when (encoding) {
@@ -111,18 +117,81 @@ class BitPerfectAudioManager(
       InternalDirectStream.ENC_FLOAT -> 24
       else -> 16
     }
+
+    // Fast path: reuse the active USB stream immediately when device, rate, channels, and bit depth match.
+    val existingStream = activeUsbStream
+    val sameDevice = activeUsbDevice === usbAudio && usbDeviceId == usbDev.deviceId
+    if (existingStream != null && existingStream.isReady && sameDevice &&
+      usbSampleRate == sampleRateHz && usbChannelCount == channelCount
+    ) {
+      val (altCheck, bitsCheck) = usbAudio.findAltSetting(targetBits, sampleRateHz, channelCount)
+      if (altCheck == usbSelectedAlt && bitsCheck == usbWireBits) {
+        if (!existingStream.isAlive) {
+          existingStream.flush()
+          if (existingStream.start()) {
+            usbInputEncoding = encoding
+            isUsingUserspaceUsb = true
+            val v = targetVolume
+            lastAppliedGain = v * v
+            Log.i(TAG, "Reused warm USB DAC stream: ${sampleRateHz}Hz ${usbWireBits}bit alt=$usbSelectedAlt")
+            return true
+          }
+        } else {
+          existingStream.flush()
+          usbInputEncoding = encoding
+          isUsingUserspaceUsb = true
+          val v = targetVolume
+          lastAppliedGain = v * v
+          return true
+        }
+      }
+    }
+
+    // Release the previous stream (and any non-USB backends), but keep the USB fd warm if it is
+    // the same device so format switches skip openDevice/claimInterface/sleep(100)/GET_RANGE.
+    releaseNonUsbBackends()
+    if (sameDevice) {
+      activeUsbStream?.let { s ->
+        val closed = AtomicBoolean(false)
+        runCatching { s.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } } }
+        if (closed.get()) {
+          activeUsbDevice = null
+          usbDeviceId = -1
+        }
+      }
+      activeUsbStream = null
+      isUsingUserspaceUsb = false
+    } else {
+      closeUsbOnly()
+    }
+
+    val info = usbAudio.openDevice(usbDev) ?: return false
+    fun failAndClose(): Boolean {
+      closeUsbOnly()
+      return false
+    }
+
+    // Query supported hardware rates once (cached per device in UsbAudioDevice).
+    val supportedRates = runCatching { usbAudio.querySupportedSampleRates() }.getOrDefault(emptyList())
+    if (supportedRates.isNotEmpty() && sampleRateHz !in supportedRates) {
+      Log.w(TAG, "USB DAC does not support ${sampleRateHz}Hz (supported=$supportedRates); falling back")
+      return failAndClose()
+    }
+
     val (altSetting, wireBits) = usbAudio.findAltSetting(targetBits, sampleRateHz, channelCount)
     val selectedAlt = if (altSetting > 0) altSetting else info.bestAltSetting
     val selectedWireBits = if (altSetting > 0) wireBits else info.bestBitDepth
-    // Use endpoint descriptors for the SELECTED alt setting (not bestAltSetting) so packet size,
-    // bInterval, and feedback endpoint always match 16-bit non-FLAC and 24/32-bit FLAC tracks.
     val ep = usbAudio.getEndpointsForAlt(selectedAlt)
 
     // UAC2 spec: set sample rate while on zero-bandwidth alt=0 and let the PLL settle.
-    runCatching { usbAudio.setAltSetting(0) }
-    var rateSetOk = runCatching { usbAudio.setSampleRate(sampleRateHz) }.getOrDefault(false)
-    if (rateSetOk) {
-      runCatching { Thread.sleep(20L) }
+    val rateChanged = !(sameDevice && usbSampleRate == sampleRateHz)
+    var rateSetOk = !rateChanged
+    if (rateChanged) {
+      runCatching { usbAudio.setAltSetting(0) }
+      rateSetOk = runCatching { usbAudio.setSampleRate(sampleRateHz) }.getOrDefault(false)
+      if (rateSetOk) {
+        runCatching { Thread.sleep(PLL_SETTLE_MS) }
+      }
     }
 
     val stream = UsbAudioStream(
@@ -145,6 +214,7 @@ class BitPerfectAudioManager(
       val closed = AtomicBoolean(false)
       stream.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } }
       if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() }
+      resetUsbCache()
       return false
     }
 
@@ -154,6 +224,7 @@ class BitPerfectAudioManager(
       val closed = AtomicBoolean(false)
       stream.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } }
       if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() }
+      resetUsbCache()
       return false
     }
 
@@ -163,7 +234,7 @@ class BitPerfectAudioManager(
       if (!rateSetOk) {
         Log.w(TAG, "USB DAC SET_CUR failed for ${sampleRateHz}Hz (DAC may auto-detect)")
       } else {
-        runCatching { Thread.sleep(20L) }
+        runCatching { Thread.sleep(PLL_SETTLE_MS) }
       }
     }
 
@@ -171,6 +242,7 @@ class BitPerfectAudioManager(
       val closed = AtomicBoolean(false)
       stream.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } }
       if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() }
+      resetUsbCache()
       return false
     }
 
@@ -178,12 +250,19 @@ class BitPerfectAudioManager(
       TAG,
       "Userspace USB DAC active: ${usbDev.productName} ${sampleRateHz}Hz ${selectedWireBits}bit " +
         "alt=$selectedAlt epOut=0x${(ep?.endpointOut ?: info.endpointOutAddress).toString(16)} " +
-        "maxPkt=${ep?.maxPacketSize ?: info.maxPacketSize} rateSetOk=$rateSetOk",
+        "maxPkt=${ep?.maxPacketSize ?: info.maxPacketSize} rateSetOk=$rateSetOk reusedFd=$sameDevice",
     )
     activeUsbDevice = usbAudio
     activeUsbStream = stream
+    usbDeviceId = usbDev.deviceId
+    usbSampleRate = sampleRateHz
+    usbChannelCount = channelCount
+    usbSelectedAlt = selectedAlt
+    usbWireBits = selectedWireBits
     usbInputEncoding = encoding
     isUsingUserspaceUsb = true
+    val v = targetVolume
+    lastAppliedGain = v * v
     return true
   }
 
@@ -240,12 +319,34 @@ class BitPerfectAudioManager(
     activeUsbStream?.let { usbStream ->
       val remaining = buffer.remaining()
       if (remaining <= 0) return 0
+      val targetLinear = targetVolume
+      val targetGain = targetLinear * targetLinear
+      val startGain = lastAppliedGain
+      lastAppliedGain = targetGain
       if (inputEncoding == InternalDirectStream.ENC_FLOAT) {
         val floatCount = remaining / 4
         if (floatCount <= 0) return 0
         val floats = if (usbFloatScratch.size == floatCount) usbFloatScratch else FloatArray(floatCount).also { usbFloatScratch = it }
         buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
         buffer.position(buffer.position() + floatCount * 4)
+        if (targetGain <= 0.0001f && startGain <= 0.0001f) {
+          floats.fill(0f)
+        } else if (targetGain < 0.9999f || startGain < 0.9999f) {
+          val frames = (floatCount / inputChannels.coerceAtLeast(1)).coerceAtLeast(1)
+          val step = (targetGain - startGain) / frames
+          var f = 0
+          var idx = 0
+          while (idx < floatCount) {
+            val g = startGain + step * f
+            for (c in 0 until inputChannels.coerceAtLeast(1)) {
+              if (idx < floatCount) {
+                floats[idx] *= g
+                idx++
+              }
+            }
+            f++
+          }
+        }
         usbStream.write(floats)
         return floatCount * 4
       }
@@ -257,6 +358,7 @@ class BitPerfectAudioManager(
       }
       val payload = if (usbScratchBytes.size == remaining) usbScratchBytes else ByteArray(remaining).also { usbScratchBytes = it }
       buffer.get(payload, 0, remaining)
+      applyUsbPcmVolume(payload, remaining, inputEncoding, inputChannels, startGain, targetGain)
       usbStream.writeRaw(payload, androidEncoding)
       return remaining
     }
@@ -313,10 +415,30 @@ class BitPerfectAudioManager(
     return if (counters.size >= 2) counters[1].coerceAtLeast(0L) else 0L
   }
 
-  fun close() {
+  /**
+   * Drains in-flight URBs while keeping the USB device and stream open so the next track can
+   * start almost instantly without re-opening `usbdevfs`.
+   */
+  fun prepareForReuse() {
+    activeUsbStream?.drain()
+    releaseNonUsbBackends()
+  }
+
+  private fun resetUsbCache() {
+    activeUsbStream = null
+    activeUsbDevice = null
+    usbDeviceId = -1
+    usbSampleRate = -1
+    usbChannelCount = -1
+    usbSelectedAlt = -1
+    usbWireBits = -1
     isUsingUserspaceUsb = false
+  }
+
+  private fun closeUsbOnly() {
+    isUsingUserspaceUsb = false
+    val dev = activeUsbDevice
     activeUsbStream?.let { usbStream ->
-      val dev = activeUsbDevice
       val closed = AtomicBoolean(false)
       runCatching {
         usbStream.release {
@@ -324,10 +446,13 @@ class BitPerfectAudioManager(
         }
       }
       if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
+    } ?: run {
+      runCatching { dev?.closeDevice() }
     }
-    activeUsbStream = null
-    activeUsbDevice = null
+    resetUsbCache()
+  }
 
+  private fun releaseNonUsbBackends() {
     activeDirectTrack?.release()
     activeDirectTrack = null
 
@@ -335,8 +460,105 @@ class BitPerfectAudioManager(
     activeStream = null
   }
 
+  fun close() {
+    closeUsbOnly()
+    releaseNonUsbBackends()
+  }
+
+  private fun applyUsbPcmVolume(
+    payload: ByteArray,
+    length: Int,
+    encoding: Int,
+    channels: Int,
+    startGain: Float,
+    targetGain: Float,
+  ) {
+    // At 100% volume keep exact original PCM bytes untouched (true bit-perfect passthrough).
+    if (startGain >= 0.9999f && targetGain >= 0.9999f) return
+    if (startGain <= 0.0001f && targetGain <= 0.0001f) {
+      payload.fill(0, 0, length)
+      return
+    }
+    val ch = channels.coerceAtLeast(1)
+    when (encoding) {
+      InternalDirectStream.ENC_I16 -> {
+        val totalSamples = length / 2
+        val frames = (totalSamples / ch).coerceAtLeast(1)
+        val step = (targetGain - startGain) / frames
+        var sampleIdx = 0
+        var frameIdx = 0
+        while (sampleIdx < totalSamples) {
+          val g = startGain + step * frameIdx
+          for (c in 0 until ch) {
+            if (sampleIdx >= totalSamples) break
+            val off = sampleIdx * 2
+            val s = (payload[off + 1].toInt() shl 8) or (payload[off].toInt() and 0xFF)
+            val scaled = (s * g).toInt().coerceIn(-32768, 32767)
+            payload[off] = (scaled and 0xFF).toByte()
+            payload[off + 1] = ((scaled shr 8) and 0xFF).toByte()
+            sampleIdx++
+          }
+          frameIdx++
+        }
+      }
+      InternalDirectStream.ENC_I24 -> {
+        val totalSamples = length / 3
+        val frames = (totalSamples / ch).coerceAtLeast(1)
+        val step = (targetGain - startGain) / frames
+        var sampleIdx = 0
+        var frameIdx = 0
+        while (sampleIdx < totalSamples) {
+          val g = startGain + step * frameIdx
+          for (c in 0 until ch) {
+            if (sampleIdx >= totalSamples) break
+            val off = sampleIdx * 3
+            val s =
+              (payload[off + 2].toInt() shl 16) or
+                ((payload[off + 1].toInt() and 0xFF) shl 8) or
+                (payload[off].toInt() and 0xFF)
+            val scaled = (s * g).toInt().coerceIn(-8388608, 8388607)
+            payload[off] = (scaled and 0xFF).toByte()
+            payload[off + 1] = ((scaled shr 8) and 0xFF).toByte()
+            payload[off + 2] = ((scaled shr 16) and 0xFF).toByte()
+            sampleIdx++
+          }
+          frameIdx++
+        }
+      }
+      InternalDirectStream.ENC_I32 -> {
+        val totalSamples = length / 4
+        val frames = (totalSamples / ch).coerceAtLeast(1)
+        val startD = startGain.toDouble()
+        val stepD = (targetGain.toDouble() - startD) / frames
+        var sampleIdx = 0
+        var frameIdx = 0
+        while (sampleIdx < totalSamples) {
+          val g = startD + stepD * frameIdx
+          for (c in 0 until ch) {
+            if (sampleIdx >= totalSamples) break
+            val off = sampleIdx * 4
+            val s =
+              (payload[off].toInt() and 0xFF) or
+                ((payload[off + 1].toInt() and 0xFF) shl 8) or
+                ((payload[off + 2].toInt() and 0xFF) shl 16) or
+                (payload[off + 3].toInt() shl 24)
+            val scaled = (s.toDouble() * g).toLong()
+              .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            payload[off] = (scaled and 0xFF).toByte()
+            payload[off + 1] = ((scaled shr 8) and 0xFF).toByte()
+            payload[off + 2] = ((scaled shr 16) and 0xFF).toByte()
+            payload[off + 3] = ((scaled shr 24) and 0xFF).toByte()
+            sampleIdx++
+          }
+          frameIdx++
+        }
+      }
+    }
+  }
+
   private companion object {
     const val TAG = "BitPerfectAudioManager"
-    const val USB_BUFFER_MS = 120
+    const val USB_BUFFER_MS = 72
+    const val PLL_SETTLE_MS = 10L
   }
 }

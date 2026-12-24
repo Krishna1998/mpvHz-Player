@@ -326,7 +326,7 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var bitPerfectCodec: String? = null
   @Volatile private var bitPerfectEofReached = false
 
-  private fun stopBitPerfectLocked() {
+  private fun stopBitPerfectLocked(keepUsbWarm: Boolean = false) {
     bitPerfectActive = false
     bitPerfectUsingUserspaceUsb = false
     bitPerfectGeneration = 0L
@@ -339,7 +339,15 @@ object PlaybackSession : MPVLib.EventObserver {
     bitPerfectEofReached = false
     // Keep the reusable player instance so the next play() joins its teardown job before
     // opening the USB device again.
-    bitPerfectPlayer?.stop()
+    if (keepUsbWarm) {
+      bitPerfectPlayer?.prepareForNextTrack()
+    } else {
+      bitPerfectPlayer?.stop()
+    }
+  }
+
+  fun setBitPerfectVolume(volumeNormalized: Float) {
+    bitPerfectPlayer?.setVolume(volumeNormalized)
   }
 
   /**
@@ -1476,7 +1484,14 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           stateLock.withLock {
             if (!nativeCoreReady || _state.value.phase == PlaybackPhase.STOPPING) return@withLock null
             val wasMpvPlaying = !bitPerfectActive && loadedGeneration > 0L
-            stopBitPerfectLocked()
+            val nextWillUseBitPerfect =
+              audioPreferences.bitPerfectAudio.get() &&
+                (item ?: PlaybackItem.fromUri(playableUri)).isDefinitelyAudioOnly() &&
+                !HttpUtils.isNetworkStream(Uri.parse(playableUri)) &&
+                !playableUri.startsWith("smb://", ignoreCase = true) &&
+                !playableUri.startsWith("ftp://", ignoreCase = true) &&
+                applicationContext != null
+            stopBitPerfectLocked(keepUsbWarm = nextWillUseBitPerfect)
             applyStreamingOptionsLocked(playableUri)
             AudiobookPlayback.capture()
             val resolvedItem = item ?: PlaybackItem.fromUri(playableUri)
@@ -1620,10 +1635,34 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           val startPaused = pendingPositionRestoreGeneration == generation || desiredPaused
           val startPosMs = (itemAndPos.second * 1000.0).toLong().coerceAtLeast(0L)
           val player = bitPerfectPlayer ?: BitPerfectLocalAudioPlayer(ctx).also { bitPerfectPlayer = it }
+          val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+          if (audioManager != null) {
+            val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            if (maxVol > 0) {
+              player.setVolume(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat())
+            }
+          }
           player.play(
             filePath = playableUri,
             startPaused = startPaused,
             startPositionMs = startPosMs,
+            onMetadata = { meta ->
+              stateLock.withLock {
+                if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
+                  return@withLock
+                }
+                if (meta.durationMs > 0L) bitPerfectDurationSec = meta.durationMs / 1000.0
+                bitPerfectSampleRate = meta.sampleRateHz
+                bitPerfectChannelCount = meta.channelCount
+                bitPerfectFormat = meta.formatLabel
+                bitPerfectCodec = meta.codecName
+                bitPerfectDurationSec?.let { propDouble.emit("duration", it) }
+                propInt.emit("audio-params/samplerate", meta.sampleRateHz)
+                propInt.emit("audio-params/channel-count", meta.channelCount)
+                propString.emit("audio-params/format", meta.formatLabel)
+                propString.emit("audio-codec-name", meta.codecName)
+              }
+            },
             onPrepared = { info ->
               stateLock.withLock {
                 if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {

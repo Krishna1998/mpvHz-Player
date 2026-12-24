@@ -5239,6 +5239,7 @@ fun restartFromBeginning() {
     (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
     currentVolume.value = syncCurrentSystemVolume()
     currentVolumePercent.value = newPercent
+    PlaybackSession.setBitPerfectVolume(newPercent / 100f)
 
     if (currentVolume.value < maxVolume) {
       val currentMpvVolume = PlaybackSession.getPropertyInt("volume") ?: 100
@@ -5256,6 +5257,7 @@ fun restartFromBeginning() {
     val flags = if (showUi || isAudioOnly.value) AudioManager.FLAG_SHOW_UI else 0
     (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
     currentVolume.value = syncCurrentSystemVolume()
+    PlaybackSession.setBitPerfectVolume(currentVolumePercent.value / 100f)
 
     if (currentVolume.value < maxVolume) {
       val currentMpvVolume = PlaybackSession.getPropertyInt("volume") ?: 100
