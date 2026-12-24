@@ -422,6 +422,7 @@ class MediaPlaybackService :
       }
       when (change) {
         AudioManager.AUDIOFOCUS_LOSS -> {
+          Log.i(TAG, "AUDIOFOCUS_LOSS received (bitPerfect=${PlaybackSession.isBitPerfectActive}); pausing")
           resumeAfterFocusGain = false
           PlaybackSession.setPropertyBoolean("pause", true)
           abandonAudioOwnership()
@@ -817,6 +818,7 @@ class MediaPlaybackService :
       return START_NOT_STICKY
     }
     foregroundReady = true
+    updatePlaybackWakeLock()
     syncMediaSessionVisibility()
     Log.d(TAG, "Foreground service started successfully")
 

@@ -8,7 +8,9 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,8 @@ class BitPerfectLocalAudioPlayer(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val audioManager = context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  private val powerManager = context?.applicationContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+  private var wakeLock: PowerManager.WakeLock? = null
   @Volatile private var playbackJob: Job? = null
   @Volatile private var lastStoppedJob: Job? = null
   private val isPaused = AtomicBoolean(false)
@@ -58,6 +62,22 @@ class BitPerfectLocalAudioPlayer(
 
   fun setVolume(volume: Float) {
     bitPerfectManager.setVolume(volume)
+  }
+
+  private fun updateWakeLock(hold: Boolean) {
+    runCatching {
+      if (hold) {
+        val lock = wakeLock ?: powerManager
+          ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HorizonPlayer:BitPerfectUsb")
+          ?.apply { setReferenceCounted(false) }
+          ?.also { wakeLock = it }
+        if (lock != null && !lock.isHeld) {
+          lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+      } else {
+        wakeLock?.let { if (it.isHeld) it.release() }
+      }
+    }
   }
 
   private fun syncSystemVolume() {
@@ -168,8 +188,10 @@ class BitPerfectLocalAudioPlayer(
             }
             if (isPaused.get()) {
               bitPerfectManager.pause()
+              updateWakeLock(false)
               streamPaused = true
             } else {
+              updateWakeLock(true)
               streamPaused = false
             }
             streamOpened = true
@@ -196,8 +218,10 @@ class BitPerfectLocalAudioPlayer(
           val wantPaused = isPaused.get()
           if (wantPaused && !streamPaused) {
             bitPerfectManager.pause()
+            updateWakeLock(false)
             streamPaused = true
           } else if (!wantPaused && streamPaused) {
+            updateWakeLock(true)
             bitPerfectManager.resume()
             streamPaused = false
           }
@@ -308,9 +332,11 @@ class BitPerfectLocalAudioPlayer(
         }
       } catch (t: Throwable) {
         if (t !is CancellationException) {
+          Log.w(TAG, "BitPerfectLocalAudioPlayer error: ${t.message}", t)
           onError(t)
         }
       } finally {
+        updateWakeLock(false)
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         runCatching { extractor?.release() }
@@ -426,5 +452,10 @@ class BitPerfectLocalAudioPlayer(
       AudioFormat.ENCODING_PCM_24BIT_PACKED -> InternalDirectStream.ENC_I24
       else -> InternalDirectStream.ENC_I16
     }
+  }
+
+  private companion object {
+    const val TAG = "BitPerfectLocalPlayer"
+    const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
   }
 }

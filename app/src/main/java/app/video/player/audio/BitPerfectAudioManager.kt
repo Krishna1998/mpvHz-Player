@@ -477,9 +477,19 @@ class BitPerfectAudioManager(
         track.release()
         return
       }
-      track.write(ByteArray(byteCount), 0, byteCount)
+      val keepAlivePcm = ByteArray(byteCount)
+      var frame = 0
+      while (frame < KEEP_ALIVE_FRAMES) {
+        // Alternating ±1 LSB (~-90 dBFS, scaled by 0.01f => ~-130 dBFS, completely inaudible)
+        // so HyperOS/MIUI/ColorOS mute & silence detectors keep treating this app as active audio.
+        val sample = if ((frame and 1) == 0) 1 else -1
+        keepAlivePcm[frame * 2] = (sample and 0xFF).toByte()
+        keepAlivePcm[frame * 2 + 1] = ((sample shr 8) and 0xFF).toByte()
+        frame++
+      }
+      track.write(keepAlivePcm, 0, byteCount)
       track.setLoopPoints(0, KEEP_ALIVE_FRAMES, -1)
-      track.setVolume(0f)
+      track.setVolume(0.01f)
       track.play()
       keepAliveTrack = track
     }.onFailure {
