@@ -103,6 +103,8 @@ class App :
     val resetVersion: Long,
   )
 
+  private var usbDacMonitor: app.video.player.audio.UsbDacMonitor? = null
+
   companion object {
     @Volatile var isInForeground: Boolean = false
       private set
@@ -222,7 +224,7 @@ class App :
     if (!BuildConfig.MPV_SUPPORTS_VULKAN) {
       getKoin().get<DecoderPreferences>().useVulkan.set(false)
     }
-    app.video.player.audio.UsbDacMonitor(this, getKoin().get()).start()
+    usbDacMonitor = app.video.player.audio.UsbDacMonitor(this, getKoin().get()).also { it.start() }
     registerActivityLifecycleCallbacks(this)
     if (BuildConfig.ENABLE_UPDATE_FEATURE) {
       applicationScope.launch(Dispatchers.IO) {
@@ -475,6 +477,7 @@ class App :
 
   override fun onActivityResumed(activity: Activity) {
     TvInputDispatcher.onActivityResumed(activity)
+    usbDacMonitor?.onActivityResumed(activity)
     // Restored settings count as working once a screen has stayed up with them for a while.
     SettingsRestoreGuard.onScreenShown(activity)
     if (BuildConfig.ENABLE_UPDATE_FEATURE) {
@@ -506,6 +509,7 @@ class App :
   }
 
   override fun onActivityPaused(activity: Activity) {
+    usbDacMonitor?.onActivityPaused(activity)
     SettingsRestoreGuard.onScreenHidden()
     TvInputDispatcher.onActivityPaused(activity)
   }

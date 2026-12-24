@@ -355,6 +355,40 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   /**
+   * Switches the currently active local audio track between Bit-Perfect direct output and
+   * standard libmpv playback immediately without losing playback position.
+   */
+  fun onBitPerfectToggled(enabled: Boolean) {
+    if (enabled) {
+      onUsbPermissionGranted()
+      return
+    }
+    val reload =
+      stateLock.withLock {
+        if (!initialized || !bitPerfectActive) return@withLock null
+        val current = _state.value
+        val item = current.currentItem ?: return@withLock null
+        if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
+          return@withLock null
+        }
+        Triple(item, bitPerfectPositionSec.coerceAtLeast(0.0), desiredPaused)
+      } ?: return
+    val (item, posSec, wasPaused) = reload
+    Log.i(TAG, "Bit-Perfect disabled; switching active audio back to libmpv at ${posSec}s")
+    nativeEvents.launch(Dispatchers.IO) {
+      val gen =
+        load(
+          item = item,
+          restoreSavedPosition = false,
+          initialPositionSeconds = posSec,
+        )
+      if (gen > 0L && wasPaused) {
+        setPausedForGeneration(gen, true)
+      }
+    }
+  }
+
+  /**
    * Called by [app.video.player.audio.UsbDacMonitor] when USB host permission is granted.
    * Seamlessly switches an active local audio track onto the userspace USB DAC driver so the
    * user never has to unplug and replug on first connection.

@@ -24,6 +24,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1553,8 +1554,9 @@ fun AudioPlayerControls(
             val canDownloadTrack =
               currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
             val showAudioBgOption = !isAudiobook
+            val bitPerfectAudio by audioPreferences.bitPerfectAudio.collectAsState()
             val menuItemCount =
-              7 +
+              8 +
                 (if (canShareTrack) 1 else 0) +
                 (if (canDownloadTrack) 1 else 0) +
                 (if (showAudioBgOption) 1 else 0)
@@ -1762,6 +1764,42 @@ fun AudioPlayerControls(
                 onClick = {
                   moreMenuExpanded = false
                   showAudioCastDialog = true
+                },
+              )
+
+              AppDropdownMenuItem(
+                text = { Text("Bit-Perfect Audio") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Audiotrack,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                trailingIcon = {
+                  if (bitPerfectAudio) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Check,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                },
+                selected = bitPerfectAudio,
+                index = nextMenuIndex++,
+                itemCount = menuItemCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  val enabled = !bitPerfectAudio
+                  audioPreferences.bitPerfectAutoEnabled.set(false)
+                  audioPreferences.bitPerfectAudio.set(enabled)
+                  if (enabled) audioPreferences.autoEqEnabled.set(false)
+                  PlaybackSession.onBitPerfectToggled(enabled)
+                  Toast.makeText(
+                    context,
+                    if (enabled) "Bit-Perfect Audio ON" else "Bit-Perfect Audio OFF",
+                    Toast.LENGTH_SHORT,
+                  ).show()
                 },
               )
 
