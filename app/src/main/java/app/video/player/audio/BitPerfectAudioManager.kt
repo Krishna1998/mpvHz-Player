@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.os.Build
 import android.util.Log
 import com.decent.usbaudio.UsbAudioDevice
@@ -26,6 +27,7 @@ class BitPerfectAudioManager(
 ) {
   private var activeUsbDevice: UsbAudioDevice? = null
   private var activeUsbStream: UsbAudioStream? = null
+  private var keepAliveTrack: AudioTrack? = null
   private var usbDeviceId: Int = -1
   private var usbSampleRate: Int = -1
   private var usbChannelCount: Int = -1
@@ -133,6 +135,7 @@ class BitPerfectAudioManager(
             isUsingUserspaceUsb = true
             val v = targetVolume
             lastAppliedGain = v * v
+            ensureKeepAlivePlaying()
             Log.i(TAG, "Reused warm USB DAC stream: ${sampleRateHz}Hz ${usbWireBits}bit alt=$usbSelectedAlt")
             return true
           }
@@ -142,6 +145,7 @@ class BitPerfectAudioManager(
           isUsingUserspaceUsb = true
           val v = targetVolume
           lastAppliedGain = v * v
+          ensureKeepAlivePlaying()
           return true
         }
       }
@@ -263,6 +267,7 @@ class BitPerfectAudioManager(
     isUsingUserspaceUsb = true
     val v = targetVolume
     lastAppliedGain = v * v
+    ensureKeepAlivePlaying()
     return true
   }
 
@@ -385,12 +390,17 @@ class BitPerfectAudioManager(
   fun pause() {
     // Drain URBs so urbsInFlight returns to 0 and subsequent resume()/start() succeeds.
     activeUsbStream?.drain()
+    pauseKeepAlive()
     activeDirectTrack?.pause()
     activeStream?.pause()
   }
 
   fun resume() {
-    activeUsbStream?.start()
+    activeUsbStream?.let { usbStream ->
+      if (usbStream.start()) {
+        ensureKeepAlivePlaying()
+      }
+    }
     activeDirectTrack?.play()
     activeStream?.start()
   }
@@ -435,8 +445,71 @@ class BitPerfectAudioManager(
     isUsingUserspaceUsb = false
   }
 
+  private fun ensureKeepAlivePlaying() {
+    runCatching {
+      val existing = keepAliveTrack
+      if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
+        if (existing.playState != AudioTrack.PLAYSTATE_PLAYING) {
+          existing.play()
+        }
+        return
+      }
+      releaseKeepAlive()
+      val byteCount = KEEP_ALIVE_FRAMES * 2
+      val track = AudioTrack.Builder()
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build(),
+        )
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(KEEP_ALIVE_SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build(),
+        )
+        .setBufferSizeInBytes(byteCount)
+        .setTransferMode(AudioTrack.MODE_STATIC)
+        .build()
+      if (track.state != AudioTrack.STATE_INITIALIZED) {
+        track.release()
+        return
+      }
+      track.write(ByteArray(byteCount), 0, byteCount)
+      track.setLoopPoints(0, KEEP_ALIVE_FRAMES, -1)
+      track.setVolume(0f)
+      track.play()
+      keepAliveTrack = track
+    }.onFailure {
+      Log.w(TAG, "Failed to start silent keep-alive AudioTrack", it)
+    }
+  }
+
+  private fun pauseKeepAlive() {
+    runCatching {
+      val track = keepAliveTrack ?: return
+      if (track.state == AudioTrack.STATE_INITIALIZED && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+        track.pause()
+      }
+    }
+  }
+
+  private fun releaseKeepAlive() {
+    runCatching {
+      val track = keepAliveTrack ?: return
+      keepAliveTrack = null
+      if (track.state == AudioTrack.STATE_INITIALIZED && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+        track.stop()
+      }
+      track.release()
+    }
+  }
+
   private fun closeUsbOnly() {
     isUsingUserspaceUsb = false
+    releaseKeepAlive()
     val dev = activeUsbDevice
     activeUsbStream?.let { usbStream ->
       val closed = AtomicBoolean(false)
@@ -560,5 +633,7 @@ class BitPerfectAudioManager(
     const val TAG = "BitPerfectAudioManager"
     const val USB_BUFFER_MS = 72
     const val PLL_SETTLE_MS = 10L
+    const val KEEP_ALIVE_SAMPLE_RATE = 48_000
+    const val KEEP_ALIVE_FRAMES = 4_800
   }
 }

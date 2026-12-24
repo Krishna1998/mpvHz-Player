@@ -1777,9 +1777,11 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             },
             onError = { error ->
               Log.w(TAG, "BitPerfectLocalAudioPlayer failed, falling back to libmpv", error)
+              var resumePosSec = 0.0
               val shouldFallback =
                 stateLock.withLock {
                   if (bitPerfectActive && bitPerfectGeneration == generation && _state.value.generation == generation) {
+                    resumePosSec = bitPerfectPositionSec.coerceAtLeast(0.0)
                     stopBitPerfectLocked()
                     true
                   } else {
@@ -1787,7 +1789,17 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   }
                 }
               if (shouldFallback && nativeCoreReady) {
-                MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
+                val fallbackOptions =
+                  if (resumePosSec > 0.5) {
+                    loadOptions
+                      .split(',')
+                      .filterNot { it.isBlank() || it.startsWith("start=") }
+                      .plus("start=$resumePosSec")
+                      .joinToString(",")
+                  } else {
+                    loadOptions
+                  }
+                MPVLib.command("loadfile", playableUri, "replace", "-1", fallbackOptions)
               }
             },
             onCompleted = {
