@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -354,6 +355,16 @@ class BitPerfectLocalAudioPlayer(
       lastStoppedJob = job
       job.cancel()
     }
+  }
+
+  /**
+   * Stops playback, releases the USB DAC back to the kernel driver (`snd-usb-audio`), and waits
+   * for teardown to complete so a fallback engine (libmpv) can immediately output to the DAC.
+   */
+  suspend fun stopAndAwait(timeoutMs: Long = 800L) {
+    stop()
+    val pending = lastStoppedJob ?: return
+    withTimeoutOrNull(timeoutMs) { pending.join() }
   }
 
   private fun resolveSourceBitDepth(format: MediaFormat, encoding: Int, mime: String): Int? {

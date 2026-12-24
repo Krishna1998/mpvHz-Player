@@ -327,6 +327,108 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var bitPerfectBitsPerSample: String? = null
   @Volatile private var bitPerfectEofReached = false
   @Volatile private var bitPerfectLastObserverEmitMs = 0L
+  @Volatile private var appInBackgroundForBitPerfect = false
+  @Volatile private var bitPerfectSuspendedForBackground = false
+  private var bitPerfectHandoffJob: kotlinx.coroutines.Job? = null
+
+  fun isBitPerfectSuspendedForBackground(): Boolean = bitPerfectSuspendedForBackground
+
+  /**
+   * When the app genuinely moves to the background (e.g. user switches apps / Home / screen off),
+   * seamlessly hand off active Bit-Perfect USB playback to `libmpv` at the exact same position so
+   * Android/HyperOS never freezes `usbdevfs` playback and audio keeps playing through the DAC.
+   */
+  fun onAppBackgroundForBitPerfect() {
+    appInBackgroundForBitPerfect = true
+    bitPerfectHandoffJob?.cancel()
+    bitPerfectHandoffJob =
+      nativeEvents.launch(Dispatchers.IO) {
+        // Short grace period so rapid flashes / rotations / transitions do not interrupt playback.
+        delay(200L)
+        if (!appInBackgroundForBitPerfect) return@launch
+        val snapshot =
+          stateLock.withLock {
+            if (!initialized || !bitPerfectActive) return@withLock null
+            val current = _state.value
+            val item = current.currentItem ?: return@withLock null
+            if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
+              return@withLock null
+            }
+            bitPerfectSuspendedForBackground = true
+            val wasUsb = bitPerfectUsingUserspaceUsb
+            val posSec = bitPerfectPositionSec.coerceAtLeast(0.0)
+            val wasPaused = desiredPaused
+            Triple(item, posSec, wasPaused to wasUsb)
+          } ?: return@launch
+        val (item, posSec, pauseAndUsb) = snapshot
+        val (wasPaused, wasUsb) = pauseAndUsb
+        Log.i(TAG, "App backgrounded; handing off Bit-Perfect -> libmpv at ${posSec}s (wasUsb=$wasUsb)")
+        bitPerfectPlayer?.stopAndAwait(timeoutMs = 800L)
+        if (wasUsb) {
+          // Give snd-usb-audio a moment to re-register with AudioFlinger after USBDEVFS_CONNECT.
+          delay(150L)
+        }
+        if (!appInBackgroundForBitPerfect) {
+          bitPerfectSuspendedForBackground = false
+          return@launch
+        }
+        val gen =
+          load(
+            item = item,
+            restoreSavedPosition = false,
+            initialPositionSeconds = posSec,
+          )
+        if (gen > 0L && wasPaused) {
+          setPausedForGeneration(gen, true)
+        }
+      }
+  }
+
+  /**
+   * When the user returns to the app, seamlessly hand playback back from `libmpv` to Bit-Perfect
+   * USB DAC output at the exact same position if it was suspended for backgrounding.
+   */
+  fun onAppForegroundForBitPerfect() {
+    appInBackgroundForBitPerfect = false
+    bitPerfectHandoffJob?.cancel()
+    bitPerfectHandoffJob =
+      nativeEvents.launch(Dispatchers.IO) {
+        val snapshot =
+          stateLock.withLock {
+            if (!bitPerfectSuspendedForBackground) return@withLock null
+            bitPerfectSuspendedForBackground = false
+            if (!initialized || bitPerfectActive || !audioPreferences.bitPerfectAudio.get()) {
+              return@withLock null
+            }
+            val current = _state.value
+            val item = current.currentItem ?: return@withLock null
+            if (!item.isDefinitelyAudioOnly()) return@withLock null
+            if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
+              return@withLock null
+            }
+            val uri = item.playableUri
+            if (HttpUtils.isNetworkStream(Uri.parse(uri)) ||
+              uri.startsWith("smb://", ignoreCase = true) ||
+              uri.startsWith("ftp://", ignoreCase = true)
+            ) {
+              return@withLock null
+            }
+            val posSec = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
+            Triple(item, posSec.coerceAtLeast(0.0), desiredPaused)
+          } ?: return@launch
+        val (item, posSec, wasPaused) = snapshot
+        Log.i(TAG, "App foregrounded; handing off libmpv -> Bit-Perfect at ${posSec}s")
+        val gen =
+          load(
+            item = item,
+            restoreSavedPosition = false,
+            initialPositionSeconds = posSec,
+          )
+        if (gen > 0L && wasPaused) {
+          setPausedForGeneration(gen, true)
+        }
+      }
+  }
 
   private fun stopBitPerfectLocked(keepUsbWarm: Boolean = false) {
     bitPerfectActive = false
@@ -1543,7 +1645,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             if (!nativeCoreReady || _state.value.phase == PlaybackPhase.STOPPING) return@withLock null
             val wasMpvPlaying = !bitPerfectActive && loadedGeneration > 0L
             val nextWillUseBitPerfect =
-              audioPreferences.bitPerfectAudio.get() &&
+              !appInBackgroundForBitPerfect &&
+                audioPreferences.bitPerfectAudio.get() &&
                 (item ?: PlaybackItem.fromUri(playableUri)).isDefinitelyAudioOnly() &&
                 !HttpUtils.isNetworkStream(Uri.parse(playableUri)) &&
                 !playableUri.startsWith("smb://", ignoreCase = true) &&
@@ -1670,7 +1773,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             PlaybackPerformanceTrace.mark("LOADFILE_SENT", "generation=$generation")
             propBoolean.emit("pause", holdForPositionRestore || desiredPaused)
             val useBitPerfectLocal =
-              audioPreferences.bitPerfectAudio.get() &&
+              !appInBackgroundForBitPerfect &&
+                audioPreferences.bitPerfectAudio.get() &&
                 resolvedItem.isDefinitelyAudioOnly() &&
                 !HttpUtils.isNetworkStream(Uri.parse(playableUri)) &&
                 !playableUri.startsWith("smb://", ignoreCase = true) &&

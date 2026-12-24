@@ -50,6 +50,7 @@ class UsbDacMonitor(
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+      if (PlaybackSession.isBitPerfectSuspendedForBackground()) return
       if (addedDevices.any { it.isUsbDacSink() }) {
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
@@ -65,6 +66,7 @@ class UsbDacMonitor(
     }
 
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+      if (PlaybackSession.isBitPerfectSuspendedForBackground()) return
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {
@@ -167,8 +169,12 @@ class UsbDacMonitor(
       val dialog = AlertDialog.Builder(activity, theme)
         .setTitle("USB DAC Detected")
         .setMessage(
-          "$dacName is connected.\n\nEnable Bit-Perfect Audio to bypass Android resampling? " +
-            "Select Refuse to keep standard audio output.",
+          "$dacName is connected.\n\n" +
+            "Enable Bit-Perfect Audio to bypass Android resampling? " +
+            "Select Refuse to keep standard audio output.\n\n" +
+            "Note: Switching to another app or moving this app to the background will temporarily " +
+            "switch output to standard Android audio so playback does not pause. Stay inside the " +
+            "app to keep the Bit-Perfect experience.",
         )
         .setPositiveButton("Accept") { _, _ ->
           pendingPromptDacName = null
