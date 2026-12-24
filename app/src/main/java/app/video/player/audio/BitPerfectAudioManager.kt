@@ -3,11 +3,13 @@ package app.video.player.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import com.decent.usbaudio.UsbAudioDevice
 import com.decent.usbaudio.UsbAudioStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Manages exclusive bit-perfect direct audio output across three backends:
@@ -172,13 +174,27 @@ class BitPerfectAudioManager(
     activeUsbStream?.let { usbStream ->
       val remaining = buffer.remaining()
       if (remaining <= 0) return 0
+      if (inputEncoding == InternalDirectStream.ENC_FLOAT) {
+        val floatCount = remaining / 4
+        if (floatCount <= 0) return 0
+        val floats = FloatArray(floatCount)
+        buffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
+        buffer.position(buffer.position() + floatCount * 4)
+        usbStream.write(floats)
+        return floatCount * 4
+      }
+      val androidEncoding = when (inputEncoding) {
+        InternalDirectStream.ENC_I16 -> AudioFormat.ENCODING_PCM_16BIT
+        InternalDirectStream.ENC_I24 -> AudioFormat.ENCODING_PCM_24BIT_PACKED
+        InternalDirectStream.ENC_I32 -> AudioFormat.ENCODING_PCM_32BIT
+        else -> AudioFormat.ENCODING_PCM_16BIT
+      }
       if (usbScratchBytes.size < remaining) {
         usbScratchBytes = ByteArray(remaining)
       }
       buffer.get(usbScratchBytes, 0, remaining)
       val payload = if (remaining == usbScratchBytes.size) usbScratchBytes else usbScratchBytes.copyOf(remaining)
-      val inputBits = InternalDirectStream.bytesPerSample(inputEncoding) * 8
-      usbStream.writeRaw(payload, inputBits)
+      usbStream.writeRaw(payload, androidEncoding)
       return remaining
     }
 
