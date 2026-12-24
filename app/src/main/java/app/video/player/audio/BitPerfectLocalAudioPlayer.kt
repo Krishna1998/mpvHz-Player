@@ -40,6 +40,7 @@ class BitPerfectLocalAudioPlayer(
     val durationMs: Long,
     val codecName: String,
     val formatLabel: String,
+    val bitDepth: Int? = null,
     val isUsingUserspaceUsb: Boolean,
   )
 
@@ -116,13 +117,14 @@ class BitPerfectLocalAudioPlayer(
         } else {
           0L
         }
-        val codecName = mimeToCodecName(mime)
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var directEncoding = resolveDirectEncoding(format)
+        val sourceBitDepth = resolveSourceBitDepth(format, directEncoding, mime)
+        val codecName = mimeToCodecName(mime, sourceBitDepth)
 
-        // Emit codec, sample rate, channels, and duration immediately so the player UI shows
-        // them without waiting for MediaCodec startup or USB device open.
+        // Emit codec, sample rate, channels, bit depth, and duration immediately so the player UI
+        // shows them without waiting for MediaCodec startup or USB device open.
         onMetadata(
           PreparedInfo(
             sampleRateHz = sampleRate,
@@ -131,6 +133,7 @@ class BitPerfectLocalAudioPlayer(
             durationMs = durationMs,
             codecName = codecName,
             formatLabel = encodingToFormatLabel(directEncoding),
+            bitDepth = sourceBitDepth,
             isUsingUserspaceUsb = bitPerfectManager.isUsingUserspaceUsb,
           ),
         )
@@ -180,6 +183,7 @@ class BitPerfectLocalAudioPlayer(
                 durationMs = durationMs,
                 codecName = codecName,
                 formatLabel = encodingToFormatLabel(directEncoding),
+                bitDepth = sourceBitDepth,
                 isUsingUserspaceUsb = bitPerfectManager.isUsingUserspaceUsb,
               ),
             )
@@ -352,15 +356,39 @@ class BitPerfectLocalAudioPlayer(
     }
   }
 
-  private fun mimeToCodecName(mime: String): String =
+  private fun resolveSourceBitDepth(format: MediaFormat, encoding: Int, mime: String): Int? {
+    val isLossless = mime.lowercase() in setOf("audio/flac", "audio/alac", "audio/raw", "audio/x-wav", "audio/wav")
+    if (!isLossless) return null
+    if (format.containsKey("bits-per-sample")) {
+      runCatching { format.getInteger("bits-per-sample") }.getOrNull()?.takeIf { it in 1..64 }?.let { return it }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+      return when (format.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
+        AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 32
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+        AudioFormat.ENCODING_PCM_16BIT -> 16
+        else -> null
+      }
+    }
+    return when (encoding) {
+      InternalDirectStream.ENC_FLOAT, InternalDirectStream.ENC_I32 -> 32
+      InternalDirectStream.ENC_I24 -> 24
+      InternalDirectStream.ENC_I16 -> 16
+      else -> null
+    }
+  }
+
+  private fun mimeToCodecName(mime: String, bitDepth: Int? = null): String =
     when (mime.lowercase()) {
       "audio/flac" -> "flac"
       "audio/alac" -> "alac"
-      "audio/raw" -> "pcm"
+      "audio/raw", "audio/x-wav", "audio/wav" -> "pcm_s${bitDepth ?: 16}le"
       "audio/mp4a-latm" -> "aac"
       "audio/mpeg" -> "mp3"
       "audio/opus" -> "opus"
       "audio/vorbis" -> "vorbis"
+      "audio/ac3" -> "ac3"
+      "audio/eac3" -> "eac3"
       else -> mime.substringAfter('/')
     }
 

@@ -324,7 +324,9 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var bitPerfectChannelCount: Int? = null
   @Volatile private var bitPerfectFormat: String? = null
   @Volatile private var bitPerfectCodec: String? = null
+  @Volatile private var bitPerfectBitsPerSample: String? = null
   @Volatile private var bitPerfectEofReached = false
+  @Volatile private var bitPerfectLastObserverEmitMs = 0L
 
   private fun stopBitPerfectLocked(keepUsbWarm: Boolean = false) {
     bitPerfectActive = false
@@ -336,7 +338,9 @@ object PlaybackSession : MPVLib.EventObserver {
     bitPerfectChannelCount = null
     bitPerfectFormat = null
     bitPerfectCodec = null
+    bitPerfectBitsPerSample = null
     bitPerfectEofReached = false
+    bitPerfectLastObserverEmitMs = 0L
     // Keep the reusable player instance so the next play() joins its teardown job before
     // opening the USB device again.
     if (keepUsbWarm) {
@@ -396,10 +400,10 @@ object PlaybackSession : MPVLib.EventObserver {
     }
   }
 
-  private fun handleBitPerfectSeekLocked(command: Array<out String>): Boolean {
-    if (!bitPerfectActive) return false
-    if (command.firstOrNull() != "seek") return true
-    val target = command.getOrNull(1)?.toDoubleOrNull() ?: return true
+  private fun handleBitPerfectSeekLocked(command: Array<out String>): Double? {
+    if (!bitPerfectActive) return null
+    if (command.firstOrNull() != "seek") return null
+    val target = command.getOrNull(1)?.toDoubleOrNull() ?: return null
     val flags = command.getOrNull(2)?.split('+') ?: listOf("relative")
     val duration = bitPerfectDurationSec ?: 0.0
     val targetSec =
@@ -414,7 +418,27 @@ object PlaybackSession : MPVLib.EventObserver {
     propDouble.emit("time-pos", targetSec)
     if (duration > 0.0) propDouble.emit("time-remaining", (duration - targetSec).coerceAtLeast(0.0))
     propBoolean.emit("eof-reached", false)
-    return true
+    return targetSec
+  }
+
+  private fun notifyBitPerfectSeekObservers(targetSec: Double) {
+    val snapshot = observerSnapshot()
+    snapshot.forEach { observer ->
+      runCatching {
+        observer.eventProperty("eof-reached", false)
+        observer.eventProperty("time-pos", targetSec)
+      }
+    }
+  }
+
+  private fun notifyBitPerfectPauseObservers(paused: Boolean, positionSec: Double) {
+    val snapshot = observerSnapshot()
+    snapshot.forEach { observer ->
+      runCatching {
+        observer.eventProperty("time-pos", positionSec)
+        observer.eventProperty("pause", paused)
+      }
+    }
   }
 
   @Volatile private var initialized = false
@@ -1656,61 +1680,99 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 bitPerfectChannelCount = meta.channelCount
                 bitPerfectFormat = meta.formatLabel
                 bitPerfectCodec = meta.codecName
+                bitPerfectBitsPerSample = meta.bitDepth?.toString()
                 bitPerfectDurationSec?.let { propDouble.emit("duration", it) }
                 propInt.emit("audio-params/samplerate", meta.sampleRateHz)
                 propInt.emit("audio-params/channel-count", meta.channelCount)
                 propString.emit("audio-params/format", meta.formatLabel)
                 propString.emit("audio-codec-name", meta.codecName)
+                propString.emit("current-tracks/audio/codec", meta.codecName)
+                propString.emit("current-tracks/audio/codec-profile", null)
+                propString.emit("metadata/by-key/BITS_PER_SAMPLE", bitPerfectBitsPerSample)
+                propString.emit("metadata/by-key/bits_per_sample", bitPerfectBitsPerSample)
               }
             },
             onPrepared = { info ->
-              stateLock.withLock {
-                if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
-                  return@withLock
+              var preparedPaused = false
+              var preparedDur = 0.0
+              val preparedPos = startPosMs / 1000.0
+              val accepted =
+                stateLock.withLock {
+                  if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
+                    return@withLock false
+                  }
+                  loadedGeneration = generation
+                  loadedPlaybackItem = itemAndPos.first
+                  bitPerfectUsingUserspaceUsb = info.isUsingUserspaceUsb
+                  preparedDur = info.durationMs / 1000.0
+                  bitPerfectDurationSec = preparedDur
+                  bitPerfectSampleRate = info.sampleRateHz
+                  bitPerfectChannelCount = info.channelCount
+                  bitPerfectFormat = info.formatLabel
+                  bitPerfectCodec = info.codecName
+                  bitPerfectBitsPerSample = info.bitDepth?.toString()
+                  bitPerfectPositionSec = preparedPos
+                  bitPerfectLastObserverEmitMs = android.os.SystemClock.elapsedRealtime()
+                  propDouble.emit("duration", bitPerfectDurationSec)
+                  propDouble.emit("time-pos", bitPerfectPositionSec)
+                  propDouble.emit("time-remaining", (preparedDur - bitPerfectPositionSec).coerceAtLeast(0.0))
+                  propInt.emit("audio-params/samplerate", info.sampleRateHz)
+                  propInt.emit("audio-params/channel-count", info.channelCount)
+                  propString.emit("audio-params/format", info.formatLabel)
+                  propString.emit("audio-codec-name", info.codecName)
+                  propString.emit("current-tracks/audio/codec", info.codecName)
+                  propString.emit("current-tracks/audio/codec-profile", null)
+                  propString.emit("metadata/by-key/BITS_PER_SAMPLE", bitPerfectBitsPerSample)
+                  propString.emit("metadata/by-key/bits_per_sample", bitPerfectBitsPerSample)
+                  propBoolean.emit("seekable", true)
+                  propBoolean.emit("eof-reached", false)
+                  preparedPaused = desiredPaused
+                  propBoolean.emit("pause", preparedPaused)
+                  updateState {
+                    it.copy(
+                      phase = if (it.phase == PlaybackPhase.BACKGROUND) PlaybackPhase.BACKGROUND else PlaybackPhase.READY,
+                      activeGeneration = generation,
+                      paused = preparedPaused,
+                      error = null,
+                    )
+                  }
+                  true
                 }
-                loadedGeneration = generation
-                loadedPlaybackItem = itemAndPos.first
-                bitPerfectUsingUserspaceUsb = info.isUsingUserspaceUsb
-                bitPerfectDurationSec = info.durationMs / 1000.0
-                bitPerfectSampleRate = info.sampleRateHz
-                bitPerfectChannelCount = info.channelCount
-                bitPerfectFormat = info.formatLabel
-                bitPerfectCodec = info.codecName
-                bitPerfectPositionSec = startPosMs / 1000.0
-                propDouble.emit("duration", bitPerfectDurationSec)
-                propDouble.emit("time-pos", bitPerfectPositionSec)
-                propDouble.emit("time-remaining", ((bitPerfectDurationSec ?: 0.0) - bitPerfectPositionSec).coerceAtLeast(0.0))
-                propInt.emit("audio-params/samplerate", info.sampleRateHz)
-                propInt.emit("audio-params/channel-count", info.channelCount)
-                propString.emit("audio-params/format", info.formatLabel)
-                propString.emit("audio-codec-name", info.codecName)
-                propBoolean.emit("seekable", true)
-                propBoolean.emit("eof-reached", false)
-                val pausedNow = desiredPaused
-                propBoolean.emit("pause", pausedNow)
-                updateState {
-                  it.copy(
-                    phase = if (it.phase == PlaybackPhase.BACKGROUND) PlaybackPhase.BACKGROUND else PlaybackPhase.READY,
-                    activeGeneration = generation,
-                    paused = pausedNow,
-                    error = null,
-                  )
+              if (accepted) {
+                observerSnapshot().forEach { observer ->
+                  runCatching {
+                    observer.event(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED, MPVNode.BooleanNode(true))
+                    observer.eventProperty("speed", 1.0)
+                    observer.eventProperty("duration", preparedDur)
+                    observer.eventProperty("time-pos", preparedPos)
+                    observer.eventProperty("eof-reached", false)
+                    observer.eventProperty("pause", preparedPaused)
+                  }
                 }
-              }
-              observerSnapshot().forEach { observer ->
-                runCatching { observer.event(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED, MPVNode.BooleanNode(true)) }
               }
             },
             onProgress = { posMs, durMs ->
               if (!bitPerfectActive || bitPerfectGeneration != generation) return@play
               val posSec = posMs / 1000.0
               val durSec = durMs / 1000.0
+              val prevDur = bitPerfectDurationSec ?: 0.0
               bitPerfectPositionSec = posSec
               if (durSec > 0.0) bitPerfectDurationSec = durSec
               propDouble.emit("time-pos", posSec)
               if (durSec > 0.0) {
                 propDouble.emit("duration", durSec)
                 propDouble.emit("time-remaining", (durSec - posSec).coerceAtLeast(0.0))
+              }
+              val nowMs = android.os.SystemClock.elapsedRealtime()
+              val durChanged = durSec > 0.0 && kotlin.math.abs(durSec - prevDur) > 0.5
+              if (durChanged || nowMs - bitPerfectLastObserverEmitMs >= 500L) {
+                bitPerfectLastObserverEmitMs = nowMs
+                observerSnapshot().forEach { observer ->
+                  runCatching {
+                    if (durChanged) observer.eventProperty("duration", durSec)
+                    observer.eventProperty("time-pos", posSec)
+                  }
+                }
               }
             },
             onError = { error ->
@@ -1835,11 +1897,12 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
 
   fun command(vararg command: String) {
     if (MpvConfigOverridePolicy.shouldSuppress(command)) return
+    var bitPerfectSeekPos: Double? = null
     withNativeRead(Unit) {
       val preparedCommand =
         stateLock.withLock {
           if (bitPerfectActive) {
-            handleBitPerfectSeekLocked(command)
+            bitPerfectSeekPos = handleBitPerfectSeekLocked(command)
             return@withLock null
           }
           if (!nativeCoreReady) return@withLock null
@@ -1849,31 +1912,37 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         } ?: return@withNativeRead
       MPVLib.command(*preparedCommand)
     }
+    bitPerfectSeekPos?.let(::notifyBitPerfectSeekObservers)
   }
 
   /** Executes a media-specific command only while its load generation is still current. */
   fun commandForGeneration(
     expectedGeneration: Long,
     vararg command: String,
-  ): Boolean =
-    withNativeRead(false) {
-      var runCommand = false
-      val preparedCommand =
-        stateLock.withLock {
-          if (!initialized || _state.value.generation != expectedGeneration) return@withLock null
-          if (bitPerfectActive) {
-            handleBitPerfectSeekLocked(command)
-            return@withLock emptyArray<String>()
-          }
-          if (MpvConfigOverridePolicy.shouldSuppress(command)) return@withLock emptyArray<String>()
-          val prepared = prepareSeekCommandLocked(command)
-          if (handleAmbientShaderCommandLocked(prepared)) return@withLock emptyArray<String>()
-          runCommand = true
-          prepared
-        } ?: return@withNativeRead false
-      if (runCommand) MPVLib.command(*preparedCommand)
-      true
-    }
+  ): Boolean {
+    var bitPerfectSeekPos: Double? = null
+    val result =
+      withNativeRead(false) {
+        var runCommand = false
+        val preparedCommand =
+          stateLock.withLock {
+            if (!initialized || _state.value.generation != expectedGeneration) return@withLock null
+            if (bitPerfectActive) {
+              bitPerfectSeekPos = handleBitPerfectSeekLocked(command)
+              return@withLock emptyArray<String>()
+            }
+            if (MpvConfigOverridePolicy.shouldSuppress(command)) return@withLock emptyArray<String>()
+            val prepared = prepareSeekCommandLocked(command)
+            if (handleAmbientShaderCommandLocked(prepared)) return@withLock emptyArray<String>()
+            runCommand = true
+            prepared
+          } ?: return@withNativeRead false
+        if (runCommand) MPVLib.command(*preparedCommand)
+        true
+      }
+    bitPerfectSeekPos?.let(::notifyBitPerfectSeekObservers)
+    return result
+  }
 
   internal fun setPausedForGeneration(expectedGeneration: Long, paused: Boolean): Boolean =
     withReadyCore(false) {
@@ -2029,7 +2098,22 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     value: Double,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    var bitPerfectSeekPos: Double? = null
     withCore(Unit) {
+      if (bitPerfectActive) {
+        if (property == "time-pos" && value.isFinite()) {
+          val duration = bitPerfectDurationSec ?: 0.0
+          val targetSec = value.coerceIn(0.0, duration.takeIf { it > 0.0 } ?: Double.MAX_VALUE)
+          bitPerfectEofReached = false
+          bitPerfectPositionSec = targetSec
+          bitPerfectPlayer?.seekTo((targetSec * 1000.0).toLong())
+          propDouble.emit("time-pos", targetSec)
+          if (duration > 0.0) propDouble.emit("time-remaining", (duration - targetSec).coerceAtLeast(0.0))
+          propBoolean.emit("eof-reached", false)
+          bitPerfectSeekPos = targetSec
+        }
+        return@withCore
+      }
       if (property in ambientTransformProperties && ambientVideoTransform != null) {
         ambientVideoTransform!![property] = value
         return@withCore
@@ -2042,6 +2126,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         else -> MPVLib.setPropertyDouble(property, value)
       }
     }
+    bitPerfectSeekPos?.let(::notifyBitPerfectSeekObservers)
   }
 
   fun getPropertyFloat(property: String): Float? = withReadyNativeRead(null) {
@@ -2129,6 +2214,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     value: Boolean,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    var notifyPausePos: Double? = null
     withNativeRead(Unit) {
       val resumeSeekCommand =
         stateLock.withLock {
@@ -2141,6 +2227,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               if (value) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
               updateState { it.copy(paused = value) }
               propBoolean.emit(property, value)
+              notifyPausePos = bitPerfectPositionSec
               return@withLock null
             }
             if (!value && _state.value.phase != PlaybackPhase.LOADING) {
@@ -2167,6 +2254,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         }
       if (resumeSeekCommand != null) MPVLib.command(*resumeSeekCommand)
     }
+    notifyPausePos?.let { notifyBitPerfectPauseObservers(value, it) }
   }
 
   private fun rememberEofSeekLocked(target: Double, flags: List<String>): Boolean {
@@ -2234,49 +2322,57 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
   }
 
   /** Atomically toggles pause so rapid UI/media-button taps cannot race separate reads and writes. */
-  fun togglePause(): Boolean? =
-    withNativeRead(default = null) {
-      var resumeSeekCommand: Array<out String>? = null
-      val nextPaused =
-        stateLock.withLock {
-          if (bitPerfectActive) {
-            val next = !desiredPaused
+  fun togglePause(): Boolean? {
+    var notifyPausePos: Double? = null
+    val result =
+      withNativeRead(default = null) {
+        var resumeSeekCommand: Array<out String>? = null
+        val nextPaused =
+          stateLock.withLock {
+            if (bitPerfectActive) {
+              val next = !desiredPaused
+              desiredPaused = next
+              if (next) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+              updateState { it.copy(paused = next) }
+              propBoolean.emit("pause", next)
+              notifyPausePos = bitPerfectPositionSec
+              return@withLock next
+            }
+            if (!nativeCoreReady) return@withLock null
+            val currentPaused =
+              if (_state.value.phase == PlaybackPhase.LOADING) {
+                desiredPaused
+              } else {
+                MPVLib.getPropertyBoolean("pause") ?: desiredPaused
+              }
+            val next = !currentPaused
+            AudiobookPlayback.onPauseRequested(next)
+            if (!next && _state.value.phase != PlaybackPhase.LOADING) {
+              resumeSeekCommand = prepareResumeFromEofCommandLocked()
+            }
             desiredPaused = next
-            if (next) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+            if (_state.value.phase != PlaybackPhase.LOADING) {
+              MPVLib.setPropertyBoolean("pause", next)
+            }
             updateState { it.copy(paused = next) }
             propBoolean.emit("pause", next)
-            return@withLock next
+            refreshBufferingState()
+            next
           }
-          if (!nativeCoreReady) return@withLock null
-          val currentPaused =
-            if (_state.value.phase == PlaybackPhase.LOADING) {
-              desiredPaused
-            } else {
-              MPVLib.getPropertyBoolean("pause") ?: desiredPaused
-            }
-          val next = !currentPaused
-          AudiobookPlayback.onPauseRequested(next)
-          if (!next && _state.value.phase != PlaybackPhase.LOADING) {
-            resumeSeekCommand = prepareResumeFromEofCommandLocked()
-          }
-          desiredPaused = next
-          if (_state.value.phase != PlaybackPhase.LOADING) {
-            MPVLib.setPropertyBoolean("pause", next)
-          }
-          updateState { it.copy(paused = next) }
-          propBoolean.emit("pause", next)
-          refreshBufferingState()
-          next
-        }
-      resumeSeekCommand?.let { MPVLib.command(*it) }
-      nextPaused
-    }
+        resumeSeekCommand?.let { MPVLib.command(*it) }
+        nextPaused
+      }
+    notifyPausePos?.let { pos -> if (result != null) notifyBitPerfectPauseObservers(result, pos) }
+    return result
+  }
 
   fun getPropertyString(property: String): String? {
     if (bitPerfectActive) {
       return when (property) {
         "audio-params/format" -> bitPerfectFormat
-        "audio-codec-name" -> bitPerfectCodec
+        "audio-codec-name", "current-tracks/audio/codec" -> bitPerfectCodec
+        "current-tracks/audio/codec-profile" -> null
+        "metadata/by-key/BITS_PER_SAMPLE", "metadata/by-key/bits_per_sample" -> bitPerfectBitsPerSample
         "audio-params/channels", "audio-params/hr-channels" ->
           when (bitPerfectChannelCount) {
             1 -> "mono"
