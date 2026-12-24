@@ -3,6 +3,7 @@ package app.video.player.audio
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -11,6 +12,8 @@ import android.media.AudioMixerAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import app.video.player.preferences.AudioPreferences
 import app.video.player.ui.player.PlaybackSession
 import com.decent.usbaudio.UsbAudioDevice
@@ -50,7 +53,6 @@ class UsbDacMonitor(
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-      if (PlaybackSession.isBitPerfectSuspendedForBackground()) return
       if (addedDevices.any { it.isUsbDacSink() }) {
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
@@ -66,7 +68,6 @@ class UsbDacMonitor(
     }
 
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-      if (PlaybackSession.isBitPerfectSuspendedForBackground()) return
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {
@@ -166,15 +167,21 @@ class UsbDacMonitor(
           android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
         }
 
-      val dialog = AlertDialog.Builder(activity, theme)
+      val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val needsBatteryExemption = pm?.isIgnoringBatteryOptimizations(appContext.packageName) == false
+
+      val builder = AlertDialog.Builder(activity, theme)
         .setTitle("USB DAC Detected")
         .setMessage(
-          "$dacName is connected.\n\n" +
-            "Enable Bit-Perfect Audio to bypass Android resampling? " +
-            "Select Refuse to keep standard audio output.\n\n" +
-            "Note: Switching to another app or moving this app to the background will temporarily " +
-            "switch output to standard Android audio so playback does not pause. Stay inside the " +
-            "app to keep the Bit-Perfect experience.",
+          buildString {
+            append("$dacName is connected.\n\n")
+            append("Enable Bit-Perfect Audio to bypass Android resampling? ")
+            append("Select Refuse to keep standard audio output.\n\n")
+            append("Bit-Perfect playback stays active in the background using a keep-alive media session.")
+            if (needsBatteryExemption) {
+              append("\n\nTip: On HyperOS / MIUI / ColorOS, tap \"Battery\" and choose \"No restrictions\" so the system never freezes USB playback.")
+            }
+          },
         )
         .setPositiveButton("Accept") { _, _ ->
           pendingPromptDacName = null
@@ -194,7 +201,19 @@ class UsbDacMonitor(
           activePromptDialog = null
           audioPreferences.bitPerfectAutoEnabled.set(false)
         }
-        .create()
+
+      if (needsBatteryExemption) {
+        builder.setNeutralButton("Battery") { _, _ ->
+          runCatching {
+            activity.startActivity(
+              Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+          }
+        }
+      }
+
+      val dialog = builder.create()
 
       activePromptDialog = dialog
       runCatching { dialog.show() }.onFailure { activePromptDialog = null }

@@ -392,7 +392,6 @@ class App :
     if (startedActivityCount++ == 0) {
       mediaStoreLiveMonitor.start()
       TvRemoteServer.onAppForeground(this)
-      PlaybackSession.onAppForegroundForBitPerfect()
       scheduleFastThumbnailWarmupOnce()
       scheduleMetadataMaintenanceOnce()
       scheduleImageCacheCleanupOnce()
@@ -406,7 +405,6 @@ class App :
       isInForeground = false
       mediaStoreLiveMonitor.stop()
       TvRemoteServer.onAppBackground(this)
-      PlaybackSession.onAppBackgroundForBitPerfect()
       pauseVideoWhenBackgroundPlaybackDisabled(activity)
       scheduleSettingsAutoBackup()
     }

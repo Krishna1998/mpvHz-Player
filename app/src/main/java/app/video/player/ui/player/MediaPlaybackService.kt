@@ -790,8 +790,8 @@ class MediaPlaybackService :
     // service in that window can make PlayerActivity receive AUDIOFOCUS_LOSS and pause the video.
     val sessionState = PlaybackSession.state.value
     val shouldTakeDetachedAudioFocus =
-      sessionState.phase == PlaybackPhase.BACKGROUND &&
-        !sessionState.surfaceAttached &&
+      ((sessionState.phase == PlaybackPhase.BACKGROUND && !sessionState.surfaceAttached) ||
+        PlaybackSession.isBitPerfectActive) &&
         !activityForeground &&
         !handingBackToActivity
     if (shouldTakeDetachedAudioFocus && !takeAudioOwnership()) {
