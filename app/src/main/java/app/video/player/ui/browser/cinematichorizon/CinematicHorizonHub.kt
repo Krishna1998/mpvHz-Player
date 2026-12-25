@@ -246,6 +246,132 @@ fun getAudioCodec(video: Video): String {
   }
 }
 
+private val HOME_RELEASE_TAG_REGEX = Regex(
+  """(?i)\b(2160p|1080p|720p|480p|4k|uhd|fhd|hd|bluray|blu-ray|bdrip|brrip|web-dl|webdl|webrip|hdtv|remux|hdr10\+?|hdr|dv|dolby\.?vision|x265|x264|h\.?265|h\.?264|hevc|av1|10bit|10-bit|8bit|aac|ac3|eac3|dts(?:-hd)?|truehd|atmos|flac|mp3|opus|yts|rarbg|amzn|nf)\b.*$""",
+)
+private val HOME_YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
+
+private fun extractYearToken(raw: String): String? =
+  HOME_YEAR_REGEX.find(raw)?.groupValues?.get(1)
+
+private fun cleanHomeMediaTitle(raw: String): String {
+  var cleaned = raw
+    .replace('_', ' ')
+    .replace(Regex("""\s+"""), " ")
+    .trim()
+  // Preserve dotted version numbers like "2.22" while cleaning filename dots between words
+  cleaned = cleaned.replace(Regex("""(?<!\d)\.(?!\d)"""), " ")
+  cleaned = cleaned.replace(HOME_RELEASE_TAG_REGEX, "")
+  cleaned = cleaned.replace(Regex("""\[[^\]]*\]$"""), "")
+  cleaned = cleaned.replace(Regex("""[\s\-–—\.\(]+$"""), "").trim()
+  // Balance unclosed parenthesis left behind by truncated release tags
+  if (cleaned.count { it == '(' } > cleaned.count { it == ')' }) {
+    cleaned = cleaned.substringBeforeLast('(').trim()
+  }
+  return cleaned.ifBlank { raw.replace('_', ' ').trim() }
+}
+
+@Composable
+private fun HomeAudioSpectrumBars(
+  isPlaying: Boolean,
+  colorStart: Color,
+  colorEnd: Color,
+  modifier: Modifier = Modifier,
+  barCount: Int = 22,
+) {
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val animPhase by if (isPlaying && !reduceMotion) {
+    val transition = rememberInfiniteTransition(label = "homeSpectrum")
+    transition.animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * PI).toFloat(),
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 1500, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "homeSpectrumPhase",
+    )
+  } else {
+    remember { mutableFloatStateOf(0.8f) }
+  }
+  val ampScale by animateFloatAsState(
+    targetValue = if (isPlaying) 1f else 0.34f,
+    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+    label = "homeSpectrumAmp",
+  )
+
+  Canvas(modifier = modifier) {
+    val count = barCount.coerceAtLeast(6)
+    val gap = 3.dp.toPx()
+    val totalGap = gap * (count - 1)
+    val barW = ((size.width - totalGap) / count).coerceAtLeast(2f)
+    val corner = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+    val brush = Brush.verticalGradient(colors = listOf(colorStart, colorEnd))
+
+    for (i in 0 until count) {
+      val norm = i.toFloat() / (count - 1).coerceAtLeast(1)
+      val waveA = 0.5f + 0.5f * sin(animPhase * 1.0f + i * 0.62f)
+      val waveB = 0.5f + 0.5f * sin(animPhase * 2.0f - i * 0.95f)
+      val envelope = 0.45f + 0.55f * sin(norm * PI.toFloat())
+      val heightFrac = (0.18f + (waveA * 0.58f + waveB * 0.42f) * 0.78f * envelope) * ampScale
+      val barH = (size.height * heightFrac.coerceIn(0.14f, 0.96f))
+      val x = i * (barW + gap)
+      val y = size.height - barH
+      drawRoundRect(
+        brush = brush,
+        topLeft = Offset(x, y),
+        size = androidx.compose.ui.geometry.Size(barW, barH),
+        cornerRadius = corner,
+        alpha = if (isPlaying) 0.94f else 0.55f,
+      )
+    }
+  }
+}
+
+@Composable
+private fun MiniEqualizerBadge(
+  isPlaying: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val phase by if (isPlaying && !reduceMotion) {
+    rememberInfiniteTransition(label = "miniEq").animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * PI).toFloat(),
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 900, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "miniEqPhase",
+    )
+  } else {
+    remember { mutableFloatStateOf(1f) }
+  }
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(6.dp),
+    color = Color.Black.copy(alpha = 0.68f),
+    border = BorderStroke(0.6.dp, Color(0xFFFFD54F).copy(alpha = 0.45f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp).height(11.dp),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
+      verticalAlignment = Alignment.Bottom,
+    ) {
+      for (i in 0 until 3) {
+        val hFrac = if (isPlaying) (0.35f + 0.65f * (0.5f + 0.5f * sin(phase + i * 1.9f))) else 0.35f
+        Box(
+          modifier = Modifier
+            .width(2.5.dp)
+            .fillMaxHeight(hFrac)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0xFFFFD54F)),
+        )
+      }
+    }
+  }
+}
+
 /**
  * Dual Horizon Hub Header
  * Integrates a liquid-glass Hero Spotlight Card (with dynamic audio visualizer / video resume)
@@ -529,6 +655,7 @@ fun DualHorizonHeader(
     dualHorizonHeaderStyle = dualHorizonHeaderStyle,
     heroSpotlightSeekbarStyle = heroSpotlightSeekbarStyle,
     onPlayMedia = onPlayMedia,
+    onFilterSelected = onFilterSelected,
     playAudioInBackground = { targetVideo, pos -> playAudioInBackground(targetVideo, pos) },
     onVideoAction = { actionTargetVideo = it },
   )
@@ -644,6 +771,7 @@ private fun CinematicHorizonContent(
   dualHorizonHeaderStyle: DualHorizonHeaderStyle = DualHorizonHeaderStyle.LiquidCapsule,
   heroSpotlightSeekbarStyle: HeroSpotlightSeekbarStyle = HeroSpotlightSeekbarStyle.TimestampPill,
   onPlayMedia: (Video, Double?, List<Video>) -> Unit,
+  onFilterSelected: ((MediaLibraryType) -> Unit)? = null,
   playAudioInBackground: (Video, Double?) -> Unit,
   onVideoAction: (Video) -> Unit,
 ) {
@@ -794,8 +922,35 @@ private fun CinematicHorizonContent(
     )
   }
 
-  Column(
+  val videoGlowColor = MaterialTheme.colorScheme.primary
+  val musicGlowColor = Color(0xFFFFAE2B)
+
+  Box(
     modifier = modifier
+      .fillMaxWidth()
+      .background(
+        Brush.radialGradient(
+          colors = listOf(
+            videoGlowColor.copy(alpha = 0.17f),
+            Color.Transparent,
+          ),
+          center = Offset(220f, 120f),
+          radius = 780f,
+        ),
+      )
+      .background(
+        Brush.radialGradient(
+          colors = listOf(
+            musicGlowColor.copy(alpha = 0.14f),
+            Color.Transparent,
+          ),
+          center = Offset(1080f, 220f),
+          radius = 820f,
+        ),
+      ),
+  ) {
+  Column(
+    modifier = Modifier
       .fillMaxWidth()
       .padding(bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -882,6 +1037,7 @@ private fun CinematicHorizonContent(
               accentColor = MaterialTheme.colorScheme.primary,
               count = videoItems.size,
               style = dualHorizonHeaderStyle,
+              onSeeAllClick = onFilterSelected?.let { cb -> { cb(MediaLibraryType.Video) } },
             ) {
               LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -917,6 +1073,7 @@ private fun CinematicHorizonContent(
               accentColor = MaterialTheme.colorScheme.tertiary,
               count = sortedAudioByTitle.size,
               style = dualHorizonHeaderStyle,
+              onSeeAllClick = onFilterSelected?.let { cb -> { cb(MediaLibraryType.Audio) } },
             ) {
               LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -937,6 +1094,7 @@ private fun CinematicHorizonContent(
         }
       }
     }
+  }
   }
 }
 
@@ -1049,6 +1207,7 @@ private fun HorizonRailSection(
   accentColor: Color,
   count: Int,
   style: DualHorizonHeaderStyle = DualHorizonHeaderStyle.LiquidCapsule,
+  onSeeAllClick: (() -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   val isMusic = title.contains("Music", ignoreCase = true)
@@ -1062,9 +1221,10 @@ private fun HorizonRailSection(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp),
-      horizontalArrangement = Arrangement.Start,
+      horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      Box(modifier = Modifier.weight(1f)) {
       when (style) {
         // 1. Liquid Glass Aura Capsule (Original / Enhanced)
         DualHorizonHeaderStyle.LiquidCapsule -> {
@@ -1228,12 +1388,13 @@ private fun HorizonRailSection(
                 shape = RoundedCornerShape(999.dp),
                 color = Color.White.copy(alpha = 0.06f),
                 border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = if (onSeeAllClick != null) Modifier.clickable { onSeeAllClick() } else Modifier,
               ) {
                 Text(
-                  text = "Browse",
+                  text = if (onSeeAllClick != null) "See all ›" else "Browse",
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  color = if (onSeeAllClick != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                 )
               }
             }
@@ -1314,6 +1475,21 @@ private fun HorizonRailSection(
           }
         }
       }
+      }
+      if (onSeeAllClick != null && style != DualHorizonHeaderStyle.BentoStrip) {
+        Text(
+          text = "See all ›",
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+          ),
+          color = accentColor,
+          modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable { onSeeAllClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+      }
     }
 
     content()
@@ -1381,6 +1557,7 @@ private fun BentoHorizonVideoCard(
         BentoMediaThumbnail(
           video = video,
           modifier = Modifier.fillMaxSize(),
+          showPlayOverlay = false,
         )
 
         // Top-left resolution or format badge
@@ -1440,7 +1617,7 @@ private fun BentoHorizonVideoCard(
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         Text(
-          text = FileTypeUtils.stripExtension(video.displayName),
+          text = cleanHomeMediaTitle(FileTypeUtils.stripExtension(video.displayName)),
           style = MaterialTheme.typography.titleSmall.copy(
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Bold,
@@ -1548,13 +1725,15 @@ private fun BentoHorizonAudioCard(
         BentoMediaThumbnail(
           video = video,
           modifier = Modifier.fillMaxSize(),
-          showPlayOverlay = !isCurrentlyInSession,
+          showPlayOverlay = false,
         )
 
         if (isCurrentlyInSession) {
-          MusicPlayingArtworkIndicator(
-            style = indicatorStyle,
-            isPlaybackActive = isPlaybackActive,
+          MiniEqualizerBadge(
+            isPlaying = isPlaybackActive,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(7.dp),
           )
         }
 
@@ -1817,15 +1996,58 @@ private fun HeroSpotlightBox(
         ),
     )
 
-    // Top Glass Tag
+    // Top eyebrow pill + quality hint
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(16.dp),
+        .padding(14.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Top status pill removed; only movie title, badges, and seekbar are shown.
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.52f),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.20f)),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(6.dp)
+              .clip(CircleShape)
+              .background(if (progress > 0f) Color(0xFF6CD4FF) else MaterialTheme.colorScheme.primary),
+          )
+          Text(
+            text = if (progress > 0f) "CONTINUE WATCHING" else "SPOTLIGHT",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 9.sp,
+              letterSpacing = 0.9.sp,
+            ),
+            color = Color.White.copy(alpha = 0.92f),
+          )
+        }
+      }
+      if (qualityBadge != null) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color.Black.copy(alpha = 0.48f),
+          border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
+        ) {
+          Text(
+            text = qualityBadge,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.Bold,
+              fontSize = 9.sp,
+            ),
+            color = Color.White.copy(alpha = 0.90f),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          )
+        }
+      }
     }
 
     // Bottom Hero Info & Seekbar (Concept 1: Premier Cinema with Smart Media Badges & Depth Typography)
@@ -1902,14 +2124,40 @@ private fun HeroSpotlightBox(
       val heroDisplayTitle = if (heroEpisodeMatch != null) {
         heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
       } else {
-        rawHeroTitle
+        cleanHomeMediaTitle(rawHeroTitle)
+      }
+      val heroYear = remember(rawHeroTitle) { extractYearToken(rawHeroTitle) }
+
+      if (!video.isAudio && (heroYear != null || runtimeFormatted.isNotBlank() || extensionBadge != null)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          listOfNotNull(heroYear, runtimeFormatted.takeIf { it.isNotBlank() }, extensionBadge).forEach { chipText ->
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = Color.White.copy(alpha = 0.14f),
+              border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
+            ) {
+              Text(
+                text = chipText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 9.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+        }
       }
 
       Text(
         text = heroDisplayTitle,
         style = MaterialTheme.typography.titleLarge.copy(
           fontWeight = FontWeight.Black,
-          fontSize = 21.sp,
+          fontSize = 20.sp,
           letterSpacing = (-0.4).sp,
           shadow = Shadow(
             color = Color.Black.copy(alpha = 0.90f),
@@ -1922,84 +2170,79 @@ private fun HeroSpotlightBox(
         overflow = TextOverflow.Ellipsis,
       )
 
-      // Seekbar Placed Directly Below Media Title
-      if (progress > 0f) {
-        when (heroSpotlightSeekbarStyle) {
-          HeroSpotlightSeekbarStyle.TimestampPill -> {
-            Surface(
-              modifier = Modifier.padding(top = 4.dp),
-              shape = CircleShape,
-              color = Color.Black.copy(alpha = 0.55f),
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+      // Bottom Progress Bar + Resume CTA Row
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (progress > 0f && heroSpotlightSeekbarStyle != HeroSpotlightSeekbarStyle.Disabled) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f)),
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Surface(
-                  shape = CircleShape,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(18.dp),
-                ) {
-                  Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize(),
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.PlayArrow,
-                      contentDescription = null,
-                      modifier = Modifier
-                        .size(12.dp)
-                        .padding(start = 0.75.dp),
-                      tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                  }
-                }
-                Text(
-                  text = elapsedFormatted,
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                )
-                Box(
-                  modifier = Modifier
-                    .width(80.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f)),
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .fillMaxWidth(progress)
-                      .fillMaxHeight()
-                      .background(
-                        Brush.horizontalGradient(
-                          listOf(
-                            MaterialTheme.colorScheme.primary,
-                            Color(0xFF00E5FF),
-                          ),
-                        ),
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth(progress)
+                  .fillMaxHeight()
+                  .background(
+                    Brush.horizontalGradient(
+                      listOf(
+                        MaterialTheme.colorScheme.primary,
+                        Color(0xFF6CD4FF),
                       ),
-                  )
-                }
-                Text(
-                  text = "$progressPercent%",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                  color = Color(0xFF00E5FF),
-                )
-                if (remainingFormatted.isNotBlank() && remainingMs > 0L) {
-                  Text(
-                    text = "-$remainingFormatted",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White.copy(alpha = 0.65f),
-                  )
-                }
-              }
+                    ),
+                  ),
+              )
             }
+            Text(
+              text = if (remainingMs > 0L) "$progressPercent% watched • -$remainingFormatted left" else "$elapsedFormatted / $totalFormatted",
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+              ),
+              color = Color.White.copy(alpha = 0.78f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
+        } else {
+          Spacer(modifier = Modifier.weight(1f))
+        }
 
-          HeroSpotlightSeekbarStyle.Disabled -> {
-            // Seekbar disabled by user preference
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.primary,
+          shadowElevation = 6.dp,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.PlayArrow,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = if (progress > 0f) "Resume" else "Play",
+              style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.5.sp,
+              ),
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
           }
         }
       }
@@ -2309,6 +2552,8 @@ private fun HeroSpotlightCard(
             wave3Color = wave3Color,
             scale = scale,
             nextTrackTitle = nextTrackTitle,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
           )
         } else {
           // Clean original portrait mode Audio Pulsing OR Video Spotlight Card
@@ -2521,40 +2766,44 @@ private fun HeroSpotlightCard(
                   )
                   val currentProgress = if (isPlaying) animatedProgress else targetProgress
 
-                  if (audioPulsingProgressStyle == app.video.player.preferences.AudioPulsingProgressStyle.WavyVisualizer) {
-                    OneUi9WaveformVisualizer(
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Box(
                       modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (isLandscapeCard) 34.dp else 24.dp)
-                        .padding(top = 2.dp),
-                      wave1Color = wave1Color,
-                      wave2Color = wave2Color,
-                      wave3Color = wave3Color,
-                      isPlaying = isPlaying,
-                      progress = currentProgress,
-                    )
-                  } else {
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .weight(1f)
+                        .height(if (isLandscapeCard) 34.dp else 28.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                      contentAlignment = Alignment.Center,
                     ) {
-                      LinearProgressIndicator(
-                        progress = { currentProgress },
-                        modifier = Modifier
-                          .weight(1f)
-                          .height(4.dp)
-                          .clip(RoundedCornerShape(999.dp)),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                      HomeAudioSpectrumBars(
+                        isPlaying = isPlaying,
+                        colorStart = Color(0xFFFFE08A),
+                        colorEnd = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxSize(),
                       )
-                      Text(
-                        text = "${(currentProgress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.tertiary,
-                      )
+                    }
+                    Surface(
+                      onClick = onPlayPause,
+                      shape = RoundedCornerShape(12.dp),
+                      color = MaterialTheme.colorScheme.primary,
+                      shadowElevation = 4.dp,
+                      modifier = Modifier.size(36.dp),
+                    ) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                          imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                          contentDescription = if (isPlaying) "Pause" else "Play",
+                          tint = MaterialTheme.colorScheme.onPrimary,
+                          modifier = Modifier.size(20.dp),
+                        )
+                      }
                     }
                   }
                 }
@@ -2612,6 +2861,8 @@ private fun LandscapeAudioPulsingConcept3(
   wave3Color: Color,
   scale: Float = 1.0f,
   nextTrackTitle: String? = null,
+  onPlayPause: () -> Unit = {},
+  onNext: () -> Unit = {},
 ) {
   val playbackSessionState by PlaybackSession.state.collectAsState()
   val isPaused by PlaybackSession.propBoolean["pause"].collectAsState()
@@ -3023,27 +3274,46 @@ private fun LandscapeAudioPulsingConcept3(
           )
         }
 
-        // Waveform Visualizer Ribbon
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black.copy(alpha = 0.55f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-          contentAlignment = Alignment.Center,
+        // Live Animated Spectrum Bars + Quick Play/Pause CTA
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          OneUi9WaveformVisualizer(
+          Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .fillMaxHeight(),
-            wave1Color = wave1Color,
-            wave2Color = wave2Color,
-            wave3Color = wave3Color,
-            isPlaying = isPlaying,
-            progress = currentProgress,
-          )
+              .weight(1f)
+              .height(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(Color.Black.copy(alpha = 0.42f))
+              .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+              .padding(horizontal = 8.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            HomeAudioSpectrumBars(
+              isPlaying = isPlaying,
+              colorStart = Color(0xFFFFE08A),
+              colorEnd = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.fillMaxSize(),
+              barCount = 26,
+            )
+          }
+          Surface(
+            onClick = onPlayPause,
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primary,
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(40.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Icon(
+                imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+          }
         }
 
         // Progress Scrubber Bar Row
@@ -3159,11 +3429,12 @@ private fun LandscapeAudioPulsingConcept3(
             }
           }
 
-          // Upcoming Track Preview Pill
+          // Upcoming Track Preview Pill (tappable to skip!)
           Surface(
+            onClick = onNext,
             shape = RoundedCornerShape(12.dp),
             color = Color.Black.copy(alpha = 0.55f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f)),
+            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(
