@@ -94,6 +94,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,8 +144,18 @@ import app.video.player.ui.browser.youtube.YouTubePlaylistPickerSheet
 import app.video.player.ui.player.MediaPlaybackService
 import app.video.player.ui.player.YouTubePlaybackResolver
 import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
+import app.video.player.ui.liquidglass.drawShapeTint
+import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
+import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import app.video.player.ui.player.resolveUri
 import app.video.player.ui.player.controls.components.MiniAudioVisualizer
 import app.video.player.ui.player.controls.components.stableNumericWidth
@@ -1266,6 +1277,9 @@ fun AudioPlayerControls(
   }
   val activeAmbientBitmap = activeCoverOverride ?: albumArtBitmap
   val ambientImageBitmap = remember(activeAmbientBitmap) { activeAmbientBitmap?.asImageBitmap() }
+  val audioAmbientBackdrop = rememberLayerBackdrop()
+  val audioPosterBackdrop = rememberLayerBackdrop()
+  val combinedAudioBackdrop = rememberCombinedBackdrop(audioAmbientBackdrop, audioPosterBackdrop)
 
   CompositionLocalProvider(LocalAppTooltipsEnabled provides false) {
   Box(
@@ -1296,6 +1310,12 @@ fun AudioPlayerControls(
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.surface),
   ) {
+    // Capture ambient canvas + radial color mesh for real optical Liquid Glass button blur.
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .layerBackdrop(audioAmbientBackdrop),
+    ) {
     // 1. Full-Screen Ambient Blurred Canvas (Option B: Dual-Layer Ambient Canvas)
     if (immersiveArtworkEnabled && ambientImageBitmap != null) {
       val reduceMotionAmbient = AppMotion.playerReducedMotion()
@@ -1380,6 +1400,7 @@ fun AudioPlayerControls(
             },
       )
     }
+    }
 
     // 3. Foreground Controls and Visualizer Layer
     val useFullBleedPosterLayout = isPortrait && !isTabletPortrait && !isAudiobook && !showInPlaceLyrics
@@ -1397,6 +1418,7 @@ fun AudioPlayerControls(
         isHeaderVisible = false
       }
     }
+    CompositionLocalProvider(LocalAudioGlassBackdrop provides audioAmbientBackdrop) {
     Box(
       modifier =
         Modifier
@@ -3530,7 +3552,8 @@ fun AudioPlayerControls(
           Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.66f)
-            .align(Alignment.TopCenter),
+            .align(Alignment.TopCenter)
+            .layerBackdrop(audioPosterBackdrop),
         )
         val topScrimColor = if (isDarkTheme) Color.Black else MaterialTheme.colorScheme.surface
         val topScrimBrush = remember(topScrimColor) {
@@ -3564,6 +3587,7 @@ fun AudioPlayerControls(
         ) {
           Box(modifier = Modifier.fillMaxSize().background(topScrimBrush))
         }
+        CompositionLocalProvider(LocalAudioGlassBackdrop provides combinedAudioBackdrop) {
         Box(
           modifier = Modifier
             .fillMaxSize()
@@ -3592,6 +3616,7 @@ fun AudioPlayerControls(
             Spacer(modifier = Modifier.height(26.dp))
             bottomActionRow()
           }
+        }
         }
       }
     } else if (isPortrait) {
@@ -3790,6 +3815,7 @@ fun AudioPlayerControls(
           bottomActionRow()
         }
       }
+    }
     }
     }
   }
@@ -4736,6 +4762,8 @@ private fun AudioVisualizerVolumeSync(
   }
 }
 
+private val LocalAudioGlassBackdrop = androidx.compose.runtime.staticCompositionLocalOf<Backdrop?> { null }
+
 @Composable
 private fun Modifier.audioGlassSurface(
   shape: Shape,
@@ -4748,11 +4776,13 @@ private fun Modifier.audioGlassSurface(
   val baseFallbackColor = MaterialTheme.colorScheme.surfaceContainerHighest
   val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
   val outlineColor = MaterialTheme.colorScheme.outline
-  val fill = remember(isDark, containerColor, baseFallbackColor) {
-    val adjustedContainerColor = if (isDark) {
-      containerColor
-    } else {
-      baseFallbackColor.copy(
+  val backdrop = LocalAudioGlassBackdrop.current
+  val fill = remember(isDark, containerColor, baseFallbackColor, backdrop) {
+    val adjustedContainerColor = when {
+      backdrop != null && isDark -> containerColor
+      backdrop != null && !isDark -> containerColor.copy(alpha = containerColor.alpha.coerceIn(0.32f, 0.68f))
+      isDark -> containerColor
+      else -> baseFallbackColor.copy(
         alpha = (containerColor.alpha * 1.35f).coerceIn(0.55f, 0.90f),
       )
     }
@@ -4760,6 +4790,48 @@ private fun Modifier.audioGlassSurface(
       0f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.15f).coerceIn(0f, 1f)),
       0.4f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 0.85f).coerceIn(0f, 1f)),
       1f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.05f).coerceIn(0f, 1f)),
+    )
+  }
+  if (backdrop != null && shape is CornerBasedShape) {
+    val settings = rememberLiquidGlassSettings()
+    val reducedMotion = AppMotion.playerReducedMotion()
+    val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark) {
+      settings.highlight(
+        Highlight.Ambient.copy(
+          alpha = (if (reducedMotion) highlightAlpha * 0.7f else highlightAlpha * 1.25f)
+            .coerceIn(0.18f, if (isDark) 0.50f else 0.65f),
+        ),
+      )
+    }
+    val rememberedShadow = remember(elevation, isDark) {
+      Shadow(
+        radius = (elevation * 2f).coerceAtLeast(4.dp),
+        color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f),
+      )
+    }
+    val rememberedInnerShadow = remember(isDark) {
+      InnerShadow(
+        radius = 2.dp,
+        color = Color.White.copy(alpha = if (isDark) 0.16f else 0.30f),
+      )
+    }
+    return this.drawBackdrop(
+      backdrop = backdrop,
+      shape = { shape },
+      effects = {
+        liquidGlassEffects(
+          settings,
+          blurRadius = 18.dp.toPx(),
+          refractionHeight = 14.dp.toPx(),
+          refractionAmount = 22.dp.toPx(),
+          vibrant = true,
+          refractionEnabled = !reducedMotion,
+        )
+      },
+      highlight = { rememberedHighlight },
+      shadow = { rememberedShadow },
+      innerShadow = { rememberedInnerShadow },
+      onDrawSurface = { drawShapeTint(shape, fill) },
     )
   }
   val specularBorder = remember(isDark, containerColor, highlightAlpha, baseFallbackColor, outlineVariantColor, outlineColor) {
