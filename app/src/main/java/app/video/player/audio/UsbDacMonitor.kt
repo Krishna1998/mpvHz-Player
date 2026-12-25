@@ -26,6 +26,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.video.player.R
@@ -39,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -177,7 +179,9 @@ class UsbDacMonitor(
     // popup, the notification, the audio player 3-dot menu, or Settings), request USB host
     // permission right away and keep the toggle notification in sync.
     scope.launch {
-      audioPreferences.bitPerfectAudio.changes().collect { enabled ->
+      // Skip the initial emission from Preference.changes() so start() does not overwrite the
+      // Accept / Refuse prompt with the "Turn On" toggle notification.
+      audioPreferences.bitPerfectAudio.changes().drop(1).collect { enabled ->
         if (hasConnectedUsbDac()) {
           val dacName = getConnectedDacName(appContext) ?: "USB DAC"
           if (enabled) {
@@ -309,18 +313,32 @@ class UsbDacMonitor(
   private fun ensureNotificationChannel() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = notificationManager ?: return
-    if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-    val channel = NotificationChannel(
-      CHANNEL_ID,
-      "USB DAC Bit-Perfect",
-      NotificationManager.IMPORTANCE_DEFAULT,
-    ).apply {
-      description = "Prompts and quick toggle for USB DAC Bit-Perfect Audio"
-      setSound(null, null)
-      enableVibration(false)
-      setShowBadge(false)
+    if (manager.getNotificationChannel(PROMPT_CHANNEL_ID) == null) {
+      val promptChannel = NotificationChannel(
+        PROMPT_CHANNEL_ID,
+        "USB DAC Prompts",
+        NotificationManager.IMPORTANCE_HIGH,
+      ).apply {
+        description = "Accept / Refuse prompt when a USB DAC is connected in the background"
+        setSound(null, null)
+        enableVibration(true)
+        setShowBadge(false)
+      }
+      manager.createNotificationChannel(promptChannel)
     }
-    manager.createNotificationChannel(channel)
+    if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+      val toggleChannel = NotificationChannel(
+        CHANNEL_ID,
+        "USB DAC Bit-Perfect",
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = "Quick Turn On / Turn Off toggle for USB DAC Bit-Perfect Audio"
+        setSound(null, null)
+        enableVibration(false)
+        setShowBadge(false)
+      }
+      manager.createNotificationChannel(toggleChannel)
+    }
   }
 
   private fun canPostNotifications(): Boolean {
@@ -351,29 +369,34 @@ class UsbDacMonitor(
   }
 
   private fun showPromptNotification(dacName: String) {
-    if (!canPostNotifications()) return
+    if (!canPostNotifications()) {
+      Log.e(TAG, "Cannot post USB DAC prompt notification: POST_NOTIFICATIONS denied")
+      return
+    }
     ensureNotificationChannel()
     val manager = notificationManager ?: return
-    val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+    val notification = NotificationCompat.Builder(appContext, PROMPT_CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_launcher_monochrome)
       .setContentTitle("USB DAC Detected: $dacName")
-      .setContentText("Enable Bit-Perfect Audio? Pause here before playing videos in other apps.")
+      .setContentText("Enable Bit-Perfect Audio? Tap Accept or Refuse.")
       .setStyle(
         NotificationCompat.BigTextStyle().bigText(
           "Enable Bit-Perfect Audio to bypass Android resampling.\n" +
             "Important: Pause playback here before playing a video in another app (YouTube/browser) for proper audio.",
         ),
       )
+      .setCategory(NotificationCompat.CATEGORY_STATUS)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setSilent(true)
+      .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
       .setOngoing(false)
       .setAutoCancel(false)
-      .setOnlyAlertOnce(true)
+      .setOnlyAlertOnce(false)
       .setContentIntent(launchAppPendingIntent())
       .addAction(0, "Accept", actionPendingIntent(ACTION_ACCEPT, REQ_ACCEPT))
       .addAction(0, "Refuse", actionPendingIntent(ACTION_REFUSE, REQ_REFUSE))
       .build()
     runCatching { manager.notify(NOTIFICATION_ID, notification) }
+      .onFailure { Log.e(TAG, "Failed to post USB DAC prompt notification", it) }
   }
 
   private fun showActiveToggleNotification(dacName: String) {
@@ -486,6 +509,8 @@ class UsbDacMonitor(
   }
 
   companion object {
+    private const val TAG = "UsbDacMonitor"
+    private const val PROMPT_CHANNEL_ID = "usb_dac_bit_perfect_prompt"
     private const val CHANNEL_ID = "usb_dac_bit_perfect"
     private const val NOTIFICATION_ID = 4207
     private const val ACTION_ACCEPT = "app.video.player.action.USB_DAC_ACCEPT"
