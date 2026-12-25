@@ -197,6 +197,21 @@ class UsbAudioStream(
         Log.i(TAG, "UsbAudioStream released")
     }
 
+    /**
+     * Immediately discard all in-flight URBs without waiting for queued audio to play out,
+     * used when handing the USB DAC back to `snd-usb-audio` on pause/audio-focus loss.
+     */
+    fun releaseNow(closeDevice: () -> Unit) {
+        if (nativeHandle == 0L) return
+        if (!nativeCancelUrbs(nativeHandle)) {
+            Log.w(TAG, "USB cancel incomplete, closing the device before freeing buffers")
+            closeDevice()
+        }
+        nativeUsbAudioDestroy(nativeHandle)
+        nativeHandle = 0L
+        Log.i(TAG, "UsbAudioStream released (immediate)")
+    }
+
     // JNI declarations
 
     private external fun nativeUsbAudioCreate(
@@ -216,6 +231,7 @@ class UsbAudioStream(
     private external fun nativeFlush(handle: Long)
     private external fun nativePump(handle: Long)
     private external fun nativeDrainUrbs(handle: Long): Boolean
+    private external fun nativeCancelUrbs(handle: Long): Boolean
     private external fun nativeUsbAudioDestroy(handle: Long)
     private external fun nativeIsRunning(handle: Long): Boolean
     private external fun nativeGetFramesWritten(handle: Long): Long

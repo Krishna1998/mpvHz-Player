@@ -280,12 +280,14 @@ static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs) {
 
 // The writer has stopped. Keep URB memory alive until every completion has
 // been reaped or the caller closes the USB connection.
-static bool drainAllUrbs(UsbAudioContext *ctx) {
+static bool drainAllUrbs(UsbAudioContext *ctx, bool immediateDiscard = false) {
     if (ctx->feedbackInFlight) {
         ioctl(ctx->fd, USBDEVFS_DISCARDURB, ctx->feedbackUrb);
     }
 
-    while (ctx->urbsInFlight > 0 && reapOldestUrb(ctx, 500) == 0) {}
+    if (!immediateDiscard) {
+        while (ctx->urbsInFlight > 0 && reapOldestUrb(ctx, 500) == 0) {}
+    }
 
     for (int i = 0; i < ctx->urbsInFlight; ++i) {
         const int slotIdx = (ctx->reapIdx + i) % ctx->ringCapacity;
@@ -553,7 +555,16 @@ Java_com_decent_usbaudio_UsbAudioStream_nativeDrainUrbs(
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return JNI_TRUE;
     ctx->running.store(false);
-    return drainAllUrbs(ctx) ? JNI_TRUE : JNI_FALSE;
+    return drainAllUrbs(ctx, false) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_decent_usbaudio_UsbAudioStream_nativeCancelUrbs(
+        JNIEnv *, jobject, jlong h) {
+    auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
+    if (!ctx) return JNI_TRUE;
+    ctx->running.store(false);
+    return drainAllUrbs(ctx, true) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -600,11 +611,17 @@ Java_com_decent_usbaudio_UsbAudioStream_nativeUsbAttachKernelDriver(
     ctrl.ioctl_code = USBDEVFS_CONNECT;
     ctrl.data = nullptr;
     int ret = ioctl(fd, USBDEVFS_IOCTL, &ctrl);
-    if (ret < 0 && errno != EBUSY) {
-        LOGW("USBDEVFS_CONNECT failed iface=%d errno=%d", interfaceNum, errno);
-        return ret;
+    if (ret < 0) {
+        const int err = errno;
+        if (err == EBUSY) {
+            LOGW("USBDEVFS_CONNECT EBUSY iface=%d (driver already bound or interface still claimed)",
+                 interfaceNum);
+            return -EBUSY;
+        }
+        LOGW("USBDEVFS_CONNECT failed iface=%d errno=%d", interfaceNum, err);
+        return err > 0 ? -err : ret;
     }
-    LOGI("USBDEVFS_CONNECT OK iface=%d (ret=%d errno=%d)", interfaceNum, ret, errno);
+    LOGI("USBDEVFS_CONNECT OK iface=%d", interfaceNum);
     return 0;
 }
 

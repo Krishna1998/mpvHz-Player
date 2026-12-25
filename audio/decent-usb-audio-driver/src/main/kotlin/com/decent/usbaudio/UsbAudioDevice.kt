@@ -895,27 +895,54 @@ class UsbAudioDevice private constructor(private val context: Context) {
         lastRateWriteTrusted = false
         val conn = connection
         val fd = conn?.fileDescriptor ?: -1
+        val dev = currentDevice
         val controlIface = claimedControlInterface
         val streamIface = claimedInterface
         claimedControlInterface = null
         claimedInterface = null
+        // Reset AudioStreaming back to alt=0 (zero-bandwidth) before releasing so the DAC
+        // stops expecting ISO packets and snd-usb-audio starts from a clean idle state.
+        if (conn != null && dev != null && streamIface != null) {
+            val zeroAlt = (0 until dev.interfaceCount)
+                .map { dev.getInterface(it) }
+                .firstOrNull {
+                    it.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
+                        it.interfaceSubclass == 2 &&
+                        it.alternateSetting == 0 &&
+                        it.id == streamIface.id
+                }
+            if (zeroAlt != null) {
+                val resetAltOk = runCatching { conn.setInterface(zeroAlt) }.getOrDefault(false)
+                Log.w(TAG, "closeDevice: setInterface(iface=${zeroAlt.id}, alt=0) -> $resetAltOk")
+            }
+        }
         // Release ALL interfaces BEFORE calling USBDEVFS_CONNECT on AudioControl:
         // snd-usb-audio probes AudioControl and immediately claims all AudioStreaming
         // interfaces; if AudioStreaming is still claimed by us, probe fails with -EBUSY.
-        streamIface?.let { iface ->
-            runCatching { conn?.releaseInterface(iface) }
-        }
-        controlIface?.let { iface ->
-            runCatching { conn?.releaseInterface(iface) }
-        }
+        val streamReleased = streamIface?.let { iface ->
+            val ok = runCatching { conn?.releaseInterface(iface) == true }.getOrDefault(false)
+            Log.w(TAG, "closeDevice: releaseInterface(stream=${iface.id}) -> $ok")
+            ok
+        } ?: true
+        val controlReleased = controlIface?.let { iface ->
+            val ok = runCatching { conn?.releaseInterface(iface) == true }.getOrDefault(false)
+            Log.w(TAG, "closeDevice: releaseInterface(control=${iface.id}) -> $ok")
+            ok
+        } ?: true
         if (fd >= 0) {
             val controlAttachRet = controlIface?.let { iface ->
                 runCatching { UsbAudioStream.nativeUsbAttachKernelDriver(fd, iface.id) }.getOrDefault(-1)
             } ?: 0
-            streamIface?.let { iface ->
-                runCatching { UsbAudioStream.nativeUsbAttachKernelDriver(fd, iface.id) }
-            }
-            if (controlAttachRet < 0) {
+            val streamAttachRet = streamIface?.let { iface ->
+                runCatching { UsbAudioStream.nativeUsbAttachKernelDriver(fd, iface.id) }.getOrDefault(-1)
+            } ?: 0
+            if (!streamReleased || !controlReleased || controlAttachRet < 0 || streamAttachRet < 0) {
+                Log.w(
+                    TAG,
+                    "closeDevice: USBDEVFS_RESET fallback " +
+                        "(streamRel=$streamReleased ctrlRel=$controlReleased " +
+                        "ctrlAttach=$controlAttachRet streamAttach=$streamAttachRet)",
+                )
                 runCatching { UsbAudioStream.nativeUsbReset(fd) }
             }
         }

@@ -395,8 +395,8 @@ class BitPerfectAudioManager(
    * through the DAC. Suppresses transient [UsbDacMonitor] unplug/replug callbacks.
    */
   fun releaseUsbForPause() {
-    suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_000L
-    closeUsbOnly()
+    suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_500L
+    closeUsbOnly(immediate = true)
     activeDirectTrack?.pause()
     activeStream?.pause()
   }
@@ -543,15 +543,20 @@ class BitPerfectAudioManager(
     }
   }
 
-  private fun closeUsbOnly() {
+  private fun closeUsbOnly(immediate: Boolean = false) {
     isUsingUserspaceUsb = false
     releaseKeepAlive()
     val dev = activeUsbDevice
     activeUsbStream?.let { usbStream ->
       val closed = AtomicBoolean(false)
+      val onClosed = {
+        if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
+      }
       runCatching {
-        usbStream.release {
-          if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
+        if (immediate) {
+          usbStream.releaseNow(onClosed)
+        } else {
+          usbStream.release(onClosed)
         }
       }
       if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
