@@ -56,6 +56,7 @@ import app.video.player.preferences.AudioPulsingProgressStyle
 import app.video.player.preferences.BottomNavigationBarStyle
 import app.video.player.preferences.SettingsScreenStyle
 import app.video.player.preferences.SurfaceBorderStyle
+import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.preferences.DualHorizonHeaderStyle
 import app.video.player.preferences.HeroSpotlightSeekbarStyle
 import app.video.player.preferences.BrowserPreferences
@@ -299,6 +300,7 @@ object AppearancePreferencesScreen : Screen {
             Column(modifier = Modifier.fillMaxWidth()) {
               val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
               val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
+              val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = true) {
                   ListPreference(
@@ -330,6 +332,25 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(surfaceBorderStyle.summaryRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+              }
+
+              PreferenceCard {
+                ExpressivePreferenceItem(standalone = true) {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_sub_category_style_title),
+                    value = subCategoryBarStyle,
+                    onValueChange = preferences.subCategoryBarStyle::set,
+                    values = SubCategoryBarStyle.entries,
+                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    title = { Text(stringResource(R.string.pref_sub_category_style_title)) },
+                    summary = {
+                      Text(
+                        text = stringResource(subCategoryBarStyle.summaryRes),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },

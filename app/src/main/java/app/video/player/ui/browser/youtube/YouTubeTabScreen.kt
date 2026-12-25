@@ -621,17 +621,11 @@ fun YouTubeTabScreen(
               },
               onSettingsClick = viewModel::openSettingsSheet,
               subCategoryContent = {
-                val chipColors =
-                  FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                  )
                 LazyRow(
                   state = chipRowState,
                   modifier = Modifier.padding(vertical = 2.dp),
-                  contentPadding = PaddingValues(horizontal = 8.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  contentPadding = PaddingValues(horizontal = 14.dp),
+                  horizontalArrangement = Arrangement.spacedBy(7.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   items(
@@ -641,22 +635,6 @@ fun YouTubeTabScreen(
                   ) { idx ->
                     val category = categories[idx]
                     val selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category
-                    val label =
-                      when (category) {
-                        YouTubeFeedCategory.SUBSCRIPTIONS ->
-                          if (subscriptions.isNotEmpty()) "${category.title} (${subscriptions.size})" else category.title
-                        YouTubeFeedCategory.MUSIC -> category.title
-                        YouTubeFeedCategory.PLAYLIST ->
-                          if (playlists.isNotEmpty()) "${category.title} (${playlists.size})" else category.title
-                        YouTubeFeedCategory.SAVED ->
-                          if (savedVideos.isNotEmpty()) "${category.title} (${savedVideos.size})" else category.title
-                        YouTubeFeedCategory.DISLIKED ->
-                          if (dislikedMusic.isNotEmpty()) "${category.title} (${dislikedMusic.size})" else category.title
-                        YouTubeFeedCategory.HISTORY ->
-                          if (watchHistory.isNotEmpty()) "${category.title} (${watchHistory.size})" else category.title
-                        YouTubeFeedCategory.DOWNLOAD ->
-                          if (downloadedVideos.isNotEmpty()) "${category.title} (${downloadedVideos.size})" else category.title
-                      }
                     val icon =
                       when (category) {
                         YouTubeFeedCategory.SUBSCRIPTIONS -> Icons.RoundedFilled.Subscriptions
@@ -667,22 +645,14 @@ fun YouTubeTabScreen(
                         YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
                         YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
                       }
-                    FilterChip(
+                    app.video.player.ui.browser.components.SubCategoryTabChip(
+                      label = category.title,
+                      icon = icon,
                       selected = selected,
                       onClick = {
                         isSearching = false
                         viewModel.selectCategory(category)
                       },
-                      label = { Text(label) },
-                      leadingIcon = {
-                        Icon(
-                          imageVector = icon,
-                          contentDescription = null,
-                          modifier = Modifier.size(16.dp),
-                        )
-                      },
-                      shape = CircleShape,
-                      colors = chipColors,
                     )
                   }
                 }

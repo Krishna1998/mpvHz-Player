@@ -12,6 +12,10 @@ package app.video.player.ui.browser.components
 import android.os.Build
 import app.video.player.ui.components.AppToast as Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
+import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.ui.browser.profile.rememberProfileAvatar
 import app.video.player.presentation.components.AppDropdownMenu as DropdownMenu
 import app.video.player.presentation.components.AppDropdownMenuItem as DropdownMenuItem
@@ -935,17 +941,155 @@ private fun NormalTopBar(
       modifier = modifier.fillMaxWidth(),
     ) {
       topBarContent(Modifier.fullDockedTopBarSurface())
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(4.dp))
       Box(
         modifier = Modifier
-          .padding(horizontal = 12.dp)
-          .subCategoryGlassSurface(),
+          .fillMaxWidth()
+          .padding(bottom = 4.dp),
       ) {
         subCategoryContent()
       }
     }
   } else {
     topBarContent(modifier.fullDockedTopBarSurface())
+  }
+}
+
+/**
+ * Compact shared sub-category chip used exclusively by the Music, Movies/Videos, and YouTube
+ * top bar sub-category strips. Style follows [AppearancePreferences.subCategoryBarStyle].
+ */
+@Composable
+fun SubCategoryTabChip(
+  label: String,
+  icon: app.video.player.ui.icons.AppIcon,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val style by appearancePreferences.subCategoryBarStyle.collectAsState()
+  val primary = MaterialTheme.colorScheme.primary
+  val onPrimary = MaterialTheme.colorScheme.onPrimary
+  val onSurface = MaterialTheme.colorScheme.onSurface
+  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
+  when (style) {
+    SubCategoryBarStyle.ExpandingIcons -> {
+      val bg by animateColorAsState(
+        targetValue = if (selected) primary else onSurface.copy(alpha = 0.07f),
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_exp_bg",
+      )
+      val fg by animateColorAsState(
+        targetValue = if (selected) onPrimary else onSurfaceVariant,
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_exp_fg",
+      )
+      Row(
+        modifier = modifier
+          .height(34.dp)
+          .widthIn(min = 36.dp)
+          .clip(CircleShape)
+          .background(bg)
+          .clickable(onClick = onClick)
+          .padding(horizontal = if (selected) 13.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+      ) {
+        app.video.player.ui.icons.Icon(
+          imageVector = icon,
+          contentDescription = label,
+          tint = fg,
+          modifier = Modifier.size(16.dp),
+        )
+        AnimatedVisibility(
+          visible = selected,
+          enter = fadeIn(tween(150)) + expandHorizontally(tween(200)),
+          exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(start = 6.dp),
+          )
+        }
+      }
+    }
+
+    SubCategoryBarStyle.SlimChips -> {
+      val shape = RoundedCornerShape(9.dp)
+      val bg by animateColorAsState(
+        targetValue = if (selected) primary else onSurface.copy(alpha = 0.08f),
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_slim_bg",
+      )
+      val fg by animateColorAsState(
+        targetValue = if (selected) onPrimary else onSurface.copy(alpha = 0.84f),
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_slim_fg",
+      )
+      Box(
+        modifier = modifier
+          .height(30.dp)
+          .clip(shape)
+          .background(bg)
+          .clickable(onClick = onClick)
+          .padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = fg,
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+    }
+
+    SubCategoryBarStyle.SoftTonalPills -> {
+      val bg by animateColorAsState(
+        targetValue = if (selected) primary.copy(alpha = 0.20f) else onSurface.copy(alpha = 0.055f),
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_tonal_bg",
+      )
+      val fg by animateColorAsState(
+        targetValue = if (selected) primary else onSurfaceVariant,
+        animationSpec = AppMotion.Effect.Color,
+        label = "sub_cat_tonal_fg",
+      )
+      Row(
+        modifier = modifier
+          .height(30.dp)
+          .clip(CircleShape)
+          .background(bg)
+          .clickable(onClick = onClick)
+          .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        app.video.player.ui.icons.Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = fg,
+          modifier = Modifier.size(14.dp),
+        )
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = fg,
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+    }
   }
 }
 

@@ -2712,6 +2712,13 @@
   <string name="pref_border_style_soft_summary">Subtle 25% hairline sheen for a cleaner, softer look</string>
   <string name="pref_border_style_borderless_title">Borderless</string>
   <string name="pref_border_style_borderless_summary">Remove outlines completely and rely on blur and shadows</string>
+  <string name="pref_sub_category_style_title">Sub-category bar style</string>
+  <string name="pref_sub_category_style_expanding_title">Expanding icons</string>
+  <string name="pref_sub_category_style_expanding_summary">Compact icons for inactive tabs; active tab expands with label</string>
+  <string name="pref_sub_category_style_slim_title">Slim chips</string>
+  <string name="pref_sub_category_style_slim_summary">Clean 30dp text-only rounded chips without icons or counts</string>
+  <string name="pref_sub_category_style_tonal_title">Soft tonal pills</string>
+  <string name="pref_sub_category_style_tonal_summary">Borderless soft-tinted pills with compact icons</string>
   <string name="pref_hide_navigation_bar_labels_title">Hide navigation bar labels</string>
   <string name="pref_hide_navigation_bar_labels_summary">Show only icons in the navigation bar without text labels</string>
   <string name="pref_shrink_navigation_bar_on_scroll_title">Shrink navigation bar on scroll</string>

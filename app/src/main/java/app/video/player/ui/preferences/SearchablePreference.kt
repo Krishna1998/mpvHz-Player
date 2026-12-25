@@ -1392,6 +1392,10 @@ object SearchablePreferences {
           R.string.pref_settings_style_title,
           listOf("settings", "style", "layout", "aurora", "android 17", "matte", "expressive", "pill", "theme"),
         ),
+        SearchEntrySpec(
+          R.string.pref_sub_category_style_title,
+          listOf("sub", "category", "chips", "tabs", "filter", "music", "movies", "videos", "youtube", "expanding", "slim", "tonal", "pill", "bar", "style"),
+        ),
       )
       add(
         SearchablePreference(

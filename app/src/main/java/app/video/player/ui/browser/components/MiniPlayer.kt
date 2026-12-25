@@ -88,8 +88,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -130,6 +132,7 @@ import app.video.player.ui.browser.rememberMiniPlayerShape
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.AnimatedIcon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.player.DeclaredPlaybackMediaKind
 import app.video.player.ui.player.LocalInAppMusicSheet
 import app.video.player.ui.player.MediaPlaybackService
@@ -251,7 +254,7 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
   val isMiniPlayerVisible = visibilityState.currentState || visibilityState.targetState
   SideEffect {
     NavigationBarState.isMiniPlayerVisible = isMiniPlayerVisible
-    NavigationBarState.miniPlayerConnectionEnabled = visibilityState.targetState
+    NavigationBarState.miniPlayerConnectionEnabled = visibilityState.targetState && !isYouTubeVideoItem
   }
   DisposableEffect(Unit) {
     onDispose {
@@ -524,93 +527,233 @@ private fun MiniPlayerContent(
       Modifier
     }
 
-  LiquidGlassSurface(
-    modifier = Modifier
-      .onGloballyPositioned { coordinates ->
-        NavigationBarState.miniPlayerHeight = with(density) { coordinates.size.height.toDp() }
-        // Measured before the toss offset, so these stay the card's resting bounds.
-        val bounds = coordinates.boundsInRoot()
-        restBounds[0] = bounds.left
-        restBounds[1] = bounds.right
-        restBounds[2] = coordinates.findRootCoordinates().size.width.toFloat()
-      }
-      .graphicsLayer {
-        translationX = dismissOffset
-        val width = size.width.takeIf { it > 0f } ?: 1f
-        rotationZ = (dismissOffset / width * DISMISS_TILT_DEGREES)
-          .coerceIn(-DISMISS_MAX_TILT_DEGREES, DISMISS_MAX_TILT_DEGREES)
-        transformOrigin = TransformOrigin(0.5f, 1f)
-      }
-      .then(
-        if (isAudioOnlyItem) {
-          Modifier.playerSheetAnchor(
-            PlayerSheetDestination.MINI,
-            currentItem?.stableId,
-            miniPlayerShape,
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+  val borderScale = rememberSurfaceBorderScale()
+  val gestureCardModifier = Modifier
+    .onGloballyPositioned { coordinates ->
+      NavigationBarState.miniPlayerHeight = with(density) { coordinates.size.height.toDp() }
+      // Measured before the toss offset, so these stay the card's resting bounds.
+      val bounds = coordinates.boundsInRoot()
+      restBounds[0] = bounds.left
+      restBounds[1] = bounds.right
+      restBounds[2] = coordinates.findRootCoordinates().size.width.toFloat()
+    }
+    .graphicsLayer {
+      translationX = dismissOffset
+      val width = size.width.takeIf { it > 0f } ?: 1f
+      rotationZ = (dismissOffset / width * DISMISS_TILT_DEGREES)
+        .coerceIn(-DISMISS_MAX_TILT_DEGREES, DISMISS_MAX_TILT_DEGREES)
+      transformOrigin = TransformOrigin(0.5f, 1f)
+    }
+    .then(
+      if (isAudioOnlyItem) {
+        Modifier.playerSheetAnchor(
+          PlayerSheetDestination.MINI,
+          currentItem?.stableId,
+          miniPlayerShape,
+          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        )
+      } else {
+        Modifier
+      },
+    )
+    .then(
+      when {
+        // A remote cannot drag; the title and the buttons cover expanding and dismissing.
+        isTelevision -> Modifier
+        useInAppSheet ->
+          // The live sheet follows the finger from the first pixel; touching down starts warming it.
+          Modifier.inAppMusicSheetDrag(
+            state = musicSheet,
+            collapsing = false,
+            enabled = !tossed,
+            onDown = musicSheet::prewarm,
           )
-        } else {
-          Modifier
+        else ->
+          Modifier.swipeUpToFullPlayer(
+            mediaId = currentItem?.stableId,
+            animateSheet = isAudioOnlyItem,
+            onExpand = { !tossed && launchPlayer() },
+          )
+      },
+    )
+    .pointerInput(dismissThresholdPx, dismissFlingVelocityPx, reduceMotion, isTelevision) {
+      if (isTelevision) return@pointerInput
+      val velocityTracker = VelocityTracker()
+      var armed = false
+      detectHorizontalDragGestures(
+        onDragStart = {
+          if (!tossed) {
+            dismissMotion[0]?.cancel()
+            velocityTracker.resetTracking()
+            armed = abs(dismissOffset) > dismissThresholdPx
+          }
+        },
+        onDragEnd = { settleDismissOffset(velocityTracker.calculateVelocity().x) },
+        onDragCancel = { settleDismissOffset(0f) },
+        onHorizontalDrag = { change, dragAmount ->
+          change.consume()
+          if (!tossed) {
+            dismissOffset += dragAmount
+            // The card moves with the finger, so track its offset rather than local positions.
+            velocityTracker.addPosition(change.uptimeMillis, Offset(dismissOffset, 0f))
+            val crossed = abs(dismissOffset) > dismissThresholdPx
+            if (crossed != armed) {
+              armed = crossed
+              if (crossed) actionHaptics.tick()
+            }
+          }
         },
       )
-      .clip(miniPlayerShape)
-      .then(
-        when {
-          // A remote cannot drag; the title and the buttons cover expanding and dismissing.
-          isTelevision -> Modifier
-          useInAppSheet ->
-            // The live sheet follows the finger from the first pixel; touching down starts warming it.
-            Modifier.inAppMusicSheetDrag(
-              state = musicSheet,
-              collapsing = false,
-              enabled = !tossed,
-              onDown = musicSheet::prewarm,
-            )
-          else ->
-            Modifier.swipeUpToFullPlayer(
-              mediaId = currentItem?.stableId,
-              animateSheet = isAudioOnlyItem,
-              onExpand = { !tossed && launchPlayer() },
-            )
-        },
+    }
+    .then(
+      if (isTelevision) {
+        // A clickable card is a single focus stop that hides its own buttons from the D-pad.
+        Modifier.tvFocusHighlight(miniPlayerShape, clipToShape = false).focusGroup()
+      } else {
+        Modifier.clickable { if (!tossed) launchPlayer() }
+      },
+    )
+
+  if (isVideoMode) {
+    // Official YouTube-style compact floating video mini-player in the bottom-right corner.
+    val sourceAspect = videoAspectRaw?.toFloat()?.takeIf { it.isFinite() && it > 0f }
+      ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
+        videoWidth!!.toFloat() / videoHeight!!.toFloat()
+      } else {
+        16f / 9f
+      }
+    val rotation = ((videoRotate ?: 0) % 360 + 360) % 360
+    val aspect = if (rotation == 90 || rotation == 270) 1f / sourceAspect else sourceAspect
+    val safeAspect = aspect.coerceIn(0.62f, 2.0f)
+    val cardWidth = if (safeAspect < 1f) 124.dp else 212.dp
+    val videoCardShape = RoundedCornerShape(14.dp)
+    val topScrimBrush = remember {
+      Brush.verticalGradient(
+        colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
       )
-      .pointerInput(dismissThresholdPx, dismissFlingVelocityPx, reduceMotion, isTelevision) {
-        if (isTelevision) return@pointerInput
-        val velocityTracker = VelocityTracker()
-        var armed = false
-        detectHorizontalDragGestures(
-          onDragStart = {
-            if (!tossed) {
-              dismissMotion[0]?.cancel()
-              velocityTracker.resetTracking()
-              armed = abs(dismissOffset) > dismissThresholdPx
-            }
-          },
-          onDragEnd = { settleDismissOffset(velocityTracker.calculateVelocity().x) },
-          onDragCancel = { settleDismissOffset(0f) },
-          onHorizontalDrag = { change, dragAmount ->
-            change.consume()
-            if (!tossed) {
-              dismissOffset += dragAmount
-              // The card moves with the finger, so track its offset rather than local positions.
-              velocityTracker.addPosition(change.uptimeMillis, Offset(dismissOffset, 0f))
-              val crossed = abs(dismissOffset) > dismissThresholdPx
-              if (crossed != armed) {
-                armed = crossed
-                if (crossed) actionHaptics.tick()
-              }
-            }
+    }
+
+    Box(
+      modifier = Modifier.fillMaxWidth(),
+      contentAlignment = Alignment.BottomEnd,
+    ) {
+      Box(
+        modifier = gestureCardModifier
+          .shadow(
+            elevation = 12.dp,
+            shape = videoCardShape,
+            ambientColor = Color.Black.copy(alpha = 0.55f),
+            spotColor = Color.Black.copy(alpha = 0.55f),
+          )
+          .clip(videoCardShape)
+          .background(Color.Black)
+          .then(
+            if (borderScale > 0f) {
+              Modifier.border(1.dp, Color.White.copy(alpha = 0.18f * borderScale), videoCardShape)
+            } else {
+              Modifier
+            },
+          )
+          .width(cardWidth)
+          .aspectRatio(safeAspect),
+      ) {
+        // Full edge-to-edge live MPV video surface
+        AndroidView(
+          modifier = Modifier.fillMaxSize(),
+          factory = { MiniPlayerSurfaceView(it).also { surface -> videoSurface[0] = surface } },
+          onReset = null,
+          update = { it.setPlaybackActive(detachedPlaybackActive) },
+          onRelease = {
+            it.releaseRenderer()
+            if (videoSurface[0] === it) videoSurface[0] = null
           },
         )
+
+        // Subtle top scrim for crisp button contrast over bright video frames
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .align(Alignment.TopCenter)
+            .background(topScrimBrush),
+        )
+
+        // Top-left circular Play/Pause overlay button
+        val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+        AppTooltipIconButton(
+          tooltipTitle = videoPlayLabel,
+          tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
+          onClick = {
+            actionHaptics.selection(true)
+            context.startService(
+              Intent(context, MediaPlaybackService::class.java).setAction(
+                MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+              ),
+            )
+          },
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.62f)),
+        ) {
+          AnimatedIcon(
+            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+            contentDescription = videoPlayLabel,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+            reduceMotion = reduceMotion,
+          )
+        }
+
+        // Top-right circular Close overlay button
+        val closeLabel = stringResource(R.string.ui_close)
+        AppTooltipIconButton(
+          tooltipTitle = closeLabel,
+          tooltipDescription = "Dismiss mini player and stop background playback",
+          onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(6.dp)
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.62f)),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Close,
+            contentDescription = closeLabel,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+
+        // Bottom edge thin YouTube-style progress line (draws without recomposing card every tick)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .align(Alignment.BottomCenter)
+            .drawBehind {
+              drawRect(color = Color.White.copy(alpha = 0.28f))
+              val frac = progressFraction().coerceIn(0f, 1f)
+              if (frac > 0f) {
+                drawRect(
+                  color = Color(0xFFFF0033),
+                  size = Size(size.width * frac, size.height),
+                )
+              }
+            },
+        )
       }
-      .then(
-        if (isTelevision) {
-          // A clickable card is a single focus stop that hides its own buttons from the D-pad.
-          Modifier.tvFocusHighlight(miniPlayerShape, clipToShape = false).focusGroup()
-        } else {
-          Modifier.clickable { if (!tossed) launchPlayer() }
-        },
-      ),
+    }
+    return
+  }
+
+  LiquidGlassSurface(
+    modifier = Modifier
+      .clip(miniPlayerShape)
+      .then(gestureCardModifier),
     shape = miniPlayerShape,
     style = LiquidGlassStyle.MiniPlayer,
     glassColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.34f),
@@ -619,114 +762,7 @@ private fun MiniPlayerContent(
   ) {
     val progressColor = MaterialTheme.colorScheme.primary
 
-    if (isVideoMode) {
-      // mpv reports the pre-rotation shape; quarter-turned phone recordings are shown inverted,
-      // matching the PiP aspect calculation.
-      val sourceAspect = videoAspectRaw?.toFloat()?.takeIf { it.isFinite() && it > 0f }
-        ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
-          videoWidth!!.toFloat() / videoHeight!!.toFloat()
-        } else {
-          16f / 9f
-        }
-      val rotation = ((videoRotate ?: 0) % 360 + 360) % 360
-      val aspect = if (rotation == 90 || rotation == 270) 1f / sourceAspect else sourceAspect
-
-      // Constrain aspect ratio between 0.5 (portrait) and 2.4 (ultrawide)
-      val safeAspect = aspect.coerceIn(0.5f, 2.39f)
-
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(76.dp)
-          .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        // Video MPV Surface View Container
-        Box(
-          modifier = Modifier
-            .fillMaxHeight()
-            .aspectRatio(safeAspect)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black),
-          contentAlignment = Alignment.Center,
-        ) {
-          AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { MiniPlayerSurfaceView(it).also { surface -> videoSurface[0] = surface } },
-            onReset = null,
-            update = { it.setPlaybackActive(detachedPlaybackActive) },
-            onRelease = {
-              it.releaseRenderer()
-              if (videoSurface[0] === it) videoSurface[0] = null
-            },
-          )
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Title and Status
-        Column(
-          modifier = Modifier.weight(1f).then(tvOpenPlayer),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          MiniTrackTitleText(
-            trackKey = currentItem?.stableId ?: currentItem?.originalUri ?: title,
-            title = title,
-            reduceMotion = reduceMotion,
-          )
-          Text(
-            text = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-          )
-        }
-
-        // Control Buttons
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-          AppTooltipIconButton(
-            tooltipTitle = videoPlayLabel,
-            tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
-            onClick = {
-              actionHaptics.selection(true)
-             context.startService(
-                Intent(context, MediaPlaybackService::class.java).setAction(
-                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-                ),
-              )
-            },
-            modifier = Modifier.size(48.dp),
-          ) {
-            AnimatedIcon(
-              imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-              contentDescription = videoPlayLabel,
-              tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(26.dp),
-              reduceMotion = reduceMotion,
-            )
-          }
-
-          val closeLabel = stringResource(R.string.ui_close)
-          AppTooltipIconButton(
-            tooltipTitle = closeLabel,
-            tooltipDescription = "Dismiss mini player and stop background playback",
-            onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-            modifier = Modifier.size(48.dp),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Close,
-              contentDescription = closeLabel,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        }
-      }
-    } else {
+    run {
       // Option C: Compact Audio Mini Player Bar (~50dp) with Progress-Ring Play Button
       val ringTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
       val ringFillBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)

@@ -700,14 +700,6 @@ fun MusicLibraryContent(
                     items(visibleTabs.size, key = { visibleTabs[it].name }) { index ->
                       val tab = visibleTabs[index]
                       val isSelected = pagerState.currentPage == index
-                      val count = when (tab) {
-                        MusicTab.SONGS -> songs.size
-                        MusicTab.ALBUMS -> albums.size
-                        MusicTab.ARTISTS -> artists.size
-                        MusicTab.PLAYLISTS -> playlists.size
-                        MusicTab.FAVORITES -> favoriteSongs.size
-                        MusicTab.FOLDERS -> null
-                      }
                       val tabIcon = when (tab) {
                         MusicTab.SONGS -> Icons.RoundedFilled.Audiotrack
                         MusicTab.ALBUMS -> Icons.RoundedFilled.VideoLibrary
@@ -716,72 +708,15 @@ fun MusicLibraryContent(
                         MusicTab.FOLDERS -> Icons.RoundedFilled.Folder
                         MusicTab.FAVORITES -> Icons.RoundedFilled.Favorite
                       }
-                      val pillShape = CircleShape
-                      val pillContainerColor by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        animationSpec = app.video.player.ui.theme.AppMotion.Effect.Color,
-                        label = "music_tab_pill_bg",
-                      )
-                      val pillContentColor by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = app.video.player.ui.theme.AppMotion.Effect.Color,
-                        label = "music_tab_pill_fg",
-                      )
-                      Surface(
-                        modifier = Modifier
-                          .clip(pillShape)
-                          .clickable {
-                            if (selectedTab != tab) navigationHaptics.selection(true)
-                            musicViewModel.setTab(tab)
-                          },
-                        shape = pillShape,
-                        color = if (isSelected) pillContainerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-                          if (!isSelected && s > 0f) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f * s))
-                          } else null
+                      app.video.player.ui.browser.components.SubCategoryTabChip(
+                        label = stringResource(tab.titleRes),
+                        icon = tabIcon,
+                        selected = isSelected,
+                        onClick = {
+                          if (selectedTab != tab) navigationHaptics.selection(true)
+                          musicViewModel.setTab(tab)
                         },
-                        shadowElevation = if (isSelected) 6.dp else 0.dp,
-                      ) {
-                        Row(
-                          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                          Icon(
-                            imageVector = tabIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = pillContentColor,
-                          )
-                          Text(
-                            text = stringResource(tab.titleRes),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = pillContentColor,
-                            maxLines = 1,
-                            softWrap = false,
-                          )
-                          if (count != null && count > 0) {
-                            Surface(
-                              shape = CircleShape,
-                              color = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f)
-                              } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                              },
-                            ) {
-                              Text(
-                                text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = pillContentColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                              )
-                            }
-                          }
-                        }
-                      }
+                      )
                     }
                   }
                 }
