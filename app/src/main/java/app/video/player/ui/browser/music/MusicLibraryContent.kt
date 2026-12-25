@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,8 +109,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -731,11 +735,11 @@ fun MusicLibraryContent(
                             musicViewModel.setTab(tab)
                           },
                         shape = pillShape,
-                        color = pillContainerColor,
+                        color = if (isSelected) pillContainerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
                         border = if (!isSelected) {
-                          BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                          BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
                         } else null,
-                        shadowElevation = if (isSelected) 3.dp else 0.dp,
+                        shadowElevation = if (isSelected) 6.dp else 0.dp,
                       ) {
                         Row(
                           modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1019,9 +1023,27 @@ fun MusicLibraryContent(
         .fillMaxSize()
         .then(topBarSourceModifier),
     ) {
+      val glowPrimary = MaterialTheme.colorScheme.primary
+      val glowSecondary = MaterialTheme.colorScheme.tertiary
       Box(
         modifier = Modifier
           .fillMaxSize()
+          .drawBehind {
+            drawRect(
+              brush = Brush.radialGradient(
+                colors = listOf(glowPrimary.copy(alpha = 0.16f), Color.Transparent),
+                center = Offset(size.width * 0.18f, size.height * 0.10f),
+                radius = size.width * 0.85f,
+              ),
+            )
+            drawRect(
+              brush = Brush.radialGradient(
+                colors = listOf(glowSecondary.copy(alpha = 0.10f), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.04f),
+                radius = size.width * 0.65f,
+              ),
+            )
+          }
           .padding(bodyPadding),
       ) {
         CompositionLocalProvider(
@@ -1847,19 +1869,19 @@ private fun MusicHeroCarousel(
         val song = heroSongs[index]
         Surface(
           modifier = mediaItemMotion()
-            .width(132.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(136.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onSongClick(song) },
-          shape = RoundedCornerShape(16.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         ) {
           Column(modifier = Modifier.padding(8.dp)) {
             Box(
               modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
               LocalAlbumArtImage(
@@ -1868,13 +1890,25 @@ private fun MusicHeroCarousel(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
               )
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .fillMaxHeight(0.45f)
+                  .align(Alignment.BottomCenter)
+                  .background(
+                    Brush.verticalGradient(
+                      colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)),
+                    ),
+                  ),
+              )
               Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                shadowElevation = 8.dp,
                 modifier = Modifier
                   .align(Alignment.BottomEnd)
-                  .padding(6.dp)
+                  .padding(7.dp)
                   .size(32.dp),
               ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1887,7 +1921,7 @@ private fun MusicHeroCarousel(
                 }
               }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
               text = song.title,
               style = MaterialTheme.typography.labelLarge,
@@ -1926,13 +1960,16 @@ private fun MusicQuickActionBar(
   ) {
     Button(
       onClick = onShuffleAll,
-      modifier = Modifier.weight(1f),
-      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .weight(1.15f)
+        .height(46.dp),
+      shape = CircleShape,
+      elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
       colors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
       ),
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
       Icon(
         imageVector = Icons.RoundedFilled.Shuffle,
@@ -1951,14 +1988,16 @@ private fun MusicQuickActionBar(
 
     FilledTonalButton(
       onClick = onPlayAll,
-      modifier = Modifier.weight(1f),
-      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .weight(1f)
+        .height(46.dp),
+      shape = CircleShape,
       colors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
       Icon(
         imageVector = Icons.RoundedFilled.PlayArrow,

@@ -507,6 +507,18 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       performTabSelection(tab)
     }
 
+    LaunchedEffect(NavigationBarState.tabSwitchRequestId) {
+      val reqId = NavigationBarState.tabSwitchRequestId
+      val targetName = NavigationBarState.tabSwitchRequestTarget
+      if (reqId != 0L && !targetName.isNullOrBlank()) {
+        NavigationBarState.clearTabSwitchRequest()
+        val targetTab = MainTab.entries.firstOrNull { it.name == targetName }
+        if (targetTab != null && targetTab in visibleTabs) {
+          performTabSelection(targetTab)
+        }
+      }
+    }
+
     val shouldReturnHome by remember(pagerState) {
       derivedStateOf {
         pagerState.settledPage != 0 || pagerState.currentPage != 0 || pagerState.isScrollInProgress

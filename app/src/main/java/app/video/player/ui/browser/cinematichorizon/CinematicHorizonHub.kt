@@ -1996,58 +1996,15 @@ private fun HeroSpotlightBox(
         ),
     )
 
-    // Top eyebrow pill + quality hint
+    // Top Glass Tag
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(14.dp),
+        .padding(16.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color.Black.copy(alpha = 0.52f),
-        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.20f)),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          Box(
-            modifier = Modifier
-              .size(6.dp)
-              .clip(CircleShape)
-              .background(if (progress > 0f) Color(0xFF6CD4FF) else MaterialTheme.colorScheme.primary),
-          )
-          Text(
-            text = if (progress > 0f) "CONTINUE WATCHING" else "SPOTLIGHT",
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 9.sp,
-              letterSpacing = 0.9.sp,
-            ),
-            color = Color.White.copy(alpha = 0.92f),
-          )
-        }
-      }
-      if (qualityBadge != null) {
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = Color.Black.copy(alpha = 0.48f),
-          border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
-        ) {
-          Text(
-            text = qualityBadge,
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontWeight = FontWeight.Bold,
-              fontSize = 9.sp,
-            ),
-            color = Color.White.copy(alpha = 0.90f),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-          )
-        }
-      }
+      // Top status pill removed; only movie title, badges, and seekbar are shown.
     }
 
     // Bottom Hero Info & Seekbar (Concept 1: Premier Cinema with Smart Media Badges & Depth Typography)
@@ -2124,40 +2081,14 @@ private fun HeroSpotlightBox(
       val heroDisplayTitle = if (heroEpisodeMatch != null) {
         heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
       } else {
-        cleanHomeMediaTitle(rawHeroTitle)
-      }
-      val heroYear = remember(rawHeroTitle) { extractYearToken(rawHeroTitle) }
-
-      if (!video.isAudio && (heroYear != null || runtimeFormatted.isNotBlank() || extensionBadge != null)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          listOfNotNull(heroYear, runtimeFormatted.takeIf { it.isNotBlank() }, extensionBadge).forEach { chipText ->
-            Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = Color.White.copy(alpha = 0.14f),
-              border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
-            ) {
-              Text(
-                text = chipText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 9.5.sp,
-                ),
-                color = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-              )
-            }
-          }
-        }
+        rawHeroTitle
       }
 
       Text(
         text = heroDisplayTitle,
         style = MaterialTheme.typography.titleLarge.copy(
           fontWeight = FontWeight.Black,
-          fontSize = 20.sp,
+          fontSize = 21.sp,
           letterSpacing = (-0.4).sp,
           shadow = Shadow(
             color = Color.Black.copy(alpha = 0.90f),
@@ -2170,79 +2101,84 @@ private fun HeroSpotlightBox(
         overflow = TextOverflow.Ellipsis,
       )
 
-      // Bottom Progress Bar + Resume CTA Row
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        if (progress > 0f && heroSpotlightSeekbarStyle != HeroSpotlightSeekbarStyle.Disabled) {
-          Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f)),
+      // Seekbar Placed Directly Below Media Title
+      if (progress > 0f) {
+        when (heroSpotlightSeekbarStyle) {
+          HeroSpotlightSeekbarStyle.TimestampPill -> {
+            Surface(
+              modifier = Modifier.padding(top = 4.dp),
+              shape = CircleShape,
+              color = Color.Black.copy(alpha = 0.55f),
+              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
             ) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth(progress)
-                  .fillMaxHeight()
-                  .background(
-                    Brush.horizontalGradient(
-                      listOf(
-                        MaterialTheme.colorScheme.primary,
-                        Color(0xFF6CD4FF),
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                ) {
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.PlayArrow,
+                      contentDescription = null,
+                      modifier = Modifier
+                        .size(12.dp)
+                        .padding(start = 0.75.dp),
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                  }
+                }
+                Text(
+                  text = elapsedFormatted,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  color = Color.White,
+                )
+                Box(
+                  modifier = Modifier
+                    .width(80.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.2f)),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth(progress)
+                      .fillMaxHeight()
+                      .background(
+                        Brush.horizontalGradient(
+                          listOf(
+                            MaterialTheme.colorScheme.primary,
+                            Color(0xFF00E5FF),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-              )
+                  )
+                }
+                Text(
+                  text = "$progressPercent%",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                  color = Color(0xFF00E5FF),
+                )
+                if (remainingFormatted.isNotBlank() && remainingMs > 0L) {
+                  Text(
+                    text = "-$remainingFormatted",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White.copy(alpha = 0.65f),
+                  )
+                }
+              }
             }
-            Text(
-              text = if (remainingMs > 0L) "$progressPercent% watched • -$remainingFormatted left" else "$elapsedFormatted / $totalFormatted",
-              style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-              ),
-              color = Color.White.copy(alpha = 0.78f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
           }
-        } else {
-          Spacer(modifier = Modifier.weight(1f))
-        }
 
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = MaterialTheme.colorScheme.primary,
-          shadowElevation = 6.dp,
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.PlayArrow,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onPrimary,
-              modifier = Modifier.size(14.dp),
-            )
-            Text(
-              text = if (progress > 0f) "Resume" else "Play",
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.5.sp,
-              ),
-              color = MaterialTheme.colorScheme.onPrimary,
-            )
+          HeroSpotlightSeekbarStyle.Disabled -> {
+            // Seekbar disabled by user preference
           }
         }
       }
@@ -2343,7 +2279,9 @@ private fun HeroSpotlightCard(
   val thresholdPx = with(density) { 56.dp.toPx() }
   val maxDragPx = with(density) { 120.dp.toPx() }
 
-  val gestureModifier = Modifier.pointerInput(isAudio) {
+  // Remove the card-wide tap/drag gesture on audio cards so the dedicated Play/Pause
+  // and Next buttons never get double-toggled or swallowed by pointerInput.
+  val gestureModifier = if (isAudio) Modifier else Modifier.pointerInput(Unit) {
     val touchSlop = viewConfiguration.touchSlop
     val longPressTimeout = viewConfiguration.longPressTimeoutMillis
 

@@ -133,7 +133,7 @@ fun SharedMusicTrackListItem(
   containerColor: Color? = null,
 ) {
   val selectionShape = rememberMediaSelectionShape(isSelected, false, selectionNeighbors)
-  val cardShape = if (!isSelected && shape != null) shape else selectionShape
+  val cardShape = if (!isSelected && shape != null) shape else RoundedCornerShape(18.dp)
   val preferences = koinInject<BrowserPreferences>()
   val leftAction by preferences.videoSwipeLeft.collectAsState()
   val rightAction by preferences.videoSwipeRight.collectAsState()
@@ -149,9 +149,13 @@ fun SharedMusicTrackListItem(
       .tvFocusHighlight(cardShape, focusedScale = 1.03f)
       .clip(cardShape)
       .then(
-        if (isPlaying && !isSelected) {
-          Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), cardShape)
-        } else Modifier
+        when {
+          isPlaying && !isSelected ->
+            Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), cardShape)
+          !isSelected ->
+            Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), cardShape)
+          else -> Modifier
+        }
       )
       .tvContextMenu(onLongClick)
       .semantics { selected = isSelected }
@@ -161,8 +165,8 @@ fun SharedMusicTrackListItem(
       containerColor = animatedSelectionColor(
         selected = isSelected,
         unselectedColor =
-          if (isPlaying) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-          else containerColor ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0f),
+          if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+          else containerColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
       ),
       contentColor = MaterialTheme.colorScheme.onSurface,
     ),
@@ -284,24 +288,33 @@ fun SharedMusicTrackListItem(
             )
           }
           if (audioFormatBadge != null) {
+            val isLosslessBadge = audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC"
             Surface(
-              shape = RoundedCornerShape(4.dp),
-              color = if (audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC") {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+              shape = CircleShape,
+              color = if (isLosslessBadge) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
               } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
               },
+              border = BorderStroke(
+                0.75.dp,
+                if (isLosslessBadge) {
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+                } else {
+                  MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                },
+              ),
             ) {
               Text(
                 text = audioFormatBadge,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC") {
+                fontWeight = FontWeight.Bold,
+                color = if (isLosslessBadge) {
                   MaterialTheme.colorScheme.primary
                 } else {
                   MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
               )
             }
           }

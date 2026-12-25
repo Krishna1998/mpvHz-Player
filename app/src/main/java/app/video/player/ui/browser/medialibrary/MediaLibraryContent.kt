@@ -1859,7 +1859,15 @@ fun MediaLibraryContent(
                         onFilterSelected = { type ->
                           val targetTab = MediaLibraryTabItem.fromLibraryType(type)
                           val targetIdx = mediaLibraryTabs.indexOf(targetTab)
-                          if (targetIdx >= 0) navigateTab(targetIdx)
+                          if (targetIdx >= 0) {
+                            navigateTab(targetIdx)
+                          } else {
+                            when (type) {
+                              MediaLibraryType.Audio -> NavigationBarState.requestTabSwitch("MUSIC")
+                              MediaLibraryType.Video -> NavigationBarState.requestTabSwitch("VIDEOS")
+                              MediaLibraryType.All -> NavigationBarState.requestAllMediaTab()
+                            }
+                          }
                         },
                         onRenameMedia = { video, newName ->
                           coroutineScope.launch {

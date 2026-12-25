@@ -65,6 +65,22 @@ object NavigationBarState {
     allMediaTabRequestId = 0L
   }
 
+  var tabSwitchRequestId: Long by mutableStateOf(0L)
+    private set
+
+  var tabSwitchRequestTarget: String? by mutableStateOf(null)
+    private set
+
+  fun requestTabSwitch(tabName: String) {
+    tabSwitchRequestTarget = tabName
+    tabSwitchRequestId = System.currentTimeMillis()
+  }
+
+  fun clearTabSwitchRequest() {
+    tabSwitchRequestId = 0L
+    tabSwitchRequestTarget = null
+  }
+
   internal var miniPlayerConnectionEnabled: Boolean by mutableStateOf(false)
   internal var isMiniPlayerDocked: Boolean by mutableStateOf(false)
   internal var dockProgress: Float by mutableFloatStateOf(0f)
