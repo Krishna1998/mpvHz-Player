@@ -2316,7 +2316,7 @@ class PlayerActivity :
 
   /** Reopened from the mini player, still showing its hand-off sheet over the live session. */
   private fun canReturnPendingOpenToMiniPlayer(): Boolean =
-    isCurrentPlaybackAudio() && isMiniPlayerEnabled() &&
+    (isCurrentPlaybackAudio() || isYouTubeMiniPlayerEligible()) && isMiniPlayerEnabled() &&
       !mpvInitialized && reusingPlaybackSessionOnLaunch && playerControlsComposed &&
       MediaPlaybackService.isNotificationOwnerReady()
 
@@ -4045,7 +4045,10 @@ class PlayerActivity :
     }
   }
 
-  private fun isMiniPlayerEnabled(): Boolean = isCurrentPlaybackAudio()
+  private fun isYouTubeMiniPlayerEligible(): Boolean =
+    !isTelevision && PlaybackSession.state.value.currentItem?.let(YouTubePlaybackResolver::isYouTubeItem) == true
+
+  private fun isMiniPlayerEnabled(): Boolean = isCurrentPlaybackAudio() || isYouTubeMiniPlayerEligible()
 
   private fun isBackgroundPlaybackEnabled(): Boolean {
     val item = PlaybackSession.state.value.currentItem

@@ -139,6 +139,7 @@ import app.video.player.ui.player.PlayerActivity
 import app.video.player.ui.player.PlayerSheetDestination
 import app.video.player.ui.player.PlayerSheetTransitions
 import app.video.player.ui.player.TrackNode
+import app.video.player.ui.player.YouTubePlaybackResolver
 import app.video.player.ui.player.effectiveMediaKind
 import app.video.player.ui.player.inAppMusicSheetDrag
 import app.video.player.ui.player.playerSheetAnchor
@@ -189,8 +190,13 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
       DeclaredPlaybackMediaKind.UNKNOWN -> !hasRealVideo && (hasAlbumArt || tracks.any { it.isAudio })
     }
 
-  // Allow audio items as well as videos continuing in detached background playback.
-  val isMiniPlayerAllowed = isAudioOnlyItem || isServiceRunning
+  // Allow audio items, YouTube videos (in-app video mini player), and detached background playback.
+  val isYouTubeVideoItem =
+    !isAudioOnlyItem &&
+      currentItem != null &&
+      YouTubePlaybackResolver.isYouTubeItem(currentItem) &&
+      !app.video.player.ui.tv.isTelevision()
+  val isMiniPlayerAllowed = isAudioOnlyItem || isYouTubeVideoItem || isServiceRunning
 
   // A full-player collapse lands here before the service flips to foreground; showing the mini
   // player only after that would make it pop out and slide back in under the finished morph.
@@ -283,7 +289,7 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
   ) {
     MiniPlayerContent(
       context = context,
-      enableVideoMiniPlayer = false,
+      enableVideoMiniPlayer = isYouTubeVideoItem,
       isAudioOnlyItem = isAudioOnlyItem,
       hasRealVideo = hasRealVideo,
       detachedPlaybackActive = isServiceRunning && expansionHoldId == null,

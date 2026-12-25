@@ -49,6 +49,7 @@ import app.video.player.ui.player.SingleActionGesture
 import app.video.player.ui.player.getSubtitleGestureRegion
 import app.video.player.ui.player.SubtitleGestureTarget
 import app.video.player.ui.player.SubtitleGestureRegion
+import app.video.player.ui.player.YouTubePlaybackResolver
 import app.video.player.ui.player.findSubtitleGestureTarget
 import app.video.player.ui.player.draggedSubtitlePosition
 import app.video.player.ui.player.getTrackSelectionId
@@ -153,7 +154,10 @@ fun GestureHandler(
   val useSingleTapForRight by gesturePreferences.useSingleTapForRight.collectAsState()
   val doubleTapSeekAreaWidth by gesturePreferences.doubleTapSeekAreaWidth.collectAsState()
   val centerVerticalSubtitlePositionGesture by gesturePreferences.centerVerticalSubtitlePositionGesture.collectAsState()
-  val enableVideoMiniPlayer = false
+  val currentPlaybackItem by remember {
+    PlaybackSession.state.map { it.currentItem }.distinctUntilChanged()
+  }.collectAsState(initial = PlaybackSession.state.value.currentItem)
+  val enableVideoMiniPlayer = currentPlaybackItem?.let(YouTubePlaybackResolver::isYouTubeItem) == true
   val pinchToZoomSubtitles by gesturePreferences.pinchToZoomSubtitles.collectAsState()
   val secondarySubPinchZoomEnabled by subtitlesPreferences.secondarySubPinchZoom.collectAsState()
   val swipeSubtitlesToSeekDialog by gesturePreferences.swipeSubtitlesToSeekDialog.collectAsState()
