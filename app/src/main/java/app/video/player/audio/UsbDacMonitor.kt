@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -70,6 +71,26 @@ class UsbDacMonitor(
   private var currentActivityRef: WeakReference<Activity>? = null
   private var activePromptDialog: AlertDialog? = null
   private var receiverRegistered = false
+  private val recheckDisconnectRunnable = Runnable {
+    if (!isAnyUsbDacConnected()) {
+      handleDacDisconnected()
+    }
+  }
+
+  private val usbDetachReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      if (intent?.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+      // Physical unplug: bypass suppressDacEventsUntilMs because the cable is actually gone.
+      val usbAudio = runCatching { UsbAudioDevice.getInstance(appContext) }.getOrNull()
+      val hasUsbHostDac = runCatching { usbAudio?.findUsbAudioDevice() != null }.getOrDefault(false)
+      if (!hasUsbHostDac) {
+        handleDacDisconnected()
+      } else {
+        mainHandler.removeCallbacks(recheckDisconnectRunnable)
+        mainHandler.postDelayed(recheckDisconnectRunnable, 300L)
+      }
+    }
+  }
 
   private val actionReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -128,20 +149,40 @@ class UsbDacMonitor(
     }
 
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-      if (SystemClock.elapsedRealtime() < BitPerfectAudioManager.suppressDacEventsUntilMs) return
+      val now = SystemClock.elapsedRealtime()
+      val suppressUntil = BitPerfectAudioManager.suppressDacEventsUntilMs
+      if (now < suppressUntil) {
+        // Re-check once the suppression window expires so a real unplug during pause/switch
+        // still clears the notification and auto-enabled Bit-Perfect state.
+        mainHandler.removeCallbacks(recheckDisconnectRunnable)
+        mainHandler.postDelayed(recheckDisconnectRunnable, (suppressUntil - now + 150L).coerceAtLeast(150L))
+        return
+      }
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {
-        clearPrompt()
-        cancelNotification()
-        lastPermissionRequestedDeviceId = null
-        permissionRequestInFlight.set(false)
-        if (audioPreferences.bitPerfectAutoEnabled.get()) {
-          audioPreferences.bitPerfectAutoEnabled.set(false)
-          audioPreferences.bitPerfectAudio.set(false)
-          PlaybackSession.onBitPerfectToggled(false)
-        }
+        handleDacDisconnected()
       }
+    }
+  }
+
+  private fun isAnyUsbDacConnected(): Boolean {
+    if (hasConnectedUsbDac()) return true
+    return runCatching { UsbAudioDevice.getInstance(appContext).findUsbAudioDevice() != null }
+      .getOrDefault(false)
+  }
+
+  private fun handleDacDisconnected() {
+    mainHandler.removeCallbacks(recheckDisconnectRunnable)
+    _isUsbDacConnected.value = false
+    clearPrompt()
+    cancelNotification()
+    lastPermissionRequestedDeviceId = null
+    permissionRequestInFlight.set(false)
+    if (audioPreferences.bitPerfectAutoEnabled.get()) {
+      audioPreferences.bitPerfectAutoEnabled.set(false)
+      audioPreferences.bitPerfectAudio.set(false)
+      PlaybackSession.onBitPerfectToggled(false)
     }
   }
 
@@ -154,6 +195,12 @@ class UsbDacMonitor(
         addAction(ACTION_TURN_OFF)
       }
       ContextCompat.registerReceiver(appContext, actionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      ContextCompat.registerReceiver(
+        appContext,
+        usbDetachReceiver,
+        IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED),
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+      )
       receiverRegistered = true
     }
     val manager = audioManager ?: return
@@ -182,7 +229,7 @@ class UsbDacMonitor(
       // Skip the initial emission from Preference.changes() so start() does not overwrite the
       // Accept / Refuse prompt with the "Turn On" toggle notification.
       audioPreferences.bitPerfectAudio.changes().drop(1).collect { enabled ->
-        if (hasConnectedUsbDac()) {
+        if (_isUsbDacConnected.value && hasConnectedUsbDac()) {
           val dacName = getConnectedDacName(appContext) ?: "USB DAC"
           if (enabled) {
             clearPrompt()
@@ -199,10 +246,12 @@ class UsbDacMonitor(
   }
 
   fun stop() {
+    mainHandler.removeCallbacks(recheckDisconnectRunnable)
     clearPrompt()
     cancelNotification()
     if (receiverRegistered) {
       runCatching { appContext.unregisterReceiver(actionReceiver) }
+      runCatching { appContext.unregisterReceiver(usbDetachReceiver) }
       receiverRegistered = false
     }
     audioManager?.unregisterAudioDeviceCallback(callback)
@@ -210,7 +259,11 @@ class UsbDacMonitor(
 
   fun onActivityResumed(activity: Activity) {
     currentActivityRef = WeakReference(activity)
-    if (pendingPromptDacName != null && hasConnectedUsbDac() && !audioPreferences.bitPerfectAudio.get()) {
+    if (!isAnyUsbDacConnected()) {
+      handleDacDisconnected()
+      return
+    }
+    if (pendingPromptDacName != null && !audioPreferences.bitPerfectAudio.get()) {
       showPendingPromptIfPossible()
     }
   }
