@@ -2277,87 +2277,76 @@ fun AudioPlayerControls(
 
     @OptIn(ExperimentalFoundationApi::class)
     val trackMetadataView = @Composable {
+      val displayTitle =
+        remember(audiobook?.book?.title, lastValidTitle, displayArtist) {
+          audiobook?.book?.title ?: cleanSongTitle(lastValidTitle, displayArtist)
+        }
+      val reduceMetadataMotion = AppMotion.playerReducedMotion()
+      val actionBtnSize = 44.dp * audioButtonScale
+      val actionIconSize = 22.dp * audioButtonScale
+
       Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
       ) {
-        val displayTitle =
-          remember(audiobook?.book?.title, lastValidTitle, displayArtist) {
-            audiobook?.book?.title ?: cleanSongTitle(lastValidTitle, displayArtist)
-          }
-
-        val reduceMetadataMotion = AppMotion.playerReducedMotion()
-        AnimatedContent(
-          targetState = Triple(currentTrackAnimationKey, displayTitle, displayArtist),
-          contentKey = { it.first },
-          transitionSpec = {
-            if (reduceMetadataMotion) {
-              EnterTransition.None togetherWith ExitTransition.None
-            } else {
-              val dir = if (skipDirection >= 0) 1 else -1
-              (slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { w -> (w * 0.14f * dir).roundToInt() } +
-                fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing)))
-                .togetherWith(
-                  slideOutHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)) { w -> -(w * 0.14f * dir).roundToInt() } +
-                    fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing)),
-                )
-            }
-          },
-          label = "audioTrackMetadataTransition",
-          modifier = Modifier.fillMaxWidth(),
-        ) { (_, slotTitle, slotArtist) ->
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            // 1. Song Title Only
-            Text(
-              text = slotTitle,
-              style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-              fontFamily = fontFamilyForText(slotTitle),
-              color = MaterialTheme.colorScheme.onSurface,
-              textAlign = TextAlign.Center,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // 2. Singer / Artist Name
-            Text(
-              text = slotArtist,
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-              fontFamily = fontFamilyForText(slotArtist),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // 3. Track Info | A-B Loop Control
-        audiobook?.book?.narrator?.takeIf(String::isNotBlank)?.let { narrator ->
-          Text(
-            text = "${stringResource(R.string.audiobook_narrator)}: $narrator",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Spacer(Modifier.height(4.dp))
-        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+          AnimatedContent(
+            targetState = Triple(currentTrackAnimationKey, displayTitle, displayArtist),
+            contentKey = { it.first },
+            transitionSpec = {
+              if (reduceMetadataMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+              } else {
+                val dir = if (skipDirection >= 0) 1 else -1
+                (slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { w -> (w * 0.14f * dir).roundToInt() } +
+                  fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing)))
+                  .togetherWith(
+                    slideOutHorizontally(animationSpec = tween(180, easing = FastOutSlowInEasing)) { w -> -(w * 0.14f * dir).roundToInt() } +
+                      fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing)),
+                  )
+              }
+            },
+            label = "audioTrackMetadataTransition",
+            modifier = Modifier.weight(1f),
+          ) { (_, slotTitle, slotArtist) ->
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalAlignment = Alignment.Start,
+            ) {
+              // 1. Song Title Only
+              Text(
+                text = slotTitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                fontFamily = fontFamilyForText(slotTitle),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+
+              // 2. Singer / Artist Name
+              Text(
+                text = slotArtist,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                fontFamily = fontFamilyForText(slotArtist),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+              )
+            }
+          }
+
           Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             if (!isAudiobook) {
               val lyricsActive = if (isTabletLandscape) tabletDualPaneTab == 1 else showInPlaceLyrics
@@ -2385,7 +2374,7 @@ fun AudioPlayerControls(
                       highlightAlpha = if (lyricsActive) 0.40f else 0.28f,
                       elevation = 3.dp,
                     )
-                    .size(48.dp * audioButtonScale),
+                    .size(actionBtnSize),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Lyrics,
@@ -2396,151 +2385,10 @@ fun AudioPlayerControls(
                     } else {
                       MaterialTheme.colorScheme.onSurface
                     },
-                  modifier = Modifier.size(24.dp * audioButtonScale),
+                  modifier = Modifier.size(actionIconSize),
                 )
               }
             }
-            if (abLoop.isExpanded || abLoopA != null || abLoopB != null) {
-            val reduceAbLoopMotion = AppMotion.playerReducedMotion()
-            AnimatedContent(
-              targetState = abLoop.isExpanded,
-              transitionSpec = {
-                if (reduceAbLoopMotion) {
-                  fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                  (fadeIn(animationSpec = tween(200)) + expandHorizontally(animationSpec = tween(250)))
-                    .togetherWith(fadeOut(animationSpec = tween(200)) + shrinkHorizontally(animationSpec = tween(250)))
-                }
-              },
-              label = "AudioABLoopExpand",
-            ) { expanded ->
-              if (expanded) {
-                Row(
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  AppActionTooltipBox(
-                    title = "Set Loop Start (A)",
-                    description = "Mark A point for A-B repeat",
-                  ) {
-                  Surface(
-                    shape = CircleShape,
-                    color =
-                      if (abLoopA !=
-                        null
-                      ) {
-                        MaterialTheme.colorScheme.primaryContainer
-                      } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                      },
-                    modifier = Modifier.height(30.dp).clip(CircleShape).clickable(onClick = { viewModel.setLoopA() }),
-                  ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                      Text(
-                        text = if (abLoopA != null) formatSec(abLoopA.toLong()) else "A",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color =
-                          if (abLoopA !=
-                            null
-                          ) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                          } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                          },
-                      )
-                    }
-                  }
-                  }
-                  AppActionTooltipBox(
-                    title = "Clear A-B Loop",
-                    description = "Clear loop markers and collapse",
-                  ) {
-                  Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier =
-                      Modifier.size(30.dp).clip(CircleShape).clickable(onClick = {
-                        viewModel.clearABLoop()
-                        viewModel.toggleABLoopExpanded()
-                      }),
-                  ) {
-                    Box(contentAlignment = Alignment.Center) {
-                      Icon(
-                        imageVector = Icons.RoundedFilled.Close,
-                        contentDescription = "Clear A-B Loop",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                      )
-                    }
-                  }
-                  }
-                  AppActionTooltipBox(
-                    title = "Set Loop End (B)",
-                    description = "Mark B point for A-B repeat",
-                  ) {
-                  Surface(
-                    shape = CircleShape,
-                    color =
-                      if (abLoopB !=
-                        null
-                      ) {
-                        MaterialTheme.colorScheme.primaryContainer
-                      } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                      },
-                    modifier = Modifier.height(30.dp).clip(CircleShape).clickable(onClick = { viewModel.setLoopB() }),
-                  ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                      Text(
-                        text = if (abLoopB != null) formatSec(abLoopB.toLong()) else "B",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color =
-                          if (abLoopB !=
-                            null
-                          ) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                          } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                          },
-                      )
-                    }
-                  }
-                  }
-                }
-              } else {
-                AppActionTooltipBox(
-                  title = stringResource(R.string.btn_label_ab_loop),
-                  description = "Loop playback between two points A and B",
-                ) {
-                Surface(
-                  shape = CircleShape,
-                  color = Color.Transparent,
-                  modifier = Modifier.clip(CircleShape).clickable(onClick = viewModel::toggleABLoopExpanded),
-                ) {
-                  AbLoopIcon(
-                    modifier = Modifier.size(30.dp),
-                    tint =
-                      if (abLoopA != null ||
-                        abLoopB != null
-                      ) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
-                    isASet = abLoopA != null,
-                    isBSet = abLoopB != null,
-                  )
-                }
-                }
-              }
-            }
-            }
-          }
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
 
             val favTitle =
               stringResource(
@@ -2583,13 +2431,13 @@ fun AudioPlayerControls(
                     highlightAlpha = if (isCurrentTrackFavorite) 0.40f else 0.28f,
                     elevation = 3.dp,
                   )
-                  .size(48.dp * audioButtonScale),
+                  .size(actionBtnSize),
             ) {
               AnimatedIcon(
                 imageVector = if (isCurrentTrackFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
                 contentDescription = favTitle,
                 tint = if (isCurrentTrackFavorite) Color(0xFFFF4081) else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(26.dp * audioButtonScale),
+                modifier = Modifier.size(23.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
               )
             }
@@ -2608,14 +2456,154 @@ fun AudioPlayerControls(
                       highlightAlpha = 0.28f,
                       elevation = 3.dp,
                     )
-                    .size(48.dp * audioButtonScale),
+                    .size(actionBtnSize),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.QueueMusic,
                   contentDescription = queueTitle,
                   tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(24.dp * audioButtonScale),
+                  modifier = Modifier.size(actionIconSize),
                 )
+              }
+            }
+          }
+        }
+
+        // Optional audiobook narrator line
+        audiobook?.book?.narrator?.takeIf(String::isNotBlank)?.let { narrator ->
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = "${stringResource(R.string.audiobook_narrator)}: $narrator",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        // A-B Loop controls shown below only when expanded or active
+        if (abLoop.isExpanded || abLoopA != null || abLoopB != null) {
+          Spacer(Modifier.height(6.dp))
+          val reduceAbLoopMotion = AppMotion.playerReducedMotion()
+          AnimatedContent(
+            targetState = abLoop.isExpanded,
+            transitionSpec = {
+              if (reduceAbLoopMotion) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+              } else {
+                (fadeIn(animationSpec = tween(200)) + expandHorizontally(animationSpec = tween(250)))
+                  .togetherWith(fadeOut(animationSpec = tween(200)) + shrinkHorizontally(animationSpec = tween(250)))
+              }
+            },
+            label = "AudioABLoopExpand",
+          ) { expanded ->
+            if (expanded) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                AppActionTooltipBox(
+                  title = "Set Loop Start (A)",
+                  description = "Mark A point for A-B repeat",
+                ) {
+                  Surface(
+                    shape = CircleShape,
+                    color =
+                      if (abLoopA != null) {
+                        MaterialTheme.colorScheme.primaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                      },
+                    modifier = Modifier.height(30.dp).clip(CircleShape).clickable(onClick = { viewModel.setLoopA() }),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                      Text(
+                        text = if (abLoopA != null) formatSec(abLoopA.toLong()) else "A",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color =
+                          if (abLoopA != null) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                          } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                          },
+                      )
+                    }
+                  }
+                }
+                AppActionTooltipBox(
+                  title = "Clear A-B Loop",
+                  description = "Clear loop markers and collapse",
+                ) {
+                  Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier =
+                      Modifier.size(30.dp).clip(CircleShape).clickable(onClick = {
+                        viewModel.clearABLoop()
+                        viewModel.toggleABLoopExpanded()
+                      }),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Close,
+                        contentDescription = "Clear A-B Loop",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+                AppActionTooltipBox(
+                  title = "Set Loop End (B)",
+                  description = "Mark B point for A-B repeat",
+                ) {
+                  Surface(
+                    shape = CircleShape,
+                    color =
+                      if (abLoopB != null) {
+                        MaterialTheme.colorScheme.primaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                      },
+                    modifier = Modifier.height(30.dp).clip(CircleShape).clickable(onClick = { viewModel.setLoopB() }),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                      Text(
+                        text = if (abLoopB != null) formatSec(abLoopB.toLong()) else "B",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color =
+                          if (abLoopB != null) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                          } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                          },
+                      )
+                    }
+                  }
+                }
+              }
+            } else {
+              AppActionTooltipBox(
+                title = stringResource(R.string.btn_label_ab_loop),
+                description = "Loop playback between two points A and B",
+              ) {
+                Surface(
+                  shape = CircleShape,
+                  color = Color.Transparent,
+                  modifier = Modifier.clip(CircleShape).clickable(onClick = viewModel::toggleABLoopExpanded),
+                ) {
+                  AbLoopIcon(
+                    modifier = Modifier.size(30.dp),
+                    tint =
+                      if (abLoopA != null || abLoopB != null) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                    isASet = abLoopA != null,
+                    isBSet = abLoopB != null,
+                  )
+                }
               }
             }
           }
