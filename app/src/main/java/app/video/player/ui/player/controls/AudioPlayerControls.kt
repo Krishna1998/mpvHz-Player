@@ -148,6 +148,7 @@ import app.video.player.ui.liquidglass.drawShapeTint
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -3185,6 +3186,7 @@ fun AudioPlayerControls(
           }
         }
         val playPillShape = RoundedCornerShape(playCorner)
+        val borderScale = rememberSurfaceBorderScale()
         ReactiveSurfaceButton(
           onClick = {
             if (!reduceTransportMotion) {
@@ -3209,16 +3211,22 @@ fun AudioPlayerControls(
                 scaleY = s
               }
               .outsideShadow(playPillShape, radius = 6.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-              .border(
-                1.dp,
-                Brush.verticalGradient(
-                  listOf(
-                    Color.White.copy(alpha = 0.36f),
-                    Color.White.copy(alpha = 0.12f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                  ),
-                ),
-                playPillShape,
+              .then(
+                if (borderScale > 0f) {
+                  Modifier.border(
+                    1.dp,
+                    Brush.verticalGradient(
+                      listOf(
+                        Color.White.copy(alpha = 0.36f * borderScale),
+                        Color.White.copy(alpha = 0.12f * borderScale),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * borderScale),
+                      ),
+                    ),
+                    playPillShape,
+                  )
+                } else {
+                  Modifier
+                },
               )
               .width(playButtonWidth)
               .height(playButtonHeight),
@@ -4788,12 +4796,13 @@ private fun Modifier.audioGlassSurface(
   }
   if (backdrop != null && shape is CornerBasedShape) {
     val settings = rememberLiquidGlassSettings()
+    val borderScale = rememberSurfaceBorderScale()
     val reducedMotion = AppMotion.playerReducedMotion()
-    val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark) {
+    val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark, borderScale) {
       settings.highlight(
         Highlight.Ambient.copy(
           alpha = (if (reducedMotion) highlightAlpha * 0.7f else highlightAlpha * 1.25f)
-            .coerceIn(0.18f, if (isDark) 0.50f else 0.65f),
+            .coerceIn(0.18f, if (isDark) 0.50f else 0.65f) * borderScale,
         ),
       )
     }
@@ -4803,10 +4812,10 @@ private fun Modifier.audioGlassSurface(
         color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f),
       )
     }
-    val rememberedInnerShadow = remember(isDark) {
+    val rememberedInnerShadow = remember(isDark, borderScale) {
       InnerShadow(
         radius = 2.dp,
-        color = Color.White.copy(alpha = if (isDark) 0.16f else 0.30f),
+        color = Color.White.copy(alpha = (if (isDark) 0.16f else 0.30f) * borderScale),
       )
     }
     return this.drawBackdrop(
@@ -4828,7 +4837,8 @@ private fun Modifier.audioGlassSurface(
       onDrawSurface = { drawShapeTint(shape, fill) },
     )
   }
-  val specularBorder = remember(isDark, containerColor, highlightAlpha, baseFallbackColor, outlineVariantColor, outlineColor) {
+  val borderScale = rememberSurfaceBorderScale()
+  val specularBorder = remember(isDark, containerColor, highlightAlpha, baseFallbackColor, outlineVariantColor, outlineColor, borderScale) {
     val adjustedContainerColor = if (isDark) {
       containerColor
     } else {
@@ -4839,19 +4849,19 @@ private fun Modifier.audioGlassSurface(
     if (isDark) {
       Brush.verticalGradient(
         listOf(
-          Color.White.copy(alpha = highlightAlpha),
-          Color.White.copy(alpha = highlightAlpha * 0.25f),
-          Color.White.copy(alpha = highlightAlpha * 0.05f),
-          adjustedContainerColor.copy(alpha = 0.20f),
+          Color.White.copy(alpha = highlightAlpha * borderScale),
+          Color.White.copy(alpha = highlightAlpha * 0.25f * borderScale),
+          Color.White.copy(alpha = highlightAlpha * 0.05f * borderScale),
+          adjustedContainerColor.copy(alpha = 0.20f * borderScale),
         ),
       )
     } else {
       Brush.verticalGradient(
         listOf(
-          Color.White.copy(alpha = (highlightAlpha * 1.5f).coerceIn(0f, 1f)),
-          outlineVariantColor.copy(alpha = 0.40f),
-          outlineVariantColor.copy(alpha = 0.25f),
-          outlineColor.copy(alpha = 0.15f),
+          Color.White.copy(alpha = (highlightAlpha * 1.5f).coerceIn(0f, 1f) * borderScale),
+          outlineVariantColor.copy(alpha = 0.40f * borderScale),
+          outlineVariantColor.copy(alpha = 0.25f * borderScale),
+          outlineColor.copy(alpha = 0.15f * borderScale),
         ),
       )
     }
@@ -4860,7 +4870,9 @@ private fun Modifier.audioGlassSurface(
     .outsideShadow(shape, radius = elevation)
     .clip(shape)
     .background(fill, shape)
-    .border(borderWidth, specularBorder, shape)
+    .then(
+      if (borderScale > 0f) Modifier.border(borderWidth, specularBorder, shape) else Modifier,
+    )
 }
 
 private fun String.stripAudioExtension(): String {

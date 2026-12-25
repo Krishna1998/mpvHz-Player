@@ -55,6 +55,7 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.AudioPulsingProgressStyle
 import app.video.player.preferences.BottomNavigationBarStyle
 import app.video.player.preferences.SettingsScreenStyle
+import app.video.player.preferences.SurfaceBorderStyle
 import app.video.player.preferences.DualHorizonHeaderStyle
 import app.video.player.preferences.HeroSpotlightSeekbarStyle
 import app.video.player.preferences.BrowserPreferences
@@ -297,6 +298,7 @@ object AppearancePreferencesScreen : Screen {
             // belong to the per-item connected background group.
             Column(modifier = Modifier.fillMaxWidth()) {
               val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
+              val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = true) {
                   ListPreference(
@@ -309,6 +311,25 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(settingsScreenStyle.titleRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+              }
+
+              PreferenceCard {
+                ExpressivePreferenceItem(standalone = true) {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_border_style_title),
+                    value = surfaceBorderStyle,
+                    onValueChange = preferences.surfaceBorderStyle::set,
+                    values = SurfaceBorderStyle.entries,
+                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    title = { Text(stringResource(R.string.pref_border_style_title)) },
+                    summary = {
+                      Text(
+                        text = stringResource(surfaceBorderStyle.summaryRes),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },

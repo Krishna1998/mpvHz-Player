@@ -88,6 +88,7 @@ import app.video.player.ui.browser.cards.rememberMediaSelectionShape
 import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.AnimatedIcon
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.browser.cards.mediaCardClickable
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.player.controls.components.tvFocusHighlight
@@ -137,6 +138,7 @@ fun SharedMusicTrackListItem(
   val preferences = koinInject<BrowserPreferences>()
   val leftAction by preferences.videoSwipeLeft.collectAsState()
   val rightAction by preferences.videoSwipeRight.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
   VideoSwipeSurface(
     identity = swipeIdentity,
     leftAction = leftAction,
@@ -150,10 +152,11 @@ fun SharedMusicTrackListItem(
       .clip(cardShape)
       .then(
         when {
+          borderScale <= 0f -> Modifier
           isPlaying && !isSelected ->
-            Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), cardShape)
+            Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f * borderScale), cardShape)
           !isSelected ->
-            Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), cardShape)
+            Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f * borderScale), cardShape)
           else -> Modifier
         }
       )
@@ -296,14 +299,16 @@ fun SharedMusicTrackListItem(
               } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
               },
-              border = BorderStroke(
-                0.75.dp,
-                if (isLosslessBadge) {
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
-                } else {
-                  MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                },
-              ),
+              border = if (borderScale > 0f) {
+                BorderStroke(
+                  0.75.dp,
+                  if (isLosslessBadge) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f * borderScale)
+                  } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)
+                  },
+                )
+              } else null,
             ) {
               Text(
                 text = audioFormatBadge,

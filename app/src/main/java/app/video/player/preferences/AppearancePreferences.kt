@@ -97,6 +97,8 @@ class AppearancePreferences(
     preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FullDocked)
   val settingsScreenStyle =
     preferenceStore.getEnum("settings_screen_style", SettingsScreenStyle.Android17Blur)
+  val surfaceBorderStyle =
+    preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
@@ -272,6 +274,28 @@ enum class SettingsScreenStyle(
   Android17Blur(
     R.string.pref_settings_style_android17_title,
     R.string.pref_settings_style_android17_summary,
+  ),
+}
+
+enum class SurfaceBorderStyle(
+  @StringRes val titleRes: Int,
+  @StringRes val summaryRes: Int,
+  val alphaScale: Float,
+) {
+  Crisp(
+    R.string.pref_border_style_crisp_title,
+    R.string.pref_border_style_crisp_summary,
+    alphaScale = 1f,
+  ),
+  SoftFaded(
+    R.string.pref_border_style_soft_title,
+    R.string.pref_border_style_soft_summary,
+    alphaScale = 0.25f,
+  ),
+  Borderless(
+    R.string.pref_border_style_borderless_title,
+    R.string.pref_border_style_borderless_summary,
+    alphaScale = 0f,
   ),
 }
 

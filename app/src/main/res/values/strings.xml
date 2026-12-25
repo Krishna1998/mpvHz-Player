@@ -2705,6 +2705,13 @@
   <string name="pref_settings_style_matte_summary">Pure black surface with Material 3 segmented tonal cards</string>
   <string name="pref_settings_style_android17_title">Android 17 Frosted Depth</string>
   <string name="pref_settings_style_android17_summary">Ambient tinted depth with pastel Material You icon circles</string>
+  <string name="pref_border_style_title">Card &amp; button borders</string>
+  <string name="pref_border_style_crisp_title">Crisp (Default)</string>
+  <string name="pref_border_style_crisp_summary">Clear specular glass outlines around buttons, cards, and bars</string>
+  <string name="pref_border_style_soft_title">Soft faded</string>
+  <string name="pref_border_style_soft_summary">Subtle 25% hairline sheen for a cleaner, softer look</string>
+  <string name="pref_border_style_borderless_title">Borderless</string>
+  <string name="pref_border_style_borderless_summary">Remove outlines completely and rely on blur and shadows</string>
   <string name="pref_hide_navigation_bar_labels_title">Hide navigation bar labels</string>
   <string name="pref_hide_navigation_bar_labels_summary">Show only icons in the navigation bar without text labels</string>
   <string name="pref_shrink_navigation_bar_on_scroll_title">Shrink navigation bar on scroll</string>

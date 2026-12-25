@@ -90,6 +90,12 @@ fun liquidGlassActive(): Boolean {
     return enabled && LocalPlayerLiquidGlassActive.current != false
 }
 
+@Composable
+fun rememberSurfaceBorderScale(): Float {
+    val style by koinInject<AppearancePreferences>().surfaceBorderStyle.collectAsState()
+    return style.alphaScale
+}
+
 object LiquidControlColors {
     val accent: Color
         @Composable get() = MaterialTheme.colorScheme.primary

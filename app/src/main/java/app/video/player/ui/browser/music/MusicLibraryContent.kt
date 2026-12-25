@@ -736,9 +736,11 @@ fun MusicLibraryContent(
                           },
                         shape = pillShape,
                         color = if (isSelected) pillContainerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        border = if (!isSelected) {
-                          BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
-                        } else null,
+                        border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+                          if (!isSelected && s > 0f) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f * s))
+                          } else null
+                        },
                         shadowElevation = if (isSelected) 6.dp else 0.dp,
                       ) {
                         Row(
@@ -1874,7 +1876,9 @@ private fun MusicHeroCarousel(
             .clickable { onSongClick(song) },
           shape = RoundedCornerShape(20.dp),
           color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+          border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+            if (s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * s)) else null
+          },
         ) {
           Column(modifier = Modifier.padding(8.dp)) {
             Box(
@@ -1904,7 +1908,9 @@ private fun MusicHeroCarousel(
               Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+                  if (s > 0f) BorderStroke(1.dp, Color.White.copy(alpha = 0.35f * s)) else null
+                },
                 shadowElevation = 8.dp,
                 modifier = Modifier
                   .align(Alignment.BottomEnd)
@@ -1996,7 +2002,9 @@ private fun MusicQuickActionBar(
         containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+      border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+        if (s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * s)) else null
+      },
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
       Icon(
@@ -2199,10 +2207,12 @@ private fun SongGridCard(
       .semantics { selected = isSelected }
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
-    border = when {
-      isSelected -> null
-      isPlaying -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.78f))
-      else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+    border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+      when {
+        isSelected || s <= 0f -> null
+        isPlaying -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.78f * s))
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * s))
+      }
     },
     colors = CardDefaults.cardColors(
       containerColor = selectionColor    )
@@ -2477,7 +2487,9 @@ private fun AlbumGridCard(
       .semantics { selected = isSelected }
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
-    border = if (!isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
+    border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+      if (!isSelected && s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * s)) else null
+    },
     colors = CardDefaults.cardColors(
       containerColor = animatedSelectionColor(isSelected)
     )
@@ -3325,7 +3337,9 @@ private fun SmartPlaylistsRow(
           onClick = { onSmartPlaylistClick(kind) },
           shape = AppShapeScale.medium,
           color = MaterialTheme.colorScheme.surfaceContainerHigh,
-          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+          border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
+            if (s > 0f) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * s)) else null
+          },
           modifier = Modifier.width(156.dp),
         ) {
           Column(

@@ -110,8 +110,15 @@ internal fun settingsFrostedCardColor(
 @Composable
 internal fun settingsFrostedCardBorder(
   isAndroid17: Boolean = isAndroid17SettingsStyle(),
-): BorderStroke? =
-  if (isAndroid17) BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)) else null
+): BorderStroke? {
+  if (!isAndroid17) return null
+  val borderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+  return if (borderScale > 0f) {
+    BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f * borderScale))
+  } else {
+    null
+  }
+}
 
 @Composable
 internal fun Modifier.settingsScreenBackdrop(

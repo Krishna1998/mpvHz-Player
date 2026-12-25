@@ -25,6 +25,7 @@ import app.video.player.ui.liquidglass.connectedGlassRim
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,6 +110,7 @@ fun LiquidGlassSurface(
   val glassSettings = rememberLiquidGlassSettings()
   val preferences = koinInject<AppearancePreferences>()
   val glassEnabled by preferences.liquidGlassEnabled.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)
   val renderGlass = glassEnabled && sceneBackdrop != null
   val reducedMotion = AppMotion.shouldReduceMotion()
@@ -148,7 +150,11 @@ fun LiquidGlassSurface(
             )
           },
           highlight = {
-            glassSettings.highlight(Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.58f) * glowStrength * (1f - connection)))
+            glassSettings.highlight(
+              Highlight.Ambient.copy(
+                alpha = (if (reducedMotion) 0.28f else 0.58f) * glowStrength * (1f - connection) * borderScale,
+              ),
+            )
           },
           shadow = {
             Shadow(
@@ -159,7 +165,7 @@ fun LiquidGlassSurface(
           innerShadow = {
             InnerShadow(
               radius = 2.dp,
-              color = Color.White.copy(alpha = 0.14f * glowStrength * (1f - connection)),
+              color = Color.White.copy(alpha = 0.14f * glowStrength * (1f - connection) * borderScale),
             )
           },
           onDrawSurface = {
@@ -167,10 +173,10 @@ fun LiquidGlassSurface(
           },
         )
         .then(
-          if (style == LiquidGlassStyle.MiniPlayer || connection > 0f) Modifier.connectedGlassRim(
+          if (borderScale > 0f && (style == LiquidGlassStyle.MiniPlayer || connection > 0f)) Modifier.connectedGlassRim(
             glassShape,
             joinedAtTop = false,
-            strength = (if (style == LiquidGlassStyle.MiniPlayer) 1f else connection) * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
+            strength = (if (style == LiquidGlassStyle.MiniPlayer) 1f else connection) * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f) * borderScale,
             connectionProgress = connection,
           ) else Modifier,
         )
