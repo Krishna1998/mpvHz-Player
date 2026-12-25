@@ -174,6 +174,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1374,13 +1375,21 @@ fun AudioPlayerControls(
     }
 
     // 3. Foreground Controls and Visualizer Layer
+    val useFullBleedPosterLayout = isPortrait && !isTabletPortrait && !isAudiobook && !showInPlaceLyrics
     Box(
       modifier =
         Modifier
           .fillMaxSize()
-          .windowInsetsPadding(WindowInsets.safeDrawing)
-          .padding(horizontal = if (flushInPlaceLyrics) 0.dp else 16.dp)
-          .padding(top = if (flushInPlaceLyrics) 0.dp else 6.dp, bottom = 12.dp),
+          .then(
+            if (useFullBleedPosterLayout) {
+              Modifier
+            } else {
+              Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = if (flushInPlaceLyrics) 0.dp else 16.dp)
+                .padding(top = if (flushInPlaceLyrics) 0.dp else 6.dp, bottom = 12.dp)
+            },
+          ),
     ) {
     @OptIn(ExperimentalFoundationApi::class)
     val headerBar = @Composable {
@@ -1920,14 +1929,17 @@ fun AudioPlayerControls(
           )
         } else {
           val isFullBleedPortrait = isPortrait && !isTabletPortrait
+          val isFullBleedPoster = isFullBleedPortrait && !isAudiobook
           val coverShape =
-            if (isFullBleedPortrait) {
-              RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-            } else {
-              RoundedCornerShape(32.dp)
+            when {
+              isFullBleedPoster -> RectangleShape
+              isFullBleedPortrait -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+              else -> RoundedCornerShape(32.dp)
             }
+          val coverSizeModifier = if (isFullBleedPoster) Modifier.fillMaxSize() else Modifier.aspectRatio(1f)
+          val coverFadeModifier = if (isFullBleedPoster) Modifier.posterBottomFade() else Modifier.coverArtEdgeFade()
           val density = LocalDensity.current
-          val gap = with(density) { 24.dp.toPx() }
+          val gap = if (isFullBleedPoster) 0f else with(density) { 24.dp.toPx() }
           val stride = containerWidthPx + gap
 
           Box(
@@ -2090,13 +2102,12 @@ fun AudioPlayerControls(
             // 1. Previous Cover Art Card (Visible when dragging right -> currentOffset > 0)
             if (currentOffset > 0f) {
               Surface(
-                modifier = Modifier
-                  .aspectRatio(1f)
+                modifier = coverSizeModifier
                   .graphicsLayer { translationX = -stride + currentOffset },
                 shape = coverShape,
                 color = Color.Transparent,
               ) {
-                Box(Modifier.fillMaxSize().coverArtEdgeFade()) {
+                Box(Modifier.fillMaxSize().then(coverFadeModifier)) {
                   CoverArtCardImage(
                     bitmap = prevCoverBitmap,
                     artworkUrl = prevItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(prevItem.path) },
@@ -2109,13 +2120,12 @@ fun AudioPlayerControls(
             // 2. Next Cover Art Card (Visible when dragging left -> currentOffset < 0)
             if (currentOffset < 0f) {
               Surface(
-                modifier = Modifier
-                  .aspectRatio(1f)
+                modifier = coverSizeModifier
                   .graphicsLayer { translationX = stride + currentOffset },
                 shape = coverShape,
                 color = Color.Transparent,
               ) {
-                Box(Modifier.fillMaxSize().coverArtEdgeFade()) {
+                Box(Modifier.fillMaxSize().then(coverFadeModifier)) {
                   CoverArtCardImage(
                     bitmap = nextCoverBitmap,
                     artworkUrl = nextItem?.tvgLogo?.takeIf { it.isNotBlank() && !isLocalArtworkSource(nextItem.path) },
@@ -2128,8 +2138,7 @@ fun AudioPlayerControls(
             // 3. Current Cover Art Card
             Surface(
               modifier =
-                Modifier
-                  .aspectRatio(1f)
+                coverSizeModifier
                   .graphicsLayer { translationX = currentOffset },
               shape = coverShape,
               color = Color.Transparent,
@@ -2137,7 +2146,7 @@ fun AudioPlayerControls(
               Box(
                 Modifier
                   .fillMaxSize()
-                  .coverArtEdgeFade(),
+                  .then(coverFadeModifier),
               ) {
                 val reduceCoverMotion = AppMotion.playerReducedMotion()
                 AnimatedContent(
@@ -3422,7 +3431,56 @@ fun AudioPlayerControls(
       }
     }
 
-    if (isPortrait) {
+    if (isPortrait && useFullBleedPosterLayout) {
+      Box(modifier = Modifier.fillMaxSize()) {
+        // Full edge-to-edge poster extending behind the status bar & header, melting into controls.
+        centerVisualizerView(
+          Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.66f)
+            .align(Alignment.TopCenter),
+        )
+        val topScrimColor = if (isDarkTheme) Color.Black else MaterialTheme.colorScheme.surface
+        val topScrimBrush = remember(topScrimColor) {
+          Brush.verticalGradient(
+            0f to topScrimColor.copy(alpha = 0.36f),
+            0.22f to topScrimColor.copy(alpha = 0.10f),
+            0.40f to Color.Transparent,
+          )
+        }
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.32f)
+            .align(Alignment.TopCenter)
+            .background(topScrimBrush),
+        )
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 16.dp)
+            .padding(top = 6.dp, bottom = 12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+          headerBar()
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            trackMetadataView()
+            Spacer(modifier = Modifier.height(10.dp))
+            seekbarView()
+            Spacer(modifier = Modifier.height(18.dp))
+            playbackControlsRow()
+            Spacer(modifier = Modifier.height(26.dp))
+            bottomActionRow()
+          }
+        }
+      }
+    } else if (isPortrait) {
       Column(
         modifier = Modifier
           .fillMaxSize()
@@ -4892,6 +4950,28 @@ private fun LandscapeLyricsQueueCard(
     }
   }
 }
+
+private fun Modifier.posterBottomFade(): Modifier =
+  this
+    .graphicsLayer {
+      compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }
+    .drawWithCache {
+      val verticalMask = Brush.verticalGradient(
+        0f to Color.Black,
+        0.52f to Color.Black,
+        0.76f to Color.Black.copy(alpha = 0.55f),
+        0.92f to Color.Black.copy(alpha = 0.14f),
+        1f to Color.Transparent,
+      )
+      onDrawWithContent {
+        drawContent()
+        drawRect(
+          brush = verticalMask,
+          blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+      }
+    }
 
 private fun Modifier.coverArtEdgeFade(): Modifier =
   this
