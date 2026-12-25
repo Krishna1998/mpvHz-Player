@@ -278,7 +278,7 @@ class BitPerfectLocalAudioPlayer(
           syncPauseState()
 
           if (!inputDone) {
-            val inputIndex = codec.dequeueInputBuffer(5_000)
+            val inputIndex = codec.dequeueInputBuffer(2_000)
             if (inputIndex >= 0) {
               val inputBuffer = codec.getInputBuffer(inputIndex) ?: continue
               val sampleSize = extractor.readSampleData(inputBuffer, 0)
@@ -293,7 +293,12 @@ class BitPerfectLocalAudioPlayer(
             }
           }
 
-          val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 5_000)
+          if (isPaused.get()) {
+            syncPauseState()
+            continue
+          }
+
+          val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 2_000)
           if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             ensureDirectStreamOpen(codec.outputFormat)
           } else if (outputIndex >= 0) {

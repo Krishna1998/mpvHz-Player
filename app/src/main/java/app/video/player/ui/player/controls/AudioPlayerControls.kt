@@ -1797,8 +1797,12 @@ fun AudioPlayerControls(
                   PlaybackSession.onBitPerfectToggled(enabled)
                   Toast.makeText(
                     context,
-                    if (enabled) "Bit-Perfect Audio ON" else "Bit-Perfect Audio OFF",
-                    Toast.LENGTH_SHORT,
+                    if (enabled) {
+                      "Bit-Perfect Audio ON — Pause playback here before playing videos in other apps for proper audio."
+                    } else {
+                      "Bit-Perfect Audio OFF"
+                    },
+                    if (enabled) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                   ).show()
                 },
               )

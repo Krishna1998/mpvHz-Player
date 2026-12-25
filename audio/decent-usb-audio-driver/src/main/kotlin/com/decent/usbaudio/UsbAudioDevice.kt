@@ -895,30 +895,13 @@ class UsbAudioDevice private constructor(private val context: Context) {
         lastRateWriteTrusted = false
         val conn = connection
         val fd = conn?.fileDescriptor ?: -1
-        val dev = currentDevice
         val controlIface = claimedControlInterface
         val streamIface = claimedInterface
         claimedControlInterface = null
         claimedInterface = null
-        // Reset AudioStreaming back to alt=0 (zero-bandwidth) before releasing so the DAC
-        // stops expecting ISO packets and snd-usb-audio starts from a clean idle state.
-        if (conn != null && dev != null && streamIface != null) {
-            val zeroAlt = (0 until dev.interfaceCount)
-                .map { dev.getInterface(it) }
-                .firstOrNull {
-                    it.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
-                        it.interfaceSubclass == 2 &&
-                        it.alternateSetting == 0 &&
-                        it.id == streamIface.id
-                }
-            if (zeroAlt != null) {
-                val resetAltOk = runCatching { conn.setInterface(zeroAlt) }.getOrDefault(false)
-                if (!resetAltOk) {
-                    Log.e(TAG, "closeDevice: setInterface(iface=${zeroAlt.id}, alt=0) failed")
-                }
-            }
-        }
-        // Release ALL interfaces BEFORE calling USBDEVFS_CONNECT on AudioControl:
+        // Release ALL interfaces BEFORE calling USBDEVFS_CONNECT on AudioControl.
+        // Skip an extra setInterface(alt=0) control transfer here to speed up focus-loss handoff;
+        // Linux usb_driver_release_interface() resets the active alt setting to 0 automatically.
         // snd-usb-audio probes AudioControl and immediately claims all AudioStreaming
         // interfaces; if AudioStreaming is still claimed by us, probe fails with -EBUSY.
         val streamReleased = streamIface?.let { iface ->
