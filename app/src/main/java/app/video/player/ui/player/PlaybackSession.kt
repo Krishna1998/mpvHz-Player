@@ -2178,9 +2178,19 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     bitPerfectSeekPos?.let(::notifyBitPerfectSeekObservers)
   }
 
-  fun getPropertyFloat(property: String): Float? = withReadyNativeRead(null) {
-    val cached = stateLock.withLock { ambientVideoTransform?.get(property)?.toFloat() }
-    cached ?: MPVLib.getPropertyFloat(property)
+  fun getPropertyFloat(property: String): Float? {
+    if (bitPerfectActive) {
+      return when (property) {
+        "speed" -> 1f
+        "time-pos" -> bitPerfectPositionSec.toFloat()
+        "duration" -> bitPerfectDurationSec?.toFloat()
+        else -> null
+      }
+    }
+    return withReadyNativeRead(null) {
+      val cached = stateLock.withLock { ambientVideoTransform?.get(property)?.toFloat() }
+      cached ?: MPVLib.getPropertyFloat(property)
+    }
   }
 
   fun setPropertyFloat(
@@ -2217,10 +2227,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     if (!reachedEnd && current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) return@withCore null
     if (reachedEnd) loadedAudiobookEnded = true
     val position = if (reachedEnd) loadedAudiobookDurationMs else {
-      val seconds = MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() } ?: return@withCore null
+      val seconds =
+        (if (bitPerfectActive) bitPerfectPositionSec else MPVLib.getPropertyDouble("time-pos"))
+          ?.takeIf { it.isFinite() } ?: return@withCore null
       (seconds * 1000).toLong().coerceAtLeast(0)
     }
-    AudiobookProgress(book, position, loadedAudiobookEnded || MPVLib.getPropertyBoolean("eof-reached") == true,
+    val eof = if (bitPerfectActive) bitPerfectEofReached else (MPVLib.getPropertyBoolean("eof-reached") == true)
+    AudiobookProgress(book, position, loadedAudiobookEnded || eof,
       android.os.SystemClock.elapsedRealtimeNanos())
   }
 
@@ -2229,9 +2242,11 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     val item = loadedPlaybackItem ?: return@withReadyCore null
     if (state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) || loadedGeneration != state.generation ||
       state.currentItem?.stableId != item.stableId || state.currentItem.audiobook != item.audiobook ||
-      MPVLib.getPropertyBoolean("seekable") == false
+      (!bitPerfectActive && MPVLib.getPropertyBoolean("seekable") == false)
     ) return@withReadyCore null
-    val position = MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() && it >= 0 } ?: return@withReadyCore null
+    val position =
+      (if (bitPerfectActive) bitPerfectPositionSec else MPVLib.getPropertyDouble("time-pos"))
+        ?.takeIf { it.isFinite() && it >= 0 } ?: return@withReadyCore null
     item to (position * 1000).toLong()
   }
 
@@ -2244,9 +2259,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     if (item.stableId != mediaIdentifier || loadedGeneration != current.generation ||
       current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
     ) return@withReadyCore null
-    val position = MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() && it >= 0.0 }
-      ?: return@withReadyCore null
-    val duration = MPVLib.getPropertyDouble("duration")?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val position =
+      (if (bitPerfectActive) bitPerfectPositionSec else MPVLib.getPropertyDouble("time-pos"))
+        ?.takeIf { it.isFinite() && it >= 0.0 }
+        ?: return@withReadyCore null
+    val duration =
+      (if (bitPerfectActive) bitPerfectDurationSec else MPVLib.getPropertyDouble("duration"))
+        ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     capture(position, duration)
   }
 
@@ -3053,6 +3072,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
    * only paused-for-cache establishes that playback is actually waiting for buffered media.
    */
   private fun refreshBufferingState() {
+    if (bitPerfectActive) {
+      updateState { it.copy(bufferingReason = null) }
+      return
+    }
     nativeLifecycleLock.read {
       stateLock.withLock {
       val current = _state.value
@@ -3110,7 +3133,17 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
 
   private fun publishTimelinePropertiesLocked() {
     TIMELINE_PROPERTIES.forEach { property ->
-      val value = MPVLib.getPropertyDouble(property)
+      val value =
+        if (bitPerfectActive) {
+          when (property) {
+            "time-pos" -> bitPerfectPositionSec
+            "duration" -> bitPerfectDurationSec
+            "time-remaining" -> bitPerfectDurationSec?.let { (it - bitPerfectPositionSec).coerceAtLeast(0.0) }
+            else -> null
+          }
+        } else {
+          MPVLib.getPropertyDouble(property)
+        }
       propInt.emit(property, value?.toInt())
       propLong.emit(property, value?.toLong())
       propDouble.emit(property, value)
