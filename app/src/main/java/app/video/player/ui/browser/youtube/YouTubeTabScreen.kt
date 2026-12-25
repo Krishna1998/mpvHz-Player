@@ -1021,6 +1021,7 @@ fun YouTubeTabScreen(
                   banner = uiState.statusBanner,
                   isSubscriptionsTab = true,
                   subscriptions = subscriptions,
+                  channelAvatars = uiState.channelAvatars,
                   selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                   channelContentMode = uiState.channelContentMode,
                   activeSearchLabel = uiState.activeSearchLabel,
@@ -1028,6 +1029,7 @@ fun YouTubeTabScreen(
                   config = config,
                   onDismissBanner = viewModel::dismissStatusBanner,
                   onSelectChannel = viewModel::selectSubscriptionChannelFilter,
+                  onRemoveChannel = viewModel::removeSubscription,
                   onSelectChannelContentMode = viewModel::setChannelContentMode,
                   onOpenSettings = viewModel::openSettingsSheet,
                 )
@@ -1269,6 +1271,7 @@ fun YouTubeTabScreen(
                   banner = uiState.statusBanner,
                   isSubscriptionsTab = true,
                   subscriptions = subscriptions,
+                  channelAvatars = uiState.channelAvatars,
                   selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                   channelContentMode = uiState.channelContentMode,
                   activeSearchLabel = uiState.activeSearchLabel,
@@ -1276,6 +1279,7 @@ fun YouTubeTabScreen(
                   config = config,
                   onDismissBanner = viewModel::dismissStatusBanner,
                   onSelectChannel = viewModel::selectSubscriptionChannelFilter,
+                  onRemoveChannel = viewModel::removeSubscription,
                   onSelectChannelContentMode = viewModel::setChannelContentMode,
                   onOpenSettings = viewModel::openSettingsSheet,
                 )
@@ -1315,6 +1319,7 @@ fun YouTubeTabScreen(
                 banner = uiState.statusBanner,
                 isSubscriptionsTab = isSubscriptionsTab,
                 subscriptions = subscriptions,
+                channelAvatars = uiState.channelAvatars,
                 selectedSubscriptionChannelId = uiState.selectedSubscriptionChannelId,
                 channelContentMode = uiState.channelContentMode,
                 activeSearchLabel = uiState.activeSearchLabel,
@@ -1322,6 +1327,7 @@ fun YouTubeTabScreen(
                 config = config,
                 onDismissBanner = viewModel::dismissStatusBanner,
                 onSelectChannel = viewModel::selectSubscriptionChannelFilter,
+                onRemoveChannel = viewModel::removeSubscription,
                 onSelectChannelContentMode = viewModel::setChannelContentMode,
                 onOpenSettings = viewModel::openSettingsSheet,
               )
@@ -1435,12 +1441,12 @@ fun YouTubeTabScreen(
                   modifier = Modifier.fillMaxSize(),
                   contentPadding =
                     PaddingValues(
-                      start = 14.dp,
-                      end = 14.dp,
-                      top = contentTopClearance + 8.dp,
+                      start = 0.dp,
+                      end = 0.dp,
+                      top = contentTopClearance + 6.dp,
                       bottom = bottomClearance,
                     ),
-                  verticalArrangement = Arrangement.spacedBy(14.dp),
+                  verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                   item(key = "feed_header") {
                     renderFeedHeader()
@@ -2332,6 +2338,7 @@ private fun FeedHeaderPreamble(
   banner: String?,
   isSubscriptionsTab: Boolean,
   subscriptions: List<app.video.player.data.youtube.YouTubeChannelSubscription>,
+  channelAvatars: Map<String, String> = emptyMap(),
   selectedSubscriptionChannelId: String?,
   channelContentMode: YouTubeChannelContentMode = YouTubeChannelContentMode.VIDEOS,
   activeSearchLabel: String,
@@ -2339,6 +2346,7 @@ private fun FeedHeaderPreamble(
   config: app.video.player.data.youtube.YouTubeTabConfig,
   onDismissBanner: () -> Unit,
   onSelectChannel: (String?) -> Unit,
+  onRemoveChannel: (String) -> Unit = {},
   onSelectChannelContentMode: (YouTubeChannelContentMode) -> Unit = {},
   onOpenSettings: () -> Unit,
 ) {
@@ -2347,6 +2355,15 @@ private fun FeedHeaderPreamble(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    if (isSubscriptionsTab && activeSearchLabel.isBlank() && subscriptions.isNotEmpty()) {
+      YouTubeSubscriptionsStrip(
+        subscriptions = subscriptions,
+        channelAvatars = channelAvatars,
+        selectedChannelId = selectedSubscriptionChannelId,
+        onSelectChannel = onSelectChannel,
+        onRemoveChannel = onRemoveChannel,
+      )
+    }
     AnimatedVisibility(
       visible = banner != null,
       enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + expandVertically(tween(180)),
@@ -3421,92 +3438,9 @@ private fun SwipeToQueueCard(
   onSwipeLeftAddToQueue: () -> Unit,
   content: @Composable () -> Unit,
 ) {
-  val density = androidx.compose.ui.platform.LocalDensity.current
-  val thresholdPx = with(density) { 84.dp.toPx() }
-  val maxDragPx = with(density) { 124.dp.toPx() }
-  val offsetX = remember { androidx.compose.animation.core.Animatable(0f) }
-  val scope = rememberCoroutineScope()
-  val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-  var triggeredDirection by remember { mutableIntStateOf(0) }
-
-  val swipeDirection by remember {
-    androidx.compose.runtime.derivedStateOf {
-      val x = offsetX.value
-      when {
-        x > 8f -> 1
-        x < -8f -> -1
-        else -> 0
-      }
-    }
-  }
-
+  // Horizontal swipe-to-Play-Next / Add-to-Queue disabled on YouTube video posters per user preference.
   Box(modifier = modifier.fillMaxWidth()) {
-    if (swipeDirection != 0) {
-      val isRight = swipeDirection > 0
-      val accent = if (isRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-      Box(
-        modifier =
-          Modifier
-            .matchParentSize()
-            .clip(RoundedCornerShape(18.dp))
-            .graphicsLayer {
-              alpha = (kotlin.math.abs(offsetX.value) / thresholdPx).coerceIn(0.35f, 1f)
-            }
-            .background(accent.copy(alpha = 0.24f))
-            .padding(horizontal = 16.dp),
-        contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd,
-      ) {
-        Text(
-          text = if (isRight) "Play Next" else "Add to Queue",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
-          color = accent,
-        )
-      }
-    }
-
-    Box(
-      modifier =
-        Modifier
-          .graphicsLayer { translationX = offsetX.value }
-          .draggable(
-            orientation = Orientation.Horizontal,
-            state =
-              rememberDraggableState { delta ->
-                val target = (offsetX.value + delta).coerceIn(-maxDragPx, maxDragPx)
-                val newDir =
-                  when {
-                    target >= thresholdPx -> 1
-                    target <= -thresholdPx -> -1
-                    else -> 0
-                  }
-                if (newDir != 0 && newDir != triggeredDirection) {
-                  triggeredDirection = newDir
-                  haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                } else if (newDir == 0) {
-                  triggeredDirection = 0
-                }
-                scope.launch { offsetX.snapTo(target) }
-              },
-            onDragStopped = {
-              val finalOffset = offsetX.value
-              if (finalOffset >= thresholdPx) {
-                onSwipeRightPlayNext()
-              } else if (finalOffset <= -thresholdPx) {
-                onSwipeLeftAddToQueue()
-              }
-              triggeredDirection = 0
-              scope.launch {
-                offsetX.animateTo(
-                  0f,
-                  androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
-                )
-              }
-            },
-          ),
-    ) {
-      content()
-    }
+    content()
   }
 }
 

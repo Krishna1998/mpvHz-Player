@@ -148,7 +148,7 @@ private val AvatarGradients =
   )
 
 @Composable
-internal fun MeeTubeSubscriptionsStrip(
+internal fun YouTubeSubscriptionsStrip(
   subscriptions: List<YouTubeChannelSubscription>,
   channelAvatars: Map<String, String>,
   selectedChannelId: String?,
@@ -390,30 +390,26 @@ internal fun MeeTubeVideoCard(
   onDownloadClick: (() -> Unit)? = null,
   onAudioClick: (() -> Unit)? = null,
 ) {
-  val cardShape = if (compact) CompactVideoCardShape else RegularVideoCardShape
+  // Official YouTube-style borderless video card: edge-to-edge 16:9 poster in feed mode,
+  // clean rounded borderless poster in compact 2-col grid, no boxy container or 4-button row.
   Column(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(cardShape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f))
-        .border(
-          width = 0.75.dp,
-          color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-          shape = cardShape,
-        ).clickable(onClick = onClick),
+        .clickable(onClick = onClick),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
-          .aspectRatio(16f / 9f),
+          .aspectRatio(16f / 9f)
+          .then(if (compact) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier),
     ) {
       RemoteImage(
         url = video.thumbnailUrl,
         contentDescription = video.title,
         contentScale = ContentScale.Crop,
-        maxDimensionPx = 512,
+        maxDimensionPx = if (compact) 512 else 960,
         modifier = Modifier.fillMaxSize(),
       )
 
@@ -438,30 +434,35 @@ internal fun MeeTubeVideoCard(
       )
     }
 
-    Column(
+    Row(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 9.dp else 10.dp),
-      verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+          .padding(
+            start = if (compact) 2.dp else 12.dp,
+            end = if (compact) 0.dp else 4.dp,
+            top = if (compact) 8.dp else 10.dp,
+            bottom = if (compact) 4.dp else 2.dp,
+          ),
+      verticalAlignment = Alignment.Top,
+      horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
     ) {
-      Text(
-        text = video.title,
-        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
+      MeeTubeChannelAvatar(
+        name = video.channelName,
+        channelId = video.channelId,
+        avatarUrl = channelAvatarUrl ?: video.channelAvatarUrl,
+        size = if (compact) 26.dp else 36.dp,
       )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        MeeTubeChannelAvatar(
-          name = video.channelName,
-          channelId = video.channelId,
-          avatarUrl = channelAvatarUrl ?: video.channelAvatarUrl,
-          size = if (compact) 20.dp else 28.dp,
+        Text(
+          text = video.title,
+          style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
         val timeOrStatus = if (video.isUpcoming && video.upcomingText.isNotBlank()) video.upcomingText else video.uploadedText
         val meta =
@@ -469,116 +470,30 @@ internal fun MeeTubeVideoCard(
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
-        Text(
-          text = meta,
-          style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
+        if (meta.isNotBlank()) {
+          Text(
+            text = meta,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (compact) 1 else 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
-
       Box(
         modifier =
           Modifier
-            .fillMaxWidth()
-            .height(0.75.dp)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-      )
-
-      if (compact) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (onDownloadClick != null) {
-            MeeTubeCardActionPill(
-              icon = Icons.RoundedFilled.Download,
-              label = null,
-              contentDescription = "Download",
-              accentTint = MaterialTheme.colorScheme.secondary,
-              active = true,
-              compact = true,
-              onClick = onDownloadClick,
-            )
-          }
-          if (onAudioClick != null) {
-            MeeTubeCardActionPill(
-              icon = Icons.RoundedFilled.Headset,
-              label = null,
-              contentDescription = "Audio Mode",
-              compact = true,
-              onClick = onAudioClick,
-            )
-          }
-          MeeTubeCardActionPill(
-            icon = Icons.RoundedFilled.Bookmark,
-            label = null,
-            contentDescription = if (isSaved) "Saved" else "Save",
-            accentTint = MaterialTheme.colorScheme.primary,
-            active = isSaved,
-            compact = true,
-            onClick = onToggleSave,
-          )
-          MeeTubeCardActionPill(
-            icon = Icons.RoundedFilled.MoreVert,
-            label = null,
-            contentDescription = "Watch details & quality",
-            compact = true,
-            onClick = onMoreClick,
-          )
-        }
-      } else {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            if (onDownloadClick != null) {
-              MeeTubeCardActionPill(
-                icon = Icons.RoundedFilled.Download,
-                label = "Download",
-                contentDescription = "Download",
-                accentTint = MaterialTheme.colorScheme.secondary,
-                active = true,
-                compact = false,
-                onClick = onDownloadClick,
-              )
-            }
-            if (onAudioClick != null) {
-              MeeTubeCardActionPill(
-                icon = Icons.RoundedFilled.Headset,
-                label = "Audio",
-                contentDescription = "Audio Mode",
-                compact = false,
-                onClick = onAudioClick,
-              )
-            }
-            MeeTubeCardActionPill(
-              icon = Icons.RoundedFilled.Bookmark,
-              label = if (isSaved) "Saved" else "Save",
-              contentDescription = if (isSaved) "Saved" else "Save",
-              accentTint = MaterialTheme.colorScheme.primary,
-              active = isSaved,
-              compact = false,
-              onClick = onToggleSave,
-            )
-          }
-          MeeTubeCardActionPill(
-            icon = Icons.RoundedFilled.MoreVert,
-            label = null,
-            contentDescription = "Watch details & quality",
-            compact = false,
-            onClick = onMoreClick,
-          )
-        }
+            .size(if (compact) 28.dp else 36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onMoreClick),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.MoreVert,
+          contentDescription = "Watch details & quality",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(if (compact) 16.dp else 20.dp),
+        )
       }
     }
   }
