@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import com.decent.usbaudio.UsbAudioDevice
 import com.decent.usbaudio.UsbAudioStream
@@ -169,6 +170,7 @@ class BitPerfectAudioManager(
       closeUsbOnly()
     }
 
+    suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_000L
     val info = usbAudio.openDevice(usbDev) ?: return false
     fun failAndClose(): Boolean {
       closeUsbOnly()
@@ -385,6 +387,18 @@ class BitPerfectAudioManager(
     activeUsbStream?.flush()
     activeDirectTrack?.flush()
     activeStream?.flush()
+  }
+
+  /**
+   * Releases the userspace USB DAC interfaces back to the Linux kernel driver (`snd-usb-audio`)
+   * when paused so browsers, YouTube, Telegram, and phone calls immediately get audio output
+   * through the DAC. Suppresses transient [UsbDacMonitor] unplug/replug callbacks.
+   */
+  fun releaseUsbForPause() {
+    suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_000L
+    closeUsbOnly()
+    activeDirectTrack?.pause()
+    activeStream?.pause()
   }
 
   fun pause() {
@@ -651,11 +665,18 @@ class BitPerfectAudioManager(
     }
   }
 
-  private companion object {
-    const val TAG = "BitPerfectAudioManager"
-    const val USB_BUFFER_MS = 72
-    const val PLL_SETTLE_MS = 10L
-    const val KEEP_ALIVE_SAMPLE_RATE = 48_000
-    const val KEEP_ALIVE_FRAMES = 4_800
+  companion object {
+    private const val TAG = "BitPerfectAudioManager"
+    private const val USB_BUFFER_MS = 72
+    private const val PLL_SETTLE_MS = 10L
+    private const val KEEP_ALIVE_SAMPLE_RATE = 48_000
+    private const val KEEP_ALIVE_FRAMES = 4_800
+
+    /**
+     * Suppresses transient USB device remove/add callbacks triggered by releasing/re-claiming
+     * interfaces on pause/resume so [UsbDacMonitor] does not falsely treat it as an unplug.
+     */
+    @Volatile
+    var suppressDacEventsUntilMs: Long = 0L
   }
 }

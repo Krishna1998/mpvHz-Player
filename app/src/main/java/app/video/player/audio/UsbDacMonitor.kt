@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import app.video.player.preferences.AudioPreferences
 import app.video.player.ui.player.PlaybackSession
@@ -53,6 +54,7 @@ class UsbDacMonitor(
 
   private val callback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+      if (SystemClock.elapsedRealtime() < BitPerfectAudioManager.suppressDacEventsUntilMs) return
       if (addedDevices.any { it.isUsbDacSink() }) {
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
@@ -68,6 +70,7 @@ class UsbDacMonitor(
     }
 
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+      if (SystemClock.elapsedRealtime() < BitPerfectAudioManager.suppressDacEventsUntilMs) return
       val stillConnected = hasConnectedUsbDac()
       _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {

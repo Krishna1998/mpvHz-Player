@@ -169,6 +169,7 @@ class BitPerfectLocalAudioPlayer(
         var outputDone = false
         var streamOpened = false
         var streamPaused = false
+        var streamReleasedForPause = false
         var preparedNotified = false
         var reusableDirectBuf: ByteBuffer? = null
         var lastProgressEmitMs = 0L
@@ -179,7 +180,13 @@ class BitPerfectLocalAudioPlayer(
           val newRate = targetFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
           val newChannels = targetFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
           val newEncoding = resolveDirectEncoding(targetFormat)
-          if (!streamOpened || newRate != sampleRate || newChannels != channelCount || newEncoding != directEncoding) {
+          if (isPaused.get() && !streamOpened) {
+            sampleRate = newRate
+            channelCount = newChannels
+            directEncoding = newEncoding
+            streamPaused = true
+            streamReleasedForPause = true
+          } else if (!streamOpened || streamReleasedForPause || newRate != sampleRate || newChannels != channelCount || newEncoding != directEncoding) {
             sampleRate = newRate
             channelCount = newChannels
             directEncoding = newEncoding
@@ -187,12 +194,19 @@ class BitPerfectLocalAudioPlayer(
               error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
             }
             if (isPaused.get()) {
-              bitPerfectManager.pause()
+              if (bitPerfectManager.isUsingUserspaceUsb) {
+                bitPerfectManager.releaseUsbForPause()
+                streamReleasedForPause = true
+              } else {
+                bitPerfectManager.pause()
+                streamReleasedForPause = false
+              }
               updateWakeLock(false)
               streamPaused = true
             } else {
               updateWakeLock(true)
               streamPaused = false
+              streamReleasedForPause = false
             }
             streamOpened = true
           }
@@ -214,15 +228,30 @@ class BitPerfectLocalAudioPlayer(
         }
 
         fun syncPauseState() {
-          if (!streamOpened) return
           val wantPaused = isPaused.get()
+          if (!streamOpened && !streamReleasedForPause) return
           if (wantPaused && !streamPaused) {
-            bitPerfectManager.pause()
+            if (bitPerfectManager.isUsingUserspaceUsb) {
+              // Release the USB DAC back to snd-usb-audio so other apps (YouTube/browser/calls)
+              // immediately get sound through the DAC while paused.
+              bitPerfectManager.releaseUsbForPause()
+              streamReleasedForPause = true
+            } else {
+              bitPerfectManager.pause()
+            }
             updateWakeLock(false)
             streamPaused = true
           } else if (!wantPaused && streamPaused) {
+            if (streamReleasedForPause) {
+              if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
+                error("Failed to reopen bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
+              }
+              streamReleasedForPause = false
+              streamOpened = true
+            } else {
+              bitPerfectManager.resume()
+            }
             updateWakeLock(true)
-            bitPerfectManager.resume()
             streamPaused = false
           }
         }
@@ -232,7 +261,7 @@ class BitPerfectLocalAudioPlayer(
           if (seekUs >= 0L) {
             extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             codec.flush()
-            if (streamOpened) {
+            if (streamOpened && !streamReleasedForPause) {
               bitPerfectManager.flush()
             }
             inputDone = false
