@@ -383,7 +383,7 @@ data class YouTubeTabConfig(
   val skipSponsor: Boolean = true,
   val skipSelfPromo: Boolean = true,
   val skipInteraction: Boolean = true,
-  val skipIntroOutro: Boolean = true,
+  val skipIntroOutro: Boolean = false,
   val skipNonMusic: Boolean = true,
   val autoSkipNonMusicInAudioMode: Boolean = true,
   /** -1 = Auto (network-aware), 0 = Audio Only, 360..2160 = fixed target height */
@@ -1423,7 +1423,7 @@ class YouTubeTabStore(
       skipSponsor = prefs.getBoolean(KEY_SB_SPONSOR, true),
       skipSelfPromo = prefs.getBoolean(KEY_SB_SELFPROMO, true),
       skipInteraction = prefs.getBoolean(KEY_SB_INTERACTION, true),
-      skipIntroOutro = prefs.getBoolean(KEY_SB_INTRO_OUTRO, true),
+      skipIntroOutro = prefs.getBoolean(KEY_SB_INTRO_OUTRO, false),
       skipNonMusic = prefs.getBoolean(KEY_SB_NON_MUSIC, true),
       autoSkipNonMusicInAudioMode = prefs.getBoolean(KEY_SB_AUTO_SKIP_NON_MUSIC_AUDIO, true),
       preferredQualityHeight = prefs.getInt(KEY_PREFERRED_QUALITY, 720),

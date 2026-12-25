@@ -512,9 +512,17 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       val targetName = NavigationBarState.tabSwitchRequestTarget
       if (reqId != 0L && !targetName.isNullOrBlank()) {
         NavigationBarState.clearTabSwitchRequest()
-        val targetTab = MainTab.entries.firstOrNull { it.name == targetName }
-        if (targetTab != null && targetTab in visibleTabs) {
-          performTabSelection(targetTab)
+        val requestedTab = MainTab.entries.firstOrNull { it.name == targetName }
+        val resolvedTab =
+          when {
+            requestedTab == null -> null
+            requestedTab in visibleTabs -> requestedTab
+            requestedTab == MainTab.VIDEOS && MainTab.MOVIES in visibleTabs -> MainTab.MOVIES
+            requestedTab == MainTab.MOVIES && MainTab.VIDEOS in visibleTabs -> MainTab.VIDEOS
+            else -> null
+          }
+        if (resolvedTab != null) {
+          performTabSelection(resolvedTab)
         }
       }
     }

@@ -100,7 +100,7 @@ class AppearancePreferences(
   val surfaceBorderStyle =
     preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
   val subCategoryBarStyle =
-    preferenceStore.getEnum("sub_category_bar_style", SubCategoryBarStyle.ExpandingIcons)
+    preferenceStore.getEnum("sub_category_bar_style", SubCategoryBarStyle.SoftTonalPills)
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
