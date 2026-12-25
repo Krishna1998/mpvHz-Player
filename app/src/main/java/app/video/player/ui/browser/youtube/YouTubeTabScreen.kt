@@ -620,12 +620,13 @@ fun YouTubeTabScreen(
                 }
               },
               onSettingsClick = viewModel::openSettingsSheet,
+              subCategoryVisible = isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank(),
               subCategoryContent = {
                 LazyRow(
                   state = chipRowState,
                   modifier = Modifier.padding(vertical = 2.dp),
-                  contentPadding = PaddingValues(horizontal = 14.dp),
-                  horizontalArrangement = Arrangement.spacedBy(7.dp),
+                  contentPadding = PaddingValues(horizontal = 3.dp),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   items(
@@ -1506,11 +1507,48 @@ fun YouTubeTabScreen(
           categorySlideX.animateTo(0f, tween(durationMillis = 210, easing = FastOutSlowInEasing))
         }
       }
+      val swipeDensity = androidx.compose.ui.platform.LocalDensity.current
+      val categorySwipeThresholdPx = with(swipeDensity) { 68.dp.toPx() }
+      val categorySwipeFlingPx = with(swipeDensity) { 520.dp.toPx() }
+      val canSwipeCategories =
+        !isSearching &&
+          uiState.activeSearchLabel.isBlank() &&
+          uiState.selectedSubscriptionChannelId.isNullOrBlank() &&
+          uiState.selectedPlaylistId.isNullOrBlank() &&
+          categories.size > 1
       val pagerOrSearchBody: @Composable () -> Unit = {
         Box(
           modifier =
             Modifier
               .fillMaxSize()
+              .draggable(
+                orientation = Orientation.Horizontal,
+                enabled = canSwipeCategories,
+                state =
+                  rememberDraggableState { delta ->
+                    val idx = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+                    val atStart = idx == 0 && delta > 0f
+                    val atEnd = idx == categories.lastIndex && delta < 0f
+                    val dampedDelta = if (atStart || atEnd) delta * 0.28f else delta * 0.65f
+                    val nextOffset = (categorySlideX.value + dampedDelta).coerceIn(-160f, 160f)
+                    coroutineScope.launch { categorySlideX.snapTo(nextOffset) }
+                  },
+                onDragStopped = { velocity ->
+                  val idx = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+                  val dx = categorySlideX.value
+                  val goNext = (dx <= -categorySwipeThresholdPx || velocity <= -categorySwipeFlingPx) && idx < categories.lastIndex
+                  val goPrev = (dx >= categorySwipeThresholdPx || velocity >= categorySwipeFlingPx) && idx > 0
+                  when {
+                    goNext -> viewModel.selectCategory(categories[idx + 1])
+                    goPrev -> viewModel.selectCategory(categories[idx - 1])
+                    else -> {
+                      coroutineScope.launch {
+                        categorySlideX.animateTo(0f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
+                      }
+                    }
+                  }
+                },
+              )
               .graphicsLayer {
                 alpha = categoryAlpha.value
                 translationX = categorySlideX.value
@@ -2355,15 +2393,6 @@ private fun FeedHeaderPreamble(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    if (isSubscriptionsTab && activeSearchLabel.isBlank() && subscriptions.isNotEmpty()) {
-      YouTubeSubscriptionsStrip(
-        subscriptions = subscriptions,
-        channelAvatars = channelAvatars,
-        selectedChannelId = selectedSubscriptionChannelId,
-        onSelectChannel = onSelectChannel,
-        onRemoveChannel = onRemoveChannel,
-      )
-    }
     AnimatedVisibility(
       visible = banner != null,
       enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + expandVertically(tween(180)),

@@ -82,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
@@ -405,6 +406,10 @@ fun MediaLibraryContent(
     moviesSubTab = moviesPagerState.currentPage
   }
   val videoPagerState = rememberPagerState(initialPage = videoSubTab) { 2 }
+  val subCatAutoHide = app.video.player.ui.browser.components.rememberSubCategoryAutoHideState()
+  LaunchedEffect(moviesPagerState.currentPage, videoPagerState.currentPage) {
+    subCatAutoHide.show()
+  }
   LaunchedEffect(videoPagerState.currentPage) {
     videoSubTab = videoPagerState.currentPage
   }
@@ -927,13 +932,14 @@ fun MediaLibraryContent(
               moveToSecureConfirmOpen.value = true
             }
           },
+          subCategoryVisible = subCatAutoHide.visible,
           subCategoryContent = if (!selectionManager.isInSelectionMode && (currentTab == MediaLibraryTabItem.Movies || currentTab == MediaLibraryTabItem.Video)) {
             {
               Row(
                 modifier = Modifier
                   .horizontalScroll(rememberScrollState())
-                  .padding(horizontal = 14.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                  .padding(horizontal = 3.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 if (currentTab == MediaLibraryTabItem.Movies) {
@@ -1154,7 +1160,8 @@ fun MediaLibraryContent(
             modifier =
               Modifier
                 .fillMaxSize()
-                .padding(bodyPadding),
+                .padding(bodyPadding)
+                .nestedScroll(subCatAutoHide.nestedScrollConnection),
           ) {
           if (!isLockedTab) {
             val tabRowScrollState = rememberScrollState()

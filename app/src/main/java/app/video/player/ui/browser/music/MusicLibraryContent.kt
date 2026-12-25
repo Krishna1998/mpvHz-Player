@@ -106,10 +106,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -450,6 +451,10 @@ fun MusicLibraryContent(
     visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
   }
   val pagerState = rememberPagerState(initialPage = initialPageIndex) { visibleTabs.size }
+  val subCatAutoHide = app.video.player.ui.browser.components.rememberSubCategoryAutoHideState()
+  LaunchedEffect(pagerState.currentPage) {
+    subCatAutoHide.show()
+  }
   val navigateTab = rememberTabNavigation(pagerState)
 
   val permissionState = PermissionUtils.handleStoragePermission(
@@ -690,14 +695,15 @@ fun MusicLibraryContent(
               isSingleSelection = activeSelectionManager.isSingleSelection,
               onInfoClick = if (selectedTab == MusicTab.SONGS || selectedTab == MusicTab.FAVORITES) showSongSelectionInfo else null,
               titleTrailing = null,
+              subCategoryVisible = subCatAutoHide.visible,
               subCategoryContent = if (!activeSelectionManager.isInSelectionMode && visibleTabs.size > 1) {
                 {
                   LazyRow(
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    items(visibleTabs.size, key = { visibleTabs[it].name }) { index ->
+                    items(visibleTabs.size, key = { visibleTabs[it].name }, contentType = { "music_tab_chip" }) { index ->
                       val tab = visibleTabs[index]
                       val isSelected = pagerState.currentPage == index
                       val tabIcon = when (tab) {
@@ -965,23 +971,24 @@ fun MusicLibraryContent(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .drawBehind {
-            drawRect(
-              brush = Brush.radialGradient(
-                colors = listOf(glowPrimary.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(size.width * 0.18f, size.height * 0.10f),
-                radius = size.width * 0.85f,
-              ),
+          .drawWithCache {
+            val primaryBrush = Brush.radialGradient(
+              colors = listOf(glowPrimary.copy(alpha = 0.16f), Color.Transparent),
+              center = Offset(size.width * 0.18f, size.height * 0.10f),
+              radius = size.width * 0.85f,
             )
-            drawRect(
-              brush = Brush.radialGradient(
-                colors = listOf(glowSecondary.copy(alpha = 0.10f), Color.Transparent),
-                center = Offset(size.width * 0.88f, size.height * 0.04f),
-                radius = size.width * 0.65f,
-              ),
+            val secondaryBrush = Brush.radialGradient(
+              colors = listOf(glowSecondary.copy(alpha = 0.10f), Color.Transparent),
+              center = Offset(size.width * 0.88f, size.height * 0.04f),
+              radius = size.width * 0.65f,
             )
+            onDrawBehind {
+              drawRect(brush = primaryBrush)
+              drawRect(brush = secondaryBrush)
+            }
           }
-          .padding(bodyPadding),
+          .padding(bodyPadding)
+          .nestedScroll(subCatAutoHide.nestedScrollConnection),
       ) {
         CompositionLocalProvider(
           LocalBrowserTopBarContentPadding provides topBarPadding,
@@ -1797,6 +1804,19 @@ private fun MusicHeroCarousel(
       )
     }
 
+    val heroBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+    val cardBottomScrimBrush = remember {
+      Brush.verticalGradient(
+        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)),
+      )
+    }
+    val heroOnSurface = MaterialTheme.colorScheme.onSurface
+    val heroCardBorder = remember(heroBorderScale, heroOnSurface) {
+      if (heroBorderScale > 0f) BorderStroke(1.dp, heroOnSurface.copy(alpha = 0.12f * heroBorderScale)) else null
+    }
+    val heroFabBorder = remember(heroBorderScale) {
+      if (heroBorderScale > 0f) BorderStroke(1.dp, Color.White.copy(alpha = 0.35f * heroBorderScale)) else null
+    }
     LazyRow(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1811,9 +1831,7 @@ private fun MusicHeroCarousel(
             .clickable { onSongClick(song) },
           shape = RoundedCornerShape(20.dp),
           color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-          border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-            if (s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * s)) else null
-          },
+          border = heroCardBorder,
         ) {
           Column(modifier = Modifier.padding(8.dp)) {
             Box(
@@ -1834,18 +1852,12 @@ private fun MusicHeroCarousel(
                   .fillMaxWidth()
                   .fillMaxHeight(0.45f)
                   .align(Alignment.BottomCenter)
-                  .background(
-                    Brush.verticalGradient(
-                      colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)),
-                    ),
-                  ),
+                  .background(cardBottomScrimBrush),
               )
               Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-                  if (s > 0f) BorderStroke(1.dp, Color.White.copy(alpha = 0.35f * s)) else null
-                },
+                border = heroFabBorder,
                 shadowElevation = 8.dp,
                 modifier = Modifier
                   .align(Alignment.BottomEnd)
@@ -2026,7 +2038,7 @@ private fun SongsTabContent(
             MusicQuickActionBar(totalCount = songs.size, onShuffleAll = onShuffleAll, onPlayAll = onPlayAll, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
           }
         }
-        items(count = songs.size, key = { index -> songs[index].id }) { index ->
+        items(count = songs.size, key = { index -> songs[index].id }, contentType = { "song_grid_card" }) { index ->
           val song = songs[index]
           SongGridCard(
             song = song,
@@ -2069,7 +2081,7 @@ private fun SongsTabContent(
             MusicQuickActionBar(totalCount = songs.size, onShuffleAll = onShuffleAll, onPlayAll = onPlayAll, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
           }
         }
-        items(count = songs.size, key = { index -> songs[index].id }) { index ->
+        items(count = songs.size, key = { index -> songs[index].id }, contentType = { "song_list_row" }) { index ->
           val song = songs[index]
           val video = remember(song) { song.toVideo() }
           val isWatched = swipePlaybackInfo[song.path]?.isWatched ?: false
@@ -2346,7 +2358,7 @@ internal fun AlbumsTabContent(
         verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
         horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap)
       ) {
-        items(count = albums.size, key = { index -> albums[index].id }) { index ->
+        items(count = albums.size, key = { index -> albums[index].id }, contentType = { "album_grid_card" }) { index ->
           val album = albums[index]
           AlbumGridCard(
             album = album,
@@ -2367,7 +2379,7 @@ internal fun AlbumsTabContent(
         contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 4.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
         verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap)
       ) {
-        items(count = albums.size, key = { index -> albums[index].id }) { index ->
+        items(count = albums.size, key = { index -> albums[index].id }, contentType = { "album_list_row" }) { index ->
           val album = albums[index]
           AlbumListCard(
             album = album,
@@ -2616,7 +2628,7 @@ internal fun ArtistsTabContent(
         verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
         horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap)
       ) {
-        items(count = artists.size, key = { index -> artists[index].id }) { index ->
+        items(count = artists.size, key = { index -> artists[index].id }, contentType = { "artist_grid_card" }) { index ->
           val artist = artists[index]
           ArtistGridCard(
             artist = artist,
@@ -2637,7 +2649,7 @@ internal fun ArtistsTabContent(
         contentPadding = PaddingValues(start = 8.dp, top = topBarPadding + 4.dp, end = 8.dp, bottom = navBarHeight + 8.dp),
         verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap)
       ) {
-        items(count = artists.size, key = { index -> artists[index].id }) { index ->
+        items(count = artists.size, key = { index -> artists[index].id }, contentType = { "artist_list_row" }) { index ->
           val artist = artists[index]
           ArtistListCard(
             artist = artist,
@@ -3164,7 +3176,7 @@ private fun PlaylistsTabContent(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
-        items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
+        items(count = playlists.size, key = { index -> playlists[index].id }, contentType = { "playlist_grid_card" }) { index ->
           val playlist = playlists[index]
           val details = playlistDetails[playlist.id]
           val itemCount = details?.first ?: 0
@@ -3205,7 +3217,7 @@ private fun PlaylistsTabContent(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
-        items(count = playlists.size, key = { index -> playlists[index].id }) { index ->
+        items(count = playlists.size, key = { index -> playlists[index].id }, contentType = { "playlist_list_row" }) { index ->
           val playlist = playlists[index]
           val details = playlistDetails[playlist.id]
           val itemCount = details?.first ?: 0
@@ -3399,7 +3411,7 @@ private fun SmartPlaylistDetailSheet(
           modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
           verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          items(songs.size, key = { idx -> songs[idx].id }) { idx ->
+          items(songs.size, key = { idx -> songs[idx].id }, contentType = { "smart_playlist_song_row" }) { idx ->
             val song = songs[idx]
             val isCurrent = isPlaybackActive && (playingUri == song.uri.toString() || recentlyPlayedFilePath == song.path)
             SongListItem(

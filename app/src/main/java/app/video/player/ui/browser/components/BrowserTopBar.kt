@@ -17,11 +17,18 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +50,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawWithCache
@@ -88,6 +96,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -248,6 +259,7 @@ fun BrowserTopBar(
   showBetaBadge: Boolean = false,
   customTitle: (@Composable () -> Unit)? = null,
   subCategoryContent: (@Composable () -> Unit)? = null,
+  subCategoryVisible: Boolean = true,
 ) {
   val reducedMotion = AppMotion.shouldReduceMotion()
   val haptics = rememberAppHaptics()
@@ -322,6 +334,7 @@ fun BrowserTopBar(
         showBetaBadge = showBetaBadge,
         customTitle = customTitle,
         subCategoryContent = subCategoryContent,
+        subCategoryVisible = subCategoryVisible,
       )
     }
   }
@@ -675,6 +688,7 @@ private fun NormalTopBar(
   showBetaBadge: Boolean = false,
   customTitle: (@Composable () -> Unit)? = null,
   subCategoryContent: (@Composable () -> Unit)? = null,
+  subCategoryVisible: Boolean = true,
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val isMainTabPage = app.video.player.ui.browser.LocalIsMainTabPage.current
@@ -937,23 +951,117 @@ private fun NormalTopBar(
   }
 
   if (subCategoryContent != null) {
+    val borderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+    val reducedMotion = AppMotion.shouldReduceMotion()
     Column(
       modifier = modifier.fillMaxWidth(),
     ) {
       topBarContent(Modifier.fullDockedTopBarSurface())
-      Spacer(modifier = Modifier.height(4.dp))
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(bottom = 4.dp),
+      AnimatedVisibility(
+        visible = subCategoryVisible,
+        enter = if (reducedMotion) {
+          fadeIn(tween(0))
+        } else {
+          fadeIn(tween(180)) +
+            expandVertically(tween(220), expandFrom = Alignment.Top) +
+            slideInVertically(tween(220)) { -it / 2 }
+        },
+        exit = if (reducedMotion) {
+          fadeOut(tween(0))
+        } else {
+          fadeOut(tween(140)) +
+            shrinkVertically(tween(190), shrinkTowards = Alignment.Top) +
+            slideOutVertically(tween(190)) { -it / 2 }
+        },
       ) {
-        subCategoryContent()
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          // Dynamic fit-to-content opaque pill dock: distinct from the top bar, zero bleed-through.
+          androidx.compose.material3.Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            border = if (borderScale > 0f) {
+              BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale))
+            } else {
+              null
+            },
+            modifier = Modifier
+              .wrapContentWidth()
+              .animateContentSize(
+                animationSpec = if (reducedMotion) {
+                  tween(0)
+                } else {
+                  spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                  )
+                },
+              ),
+          ) {
+            Box(
+              modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              subCategoryContent()
+            }
+          }
+        }
       }
     }
   } else {
     topBarContent(modifier.fullDockedTopBarSurface())
   }
 }
+
+class SubCategoryAutoHideState internal constructor() {
+  var visible by mutableStateOf(true)
+    private set
+
+  private var accumulatedDelta = 0f
+  private val toggleThresholdPx = 28f
+
+  fun show() {
+    accumulatedDelta = 0f
+    visible = true
+  }
+
+  val nestedScrollConnection: NestedScrollConnection =
+    object : NestedScrollConnection {
+      override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+      ): Offset {
+        val dy = consumed.y
+        when {
+          dy < -1f -> {
+            accumulatedDelta = if (accumulatedDelta < 0f) accumulatedDelta + dy else dy
+            if (accumulatedDelta <= -toggleThresholdPx) {
+              visible = false
+              accumulatedDelta = 0f
+            }
+          }
+          dy > 1f -> {
+            accumulatedDelta = if (accumulatedDelta > 0f) accumulatedDelta + dy else dy
+            if (accumulatedDelta >= toggleThresholdPx) {
+              visible = true
+              accumulatedDelta = 0f
+            }
+          }
+        }
+        return Offset.Zero
+      }
+    }
+}
+
+@Composable
+fun rememberSubCategoryAutoHideState(): SubCategoryAutoHideState =
+  remember { SubCategoryAutoHideState() }
 
 /**
  * Compact shared sub-category chip used exclusively by the Music, Movies/Videos, and YouTube
@@ -973,6 +1081,16 @@ fun SubCategoryTabChip(
   val onPrimary = MaterialTheme.colorScheme.onPrimary
   val onSurface = MaterialTheme.colorScheme.onSurface
   val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val chipScale by animateFloatAsState(
+    targetValue = if (selected) 1.03f else 0.97f,
+    animationSpec = if (reduceMotion) {
+      tween(0)
+    } else {
+      spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+    },
+    label = "sub_cat_chip_scale",
+  )
 
   when (style) {
     SubCategoryBarStyle.ExpandingIcons -> {
@@ -988,6 +1106,10 @@ fun SubCategoryTabChip(
       )
       Row(
         modifier = modifier
+          .graphicsLayer {
+            scaleX = chipScale
+            scaleY = chipScale
+          }
           .height(34.dp)
           .widthIn(min = 36.dp)
           .clip(CircleShape)
@@ -1035,6 +1157,10 @@ fun SubCategoryTabChip(
       )
       Box(
         modifier = modifier
+          .graphicsLayer {
+            scaleX = chipScale
+            scaleY = chipScale
+          }
           .height(30.dp)
           .clip(shape)
           .background(bg)
@@ -1066,6 +1192,10 @@ fun SubCategoryTabChip(
       )
       Row(
         modifier = modifier
+          .graphicsLayer {
+            scaleX = chipScale
+            scaleY = chipScale
+          }
           .height(30.dp)
           .clip(CircleShape)
           .background(bg)

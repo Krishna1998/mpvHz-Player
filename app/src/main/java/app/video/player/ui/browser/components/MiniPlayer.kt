@@ -277,16 +277,25 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
           stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
         ),
         initialOffsetY = { it / 3 },
-      ) + fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing))
+      ) + androidx.compose.animation.scaleIn(
+        animationSpec = androidx.compose.animation.core.spring(
+          dampingRatio = 0.78f,
+          stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        initialScale = 0.88f,
+      ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
     },
     exit = when {
       expansionHoldId != null || sheetMotion != null || exitAfterToss -> ExitTransition.None
       reduceMotion -> ExitTransition.None
       else ->
         slideOutVertically(
-          animationSpec = tween(260, easing = FastOutLinearInEasing),
+          animationSpec = tween(220, easing = FastOutLinearInEasing),
           targetOffsetY = { it / 2 },
-        ) + fadeOut(animationSpec = tween(200, easing = FastOutLinearInEasing))
+        ) + androidx.compose.animation.scaleOut(
+          animationSpec = tween(180, easing = FastOutLinearInEasing),
+          targetScale = 0.90f,
+        ) + fadeOut(animationSpec = tween(180, easing = FastOutLinearInEasing))
     },
     modifier = modifier,
   ) {
@@ -678,54 +687,60 @@ private fun MiniPlayerContent(
             .background(topScrimBrush),
         )
 
-        // Top-left circular Play/Pause overlay button
-        val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-        AppTooltipIconButton(
-          tooltipTitle = videoPlayLabel,
-          tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
-          onClick = {
-            actionHaptics.selection(true)
-            context.startService(
-              Intent(context, MediaPlaybackService::class.java).setAction(
-                MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-              ),
+        // Opposite top-corner overlay buttons inside a SpaceBetween Row so they can never overlap.
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+            .padding(6.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // Top-left circular Play/Pause overlay button
+          val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+          AppTooltipIconButton(
+            tooltipTitle = videoPlayLabel,
+            tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
+            onClick = {
+              actionHaptics.selection(true)
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+                ),
+              )
+            },
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.62f)),
+          ) {
+            AnimatedIcon(
+              imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+              contentDescription = videoPlayLabel,
+              tint = Color.White,
+              modifier = Modifier.size(19.dp),
+              reduceMotion = reduceMotion,
             )
-          },
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(6.dp)
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.62f)),
-        ) {
-          AnimatedIcon(
-            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-            contentDescription = videoPlayLabel,
-            tint = Color.White,
-            modifier = Modifier.size(20.dp),
-            reduceMotion = reduceMotion,
-          )
-        }
+          }
 
-        // Top-right circular Close overlay button
-        val closeLabel = stringResource(R.string.ui_close)
-        AppTooltipIconButton(
-          tooltipTitle = closeLabel,
-          tooltipDescription = "Dismiss mini player and stop background playback",
-          onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(6.dp)
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.62f)),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = closeLabel,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
-          )
+          // Top-right circular Close overlay button
+          val closeLabel = stringResource(R.string.ui_close)
+          AppTooltipIconButton(
+            tooltipTitle = closeLabel,
+            tooltipDescription = "Dismiss mini player and stop background playback",
+            onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.62f)),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Close,
+              contentDescription = closeLabel,
+              tint = Color.White,
+              modifier = Modifier.size(17.dp),
+            )
+          }
         }
 
         // Bottom edge thin YouTube-style progress line (draws without recomposing card every tick)

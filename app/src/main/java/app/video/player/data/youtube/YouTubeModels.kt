@@ -397,7 +397,7 @@ data class YouTubeTabConfig(
   val askQualityOnPlay: Boolean = true,
   val showShorts: Boolean = false,
   val autoPlayNext: Boolean = false,
-  val viewMode: YouTubeViewMode = YouTubeViewMode.GRID,
+  val viewMode: YouTubeViewMode = YouTubeViewMode.CARD,
   val pageViewModes: Map<YouTubeFeedCategory, YouTubeViewMode> = emptyMap(),
   val countryCode: String = "IN",
   val backButtonExitMode: Boolean = false,
@@ -1375,16 +1375,22 @@ class YouTubeTabStore(
   private fun loadConfig(): YouTubeTabConfig {
     val migrateShorts = !prefs.getBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, false)
     val migrateViewMode = !prefs.getBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, false)
+    val migrateSubsCard = !prefs.getBoolean(KEY_SUBS_CARD_MIGRATED_V1, false)
     val migrateQuality = !prefs.getBoolean(KEY_QUALITY_720_MIGRATED_V1, false)
-    if (migrateShorts || migrateViewMode || migrateQuality) {
+    if (migrateShorts || migrateViewMode || migrateSubsCard || migrateQuality) {
       val editor = prefs.edit()
       if (migrateShorts) {
         editor.putBoolean(KEY_SHOW_SHORTS, false)
         editor.putBoolean(KEY_SHORTS_DEFAULT_MIGRATED_V2, true)
       }
       if (migrateViewMode) {
-        editor.putString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name)
+        editor.putString(KEY_VIEW_MODE, YouTubeViewMode.CARD.name)
         editor.putBoolean(KEY_VIEW_MODE_GRID_MIGRATED_V1, true)
+      }
+      if (migrateSubsCard) {
+        editor.putString(KEY_VIEW_MODE, YouTubeViewMode.CARD.name)
+        editor.putString("$KEY_PAGE_VIEW_MODE_PREFIX${YouTubeFeedCategory.SUBSCRIPTIONS.name}", YouTubeViewMode.CARD.name)
+        editor.putBoolean(KEY_SUBS_CARD_MIGRATED_V1, true)
       }
       if (migrateQuality) {
         editor.putBoolean(KEY_QUALITY_720_MIGRATED_V1, true)
@@ -1395,8 +1401,8 @@ class YouTubeTabStore(
       editor.apply()
     }
     val baseViewMode =
-      runCatching { YouTubeViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, YouTubeViewMode.GRID.name).orEmpty()) }
-        .getOrDefault(YouTubeViewMode.GRID)
+      runCatching { YouTubeViewMode.valueOf(prefs.getString(KEY_VIEW_MODE, YouTubeViewMode.CARD.name).orEmpty()) }
+        .getOrDefault(YouTubeViewMode.CARD)
     val loadedPageViewModes =
       buildMap {
         YouTubeFeedCategory.entries.forEach { cat ->
@@ -1487,6 +1493,7 @@ class YouTubeTabStore(
     private const val KEY_VIEW_MODE = "view_mode"
     private const val KEY_PAGE_VIEW_MODE_PREFIX = "page_view_mode_"
     private const val KEY_VIEW_MODE_GRID_MIGRATED_V1 = "view_mode_grid_migrated_v1"
+    private const val KEY_SUBS_CARD_MIGRATED_V1 = "subs_view_mode_card_migrated_v1"
     private const val KEY_COUNTRY_CODE = "country_code"
     private const val KEY_CUSTOM_PIPED_URL = "custom_piped_url"
     private const val KEY_CUSTOM_INVIDIOUS_URL = "custom_invidious_url"
