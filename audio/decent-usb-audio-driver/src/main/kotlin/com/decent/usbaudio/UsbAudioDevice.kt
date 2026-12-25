@@ -913,7 +913,9 @@ class UsbAudioDevice private constructor(private val context: Context) {
                 }
             if (zeroAlt != null) {
                 val resetAltOk = runCatching { conn.setInterface(zeroAlt) }.getOrDefault(false)
-                Log.w(TAG, "closeDevice: setInterface(iface=${zeroAlt.id}, alt=0) -> $resetAltOk")
+                if (!resetAltOk) {
+                    Log.e(TAG, "closeDevice: setInterface(iface=${zeroAlt.id}, alt=0) failed")
+                }
             }
         }
         // Release ALL interfaces BEFORE calling USBDEVFS_CONNECT on AudioControl:
@@ -921,12 +923,16 @@ class UsbAudioDevice private constructor(private val context: Context) {
         // interfaces; if AudioStreaming is still claimed by us, probe fails with -EBUSY.
         val streamReleased = streamIface?.let { iface ->
             val ok = runCatching { conn?.releaseInterface(iface) == true }.getOrDefault(false)
-            Log.w(TAG, "closeDevice: releaseInterface(stream=${iface.id}) -> $ok")
+            if (!ok) {
+                Log.e(TAG, "closeDevice: releaseInterface(stream=${iface.id}) failed")
+            }
             ok
         } ?: true
         val controlReleased = controlIface?.let { iface ->
             val ok = runCatching { conn?.releaseInterface(iface) == true }.getOrDefault(false)
-            Log.w(TAG, "closeDevice: releaseInterface(control=${iface.id}) -> $ok")
+            if (!ok) {
+                Log.e(TAG, "closeDevice: releaseInterface(control=${iface.id}) failed")
+            }
             ok
         } ?: true
         if (fd >= 0) {
@@ -936,14 +942,16 @@ class UsbAudioDevice private constructor(private val context: Context) {
             val streamAttachRet = streamIface?.let { iface ->
                 runCatching { UsbAudioStream.nativeUsbAttachKernelDriver(fd, iface.id) }.getOrDefault(-1)
             } ?: 0
+            // Never call USBDEVFS_RESET during closeDevice(): on Android 17 / Qualcomm kernels,
+            // repeated USBDEVFS_RESET while snd-usb-audio/AudioFlinger are active can trigger a
+            // kernel panic / phone reboot and stalls every pause/switch by ~380 ms.
             if (!streamReleased || !controlReleased || controlAttachRet < 0 || streamAttachRet < 0) {
-                Log.w(
+                Log.e(
                     TAG,
-                    "closeDevice: USBDEVFS_RESET fallback " +
+                    "closeDevice: release/attach incomplete " +
                         "(streamRel=$streamReleased ctrlRel=$controlReleased " +
                         "ctrlAttach=$controlAttachRet streamAttach=$streamAttachRet)",
                 )
-                runCatching { UsbAudioStream.nativeUsbReset(fd) }
             }
         }
         runCatching { conn?.close() }

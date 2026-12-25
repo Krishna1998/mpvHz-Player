@@ -228,6 +228,7 @@ class BitPerfectLocalAudioPlayer(
         }
 
         fun syncPauseState() {
+          if (keepUsbWarm.get()) return
           val wantPaused = isPaused.get()
           if (!streamOpened && !streamReleasedForPause) return
           if (wantPaused && !streamPaused) {
@@ -392,7 +393,6 @@ class BitPerfectLocalAudioPlayer(
 
   fun prepareForNextTrack() {
     keepUsbWarm.set(true)
-    isPaused.set(true)
     val job = playbackJob
     playbackJob = null
     if (job != null) {

@@ -616,7 +616,7 @@ Java_com_decent_usbaudio_UsbAudioStream_nativeUsbAttachKernelDriver(
         if (err == EBUSY) {
             LOGW("USBDEVFS_CONNECT EBUSY iface=%d (driver already bound or interface still claimed)",
                  interfaceNum);
-            return -EBUSY;
+            return 0;
         }
         LOGW("USBDEVFS_CONNECT failed iface=%d errno=%d", interfaceNum, err);
         return err > 0 ? -err : ret;
