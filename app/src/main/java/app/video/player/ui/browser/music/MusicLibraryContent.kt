@@ -1758,32 +1758,52 @@ private fun MusicHeroCarousel(
       .fillMaxWidth()
       .padding(vertical = 4.dp),
   ) {
+    val heroPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+    val heroWallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 4.dp, vertical = 6.dp),
+        .padding(horizontal = 4.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Icon(
-        imageVector = Icons.RoundedFilled.AutoAwesome,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(16.dp),
-      )
-      Text(
-        text = "Jump Back In",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Spacer(modifier = Modifier.weight(1f))
-      Text(
-        text = if (hasListened) "Most Listened" else "Top Rotation",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-      )
+      Surface(
+        shape = CircleShape,
+        color = if (heroWallpaperActive) heroPalette.containerColor else Color.Transparent,
+        border = if (heroWallpaperActive) heroPalette.border else null,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = if (heroWallpaperActive) 10.dp else 0.dp, vertical = if (heroWallpaperActive) 5.dp else 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.AutoAwesome,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = "Jump Back In",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (heroWallpaperActive) heroPalette.titleColor else MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      }
+      Surface(
+        shape = CircleShape,
+        color = if (heroWallpaperActive) heroPalette.containerColor else Color.Transparent,
+        border = if (heroWallpaperActive) BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
+      ) {
+        Text(
+          text = if (hasListened) "Most Listened" else "Top Rotation",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(horizontal = if (heroWallpaperActive) 9.dp else 0.dp, vertical = if (heroWallpaperActive) 4.dp else 0.dp),
+        )
+      }
     }
 
     val heroBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
@@ -1792,15 +1812,29 @@ private fun MusicHeroCarousel(
         colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)),
       )
     }
-    val heroOnSurface = MaterialTheme.colorScheme.onSurface
-    val heroCardBorder = remember(heroBorderScale, heroOnSurface) {
-      if (heroBorderScale > 0f) BorderStroke(1.dp, heroOnSurface.copy(alpha = 0.12f * heroBorderScale)) else null
-    }
     val heroFabBorder = remember(heroBorderScale) {
       if (heroBorderScale > 0f) BorderStroke(1.dp, Color.White.copy(alpha = 0.35f * heroBorderScale)) else null
     }
+    val carouselEdgeTrap = remember {
+      object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+        override fun onPostScroll(
+          consumed: androidx.compose.ui.geometry.Offset,
+          available: androidx.compose.ui.geometry.Offset,
+          source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+        ): androidx.compose.ui.geometry.Offset =
+          if (available.x != 0f) androidx.compose.ui.geometry.Offset(x = available.x, y = 0f)
+          else androidx.compose.ui.geometry.Offset.Zero
+
+        override suspend fun onPostFling(
+          consumed: androidx.compose.ui.unit.Velocity,
+          available: androidx.compose.ui.unit.Velocity,
+        ): androidx.compose.ui.unit.Velocity =
+          if (available.x != 0f) androidx.compose.ui.unit.Velocity(x = available.x, y = 0f)
+          else androidx.compose.ui.unit.Velocity.Zero
+      }
+    }
     LazyRow(
-      modifier = Modifier.fillMaxWidth(),
+      modifier = Modifier.fillMaxWidth().nestedScroll(carouselEdgeTrap),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
@@ -1809,18 +1843,17 @@ private fun MusicHeroCarousel(
         Surface(
           modifier = mediaItemMotion()
             .width(136.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onSongClick(song) },
-          shape = RoundedCornerShape(20.dp),
-          color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-          border = heroCardBorder,
+          shape = RoundedCornerShape(18.dp),
+          color = heroPalette.containerColor,
+          border = heroPalette.border,
         ) {
-          Column(modifier = Modifier.padding(8.dp)) {
+          Column(modifier = Modifier.fillMaxWidth()) {
             Box(
               modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
               LocalAlbumArtImage(
@@ -1856,22 +1889,27 @@ private fun MusicHeroCarousel(
                 }
               }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-              text = song.title,
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = song.artist,
-              style = MaterialTheme.typography.labelSmall,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            ) {
+              Text(
+                text = song.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = heroPalette.titleColor,
+              )
+              Text(
+                text = song.artist,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = heroPalette.subtitleColor,
+              )
+            }
           }
         }
       }
@@ -1921,6 +1959,7 @@ private fun MusicQuickActionBar(
       )
     }
 
+    val actionPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
     FilledTonalButton(
       onClick = onPlayAll,
       modifier = Modifier
@@ -1928,12 +1967,10 @@ private fun MusicQuickActionBar(
         .height(46.dp),
       shape = CircleShape,
       colors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        containerColor = actionPalette.containerColor,
+        contentColor = actionPalette.titleColor,
       ),
-      border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-        if (s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * s)) else null
-      },
+      border = actionPalette.border ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
       Icon(
@@ -1946,7 +1983,7 @@ private fun MusicQuickActionBar(
       Text(
         text = "Play All",
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         maxLines = 1,
       )
     }
@@ -2985,6 +3022,7 @@ private fun MusicPlaylistCard(
   )
   val isFavorites = playlist.name.equals(PlaylistRepository.FAVORITES_PLAYLIST_NAME, ignoreCase = true)
   if (isGridMode) {
+    val playlistCardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
     Card(
       modifier = modifier
         .fillMaxWidth()
@@ -2994,14 +3032,13 @@ private fun MusicPlaylistCard(
         .semantics { selected = isSelected }
         .mediaCardClickable(onClick = onClick, onLongClick = onLongClick),
       shape = selectedShape,
+      border = if (isSelected) null else playlistCardPalette.border,
       colors = CardDefaults.cardColors(
-        containerColor = animatedSelectionColor(isSelected)
+        containerColor = animatedSelectionColor(isSelected, unselectedColor = playlistCardPalette.containerColor)
       )
     ) {
       Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(2.dp)
+        modifier = Modifier.fillMaxWidth()
       ) {
         Box(modifier = Modifier.fillMaxWidth()) {
           PlaylistArtCollage(
@@ -3012,20 +3049,22 @@ private fun MusicPlaylistCard(
           SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
           Text(
             text = playlist.name,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface
+            color = playlistCardPalette.titleColor
           )
           Text(
             text = if (itemCount == 1) "1 song" else "$itemCount songs",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = playlistCardPalette.subtitleColor
           )
         }
       }

@@ -1389,9 +1389,11 @@ fun MediaLibraryContent(
                   )
                 }
               } else if (pageType == MediaLibraryTabItem.Movies && !isSearching) {
-                androidx.compose.foundation.pager.HorizontalPager(
+                NavigationPager(
                   state = moviesPagerState,
                   modifier = Modifier.fillMaxSize(),
+                  allowNestedSwipes = true,
+                  userScrollEnabled = !selectionManager.isInSelectionMode,
                 ) { subPage ->
                   when (subPage) {
                     0 -> {
@@ -1453,9 +1455,11 @@ fun MediaLibraryContent(
                   }
                 }
               } else if (pageType == MediaLibraryTabItem.Video && !isSearching) {
-                androidx.compose.foundation.pager.HorizontalPager(
+                NavigationPager(
                   state = videoPagerState,
                   modifier = Modifier.fillMaxSize(),
+                  allowNestedSwipes = true,
+                  userScrollEnabled = !selectionManager.isInSelectionMode,
                 ) { subPage ->
                   if (subPage == 0) {
                     app.video.player.ui.browser.folderlist.FolderListScreen.MediaStoreFolderListContent(

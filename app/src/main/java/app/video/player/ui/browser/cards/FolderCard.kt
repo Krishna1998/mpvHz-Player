@@ -263,8 +263,14 @@ fun FolderCard(
   }
 
   val maxLines = if (unlimitedNameLines) Int.MAX_VALUE else 1
-  val selectionContainerColor = animatedSelectionColor(isSelected)
-  val showSelectionBadge = isSelected || selectionContainerColor.alpha > 0.001f
+  val gridCardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val selectionContainerColor =
+    if (isGridMode) {
+      animatedSelectionColor(isSelected, unselectedColor = gridCardPalette.containerColor)
+    } else {
+      animatedSelectionColor(isSelected)
+    }
+  val showSelectionBadge = isSelected || (!isGridMode && selectionContainerColor.alpha > 0.001f)
 
   // Remove the redundant folder name from the path
   val parentPath = folder.path.substringBeforeLast("/", folder.path)
@@ -314,6 +320,13 @@ fun FolderCard(
         .tvFocusMemory("folder:${folder.bucketId}:${folder.path}")
         .tvFocusHighlight(cardShape, focusedScale = 1.03f)
         .clip(cardShape)
+        .then(
+          if (isGridMode && !isSelected) {
+            gridCardPalette.border?.let { Modifier.border(it, cardShape) } ?: Modifier
+          } else {
+            Modifier
+          },
+        )
                 .semantics { selected = isSelected }
         .tvContextMenu(onLongClick)
         .mediaCardClickable(
@@ -337,12 +350,11 @@ fun FolderCard(
       if (isGridMode) {
         val horizontalAlignment = if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
 
-        // GRID LAYOUT - Vertical arrangement
+        // GRID LAYOUT - Option A Unified Card (flush artwork + attached readable footer)
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(horizontal = 4.dp, vertical = 6.dp)
               .onSizeChanged { size -> onGridContentHeightChanged?.invoke(size.height) },
           horizontalAlignment = horizontalAlignment,
         ) {
@@ -367,7 +379,7 @@ fun FolderCard(
               folderPreviewFrames.any { it != null }
 
             if (hasPreviewMosaic) {
-              FolderPreviewMosaic(folderPreviewFrames, Modifier.matchParentSize().clip(AppShapeScale.large))
+              FolderPreviewMosaic(folderPreviewFrames, Modifier.matchParentSize())
               Box(
                 modifier = Modifier
                   .matchParentSize()
@@ -385,7 +397,7 @@ fun FolderCard(
               androidx.compose.foundation.Image(
                 bitmap = resolvedThumbnail,
                 contentDescription = null,
-                modifier = Modifier.matchParentSize().clip(AppShapeScale.large),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
               )
               Box(
@@ -559,69 +571,75 @@ fun FolderCard(
             }
           }
 
-          Spacer(modifier = Modifier.height(6.dp))
-
-          Text(
-            folder.name,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color =
-              when {
-                isActive -> MaterialTheme.colorScheme.primary
-                isRecentlyPlayed -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.onSurface.onWallpaper()
-              },
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            textAlign =
-              if (centerGridTitles) {
-                androidx.compose.ui.text.style.TextAlign.Center
-              } else {
-                androidx.compose.ui.text.style.TextAlign.Start
-              },
-          )
-
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (centerGridTitles) Arrangement.Center else Arrangement.spacedBy(4.dp),
+          Column(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = horizontalAlignment,
           ) {
-            if (showTotalVideosChip && folder.videoCount > 0) {
-              Text(
-                androidx.compose.ui.res.pluralStringResource(
-                  when {
-                    isAudioOnly -> R.plurals.folder_song_count
-                    includeAudio -> R.plurals.folder_media_item_count
-                    else -> R.plurals.folder_video_count
-                  },
-                  folder.videoCount,
-                  folder.videoCount,
-                ),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-            if (showTotalSizeChip && folder.totalSize > 0) {
+            Text(
+              folder.name,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color =
+                when {
+                  isActive -> MaterialTheme.colorScheme.primary
+                  isRecentlyPlayed -> MaterialTheme.colorScheme.tertiary
+                  else -> gridCardPalette.titleColor
+                },
+              maxLines = maxLines,
+              overflow = TextOverflow.Ellipsis,
+              textAlign =
+                if (centerGridTitles) {
+                  androidx.compose.ui.text.style.TextAlign.Center
+                } else {
+                  androidx.compose.ui.text.style.TextAlign.Start
+                },
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = if (centerGridTitles) Arrangement.Center else Arrangement.spacedBy(4.dp),
+            ) {
               if (showTotalVideosChip && folder.videoCount > 0) {
                 Text(
-                  "•",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                  androidx.compose.ui.res.pluralStringResource(
+                    when {
+                      isAudioOnly -> R.plurals.folder_song_count
+                      includeAudio -> R.plurals.folder_media_item_count
+                      else -> R.plurals.folder_video_count
+                    },
+                    folder.videoCount,
+                    folder.videoCount,
+                  ),
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.primary,
                 )
               }
-              Text(
-                formatFileSize(folder.totalSize),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
-              )
+              if (showTotalSizeChip && folder.totalSize > 0) {
+                if (showTotalVideosChip && folder.videoCount > 0) {
+                  Text(
+                    "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = gridCardPalette.subtitleColor.copy(alpha = 0.6f),
+                  )
+                }
+                Text(
+                  formatFileSize(folder.totalSize),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = gridCardPalette.subtitleColor,
+                )
+              }
             }
-          }
-          if (customChipContent != null) {
-            FlowRow(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              customChipContent()
+            if (customChipContent != null) {
+              FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                customChipContent()
+              }
             }
           }
         }

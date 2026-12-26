@@ -147,6 +147,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.video.player.preferences.preference.collectAsState
+import org.koin.compose.koinInject
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.video.player.R
@@ -190,6 +192,8 @@ fun YouTubeTabScreen(
   modifier: Modifier = Modifier,
   onExitYouTube: (() -> Unit)? = null,
 ) {
+  val gesturePreferences = koinInject<app.video.player.preferences.GesturePreferences>()
+  val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val config by viewModel.config.collectAsStateWithLifecycle()
   val watchHistory by viewModel.history.collectAsStateWithLifecycle()
@@ -1517,7 +1521,8 @@ fun YouTubeTabScreen(
       val categorySwipeFlingPx = with(swipeDensity) { 360.dp.toPx() }
       val categoryMaxVisualDragPx = with(swipeDensity) { 84.dp.toPx() }
       val canSwipeCategories =
-        !isSearching &&
+        nestedTabSwipesEnabled &&
+          !isSearching &&
           uiState.activeSearchLabel.isBlank() &&
           uiState.selectedSubscriptionChannelId.isNullOrBlank() &&
           uiState.selectedPlaylistId.isNullOrBlank() &&
@@ -1526,11 +1531,56 @@ fun YouTubeTabScreen(
       val latestSelectedCategory by androidx.compose.runtime.rememberUpdatedState(uiState.selectedCategory)
       val categoryDragOffsetPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
       var categorySettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+      // Trap leftover horizontal nested-scroll/fling from inner carousels (MusicHeroDeck, Cosy season,
+      // Song mixes, etc.) so hitting the start of a carousel inside YouTube Music/Playlist/Saved never
+      // bubbles past YouTubeTabScreen straight into MainScreen's outer NavigationPager (Online Streaming).
+      val latestIsSearching by androidx.compose.runtime.rememberUpdatedState(isSearching)
+      val latestHasSearchLabel by androidx.compose.runtime.rememberUpdatedState(uiState.activeSearchLabel.isNotBlank())
+      val youtubeHorizontalTrapConnection =
+        remember {
+          object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(
+              consumed: androidx.compose.ui.geometry.Offset,
+              available: androidx.compose.ui.geometry.Offset,
+              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+              if (available.x == 0f || latestIsSearching || latestHasSearchLabel) {
+                return androidx.compose.ui.geometry.Offset.Zero
+              }
+              val idx = latestCategories.indexOf(latestSelectedCategory).coerceAtLeast(0)
+              val yieldRightToOuter = idx == 0 && available.x > 0f
+              val yieldLeftToOuter = idx == latestCategories.lastIndex && available.x < 0f
+              return if (yieldRightToOuter || yieldLeftToOuter) {
+                androidx.compose.ui.geometry.Offset.Zero
+              } else {
+                androidx.compose.ui.geometry.Offset(x = available.x, y = 0f)
+              }
+            }
+
+            override suspend fun onPostFling(
+              consumed: androidx.compose.ui.unit.Velocity,
+              available: androidx.compose.ui.unit.Velocity,
+            ): androidx.compose.ui.unit.Velocity {
+              if (available.x == 0f || latestIsSearching || latestHasSearchLabel) {
+                return androidx.compose.ui.unit.Velocity.Zero
+              }
+              val idx = latestCategories.indexOf(latestSelectedCategory).coerceAtLeast(0)
+              val yieldRightToOuter = idx == 0 && available.x > 0f
+              val yieldLeftToOuter = idx == latestCategories.lastIndex && available.x < 0f
+              return if (yieldRightToOuter || yieldLeftToOuter) {
+                androidx.compose.ui.unit.Velocity.Zero
+              } else {
+                androidx.compose.ui.unit.Velocity(x = available.x, y = 0f)
+              }
+            }
+          }
+        }
       val pagerOrSearchBody: @Composable () -> Unit = {
         Box(
           modifier =
             Modifier
               .fillMaxSize()
+              .nestedScroll(youtubeHorizontalTrapConnection)
               .then(
                 if (canSwipeCategories) {
                   Modifier.pointerInput(
