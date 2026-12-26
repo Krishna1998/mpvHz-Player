@@ -1386,7 +1386,11 @@ class PlayerActivity :
         // remains attached. React to the mode separately from the surface selection.
         var previousHdrSignature: Pair<Boolean, HdrScreenMode>? = null
         combine(
-          appearancePreferences.liquidGlassEnabled.changes(),
+          combine(
+            appearancePreferences.liquidGlassEnabled.changes(),
+            decoderPreferences.alwaysCoolThermalMode.changes(),
+            decoderPreferences.batterySaver.changes(),
+          ) { glass, cool, saver -> glass && !cool && !saver },
           decoderPreferences.hdrScreenOutput.changes(),
           decoderPreferences.hdrScreenMode.changes(),
           appearancePreferences.liquidGlassInHdr.changes(),

@@ -1816,6 +1816,8 @@ private fun LiquidSeekbar(
     val thumbBorderScale = rememberSurfaceBorderScale()
     val thumbIsDark = rememberSurfaceIsDark()
     val thumbIsSatin = thumbInterfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+    val thumbGlassAllowed = thumbInterfaceStyle.usesBlurBackdrop &&
+      app.video.player.ui.liquidglass.LocalPlayerLiquidGlassActive.current != false
     val thumbModifier =
       Modifier
         .align(Alignment.CenterStart)
@@ -1827,7 +1829,7 @@ private fun LiquidSeekbar(
           translationX = (safeCenterPx - thumbWidthPx / 2f) * if (isLtr) 1f else -1f
         }
         .then(
-          if (!thumbInterfaceStyle.usesBlurBackdrop) {
+          if (!thumbGlassAllowed) {
             val solidColor = when (thumbInterfaceStyle) {
               SurfaceInterfaceStyle.AmoledMatte -> if (thumbIsDark) Color(0xFF2B2D33) else Color(0xFFE0E2E6)
               SurfaceInterfaceStyle.MaterialExpressive -> accentColor

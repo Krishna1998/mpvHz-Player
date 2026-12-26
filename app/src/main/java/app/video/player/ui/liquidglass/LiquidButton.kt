@@ -132,8 +132,9 @@ fun LiquidButton(
       translationY = verticalRoom * tanh(0.12f * offset.y / maxOffset)
     }
   }
+  val glassAllowed = interfaceStyle.usesBlurBackdrop && LocalPlayerLiquidGlassActive.current != false
   val glassModifier =
-    if (!interfaceStyle.usesBlurBackdrop) {
+    if (!glassAllowed) {
       val baseColor = when {
         surfaceColor.isSpecified -> surfaceColor
         tint.isSpecified -> tint

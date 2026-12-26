@@ -120,6 +120,13 @@ fun SwitchPreference(
     animationSpec = if (lowEnd) snap() else AppMotion.spatial(AppMotion.Effect.Color, snap()),
     label = "settingsOptionSelectionColor",
   )
+  val switchStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val switchBorder = when {
+    insideConnectedCard -> null
+    value && switchStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
+      androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+    else -> settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+  }
   Surface(
     modifier =
       modifier
@@ -129,7 +136,7 @@ fun SwitchPreference(
         .appGlassSurface(shape = shape, containerColor = containerColor, enabled = glassEnabled),
     shape = shape,
     color = if (glassEnabled) Color.Transparent else containerColor,
-    border = if (!insideConnectedCard) settingsFrostedCardBorder(isAndroid17 = isAndroid17) else null,
+    border = switchBorder,
   ) {
     Row(
       modifier =

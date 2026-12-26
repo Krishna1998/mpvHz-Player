@@ -56,7 +56,8 @@ fun Modifier.playerGlassSurface(
   val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
-  if (!interfaceStyle.usesBlurBackdrop) {
+  val playerGlassAllowed = LocalPlayerLiquidGlassActive.current != false
+  if (!interfaceStyle.usesBlurBackdrop || !playerGlassAllowed) {
     val styledBg = interfaceStyle.styledSolidBackground(isDark, containerColor.copy(alpha = 0.94f), wallpaperActive)
     val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
     return clip(safeShape)
@@ -65,9 +66,10 @@ fun Modifier.playerGlassSurface(
   }
   val settings = rememberLiquidGlassSettings()
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
-  val tint = remember(containerColor, isSatin, isDark) {
+  val tint = remember(containerColor, isSatin, isDark, wallpaperActive) {
     if (isSatin) {
-      val sColor = containerColor.copy(alpha = 0.88f)
+      val sAlpha = if (wallpaperActive) 0.46f else if (isDark) 0.62f else 0.78f
+      val sColor = containerColor.copy(alpha = sAlpha)
       Brush.verticalGradient(listOf(sColor, sColor))
     } else {
       // Preserve the player's original 80% frosted backing. Rows inside it provide lighter

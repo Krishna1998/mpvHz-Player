@@ -1306,10 +1306,11 @@ private fun SettingsSectionBlock(
               )
             }
             val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
+            val nonSegSelectedColor = settingsFrostedCardColor(selected = true, isAndroid17 = true)
             Box(
               modifier = Modifier
                 .fillMaxWidth()
-                .background(if (isSelected) colorScheme.primaryContainer.copy(alpha = 0.25f) else Color.Transparent)
+                .background(if (isSelected) nonSegSelectedColor else Color.Transparent)
                 .tvFocusMemory(destination.screen)
                 .tvFocusHighlight(RoundedCornerShape(0.dp), focusedScale = 1.01f)
                 .clickable { onItemClick(destination) },

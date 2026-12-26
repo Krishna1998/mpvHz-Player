@@ -456,6 +456,30 @@ private fun MusicQuickPicksShelfBlock(
     }
   val chunkedColumns = remember(tracks) { tracks.chunked(4) }
 
+  val style = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
+  val borderScale = rememberSurfaceBorderScale()
+  val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+  val sheetShape = RoundedCornerShape(18.dp)
+  val sheetBg = style.styledSolidBackground(
+    isDark = isDark,
+    fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.56f else 0.44f),
+    wallpaperActive = wallpaperActive,
+  )
+  val sheetBorder = when (style) {
+    SurfaceInterfaceStyle.LiquidGlass ->
+      if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale)) else null
+    else -> style.styledBorderStroke(isDark, borderScale)
+  }
+  val dividerColor = if (isDark || wallpaperActive) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+  val headingShadow = if (wallpaperActive) {
+    androidx.compose.ui.graphics.Shadow(
+      color = Color.Black.copy(alpha = 0.85f),
+      offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+      blurRadius = 6f,
+    )
+  } else null
+
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -466,8 +490,8 @@ private fun MusicQuickPicksShelfBlock(
         if (strapline.isNotBlank()) {
           Text(
             text = strapline,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelSmall.copy(shadow = headingShadow),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -475,7 +499,7 @@ private fun MusicQuickPicksShelfBlock(
         }
         Text(
           text = title,
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -486,36 +510,66 @@ private fun MusicQuickPicksShelfBlock(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (onShuffleAll != null && tracks.size > 1) {
-          OutlinedButton(
+          Surface(
             onClick = onShuffleAll,
-            modifier = Modifier.heightIn(min = 32.dp),
             shape = CircleShape,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            color = style.styledSolidBackground(
+              isDark = isDark,
+              fallbackColor = Color.Black.copy(alpha = if (wallpaperActive) 0.60f else 0.35f),
+              wallpaperActive = wallpaperActive,
+            ),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)),
+            modifier = Modifier.heightIn(min = 32.dp),
           ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Shuffle,
-              contentDescription = "Shuffle $title",
-              modifier = Modifier.size(15.dp),
-            )
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Shuffle,
+                contentDescription = "Shuffle $title",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(15.dp),
+              )
+            }
           }
         }
-        OutlinedButton(
+        Surface(
           onClick = onHeaderAction ?: onPlayAll,
-          modifier = Modifier.heightIn(min = 32.dp),
           shape = CircleShape,
-          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-        ) {
-          if (onHeaderAction == null) {
-            Icon(
-              imageVector = Icons.RoundedFilled.PlayArrow,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
+          color = if (onHeaderAction == null) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            style.styledSolidBackground(
+              isDark = isDark,
+              fallbackColor = Color.Black.copy(alpha = if (wallpaperActive) 0.62f else 0.38f),
+              wallpaperActive = wallpaperActive,
             )
-            Spacer(Modifier.width(4.dp))
+          },
+          border = if (onHeaderAction == null) null else BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+          modifier = Modifier.heightIn(min = 32.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+          ) {
+            if (onHeaderAction == null) {
+              Icon(
+                imageVector = Icons.RoundedFilled.PlayArrow,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+            }
+            Text(
+              actionLabel,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = if (onHeaderAction == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
           }
-          Text(actionLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
       }
     }
@@ -523,46 +577,71 @@ private fun MusicQuickPicksShelfBlock(
     if (tracks.size <= 4) {
       if (isWide && tracks.size > 1) {
         val rows = remember(tracks) { tracks.chunked(2) }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          rows.forEachIndexed { rIdx, pair ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              pair.forEachIndexed { cIdx, track ->
-                val idx = rIdx * 2 + cIdx
-                Box(modifier = Modifier.weight(1f)) {
-                  MusicTrackRow(
-                    track = track,
-                    isResolving = resolvingVideoId == track.videoId,
-                    isPlaying = activeVideoId == track.videoId,
-                    compact = true,
-                    onClick = { onTrackClick(idx) },
-                    onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
-                    onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
-                    onMoreClick = { onTrackMoreClick(track) },
-                  )
-                }
+        Surface(
+          shape = sheetShape,
+          color = sheetBg,
+          border = sheetBorder,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            rows.forEachIndexed { rIdx, pair ->
+              if (rIdx > 0) {
+                Box(modifier = Modifier.fillMaxWidth().height(0.6.dp).background(dividerColor))
               }
-              if (pair.size == 1) {
-                Spacer(modifier = Modifier.weight(1f))
+              Row(modifier = Modifier.fillMaxWidth()) {
+                pair.forEachIndexed { cIdx, track ->
+                  val idx = rIdx * 2 + cIdx
+                  Box(modifier = Modifier.weight(1f)) {
+                    MusicTrackRow(
+                      track = track,
+                      isResolving = resolvingVideoId == track.videoId,
+                      isPlaying = activeVideoId == track.videoId,
+                      compact = true,
+                      embeddedInSheet = true,
+                      onClick = { onTrackClick(idx) },
+                      onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+                      onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
+                      onMoreClick = { onTrackMoreClick(track) },
+                    )
+                  }
+                }
+                if (pair.size == 1) {
+                  Spacer(modifier = Modifier.weight(1f))
+                }
               }
             }
           }
         }
       } else {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          tracks.forEachIndexed { idx, track ->
-            MusicTrackRow(
-              track = track,
-              isResolving = resolvingVideoId == track.videoId,
-              isPlaying = activeVideoId == track.videoId,
-              compact = true,
-              onClick = { onTrackClick(idx) },
-              onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
-              onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
-              onMoreClick = { onTrackMoreClick(track) },
-            )
+        Surface(
+          shape = sheetShape,
+          color = sheetBg,
+          border = sheetBorder,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            tracks.forEachIndexed { idx, track ->
+              if (idx > 0) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 62.dp)
+                    .height(0.6.dp)
+                    .background(dividerColor),
+                )
+              }
+              MusicTrackRow(
+                track = track,
+                isResolving = resolvingVideoId == track.videoId,
+                isPlaying = activeVideoId == track.videoId,
+                compact = true,
+                embeddedInSheet = true,
+                onClick = { onTrackClick(idx) },
+                onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+                onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
+                onMoreClick = { onTrackMoreClick(track) },
+              )
+            }
           }
         }
       }
@@ -573,22 +652,36 @@ private fun MusicQuickPicksShelfBlock(
           key = { colIdx, col -> "qp_${title}_${colIdx}_${col.firstOrNull()?.videoId}" },
           contentType = { _, _ -> "music_quick_picks_col" },
         ) { colIdx, colTracks ->
-          Column(
+          Surface(
+            shape = sheetShape,
+            color = sheetBg,
+            border = sheetBorder,
             modifier = Modifier.width(columnWidth),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            colTracks.forEachIndexed { rowIdx, track ->
-              val absoluteIndex = colIdx * 4 + rowIdx
-              MusicTrackRow(
-                track = track,
-                isResolving = resolvingVideoId == track.videoId,
-                isPlaying = activeVideoId == track.videoId,
-                compact = true,
-                onClick = { onTrackClick(absoluteIndex) },
-                onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
-                onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
-                onMoreClick = { onTrackMoreClick(track) },
-              )
+            Column(modifier = Modifier.fillMaxWidth()) {
+              colTracks.forEachIndexed { rowIdx, track ->
+                val absoluteIndex = colIdx * 4 + rowIdx
+                if (rowIdx > 0) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(start = 62.dp)
+                      .height(0.6.dp)
+                      .background(dividerColor),
+                  )
+                }
+                MusicTrackRow(
+                  track = track,
+                  isResolving = resolvingVideoId == track.videoId,
+                  isPlaying = activeVideoId == track.videoId,
+                  compact = true,
+                  embeddedInSheet = true,
+                  onClick = { onTrackClick(absoluteIndex) },
+                  onQueueNext = onQueueNext?.let { handler -> { handler(track) } },
+                  onStartRadio = onStartRadio?.let { handler -> { handler(track) } },
+                  onMoreClick = { onTrackMoreClick(track) },
+                )
+              }
             }
           }
         }
@@ -609,12 +702,20 @@ private fun MusicCarouselShelfBlock(
     remember(items) {
       items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
     }
+  val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+  val headingShadow = if (wallpaperActive) {
+    androidx.compose.ui.graphics.Shadow(
+      color = Color.Black.copy(alpha = 0.85f),
+      offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+      blurRadius = 6f,
+    )
+  } else null
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Column {
       if (strapline.isNotBlank()) {
         Text(
           text = strapline,
-          style = MaterialTheme.typography.labelSmall,
+          style = MaterialTheme.typography.labelSmall.copy(shadow = headingShadow),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -622,7 +723,7 @@ private fun MusicCarouselShelfBlock(
       }
       Text(
         text = title,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -700,29 +801,29 @@ private fun MusicCollectionSquareCard(
 ) {
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
-  val style = rememberSurfaceInterfaceStyle()
-  val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberSurfaceIsDark()
-  Surface(
-    onClick = onClick,
-    shape = MusicSquareCardShape,
-    color = style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f)),
-    border = when (style) {
-      SurfaceInterfaceStyle.LiquidGlass ->
-        if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * borderScale)) else null
-      else -> style.styledBorderStroke(isDark, borderScale)
-    },
-    modifier = Modifier.width(cardSize),
+  val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+  val textShadow = if (wallpaperActive) {
+    androidx.compose.ui.graphics.Shadow(
+      color = Color.Black.copy(alpha = 0.90f),
+      offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+      blurRadius = 6f,
+    )
+  } else null
+  // Borderless open album/mix card (Style A) — no boxy outer outline around square art.
+  Column(
+    modifier =
+      Modifier
+        .width(cardSize)
+        .clip(MusicSquareCardShape)
+        .clickable(onClick = onClick)
+        .padding(vertical = 2.dp),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(8.dp),
-      verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
       Box(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(cardSize - 16.dp)
+            .height(cardSize)
             .clip(if (isArtist) CircleShape else MusicSquareArtShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
@@ -792,21 +893,22 @@ private fun MusicCollectionSquareCard(
       }
       Text(
         text = title,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
         fontWeight = FontWeight.SemiBold,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 2.dp),
       )
       if (subtitle.isNotBlank()) {
         Text(
           text = subtitle,
-          style = MaterialTheme.typography.bodySmall,
+          style = MaterialTheme.typography.bodySmall.copy(shadow = textShadow),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(horizontal = 2.dp),
         )
       }
-    }
   }
 }
 
@@ -816,6 +918,7 @@ private fun MusicTrackRow(
   isResolving: Boolean,
   isPlaying: Boolean = false,
   compact: Boolean = false,
+  embeddedInSheet: Boolean = false,
   indexNumber: Int? = null,
   onClick: () -> Unit,
   onQueueNext: (() -> Unit)? = null,
@@ -825,28 +928,26 @@ private fun MusicTrackRow(
   val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isDark = rememberSurfaceIsDark()
+  val rowBg = when {
+    isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+    embeddedInSheet -> Color.Transparent
+    else -> style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f))
+  }
+  val rowBorder = when {
+    embeddedInSheet -> null
+    isPlaying -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+    style == SurfaceInterfaceStyle.LiquidGlass ->
+      if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * borderScale)) else null
+    else -> style.styledBorderStroke(isDark, borderScale)
+  }
   Surface(
-    shape = MusicTrackRowShape,
-    color =
-      if (isPlaying) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
-      } else {
-        style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f))
-      },
-    border =
-      if (isPlaying) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
-      } else {
-        when (style) {
-          SurfaceInterfaceStyle.LiquidGlass ->
-            if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * borderScale)) else null
-          else -> style.styledBorderStroke(isDark, borderScale)
-        }
-      },
+    shape = if (embeddedInSheet) androidx.compose.ui.graphics.RectangleShape else MusicTrackRowShape,
+    color = rowBg,
+    border = rowBorder,
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(MusicTrackRowShape)
+        .then(if (embeddedInSheet) Modifier else Modifier.clip(MusicTrackRowShape))
         .clickable(onClick = onClick),
   ) {
     Row(

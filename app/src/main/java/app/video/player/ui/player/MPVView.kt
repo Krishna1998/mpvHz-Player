@@ -96,9 +96,10 @@ class MPVView(
     }
 
   init {
+    val coolOrSaver = decoderPreferences.alwaysCoolThermalMode.get() || decoderPreferences.batterySaver.get()
     setTextureRendering(
       shouldUseTextureRendering(
-        liquidGlass = appearancePreferences.liquidGlassEnabled.get(),
+        liquidGlass = appearancePreferences.liquidGlassEnabled.get() && !coolOrSaver,
         hdrOutput = decoderPreferences.hdrScreenOutput.get(),
         liquidGlassInHdr = appearancePreferences.liquidGlassInHdr.get(),
       ),
@@ -603,6 +604,12 @@ class MPVView(
     } else {
       // Ensure Always-Cool / Battery Saver is never overridden by saved debanding preference.
       PlaybackSession.setOptionString("deband", "no")
+    }
+    runCatching {
+      val vo = PlaybackSession.getPropertyString("current-vo") ?: PlaybackSession.getPropertyString("vo") ?: "?"
+      val gpuApi = PlaybackSession.getPropertyString("gpu-api") ?: "?"
+      val hwdec = PlaybackSession.getPropertyString("hwdec") ?: "?"
+      Log.e("MPVView", "ThermalCool INIT: cool=$isBatterySaverInitial vo=$vo gpu-api=$gpuApi hwdec=$hwdec texture=$isTextureSurface")
     }
 
   }

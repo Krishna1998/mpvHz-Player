@@ -138,8 +138,9 @@ fun SurfaceInterfaceStyle.styledSolidBackground(
     SurfaceInterfaceStyle.MinimalOutline ->
         if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
     SurfaceInterfaceStyle.FrostedSatin ->
-        if (wallpaperActive) Color.Black.copy(alpha = 0.62f)
-        else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.78f else 0.84f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+            alpha = if (wallpaperActive) 0.46f else if (isDark) 0.62f else 0.78f,
+        )
     SurfaceInterfaceStyle.LiquidGlass -> fallbackColor
 }
 

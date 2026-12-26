@@ -13,6 +13,7 @@ import app.video.player.ui.preferences.DevicePreference
 import app.video.player.ui.tv.tvContentFocus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import app.video.player.ui.components.AppToast as Toast
@@ -138,13 +139,42 @@ data object SecureFolderSettingsScreen : Screen {
             .verticalScroll(rememberScrollState()),
       ) {
         // HyperOS / Android Uninstallation Safety Warning Banner
+        val warnStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+        val warnIsDark = app.video.player.ui.liquidglass.rememberSurfaceIsDark()
+        val warnShape = RoundedCornerShape(16.dp)
+        val warnBg = when (warnStyle) {
+          app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
+            androidx.compose.ui.graphics.lerp(
+              if (warnIsDark) Color(0xFF060608) else Color.White,
+              MaterialTheme.colorScheme.error,
+              if (warnIsDark) 0.14f else 0.08f,
+            )
+          app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte ->
+            androidx.compose.ui.graphics.lerp(
+              if (warnIsDark) Color(0xFF141518) else Color(0xFFE8EAED),
+              MaterialTheme.colorScheme.errorContainer,
+              0.42f,
+            )
+          app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive ->
+            MaterialTheme.colorScheme.errorContainer
+          app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin ->
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f)
+          app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
+        }
+        val warnBorder = if (warnStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) {
+          Modifier.border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f), warnShape)
+        } else {
+          Modifier
+        }
         Box(
           modifier =
             Modifier
               .fillMaxWidth()
               .padding(horizontal = 16.dp, vertical = 8.dp)
-              .clip(RoundedCornerShape(16.dp))
-              .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f))
+              .clip(warnShape)
+              .background(warnBg)
+              .then(warnBorder)
               .padding(16.dp),
         ) {
           Row(

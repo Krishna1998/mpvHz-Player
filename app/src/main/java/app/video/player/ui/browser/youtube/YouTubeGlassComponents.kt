@@ -475,16 +475,47 @@ internal fun MeeTubeVideoCard(
       )
     }
 
+    val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+    val metaModifier = if (wallpaperActive) {
+      val style = rememberSurfaceInterfaceStyle()
+      val isDark = rememberSurfaceIsDark()
+      val borderScale = rememberSurfaceBorderScale()
+      val metaBg = style.styledSolidBackground(
+        isDark = isDark,
+        fallbackColor = Color.Black.copy(alpha = 0.56f),
+        wallpaperActive = true,
+      )
+      val metaShape = if (compact) RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp) else androidx.compose.ui.graphics.RectangleShape
+      val metaBorder = when {
+        compact && style == SurfaceInterfaceStyle.MinimalOutline ->
+          BorderStroke(0.8.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.22f))
+        style == SurfaceInterfaceStyle.MinimalOutline && borderScale > 0f ->
+          null
+        else -> null
+      }
+      Modifier
+        .fillMaxWidth()
+        .clip(metaShape)
+        .background(metaBg)
+        .then(if (metaBorder != null) Modifier.border(metaBorder, metaShape) else Modifier)
+        .padding(
+          start = if (compact) 6.dp else 12.dp,
+          end = if (compact) 2.dp else 4.dp,
+          top = if (compact) 7.dp else 10.dp,
+          bottom = if (compact) 7.dp else 10.dp,
+        )
+    } else {
+      Modifier
+        .fillMaxWidth()
+        .padding(
+          start = if (compact) 2.dp else 12.dp,
+          end = if (compact) 0.dp else 4.dp,
+          top = if (compact) 8.dp else 10.dp,
+          bottom = if (compact) 4.dp else 2.dp,
+        )
+    }
     Row(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .padding(
-            start = if (compact) 2.dp else 12.dp,
-            end = if (compact) 0.dp else 4.dp,
-            top = if (compact) 8.dp else 10.dp,
-            bottom = if (compact) 4.dp else 2.dp,
-          ),
+      modifier = metaModifier,
       verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
     ) {
