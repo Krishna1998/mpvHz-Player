@@ -4,7 +4,10 @@
 
 package app.video.player.ui.browser.networkstreaming
 
+import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +60,7 @@ import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
+import app.video.player.ui.components.AppToast
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette
@@ -313,7 +317,7 @@ internal fun StreamDownloadsContent(
               )
             }
           },
-          onShare = { shareDownloadedFile(context, download.file) },
+          onShare = { shareDownloadedFile(context, download) },
           onDelete = {
             if (isYtManaged) {
               youTubeDownloadHelper.cancel(download.entity.id)
@@ -704,17 +708,58 @@ private fun platformBadge(url: String, source: String): Pair<String, Color> {
   }
 }
 
-private fun shareDownloadedFile(context: android.content.Context, file: File) {
-  if (!file.isFile) return
+private fun shareDownloadedFile(
+  context: android.content.Context,
+  download: AppDownload,
+) {
+  val contentUriFallback =
+    download.entity.stagingPath
+      ?.takeIf { it.startsWith("content://") }
+      ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+  val shareUri =
+    when {
+      download.file.isFile ->
+        runCatching {
+          FileProvider.getUriForFile(context, "${context.packageName}.provider", download.file)
+        }.getOrElse { err ->
+          AppToast.makeText(context, err.message ?: "Unable to share file", AppToast.LENGTH_SHORT).show()
+          return
+        }
+      contentUriFallback != null -> contentUriFallback
+      else -> {
+        AppToast.makeText(context, "Downloaded file not found", AppToast.LENGTH_SHORT).show()
+        return
+      }
+    }
+
+  val extension =
+    download.entity.fileName
+      .substringAfterLast('.', "")
+      .ifBlank { download.file.extension }
+      .lowercase(Locale.US)
+  val mimeType =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+      ?: if (download.entity.isAudio) "audio/*" else "video/*"
+
   runCatching {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent =
+    val sendIntent =
       Intent(Intent.ACTION_SEND).apply {
-        type = "video/*"
-        putExtra(Intent.EXTRA_STREAM, uri)
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, shareUri)
+        clipData = ClipData.newRawUri(download.entity.title.ifBlank { download.entity.fileName }, shareUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-    context.startActivity(Intent.createChooser(intent, "Share video"))
+    val chooserTitle = if (download.entity.isAudio) "Share audio" else "Share video"
+    val chooser =
+      Intent.createChooser(sendIntent, chooserTitle).apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (context !is android.app.Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      }
+    context.startActivity(chooser)
+  }.onFailure { err ->
+    AppToast.makeText(context, err.message ?: "Unable to open share sheet", AppToast.LENGTH_SHORT).show()
   }
 }
 
