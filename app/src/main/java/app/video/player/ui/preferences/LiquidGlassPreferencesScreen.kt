@@ -129,7 +129,12 @@ object LiquidGlassPreferencesScreen : Screen {
                 PreferenceCard {
                   SwitchPreference(
                     value = enabled && supported,
-                    onValueChange = preferences.liquidGlassEnabled::set,
+                    onValueChange = { newEnabled ->
+                      preferences.liquidGlassEnabled.set(newEnabled)
+                      if (newEnabled && !preferences.surfaceInterfaceStyle.get().usesBlurBackdrop) {
+                        preferences.surfaceInterfaceStyle.set(app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass)
+                      }
+                    },
                     title = { Text(stringResource(R.string.pref_appearance_liquid_glass_title)) },
                     summary = {
                       Text(

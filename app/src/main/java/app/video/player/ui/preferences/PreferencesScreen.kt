@@ -166,6 +166,7 @@ object PreferencesScreen : Screen {
         values = SurfaceInterfaceStyle.entries,
         onValueChange = { style ->
           appearancePreferences.surfaceInterfaceStyle.set(style)
+          appearancePreferences.liquidGlassEnabled.set(style.usesBlurBackdrop)
         },
         onDismissRequest = { showSurfaceStyleDialog = false },
         title = { Text(stringResource(R.string.pref_surface_style_title)) },
@@ -517,7 +518,12 @@ object PreferencesScreen : Screen {
             gradient = listOf(Color(0xFF7C4DFF), Color(0xFF651FFF)),
             pastelColor = Color(0xFFC9A7D8),
             toggleChecked = liquidGlassEnabled,
-            onToggleChange = appearancePreferences.liquidGlassEnabled::set,
+            onToggleChange = { enabled ->
+              appearancePreferences.liquidGlassEnabled.set(enabled)
+              if (enabled && !appearancePreferences.surfaceInterfaceStyle.get().usesBlurBackdrop) {
+                appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.LiquidGlass)
+              }
+            },
           ),
         ),
       ),
