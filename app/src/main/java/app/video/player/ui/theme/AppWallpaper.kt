@@ -30,6 +30,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -213,6 +215,40 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
 fun wallpaperAwareBackgroundColor(): Color {
   val isWallpaperActive = LocalAppWallpaperActive.current
   return if (isWallpaperActive) Color.Transparent else MaterialTheme.colorScheme.background
+}
+
+/**
+ * Shared centered radial ambient gradient glow used behind main tab backgrounds (skipped when
+ * a custom wallpaper is active). Cached with [drawWithCache] for zero per-frame allocations.
+ */
+@Composable
+fun Modifier.ambientTabGlow(): Modifier {
+  if (LocalAppWallpaperActive.current) return this
+  val primary = MaterialTheme.colorScheme.primary
+  val tertiary = MaterialTheme.colorScheme.tertiary
+  return this.drawWithCache {
+    val centerGlow = Brush.radialGradient(
+      colors = listOf(
+        primary.copy(alpha = 0.16f),
+        tertiary.copy(alpha = 0.06f),
+        Color.Transparent,
+      ),
+      center = Offset(size.width * 0.50f, size.height * 0.36f),
+      radius = maxOf(size.width, size.height) * 0.68f,
+    )
+    val topCenterGlow = Brush.radialGradient(
+      colors = listOf(
+        primary.copy(alpha = 0.10f),
+        Color.Transparent,
+      ),
+      center = Offset(size.width * 0.50f, size.height * 0.04f),
+      radius = size.width * 0.85f,
+    )
+    onDrawBehind {
+      drawRect(brush = centerGlow)
+      drawRect(brush = topCenterGlow)
+    }
+  }
 }
 
 suspend fun saveWallpaperCopy(

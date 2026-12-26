@@ -122,6 +122,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.video.player.ui.theme.ambientTabGlow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1561,7 +1562,7 @@ fun YouTubeTabScreen(
         TvRefreshContainer(
           isRefreshing = isPullRefreshing,
           onRefresh = viewModel::refreshCurrent,
-          modifier = Modifier.fillMaxSize().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
+          modifier = Modifier.fillMaxSize().ambientTabGlow().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
         ) {
           pagerOrSearchBody()
         }
@@ -1570,7 +1571,7 @@ fun YouTubeTabScreen(
           isRefreshing = isPullRefreshing,
           onRefresh = viewModel::refreshCurrent,
           state = pullRefreshState,
-          modifier = Modifier.fillMaxSize().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
+          modifier = Modifier.fillMaxSize().ambientTabGlow().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
           indicator = {
             PullToRefreshDefaults.Indicator(
               state = pullRefreshState,

@@ -106,6 +106,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.video.player.ui.theme.ambientTabGlow
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -966,27 +967,10 @@ fun MusicLibraryContent(
         .fillMaxSize()
         .then(topBarSourceModifier),
     ) {
-      val glowPrimary = MaterialTheme.colorScheme.primary
-      val glowSecondary = MaterialTheme.colorScheme.tertiary
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .drawWithCache {
-            val primaryBrush = Brush.radialGradient(
-              colors = listOf(glowPrimary.copy(alpha = 0.16f), Color.Transparent),
-              center = Offset(size.width * 0.18f, size.height * 0.10f),
-              radius = size.width * 0.85f,
-            )
-            val secondaryBrush = Brush.radialGradient(
-              colors = listOf(glowSecondary.copy(alpha = 0.10f), Color.Transparent),
-              center = Offset(size.width * 0.88f, size.height * 0.04f),
-              radius = size.width * 0.65f,
-            )
-            onDrawBehind {
-              drawRect(brush = primaryBrush)
-              drawRect(brush = secondaryBrush)
-            }
-          }
+          .ambientTabGlow()
           .padding(bodyPadding)
           .nestedScroll(subCatAutoHide.nestedScrollConnection),
       ) {

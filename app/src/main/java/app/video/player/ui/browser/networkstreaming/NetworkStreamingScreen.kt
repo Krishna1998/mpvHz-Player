@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.video.player.ui.theme.ambientTabGlow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -367,6 +368,7 @@ object NetworkStreamingScreen : Screen {
           Modifier
             .fillMaxSize()
             .then(topBarSourceModifier)
+            .ambientTabGlow()
             .padding(padding.withoutTop()),
       ) {
         LocalNetworkContent(
