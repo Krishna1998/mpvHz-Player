@@ -976,7 +976,6 @@ private fun NormalTopBar(
   }
 
   if (subCategoryContent != null) {
-    val borderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
     val reducedMotion = AppMotion.shouldReduceMotion()
     Column(
       modifier = modifier.fillMaxWidth(),
@@ -1005,16 +1004,9 @@ private fun NormalTopBar(
             .padding(horizontal = 12.dp, vertical = 6.dp),
           contentAlignment = Alignment.Center,
         ) {
-          // Dynamic fit-to-content opaque pill dock: distinct from the top bar, zero bleed-through.
-          androidx.compose.material3.Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 6.dp,
-            border = if (borderScale > 0f) {
-              BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale))
-            } else {
-              null
-            },
+          // Dynamic fit-to-content pill dock wired directly to SurfaceInterfaceStyle
+          // (Liquid Glass optical blur, Frosted Satin calm blur, AMOLED Matte, M3 Expressive, Minimal Outline).
+          Box(
             modifier = Modifier
               .wrapContentWidth()
               .animateContentSize(
@@ -1026,7 +1018,9 @@ private fun NormalTopBar(
                     stiffness = Spring.StiffnessMediumLow,
                   )
                 },
-              ),
+              )
+              .subCategoryGlassSurface(CircleShape),
+            contentAlignment = Alignment.Center,
           ) {
             Box(
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
