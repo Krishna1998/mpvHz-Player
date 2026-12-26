@@ -306,8 +306,14 @@ fun VideoCard(
       app.video.player.utils.storage.FileTypeUtils.stripExtension(video.displayName)
     }
 
-  val selectionContainerColor = animatedSelectionColor(isSelected)
-  val showSelectionBadge = isSelected || selectionContainerColor.alpha > 0.001f
+  val gridCardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val selectionContainerColor =
+    if (isGridMode) {
+      animatedSelectionColor(isSelected, unselectedColor = gridCardPalette.containerColor)
+    } else {
+      animatedSelectionColor(isSelected)
+    }
+  val showSelectionBadge = isSelected || (!isGridMode && selectionContainerColor.alpha > 0.001f)
   val thumbnailColorFilter = if (isWatched && resolvedUiConfig.grayscaleWatchedThumbnails) WatchedThumbnailFilter else null
 
   // Hold the last displayed thumbnail for this file across grid/list size changes.
@@ -335,6 +341,13 @@ fun VideoCard(
         .tvFocusMemory("video:${video.path}")
         .tvFocusHighlight(cardShape, focusedScale = 1.03f)
         .clip(cardShape)
+        .then(
+          if (isGridMode && !isSelected) {
+            gridCardPalette.border?.let { Modifier.border(it, cardShape) } ?: Modifier
+          } else {
+            Modifier
+          },
+        )
                 .semantics { selected = isSelected }
         .tvContextMenu(onLongClick)
         .mediaCardClickable(
@@ -357,14 +370,10 @@ fun VideoCard(
       if (isGridMode) {
         val centerGridTitles = resolvedUiConfig.centerGridTitles
         val horizontalAlignment = if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
-        // GRID LAYOUT - Vertical arrangement
+        // GRID LAYOUT - Option A Unified Card (flush artwork + attached readable meta bar)
         Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 4.dp, vertical = 6.dp),
+          modifier = Modifier.fillMaxWidth(),
           horizontalAlignment = horizontalAlignment,
-          verticalArrangement = if (sourceLabel != null) Arrangement.spacedBy(6.dp) else Arrangement.Top,
         ) {
           val thumbnailRepository = koinInject<ThumbnailRepository>()
           val aspect = if (video.isAudio) 1f else 16f / 9f
@@ -429,24 +438,13 @@ fun VideoCard(
 
           val thumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
 
-          // Thumbnail
+          // Thumbnail (flush inside Unified Card)
           Box(
             modifier =
               Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(AppShapeScale.large)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(
-                  width = 1.dp,
-                  brush = Brush.verticalGradient(
-                    listOf(
-                      Color.White.copy(alpha = 0.12f),
-                      Color.White.copy(alpha = 0.04f),
-                    ),
-                  ),
-                  shape = AppShapeScale.large,
-                )
                 .mediaCardClickable(
                   onClick = onThumbClick,
                   onLongClick = onLongClick,
@@ -678,45 +676,51 @@ fun VideoCard(
             }
           }
 
-          Spacer(modifier = Modifier.height(4.dp))
-
-          // Title below thumbnail
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (centerGridTitles) Arrangement.Center else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
+          // Title & metadata inside unified attached footer
+          Column(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = horizontalAlignment,
+            verticalArrangement = Arrangement.spacedBy(if (sourceLabel != null) 4.dp else 2.dp),
           ) {
-          Text(
-            text = displayName,
-            modifier = if (titleAction != null) Modifier.weight(1f) else Modifier,
-            style =
-              MaterialTheme.typography.titleMedium.let { baseStyle ->
-                if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
-              },
-            color =
-              if (isRecentlyPlayed) {
-                MaterialTheme.colorScheme.tertiary
-              } else if (isWatched) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-              } else {
-                MaterialTheme.colorScheme.onSurface
-              },
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = if (centerGridTitles) TextAlign.Center else TextAlign.Start,
-          )
-            titleAction?.invoke()
-          }
-          if (!sourceSubtitle.isNullOrBlank()) {
-            Text(
-              text = sourceSubtitle,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (hasMetadataChips) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = if (centerGridTitles) Arrangement.Center else Arrangement.Start,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = displayName,
+                modifier = if (titleAction != null) Modifier.weight(1f) else Modifier,
+                style =
+                  MaterialTheme.typography.titleMedium.let { baseStyle ->
+                    if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
+                  },
+                color =
+                  if (isRecentlyPlayed) {
+                    MaterialTheme.colorScheme.tertiary
+                  } else if (isWatched) {
+                    gridCardPalette.titleColor.copy(alpha = 0.65f)
+                  } else {
+                    gridCardPalette.titleColor
+                  },
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (centerGridTitles) TextAlign.Center else TextAlign.Start,
+              )
+              titleAction?.invoke()
+            }
+            if (!sourceSubtitle.isNullOrBlank()) {
+              Text(
+                text = sourceSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = gridCardPalette.subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (hasMetadataChips) {
             Spacer(modifier = Modifier.height(if (sourceLabel != null) 0.dp else 4.dp))
             FlowRow(
               modifier = Modifier.fillMaxWidth(),
@@ -806,6 +810,7 @@ fun VideoCard(
                 )
               }
             }
+          }
           }
         }
       } else {

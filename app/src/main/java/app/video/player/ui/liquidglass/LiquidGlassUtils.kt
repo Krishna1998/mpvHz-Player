@@ -177,6 +177,88 @@ fun SurfaceInterfaceStyle.styledBorderStroke(
     SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
 }
 
+/**
+ * Resolved Option A (Unified Card) palette that guarantees crisp text legibility on bright
+ * wallpapers while adapting seamlessly to all 5 SurfaceInterfaceStyles in dark & light themes.
+ */
+data class UnifiedMediaCardPalette(
+    val containerColor: Color,
+    val titleColor: Color,
+    val subtitleColor: Color,
+    val border: BorderStroke?,
+)
+
+@Composable
+fun rememberUnifiedMediaCardPalette(
+    wallpaperActive: Boolean = app.video.player.ui.theme.LocalAppWallpaperActive.current,
+    isPlaying: Boolean = false,
+): UnifiedMediaCardPalette {
+    val style = rememberSurfaceInterfaceStyle()
+    val isDark = rememberSurfaceIsDark()
+    val borderScale = rememberSurfaceBorderScale()
+    val usesDarkWallpaperGlass = wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass
+    val baseBg = when (style) {
+        SurfaceInterfaceStyle.AmoledMatte ->
+            if (isDark) Color(0xFF141518) else Color(0xFFE8EAED)
+        SurfaceInterfaceStyle.MinimalOutline ->
+            if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+        SurfaceInterfaceStyle.MaterialExpressive ->
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        SurfaceInterfaceStyle.FrostedSatin ->
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                alpha = if (wallpaperActive) 0.84f else if (isDark) 0.82f else 0.90f,
+            )
+        SurfaceInterfaceStyle.LiquidGlass ->
+            if (wallpaperActive) {
+                Color(0xFF0E1217).copy(alpha = 0.84f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+            }
+    }
+    val containerColor = if (isPlaying) {
+        if (usesDarkWallpaperGlass) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+        }
+    } else {
+        baseBg
+    }
+    val titleColor = when {
+        isPlaying -> MaterialTheme.colorScheme.primary
+        usesDarkWallpaperGlass -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val subtitleColor = when {
+        isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        usesDarkWallpaperGlass -> Color.White.copy(alpha = 0.78f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = when {
+        isPlaying -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.82f))
+        style == SurfaceInterfaceStyle.LiquidGlass ->
+            if (borderScale > 0f || wallpaperActive) {
+                BorderStroke(
+                    0.75.dp,
+                    if (usesDarkWallpaperGlass) {
+                        Color.White.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * borderScale.coerceAtLeast(0.5f))
+                    },
+                )
+            } else {
+                null
+            }
+        else -> style.styledBorderStroke(isDark, borderScale)
+    }
+    return UnifiedMediaCardPalette(
+        containerColor = containerColor,
+        titleColor = titleColor,
+        subtitleColor = subtitleColor,
+        border = border,
+    )
+}
+
 object LiquidControlColors {
     val accent: Color
         @Composable get() = MaterialTheme.colorScheme.primary

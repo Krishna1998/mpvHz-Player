@@ -1513,15 +1513,19 @@ fun YouTubeTabScreen(
         }
       }
       val swipeDensity = androidx.compose.ui.platform.LocalDensity.current
-      val categorySwipeThresholdPx = with(swipeDensity) { 68.dp.toPx() }
-      val categorySwipeFlingPx = with(swipeDensity) { 520.dp.toPx() }
+      val categorySwipeThresholdPx = with(swipeDensity) { 54.dp.toPx() }
+      val categorySwipeFlingPx = with(swipeDensity) { 360.dp.toPx() }
+      val categoryMaxVisualDragPx = with(swipeDensity) { 84.dp.toPx() }
       val canSwipeCategories =
         !isSearching &&
           uiState.activeSearchLabel.isBlank() &&
           uiState.selectedSubscriptionChannelId.isNullOrBlank() &&
           uiState.selectedPlaylistId.isNullOrBlank() &&
           categories.size > 1
+      val latestCategories by androidx.compose.runtime.rememberUpdatedState(categories)
+      val latestSelectedCategory by androidx.compose.runtime.rememberUpdatedState(uiState.selectedCategory)
       val categoryDragOffsetPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+      var categorySettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
       val pagerOrSearchBody: @Composable () -> Unit = {
         Box(
           modifier =
@@ -1529,51 +1533,92 @@ fun YouTubeTabScreen(
               .fillMaxSize()
               .then(
                 if (canSwipeCategories) {
-                  Modifier.pointerInput(categories, uiState.selectedCategory, categorySwipeThresholdPx, categorySwipeFlingPx) {
-                    val idx = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+                  Modifier.pointerInput(
+                    canSwipeCategories,
+                    categorySwipeThresholdPx,
+                    categorySwipeFlingPx,
+                    categoryMaxVisualDragPx,
+                  ) {
                     awaitEachGesture {
                       val down = awaitFirstDown(requireUnconsumed = false)
-                      var totalDx = 0f
+                      val startCategories = latestCategories
+                      val idx = startCategories.indexOf(latestSelectedCategory).coerceAtLeast(0)
+                      var rawTotalDx = 0f
                       var claimed = false
                       val velocityTracker = VelocityTracker()
                       velocityTracker.addPosition(down.uptimeMillis, down.position)
                       val change = awaitHorizontalTouchSlopOrCancellation(down.id) { pointerChange, overSlop ->
                         // At the start/end YouTube sub-tab, yield immediately so MainScreen's
-                        // NavigationPager handles swiping to Online Streaming or the next main tab!
+                        // NavigationPager smoothly handles swiping to Online Streaming or the next main tab.
                         val goingRightAtStart = idx == 0 && overSlop > 0f
-                        val goingLeftAtEnd = idx == categories.lastIndex && overSlop < 0f
+                        val goingLeftAtEnd = idx == startCategories.lastIndex && overSlop < 0f
                         if (!goingRightAtStart && !goingLeftAtEnd) {
                           pointerChange.consume()
-                          totalDx = overSlop
+                          rawTotalDx = overSlop
                           claimed = true
                           velocityTracker.addPosition(pointerChange.uptimeMillis, pointerChange.position)
                         }
                       }
                       if (!claimed || change == null) return@awaitEachGesture
-                      categoryDragOffsetPx.floatValue = (totalDx * 0.65f).coerceIn(-180f, 180f)
+
+                      // Cancel any pending spring-back and lock ownership for the full gesture
+                      // so outer NavigationPager never steals mid-drag.
+                      categorySettleJob?.cancel()
+                      categoryDragOffsetPx.floatValue =
+                        (rawTotalDx * 0.45f).coerceIn(-categoryMaxVisualDragPx, categoryMaxVisualDragPx)
                       var finished = false
                       try {
                         finished = horizontalDrag(change.id) { dragChange ->
                           val dx = dragChange.positionChange().x
-                          val goingRightAtStart = idx == 0 && (totalDx + dx) > 0f
-                          val goingLeftAtEnd = idx == categories.lastIndex && (totalDx + dx) < 0f
-                          if (!goingRightAtStart && !goingLeftAtEnd) {
-                            dragChange.consume()
-                            totalDx += dx
-                            categoryDragOffsetPx.floatValue = (totalDx * 0.65f).coerceIn(-180f, 180f)
-                            velocityTracker.addPosition(dragChange.uptimeMillis, dragChange.position)
-                          }
+                          dragChange.consume()
+                          rawTotalDx += dx
+                          val clampedRaw =
+                            when {
+                              idx == 0 && rawTotalDx > 0f -> rawTotalDx * 0.16f
+                              idx == startCategories.lastIndex && rawTotalDx < 0f -> rawTotalDx * 0.16f
+                              else -> rawTotalDx * 0.48f
+                            }
+                          categoryDragOffsetPx.floatValue =
+                            clampedRaw.coerceIn(-categoryMaxVisualDragPx, categoryMaxVisualDragPx)
+                          velocityTracker.addPosition(dragChange.uptimeMillis, dragChange.position)
                         }
                       } finally {
                         val vx = if (finished) velocityTracker.calculateVelocity().x else 0f
-                        val dx = categoryDragOffsetPx.floatValue
-                        val goNext = (dx <= -categorySwipeThresholdPx || vx <= -categorySwipeFlingPx) && idx < categories.lastIndex
-                        val goPrev = (dx >= categorySwipeThresholdPx || vx >= categorySwipeFlingPx) && idx > 0
-                        categoryDragOffsetPx.floatValue = 0f
+                        val goNext =
+                          (rawTotalDx <= -categorySwipeThresholdPx || vx <= -categorySwipeFlingPx) &&
+                            idx < startCategories.lastIndex
+                        val goPrev =
+                          (rawTotalDx >= categorySwipeThresholdPx || vx >= categorySwipeFlingPx) &&
+                            idx > 0
                         when {
-                          goNext -> viewModel.selectCategory(categories[idx + 1])
-                          goPrev -> viewModel.selectCategory(categories[idx - 1])
-                          else -> Unit
+                          goNext -> {
+                            categoryDragOffsetPx.floatValue = 0f
+                            viewModel.selectCategory(startCategories[idx + 1])
+                          }
+                          goPrev -> {
+                            categoryDragOffsetPx.floatValue = 0f
+                            viewModel.selectCategory(startCategories[idx - 1])
+                          }
+                          else -> {
+                            val startOffset = categoryDragOffsetPx.floatValue
+                            if (kotlin.math.abs(startOffset) > 0.5f && !reduceMotion) {
+                              categorySettleJob =
+                                coroutineScope.launch {
+                                  androidx.compose.animation.core.Animatable(startOffset).animateTo(
+                                    targetValue = 0f,
+                                    animationSpec =
+                                      androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                                      ),
+                                  ) {
+                                    categoryDragOffsetPx.floatValue = value
+                                  }
+                                }
+                            } else {
+                              categoryDragOffsetPx.floatValue = 0f
+                            }
+                          }
                         }
                       }
                     }

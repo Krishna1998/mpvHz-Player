@@ -87,6 +87,7 @@ import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.data.youtube.YouTubeMusicChip
@@ -1735,35 +1736,33 @@ private fun MusicCollectionSquareCard(
 ) {
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
-  val wallpaperActive = LocalAppWallpaperActive.current
-  val textShadow =
-    remember(wallpaperActive) {
-      if (wallpaperActive) {
-        Shadow(
-          color = Color.Black.copy(alpha = 0.92f),
-          offset = Offset(0f, 1.5f),
-          blurRadius = 7f,
-        )
-      } else null
-    }
-  val titleColor = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface
-  val subColor = if (wallpaperActive) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
-  // Borderless open album/mix card with crisp readable caption backing when wallpaper is active.
-  Column(
+  val cardPalette = rememberUnifiedMediaCardPalette()
+  // Option A — Single Flush Card: artwork + caption joined seamlessly inside one surface-style-aware card.
+  Surface(
+    shape = MusicSquareCardShape,
+    color = cardPalette.containerColor,
+    border = cardPalette.border,
     modifier =
       Modifier
         .width(cardSize)
         .clip(MusicSquareCardShape)
-        .clickable(onClick = onClick)
-        .padding(vertical = 2.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+        .clickable(onClick = onClick),
   ) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
       Box(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(cardSize)
-            .clip(if (isArtist) CircleShape else MusicSquareArtShape)
+            .then(
+              if (isArtist) {
+                Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).height(cardSize - 20.dp).clip(CircleShape)
+              } else {
+                Modifier.height(cardSize)
+              },
+            )
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
         if (thumbnailUrl.isNotBlank()) {
@@ -1791,8 +1790,8 @@ private fun MusicCollectionSquareCard(
                 .fillMaxSize()
                 .background(
                   Brush.verticalGradient(
-                    0.45f to Color.Transparent,
-                    1.0f to Color.Black.copy(alpha = 0.45f),
+                    0.50f to Color.Transparent,
+                    1.0f to Color.Black.copy(alpha = 0.40f),
                   ),
                 ),
           )
@@ -1800,7 +1799,7 @@ private fun MusicCollectionSquareCard(
         if (badgeLabel.isNotBlank() && !isArtist) {
           Surface(
             shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.56f),
+            color = Color.Black.copy(alpha = 0.58f),
             border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
           ) {
@@ -1816,7 +1815,7 @@ private fun MusicCollectionSquareCard(
         if (showPlayBadge) {
           Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.94f),
             modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(30.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1834,36 +1833,28 @@ private fun MusicCollectionSquareCard(
         modifier =
           Modifier
             .fillMaxWidth()
-            .then(
-              if (wallpaperActive) {
-                Modifier
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(Color.Black.copy(alpha = 0.56f))
-                  .padding(horizontal = 7.dp, vertical = 5.dp)
-              } else {
-                Modifier.padding(horizontal = 2.dp)
-              },
-            ),
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
           text = title,
-          style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-          fontWeight = FontWeight.SemiBold,
-          color = titleColor,
-          maxLines = 2,
+          style = MaterialTheme.typography.bodySmall,
+          fontWeight = FontWeight.Bold,
+          color = cardPalette.titleColor,
+          minLines = if (isArtist) 1 else 2,
+          maxLines = if (isArtist) 1 else 2,
           overflow = TextOverflow.Ellipsis,
         )
-        if (subtitle.isNotBlank()) {
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall.copy(shadow = textShadow),
-            color = subColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+        Text(
+          text = subtitle.ifBlank { " " },
+          style = MaterialTheme.typography.labelSmall,
+          color = cardPalette.subtitleColor,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
+    }
   }
 }
 
@@ -2064,13 +2055,12 @@ private fun MusicCollectionRow(
   val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isDark = rememberSurfaceIsDark()
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val rowPalette = rememberUnifiedMediaCardPalette(wallpaperActive = wallpaperActive)
   Surface(
     shape = MusicCollectionRowShape,
-    color = style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)),
-    border = when (style) {
-      SurfaceInterfaceStyle.LiquidGlass -> null
-      else -> style.styledBorderStroke(isDark, borderScale)
-    },
+    color = rowPalette.containerColor,
+    border = rowPalette.border,
     modifier =
       Modifier
         .fillMaxWidth()

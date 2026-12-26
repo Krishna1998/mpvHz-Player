@@ -392,6 +392,7 @@ fun SharedMusicGridCard(
   modifier: Modifier = Modifier,
 ) {
   val cardShape = rememberMediaSelectionShape(isSelected, true, selectionNeighbors)
+  val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette(isPlaying = isPlaying)
   Card(
     modifier = modifier
       .then(if (cardWidth != null) Modifier.width(cardWidth) else Modifier.fillMaxWidth())
@@ -401,17 +402,16 @@ fun SharedMusicGridCard(
       .tvContextMenu(onLongClick)
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick),
     shape = cardShape,
+    border = if (isSelected) null else cardPalette.border,
     colors = CardDefaults.cardColors(
       containerColor = animatedSelectionColor(
         selected = isSelected,
-        unselectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isPlaying) 0.35f else 0f),
+        unselectedColor = cardPalette.containerColor,
       ),
     )
   ) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(if (isCircular) 8.dp else 5.dp),
+      modifier = Modifier.fillMaxWidth(),
       horizontalAlignment = if (isCircular) Alignment.CenterHorizontally else Alignment.Start,
     ) {
       val audioPreferences = koinInject<AudioPreferences>()
@@ -422,8 +422,9 @@ fun SharedMusicGridCard(
       Box(
         modifier = Modifier
           .fillMaxWidth()
+          .then(if (isCircular) Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp) else Modifier)
           .aspectRatio(1f)
-          .clip(if (isCircular) CircleShape else AppShapeScale.medium)
+          .then(if (isCircular) Modifier.clip(CircleShape) else Modifier)
           .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
       ) {
@@ -463,10 +464,10 @@ fun SharedMusicGridCard(
         }
       }
 
-      Spacer(modifier = Modifier.height(if (isCircular) 8.dp else 6.dp))
-
       Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = if (isCircular) Alignment.CenterHorizontally else Alignment.Start,
       ) {
         Text(
@@ -477,7 +478,7 @@ fun SharedMusicGridCard(
           ),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          color = cardPalette.titleColor,
           textAlign = if (isCircular) TextAlign.Center else TextAlign.Start,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -488,7 +489,7 @@ fun SharedMusicGridCard(
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = cardPalette.subtitleColor,
             textAlign = if (isCircular) TextAlign.Center else TextAlign.Start,
             modifier = Modifier.fillMaxWidth(),
           )

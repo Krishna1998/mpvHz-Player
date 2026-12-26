@@ -2120,9 +2120,10 @@ private fun SongGridCard(
     grid = true,
     neighbors = selectionNeighbors,
   )
+  val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette(isPlaying = isPlaying)
   val selectionColor = animatedSelectionColor(
     selected = isSelected,
-    unselectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isPlaying) 0.35f else 0f),
+    unselectedColor = cardPalette.containerColor,
   )
   val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -2136,26 +2137,18 @@ private fun SongGridCard(
       .semantics { selected = isSelected }
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
-    border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-      when {
-        isSelected || s <= 0f -> null
-        isPlaying -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.78f * s))
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * s))
-      }
-    },
+    border = if (isSelected) null else cardPalette.border,
     colors = CardDefaults.cardColors(
-      containerColor = selectionColor    )
+      containerColor = selectionColor
+    )
   ) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(2.dp)
+      modifier = Modifier.fillMaxWidth()
     ) {
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .aspectRatio(1f)
-          .clip(AppShapeScale.medium)
           .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
       ) {
@@ -2225,12 +2218,10 @@ private fun SongGridCard(
         }
       }
 
-      Spacer(modifier = Modifier.height(2.dp))
-
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 6.dp, vertical = 4.dp),
+          .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.Start
       ) {
         Text(
@@ -2240,7 +2231,7 @@ private fun SongGridCard(
           ),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          color = cardPalette.titleColor,
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth()
         )
@@ -2249,7 +2240,7 @@ private fun SongGridCard(
           style = MaterialTheme.typography.bodySmall,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          color = cardPalette.subtitleColor,
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth()
         )
@@ -2404,6 +2395,7 @@ private fun AlbumGridCard(
     grid = true,
     neighbors = selectionNeighbors,
   )
+  val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   Card(
@@ -2416,23 +2408,18 @@ private fun AlbumGridCard(
       .semantics { selected = isSelected }
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
-    border = app.video.player.ui.liquidglass.rememberSurfaceBorderScale().let { s ->
-      if (!isSelected && s > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * s)) else null
-    },
+    border = if (isSelected) null else cardPalette.border,
     colors = CardDefaults.cardColors(
-      containerColor = animatedSelectionColor(isSelected)
+      containerColor = animatedSelectionColor(isSelected, unselectedColor = cardPalette.containerColor)
     )
   ) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(2.dp)
+      modifier = Modifier.fillMaxWidth()
     ) {
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .aspectRatio(1f)
-          .clip(AppShapeScale.medium)
           .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
       ) {
@@ -2462,12 +2449,10 @@ private fun AlbumGridCard(
         SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
       }
 
-      Spacer(modifier = Modifier.height(2.dp))
-
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 6.dp, vertical = 4.dp),
+          .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.Start
       ) {
         Text(
@@ -2475,7 +2460,7 @@ private fun AlbumGridCard(
           style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = cardPalette.titleColor,
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth()
         )
@@ -2484,7 +2469,7 @@ private fun AlbumGridCard(
           style = MaterialTheme.typography.bodySmall,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = cardPalette.subtitleColor,
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth()
         )
@@ -2674,6 +2659,7 @@ private fun ArtistGridCard(
     grid = true,
     neighbors = selectionNeighbors,
   )
+  val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   Card(
@@ -2686,29 +2672,30 @@ private fun ArtistGridCard(
       .semantics { selected = isSelected }
       .mediaCardClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource),
     shape = selectedShape,
+    border = if (isSelected) null else cardPalette.border,
     colors = CardDefaults.cardColors(
-      containerColor = animatedSelectionColor(isSelected)
+      containerColor = animatedSelectionColor(isSelected, unselectedColor = cardPalette.containerColor)
     )
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(4.dp),
+        .padding(horizontal = 10.dp, vertical = 10.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
       Box(
-        modifier = Modifier.size(132.dp),
+        modifier = Modifier.size(124.dp),
         contentAlignment = Alignment.Center
       ) {
         ArtistAvatarImage(
           artistName = artist.name,
           modifier = Modifier.fillMaxSize(),
-          iconSize = 60.dp
+          iconSize = 56.dp
         )
         SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
       }
 
-      Spacer(modifier = Modifier.height(4.dp))
+      Spacer(modifier = Modifier.height(8.dp))
 
       Text(
         text = artist.name,
@@ -2716,13 +2703,13 @@ private fun ArtistGridCard(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = cardPalette.titleColor,
         modifier = Modifier.fillMaxWidth()
       )
       Text(
         text = "${artist.songCount} songs",
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = cardPalette.subtitleColor,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth()
       )

@@ -421,30 +421,28 @@ private fun MoviePosterCard(
     }
   }
 
+  val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val cardShape = RoundedCornerShape(14.dp)
   Surface(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(cardShape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
       ),
-    shape = RoundedCornerShape(12.dp),
-    color = selectionColor,
-    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    shape = cardShape,
+    color = animatedSelectionColor(isSelected, unselectedColor = cardPalette.containerColor),
+    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else cardPalette.border,
   ) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(if (isSelected) 4.dp else 0.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.fillMaxWidth(),
     ) {
-      // Poster Artwork Box with 2:3 Aspect Ratio
+      // Poster Artwork Box with 2:3 Aspect Ratio (flush inside Unified Card)
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .aspectRatio(2f / 3f)
-          .clip(RoundedCornerShape(12.dp))
           .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
         val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
@@ -549,29 +547,33 @@ private fun MoviePosterCard(
 
       }
 
-      // Title below poster
-      Text(
-        text = displayTitle,
-        style = MaterialTheme.typography.bodySmall.copy(
-          fontWeight = FontWeight.Bold,
-          fontSize = 12.sp,
-        ),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = 2.dp),
-      )
-
-      // Year below title
-      if (displayYear.isNotBlank()) {
+      // Unified attached readable caption
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
         Text(
-          text = displayYear,
-          style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 11.sp,
+          text = displayTitle,
+          style = MaterialTheme.typography.bodySmall.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
           ),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          color = cardPalette.titleColor,
         )
+
+        if (displayYear.isNotBlank()) {
+          Text(
+            text = displayYear,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+            ),
+            color = cardPalette.subtitleColor,
+          )
+        }
       }
     }
   }
