@@ -45,8 +45,7 @@ jobs:
             gradle :app:assembleRelease --no-daemon --stacktrace
           fi
 
-      - name: Sign release APK with repository keystore
-        if: inputs.variant == 'release'
+      - name: Sign APK with repository keystore when available
         env:
           SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -55,8 +54,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$SIGNING_KEYSTORE" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_STORE_PASSWORD" || -z "$KEY_PASSWORD" ]]; then
-            echo "Missing one or more required signing secrets (SIGNING_KEYSTORE, SIGNING_KEY_ALIAS, SIGNING_STORE_PASSWORD, KEY_PASSWORD)."
-            exit 1
+            if [[ "${{ inputs.variant }}" == "release" ]]; then
+              echo "Missing one or more required signing secrets (SIGNING_KEYSTORE, SIGNING_KEY_ALIAS, SIGNING_STORE_PASSWORD, KEY_PASSWORD)."
+              exit 1
+            fi
+            echo "Signing secrets unavailable; keeping debug-signed plugin APK."
+            exit 0
           fi
 
           apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
@@ -65,19 +68,24 @@ jobs:
           printf '%s' "$SIGNING_KEYSTORE" | base64 --decode > release.keystore
           trap 'rm -f release.keystore' EXIT
 
-          apk_dir="app/build/outputs/apk/release"
-          source_apk=""
-          if [[ -f "$apk_dir/app-release-unsigned.apk" ]]; then
-            source_apk="$apk_dir/app-release-unsigned.apk"
-          elif [[ -f "$apk_dir/app-release.apk" ]]; then
-            source_apk="$apk_dir/app-release.apk"
+          if [[ "${{ inputs.variant }}" == "debug" ]]; then
+            apk_dir="app/build/outputs/apk/debug"
+            source_apk="$apk_dir/app-debug.apk"
+            out_apk="$apk_dir/HorizonPlayer-MediaPlugin-debug.apk"
           else
-            echo "Release APK not found in $apk_dir"
-            ls -la "$apk_dir" || true
-            exit 1
+            apk_dir="app/build/outputs/apk/release"
+            if [[ -f "$apk_dir/app-release-unsigned.apk" ]]; then
+              source_apk="$apk_dir/app-release-unsigned.apk"
+            elif [[ -f "$apk_dir/app-release.apk" ]]; then
+              source_apk="$apk_dir/app-release.apk"
+            else
+              echo "Release APK not found in $apk_dir"
+              ls -la "$apk_dir" || true
+              exit 1
+            fi
+            out_apk="$apk_dir/HorizonPlayer-MediaPlugin-release.apk"
           fi
 
-          out_apk="$apk_dir/HorizonPlayer-MediaPlugin-release.apk"
           "$apksigner" sign \
             --ks release.keystore \
             --ks-key-alias "$SIGNING_KEY_ALIAS" \
@@ -86,6 +94,9 @@ jobs:
             --out "$out_apk" \
             "$source_apk"
           "$apksigner" verify --verbose "$out_apk"
+          if [[ "${{ inputs.variant }}" == "debug" ]]; then
+            mv -f "$out_apk" "$source_apk"
+          fi
 
       - name: Upload plugin APK artifact
         uses: actions/upload-artifact@v4

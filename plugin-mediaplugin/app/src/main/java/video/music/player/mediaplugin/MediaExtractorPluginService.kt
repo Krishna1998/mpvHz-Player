@@ -212,11 +212,19 @@ class MediaExtractorPluginService : Service() {
   private fun isCallerTrusted(callingUid: Int): Boolean {
     if (callingUid == Process.myUid()) return true
     val callerPackages = packageManager.getPackagesForUid(callingUid).orEmpty()
+    if (callerPackages.isEmpty()) return false
     val ownDigests = getCertDigests(packageName)
-    if (ownDigests.isEmpty() || callerPackages.isEmpty()) return false
-    return callerPackages.any { pkg ->
-      getCertDigests(pkg).any { it in ownDigests }
+    if (ownDigests.isNotEmpty() && callerPackages.any { pkg -> getCertDigests(pkg).any { it in ownDigests } }) {
+      return true
     }
+    // Allow HorizonPlayer debug/preview builds to bind to the debug plugin APK even when
+    // CI signed each run with a fresh ephemeral debug keystore.
+    if (packageName.endsWith(".debug")) {
+      return callerPackages.any { pkg ->
+        pkg == "video.music.player" || pkg == "video.music.player.debug" || pkg == "video.music.player.beta"
+      }
+    }
+    return false
   }
 
   @Suppress("DEPRECATION")

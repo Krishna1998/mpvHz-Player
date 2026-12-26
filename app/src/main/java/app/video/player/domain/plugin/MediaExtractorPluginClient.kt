@@ -66,8 +66,14 @@ class MediaExtractorPluginClient(
   fun isSignatureTrusted(pluginPackage: String): Boolean {
     val hostDigests = getCertDigests(context.packageName)
     val pluginDigests = getCertDigests(pluginPackage)
-    if (hostDigests.isEmpty() || pluginDigests.isEmpty()) return false
-    return hostDigests.any { it in pluginDigests }
+    if (hostDigests.isNotEmpty() && pluginDigests.isNotEmpty() && hostDigests.any { it in pluginDigests }) {
+      return true
+    }
+    // CI debug/preview builds are signed with ephemeral runner debug keystores, so allow the
+    // debug plugin package during local debug or beta/preview testing while keeping strict
+    // SHA-256 verification enforced for all release plugins.
+    return pluginPackage == MediaExtractorPluginContract.PLUGIN_PACKAGE_DEBUG &&
+      (app.video.player.BuildConfig.DEBUG || app.video.player.BuildConfig.IS_PREVIEW_BUILD)
   }
 
   @Suppress("DEPRECATION")
