@@ -748,10 +748,15 @@ object AdvancedPreferencesScreen : Screen {
                 Preference(
                   title = { Text(stringResource(R.string.pref_auto_cache_clean_now_title)) },
                   summary = {
-                    Text(
-                      if (isAutoCleaning) "Cleaning…" else stringResource(R.string.pref_auto_cache_clean_now_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
+                    androidx.compose.animation.AnimatedContent(
+                      targetState = isAutoCleaning,
+                      label = "autoCleanStatus",
+                    ) { cleaning ->
+                      Text(
+                        if (cleaning) "Cleaning…" else stringResource(R.string.pref_auto_cache_clean_now_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    }
                   },
                   onClick = {
                     if (isAutoCleaning) return@Preference

@@ -266,7 +266,7 @@ private fun UpdateHeroStatusCard(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(28.dp),
     colors = CardDefaults.cardColors(
-      containerColor = cs.surfaceContainerHigh.copy(alpha = 0.85f),
+      containerColor = settingsFrostedCardColor(isAndroid17 = true),
     ),
     border = BorderStroke(
       width = 1.dp,

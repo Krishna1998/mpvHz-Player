@@ -15,6 +15,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.rememberLowEndDevice
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -297,10 +303,13 @@ object WallpaperPreferencesScreen : Screen {
 
         // 1b. Daily Online Wallpaper (Free, no API key — Bing Daily & Random Picsum)
         item {
+          val lowEndWp = rememberLowEndDevice()
+          val reduceMotionWp = AppMotion.shouldReduceMotion()
           Surface(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp),
+              .padding(horizontal = 16.dp)
+              .then(if (lowEndWp || reduceMotionWp) Modifier else Modifier.animateContentSize(AppMotion.IntSizeSpring)),
             shape = RoundedCornerShape(22.dp),
             color = settingsFrostedCardColor(),
             border = settingsFrostedCardBorder(),
@@ -333,6 +342,11 @@ object WallpaperPreferencesScreen : Screen {
               ) {
                 app.video.player.preferences.DailyWallpaperSource.entries.forEach { src ->
                   val isSelected = dailyWallpaperSource == src
+                  val srcBg by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    animationSpec = if (lowEndWp || reduceMotionWp) snap() else tween(180),
+                    label = "dailyWpSrcBg",
+                  )
                   Surface(
                     onClick = {
                       preferences.dailyWallpaperSource.set(src)
@@ -355,7 +369,7 @@ object WallpaperPreferencesScreen : Screen {
                       }
                     },
                     shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = srcBg,
                     modifier = Modifier.weight(1f),
                   ) {
                     Box(

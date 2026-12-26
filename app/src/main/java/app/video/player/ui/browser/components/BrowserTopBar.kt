@@ -58,6 +58,8 @@ import androidx.compose.ui.layout.ContentScale
 import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.browser.profile.rememberProfileAvatar
@@ -413,20 +415,14 @@ internal fun Modifier.fullDockedTopBarSurface(
   val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
   val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
   val glassSettings = rememberLiquidGlassSettings()
-  val preferences = koinInject<AppearancePreferences>()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val usesBlur = interfaceStyle.usesBlurBackdrop
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
-  val darkMode by preferences.darkMode.collectAsState()
-  val darkTheme = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> darkTheme
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
+  val preferences = koinInject<AppearancePreferences>()
   val navGlowPref by preferences.navigationBarGlow.collectAsState()
   val primaryColor = MaterialTheme.colorScheme.primary
 
@@ -579,19 +575,12 @@ internal fun Modifier.subCategoryGlassSurface(
   val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
   val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
   val glassSettings = rememberLiquidGlassSettings()
-  val preferences = koinInject<AppearancePreferences>()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val usesBlur = interfaceStyle.usesBlurBackdrop
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
-  val darkMode by preferences.darkMode.collectAsState()
-  val darkTheme = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> darkTheme
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
 
   val canRealBlur =

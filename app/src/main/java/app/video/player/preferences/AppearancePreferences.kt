@@ -13,6 +13,7 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.StringRes
 import app.video.player.R
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -37,7 +38,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import app.video.player.preferences.preference.PreferenceStore
 import app.video.player.preferences.preference.Preference
+import app.video.player.preferences.preference.collectAsState
 import app.video.player.preferences.preference.getEnum
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.LocalAppWallpaperActive
+import org.koin.compose.koinInject
 import app.video.player.ui.background.BackgroundType
 import app.video.player.ui.background.RandomInterval
 import app.video.player.ui.theme.AppTheme
@@ -372,6 +381,16 @@ fun MultiChoiceSegmentedButton(
   onClick: (Int, Offset) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberSurfaceIsDark()
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val unselectedBg = interfaceStyle.styledSolidBackground(
+    isDark = isDark,
+    fallbackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+    wallpaperActive = wallpaperActive,
+  )
+  val unselectedBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
   val initialFocusRequester =
     rememberTvInitialFocusRequester(
       enabled = choices.isNotEmpty(),
@@ -386,10 +405,12 @@ fun MultiChoiceSegmentedButton(
     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
   ) {
     choices.forEachIndexed { index, choice ->
+      val isChecked = selectedIndices.contains(index)
       var buttonCenter by remember(choice) { mutableStateOf(Offset.Zero) }
       ToggleButton(
-        checked = selectedIndices.contains(index),
+        checked = isChecked,
         onCheckedChange = { onClick(index, buttonCenter) },
+        border = if (!isChecked) unselectedBorder else null,
         modifier =
           Modifier
             .weight(1f)
@@ -407,8 +428,8 @@ fun MultiChoiceSegmentedButton(
           ToggleButtonDefaults.colors(
             checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            containerColor = unselectedBg,
+            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isChecked) 1f else 0.78f),
           ),
         shapes =
           when (index) {

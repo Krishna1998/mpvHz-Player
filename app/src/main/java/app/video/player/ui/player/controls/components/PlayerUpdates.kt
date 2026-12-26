@@ -35,6 +35,8 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.DarkMode
@@ -171,16 +173,9 @@ fun PlayerUpdate(
   val controlsOffset = rememberPlayerUpdateOffset()
   val backdrop = LocalKyantPlayerBackdrop.current
   val glassSettings = rememberLiquidGlassSettings()
-  val prefs = koinInject<AppearancePreferences>()
-  val interfaceStyle by prefs.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val darkMode by prefs.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val glassEnabled = liquidGlassActive()
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin

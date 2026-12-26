@@ -136,6 +136,7 @@ import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -1100,7 +1101,7 @@ internal fun ExpressivePillNavigationBar(
 
   val trackHeight = 48.dp + labelHeight * effectiveLabelFraction
   val wallpaperActive = LocalAppWallpaperActive.current
-  val interfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val usesBlur = interfaceStyle.usesBlurBackdrop

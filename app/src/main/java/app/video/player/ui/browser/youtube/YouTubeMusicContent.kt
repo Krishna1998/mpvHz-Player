@@ -71,6 +71,8 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import org.koin.compose.koinInject
@@ -698,10 +700,9 @@ private fun MusicCollectionSquareCard(
 ) {
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
-  val prefs = koinInject<AppearancePreferences>()
-  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberIsDarkForSurface()
+  val isDark = rememberSurfaceIsDark()
   Surface(
     onClick = onClick,
     shape = MusicSquareCardShape,
@@ -821,10 +822,9 @@ private fun MusicTrackRow(
   onStartRadio: (() -> Unit)? = null,
   onMoreClick: () -> Unit,
 ) {
-  val prefs = koinInject<AppearancePreferences>()
-  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberIsDarkForSurface()
+  val isDark = rememberSurfaceIsDark()
   Surface(
     shape = MusicTrackRowShape,
     color =
@@ -995,10 +995,9 @@ private fun MusicCollectionRow(
   collection: YouTubeMusicCollection,
   onClick: () -> Unit,
 ) {
-  val prefs = koinInject<AppearancePreferences>()
-  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberIsDarkForSurface()
+  val isDark = rememberSurfaceIsDark()
   Surface(
     shape = MusicCollectionRowShape,
     color = style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)),

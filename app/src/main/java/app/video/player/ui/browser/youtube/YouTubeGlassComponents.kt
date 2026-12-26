@@ -105,6 +105,8 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.DarkMode
@@ -157,16 +159,7 @@ private val AvatarGradients =
   )
 
 @Composable
-internal fun rememberIsDarkForSurface(): Boolean {
-  val prefs = koinInject<AppearancePreferences>()
-  val darkMode by prefs.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  return when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
-}
+internal fun rememberIsDarkForSurface(): Boolean = rememberSurfaceIsDark()
 
 @Composable
 internal fun Modifier.youtubeCardSurface(
@@ -174,10 +167,9 @@ internal fun Modifier.youtubeCardSurface(
   alpha: Float = 0.56f,
   accentBorder: Color? = null,
 ): Modifier {
-  val prefs = koinInject<AppearancePreferences>()
-  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberIsDarkForSurface()
+  val isDark = rememberSurfaceIsDark()
   val fallback = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
   val bg = style.styledSolidBackground(isDark, fallback)
   val border = when {
@@ -571,18 +563,16 @@ internal fun MeeTubeCardActionPill(
         if (active) {
           accentTint.copy(alpha = 0.22f)
         } else {
-          val prefs = koinInject<AppearancePreferences>()
-          val style by prefs.surfaceInterfaceStyle.collectAsState()
-          val isDark = rememberIsDarkForSurface()
+          val style = rememberSurfaceInterfaceStyle()
+          val isDark = rememberSurfaceIsDark()
           style.styledSolidBackground(isDark, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
         },
       border =
         if (active) {
           BorderStroke(0.75.dp, accentTint.copy(alpha = 0.55f))
         } else {
-          val prefs = koinInject<AppearancePreferences>()
-          val style by prefs.surfaceInterfaceStyle.collectAsState()
-          val isDark = rememberIsDarkForSurface()
+          val style = rememberSurfaceInterfaceStyle()
+          val isDark = rememberSurfaceIsDark()
           val borderScale = rememberSurfaceBorderScale()
           when (style) {
             SurfaceInterfaceStyle.LiquidGlass ->
@@ -1117,10 +1107,9 @@ internal fun MeeTubeGlassPillButton(
   highlighted: Boolean = false,
   accentColor: Color? = null,
 ) {
-  val prefs = koinInject<AppearancePreferences>()
-  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val isDark = rememberIsDarkForSurface()
+  val isDark = rememberSurfaceIsDark()
   val bg =
     when {
       highlighted && accentColor != null -> accentColor

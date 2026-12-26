@@ -84,16 +84,9 @@ fun LiquidButton(
   shape: androidx.compose.ui.graphics.Shape = Capsule(),
   content: @Composable RowScope.() -> Unit,
 ) {
-  val preferences = koinInject<AppearancePreferences>()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val darkMode by preferences.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val satinTint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
   val glassSettings = rememberLiquidGlassSettings()

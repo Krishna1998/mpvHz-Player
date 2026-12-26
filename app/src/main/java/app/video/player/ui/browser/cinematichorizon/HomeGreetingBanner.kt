@@ -45,6 +45,10 @@ import app.video.player.ui.background.FestivalDates
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.AppMotion
 import org.koin.compose.koinInject
 import java.time.LocalDate
@@ -235,15 +239,23 @@ fun HomeGreetingBanner(
       )
     }
 
-    Surface(
-      modifier = modifier,
-      shape = shape,
-      color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-      border = if (borderScale > 0f) {
+    val interfaceStyle = rememberSurfaceInterfaceStyle()
+    val isDark = rememberSurfaceIsDark()
+    val bannerColor = interfaceStyle.styledSolidBackground(
+      isDark = isDark,
+      fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+    )
+    val bannerBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+      ?: if (borderScale > 0f && interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive) {
         BorderStroke(0.85.dp, accent.copy(alpha = 0.30f * borderScale))
       } else {
         null
-      },
+      }
+    Surface(
+      modifier = modifier,
+      shape = shape,
+      color = bannerColor,
+      border = bannerBorder,
     ) {
       Row(
         modifier = Modifier

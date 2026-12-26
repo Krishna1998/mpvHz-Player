@@ -10,6 +10,11 @@
 package app.video.player.ui.browser.networkstreaming
 
 import app.video.player.ui.components.AppTooltipIconButton
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
 
 import android.content.Context
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
@@ -800,21 +805,31 @@ private fun StreamLinkSection(
       enter = fadeIn() + expandVertically(),
       exit = fadeOut() + shrinkVertically(),
     ) {
+      val streamStyle = rememberSurfaceInterfaceStyle()
+      val streamIsDark = rememberSurfaceIsDark()
+      val streamBorderScale = rememberSurfaceBorderScale()
+      val hintBg = streamStyle.styledSolidBackground(streamIsDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+      val hintBorder = streamStyle.styledBorderStroke(streamIsDark, streamBorderScale)
+        ?: if (streamStyle == app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive) {
+          null
+        } else {
+          BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+              colors = listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
+                Color.Transparent,
+              ),
+            ),
+          )
+        }
       Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        color = hintBg,
         tonalElevation = 2.dp,
-        border = BorderStroke(
-          1.dp,
-          Brush.linearGradient(
-            colors = listOf(
-              MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-              MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
-              Color.Transparent,
-            ),
-          ),
-        ),
+        border = hintBorder,
       ) {
         Column(
           modifier = Modifier

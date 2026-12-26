@@ -7844,6 +7844,7 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("cscale-antiring", "0")
         PlaybackSession.setPropertyString("dscale-antiring", "0")
         PlaybackSession.setPropertyString("deband", "no")
+        runCatching { PlaybackSession.command("vf", "remove", "@deband") }
         PlaybackSession.setPropertyString("hdr-compute-peak", "no")
         PlaybackSession.setPropertyString("dither-depth", "no")
         PlaybackSession.setPropertyString("temporal-dither", "no")
@@ -7852,6 +7853,14 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("vd-lavc-fast", "yes")
         PlaybackSession.setPropertyString("vd-lavc-threads", "2")
         PlaybackSession.setPropertyString("demuxer-readahead-secs", "10")
+
+        runCatching {
+          val vo = PlaybackSession.getPropertyString("current-vo") ?: PlaybackSession.getPropertyString("vo") ?: "?"
+          val gpuApi = PlaybackSession.getPropertyString("gpu-api") ?: "?"
+          val hwdec = PlaybackSession.getPropertyString("hwdec-current") ?: "?"
+          val codec = PlaybackSession.getPropertyString("video-codec") ?: "?"
+          Log.e(TAG, "ThermalCool ON: vo=$vo gpu-api=$gpuApi hwdec=$hwdec codec=$codec")
+        }
 
         if (_isAmbientEnabled.value) {
           applyBatterySaverPolicy()
@@ -7866,6 +7875,9 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("correct-downscaling", "yes")
         PlaybackSession.setPropertyString("sigmoid-upscaling", "yes")
         savedDeband?.let { PlaybackSession.setPropertyString("deband", it) }
+        if (decoderPreferences.debanding.get() == Debanding.CPU) {
+          runCatching { PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12") }
+        }
         savedHdrComputePeak?.let { PlaybackSession.setPropertyString("hdr-compute-peak", it) }
         savedDitherDepth?.let { PlaybackSession.setPropertyString("dither-depth", it) }
         savedToneMapping?.let { PlaybackSession.setPropertyString("tone-mapping", it) }

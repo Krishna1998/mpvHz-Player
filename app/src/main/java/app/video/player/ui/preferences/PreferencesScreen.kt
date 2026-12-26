@@ -669,17 +669,13 @@ private fun SettingsSearchPillBar(
   val colorScheme = MaterialTheme.colorScheme
   val glassEnabled = liquidGlassActive() &&
     (settingsStyle == SettingsScreenStyle.AuroraBento || settingsStyle == SettingsScreenStyle.Android17Blur)
-  val bg = when (settingsStyle) {
-    SettingsScreenStyle.AuroraBento -> colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-    SettingsScreenStyle.ExpressivePills -> colorScheme.surfaceContainerHigh.copy(alpha = 0.68f)
-    SettingsScreenStyle.MatteExpressive -> colorScheme.surfaceContainer
-    SettingsScreenStyle.Android17Blur -> colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
-  }
-  val border = when (settingsStyle) {
-    SettingsScreenStyle.MatteExpressive -> null
-    SettingsScreenStyle.Android17Blur -> BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f))
-    else -> BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
-  }
+  val bg = settingsFrostedCardColor(
+    selected = false,
+    isAndroid17 = settingsStyle != SettingsScreenStyle.MatteExpressive,
+  )
+  val border = settingsFrostedCardBorder(
+    isAndroid17 = settingsStyle != SettingsScreenStyle.MatteExpressive,
+  )
 
   Surface(
     modifier = modifier
@@ -907,16 +903,18 @@ private fun AuroraHubTile(
   val colorScheme = MaterialTheme.colorScheme
   val glassEnabled = liquidGlassActive()
   val shape = RoundedCornerShape(20.dp)
+  val cardBg = settingsFrostedCardColor(isAndroid17 = true)
+  val cardBorder = settingsFrostedCardBorder(isAndroid17 = true)
 
   Surface(
     modifier = modifier
       .tvFocusHighlight(shape, focusedScale = 1.02f)
-      .appGlassSurface(shape = shape, containerColor = colorScheme.surfaceContainerHigh.copy(alpha = 0.55f), enabled = glassEnabled)
+      .appGlassSurface(shape = shape, containerColor = cardBg, enabled = glassEnabled)
       .clip(shape)
       .clickable(onClick = onClick),
     shape = shape,
-    color = if (glassEnabled) Color.Transparent else colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.10f)),
+    color = if (glassEnabled) Color.Transparent else cardBg,
+    border = cardBorder,
     tonalElevation = 1.dp,
   ) {
     Column(
@@ -1030,11 +1028,17 @@ private fun QuickPillChip(
   active: Boolean,
   onClick: () -> Unit,
 ) {
+  val chipBg = if (active) accent.copy(alpha = 0.16f) else settingsFrostedCardColor(isAndroid17 = true)
+  val chipBorder = if (active) {
+    BorderStroke(1.dp, accent.copy(alpha = 0.65f))
+  } else {
+    settingsFrostedCardBorder(isAndroid17 = true)
+  }
   Surface(
     modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
     shape = CircleShape,
-    color = if (active) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-    border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f)),
+    color = chipBg,
+    border = chipBorder,
   ) {
     Text(
       text = label,
@@ -1127,8 +1131,8 @@ private fun ExpressiveProfileSummaryCard(
   val colorScheme = MaterialTheme.colorScheme
   val glassEnabled = isAndroid17 && liquidGlassActive()
   val shape = RoundedCornerShape(24.dp)
-  val bg =
-    if (isAndroid17) colorScheme.surfaceContainerHigh.copy(alpha = 0.62f) else colorScheme.surfaceContainerLow
+  val bg = settingsFrostedCardColor(isAndroid17 = isAndroid17)
+  val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
   val displayName = profileName.ifBlank { stringResource(R.string.ui_profile) }
 
   Surface(
@@ -1141,7 +1145,7 @@ private fun ExpressiveProfileSummaryCard(
       .clickable(onClick = onClick),
     shape = shape,
     color = if (glassEnabled) Color.Transparent else bg,
-    border = if (isAndroid17) BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f)) else null,
+    border = cardBorder,
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1239,11 +1243,10 @@ private fun SettingsSectionBlock(
 
     if (segmented) {
       val glassEnabled = settingsStyle == SettingsScreenStyle.Android17Blur && liquidGlassActive()
-      val baseCardColor = if (settingsStyle == SettingsScreenStyle.Android17Blur) {
-        colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
-      } else {
-        colorScheme.surfaceContainerLow
-      }
+      val isAndroid17 = settingsStyle == SettingsScreenStyle.Android17Blur
+      val baseCardColor = settingsFrostedCardColor(selected = false, isAndroid17 = isAndroid17)
+      val selectedCardColor = settingsFrostedCardColor(selected = true, isAndroid17 = isAndroid17)
+      val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1255,7 +1258,7 @@ private fun SettingsSectionBlock(
             layout = ConnectedLayout.Vertical,
           )
           val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
-          val cardColor = if (isSelected) colorScheme.primaryContainer.copy(alpha = 0.32f) else baseCardColor
+          val cardColor = if (isSelected) selectedCardColor else baseCardColor
 
           Surface(
             modifier = Modifier
@@ -1267,9 +1270,7 @@ private fun SettingsSectionBlock(
               .clickable { onItemClick(destination) },
             shape = itemShape,
             color = if (glassEnabled) Color.Transparent else cardColor,
-            border = if (settingsStyle == SettingsScreenStyle.Android17Blur) {
-              BorderStroke(0.6.dp, Color.White.copy(alpha = 0.07f))
-            } else null,
+            border = cardBorder,
           ) {
             SettingsDestinationRowContent(
               destination = destination,
@@ -1283,11 +1284,12 @@ private fun SettingsSectionBlock(
     } else {
       val glassEnabled = liquidGlassActive()
       val containerShape = RoundedCornerShape(22.dp)
-      val containerColor = colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+      val containerColor = settingsFrostedCardColor(isAndroid17 = true)
+      val containerBorder = settingsFrostedCardBorder(isAndroid17 = true)
       Surface(
         shape = containerShape,
         color = if (glassEnabled) Color.Transparent else containerColor,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        border = containerBorder,
         modifier = Modifier
           .fillMaxWidth()
           .appGlassSurface(shape = containerShape, containerColor = containerColor, enabled = glassEnabled),

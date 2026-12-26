@@ -26,6 +26,8 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState as collectPrefAsState
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.DarkMode
@@ -1810,16 +1812,9 @@ private fun LiquidSeekbar(
       }
     val thumbBackdrop =
       if (playerBackdrop != null) rememberCombinedBackdrop(playerBackdrop, trackLensBackdrop) else trackLensBackdrop
-    val seekPrefs = koinInject<AppearancePreferences>()
-    val thumbInterfaceStyle by seekPrefs.surfaceInterfaceStyle.collectPrefAsState()
+    val thumbInterfaceStyle = rememberSurfaceInterfaceStyle()
     val thumbBorderScale = rememberSurfaceBorderScale()
-    val thumbDarkMode by seekPrefs.darkMode.collectPrefAsState()
-    val thumbSystemDark = isSystemInDarkTheme()
-    val thumbIsDark = when (thumbDarkMode) {
-      DarkMode.System -> thumbSystemDark
-      DarkMode.Dark -> true
-      DarkMode.Light -> false
-    }
+    val thumbIsDark = rememberSurfaceIsDark()
     val thumbIsSatin = thumbInterfaceStyle == SurfaceInterfaceStyle.FrostedSatin
     val thumbModifier =
       Modifier

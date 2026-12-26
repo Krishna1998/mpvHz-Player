@@ -4794,7 +4794,7 @@ private fun Modifier.audioGlassSurface(
       1f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.05f).coerceIn(0f, 1f)),
     )
   }
-  val interfaceStyle by koinInject<app.video.player.preferences.AppearancePreferences>().surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
   val isBlurInterface =
     interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ||
       interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin

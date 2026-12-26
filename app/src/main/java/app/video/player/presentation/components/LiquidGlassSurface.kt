@@ -28,6 +28,8 @@ import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -118,14 +120,8 @@ fun LiquidGlassSurface(
   val glassSettings = rememberLiquidGlassSettings()
   val preferences = koinInject<AppearancePreferences>()
   val glassEnabled by preferences.liquidGlassEnabled.collectAsState()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
-  val darkMode by preferences.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val borderScale = rememberSurfaceBorderScale()
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)

@@ -43,6 +43,8 @@ import app.video.player.ui.liquidglass.drawShapeTint
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.player.controls.components.tvFocusHighlight
@@ -71,15 +73,8 @@ fun FloatingSearchButton(
   size: Dp = 52.dp,
 ) {
   val haptics = rememberAppHaptics()
-  val preferences = koinInject<AppearancePreferences>()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
-  val darkMode by preferences.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val borderScale = rememberSurfaceBorderScale()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin

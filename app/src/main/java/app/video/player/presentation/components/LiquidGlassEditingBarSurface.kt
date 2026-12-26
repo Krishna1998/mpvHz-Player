@@ -22,6 +22,8 @@ import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.AppMotion
@@ -42,15 +44,9 @@ fun LiquidGlassEditingBarSurface(
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val glassEnabled by preferences.liquidGlassEnabled.collectAsState()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val darkMode by preferences.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)

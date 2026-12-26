@@ -894,9 +894,10 @@ fun PlayerControls(
       }
     }
 
+    val effectiveLiquidGlass = enableLiquidGlass && !isBatterySaver
     CompositionLocalProvider(
       LocalPlayerHdrOutputEnabled provides isHdrOutputEnabled,
-      LocalPlayerLiquidGlassActive provides enableLiquidGlass,
+      LocalPlayerLiquidGlassActive provides effectiveLiquidGlass,
       LocalForceDarkPlayerButtonsBackground provides forceDarkButtonBackground,
       LocalPlayerButtonsOpacity provides playerButtonsBackgroundOpacity.coerceIn(0f, 1f),
       LocalPlayerButtonAlpha provides playerButtonsOpacity.coerceIn(0f, 1f),
@@ -1119,8 +1120,9 @@ fun PlayerControls(
   }
   // Native HDR output is a separate SurfaceView: Kyaant cannot sample it from Compose.
   // Hide the live sampler during mode changes and use the non-sampling frosted treatment.
+  val effectiveLiquidGlass = enableLiquidGlass && !isBatterySaver
   val playerKyantBackdrop = videoBackdrop.takeIf {
-    enableLiquidGlass &&
+    effectiveLiquidGlass &&
       (!isHdrOutputEnabled || liquidGlassInHdr) &&
       videoSurface?.isTextureSurface == true &&
       videoSurfaceReady &&
@@ -1133,7 +1135,7 @@ fun PlayerControls(
   CompositionLocalProvider(
     LocalKyantPlayerBackdrop provides playerKyantBackdrop,
     LocalPlayerHdrOutputEnabled provides isHdrOutputEnabled,
-    LocalPlayerLiquidGlassActive provides enableLiquidGlass,
+    LocalPlayerLiquidGlassActive provides effectiveLiquidGlass,
     LocalForceDarkPlayerButtonsBackground provides forceDarkButtonBackground,
     LocalPlayerButtonsOpacity provides playerButtonsBackgroundOpacity.coerceIn(0f, 1f),
     LocalPlayerButtonAlpha provides playerButtonsOpacity.coerceIn(0f, 1f),

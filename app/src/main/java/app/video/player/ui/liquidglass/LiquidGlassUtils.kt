@@ -55,10 +55,12 @@ import com.kyant.backdrop.effects.opacity
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.LiquidGlassHighlightStyle
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
+import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.player.controls.PlayerButtonAlpha
 import org.koin.compose.koinInject
 import kotlinx.coroutines.CoroutineScope
@@ -82,28 +84,45 @@ internal val LocalPlayerHdrOutputEnabled = staticCompositionLocalOf { false }
  */
 internal val LocalPlayerLiquidGlassActive = staticCompositionLocalOf<Boolean?> { null }
 
+internal val LocalSurfaceInterfaceStyle = staticCompositionLocalOf<SurfaceInterfaceStyle?> { null }
+internal val LocalSurfaceBorderScale = staticCompositionLocalOf<Float?> { null }
+internal val LocalSurfaceIsDark = staticCompositionLocalOf<Boolean?> { null }
+
 /**
  * Whether Liquid Glass applies here. Player components read this instead of the raw preference,
  * so they fall back to their regular, non-glass form whenever the player turns glass off.
  */
 @Composable
 fun liquidGlassActive(): Boolean {
-    val prefs = koinInject<AppearancePreferences>()
-    val enabled by prefs.liquidGlassEnabled.collectAsState()
-    val interfaceStyle by prefs.surfaceInterfaceStyle.collectAsState()
+    val enabled by koinInject<AppearancePreferences>().liquidGlassEnabled.collectAsState()
+    val interfaceStyle = rememberSurfaceInterfaceStyle()
     return enabled && interfaceStyle.usesBlurBackdrop && LocalPlayerLiquidGlassActive.current != false
 }
 
 @Composable
 fun rememberSurfaceBorderScale(): Float {
+    LocalSurfaceBorderScale.current?.let { return it }
     val style by koinInject<AppearancePreferences>().surfaceBorderStyle.collectAsState()
     return style.alphaScale
 }
 
 @Composable
 fun rememberSurfaceInterfaceStyle(): SurfaceInterfaceStyle {
+    LocalSurfaceInterfaceStyle.current?.let { return it }
     val style by koinInject<AppearancePreferences>().surfaceInterfaceStyle.collectAsState()
     return style
+}
+
+@Composable
+fun rememberSurfaceIsDark(): Boolean {
+    LocalSurfaceIsDark.current?.let { return it }
+    val darkMode by koinInject<AppearancePreferences>().darkMode.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    return when (darkMode) {
+        DarkMode.System -> systemDark
+        DarkMode.Dark -> true
+        DarkMode.Light -> false
+    }
 }
 
 @Composable

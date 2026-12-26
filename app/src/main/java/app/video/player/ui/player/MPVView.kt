@@ -175,11 +175,13 @@ class MPVView(
     MpvConfigOverridePolicy.configure(advancedPreferences.mpvConfOverrides.get())
     // The core key deliberately ignores forceOpenGlFallback so a failed Vulkan attempt does not
     // invalidate the very key it is retrying under.
-    val requestedBackend = selectRenderBackend(inputs.gpuNextEnabled, inputs.vulkanCapable)
+    val isBatterySaverInitial = decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get()
+    val preferZeroCopyOpenGl = isBatterySaverInitial && !BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN
+    val requestedBackend = selectRenderBackend(inputs.gpuNextEnabled, inputs.vulkanCapable && !preferZeroCopyOpenGl)
     val scriptsKey = advancedPreferences.userScriptsConfigurationKey()
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}" +
-        "|mpv=${mpvConfigCache.configurationKey()}|scripts=$scriptsKey"
+        "|mpv=${mpvConfigCache.configurationKey()}|scripts=$scriptsKey|cool=$preferZeroCopyOpenGl"
     return PlaybackSession.initialize(
       context = context.applicationContext,
       configDir = configDir,
@@ -439,7 +441,9 @@ class MPVView(
   private fun initOptions() {
     val inputs = awaitInitInputs()
     PlaybackSession.setOptionString("profile", inputs.profile)
-    val backend = selectRenderBackend(inputs.gpuNextEnabled, inputs.vulkanCapable)
+    val isBatterySaverInitial = decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get()
+    val preferZeroCopyOpenGl = isBatterySaverInitial && !BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN
+    val backend = selectRenderBackend(inputs.gpuNextEnabled, inputs.vulkanCapable && !preferZeroCopyOpenGl)
     val useVulkan = backend.gpuApi == "vulkan"
     val hwdecMode = preferredHwdecMode(useVulkan)
     PlaybackSession.setVideoOutput(backend.vo)
@@ -462,7 +466,7 @@ class MPVView(
       applyHdrScreenOutputOptions(
         mode = hdrScreenMode,
         pipelineReady = hdrPipelineReady,
-        boostSdrToHdr = inputs.boostSdrToHdr,
+        boostSdrToHdr = if (isBatterySaverInitial) false else inputs.boostSdrToHdr,
       )
     }
 
@@ -495,7 +499,6 @@ class MPVView(
     // Let mpv choose the safest path for the active decoder/backend.
     PlaybackSession.setOptionString("vd-lavc-film-grain", "auto")
 
-    val isBatterySaverInitial = decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get()
     if (isBatterySaverInitial) {
       PlaybackSession.setOptionString("scale", "bilinear")
       PlaybackSession.setOptionString("cscale", "bilinear")
@@ -590,10 +593,16 @@ class MPVView(
     // it is safe to run change-list and shader property commands here.
     pendingStartupShaders = null
 
-    when (decoderPreferences.debanding.get()) {
-      Debanding.None -> {}
-      Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
-      Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
+    val isBatterySaverInitial = decoderPreferences.batterySaver.get() || decoderPreferences.alwaysCoolThermalMode.get()
+    if (!isBatterySaverInitial) {
+      when (decoderPreferences.debanding.get()) {
+        Debanding.None -> {}
+        Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
+        Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
+      }
+    } else {
+      // Ensure Always-Cool / Battery Saver is never overridden by saved debanding preference.
+      PlaybackSession.setOptionString("deband", "no")
     }
 
   }

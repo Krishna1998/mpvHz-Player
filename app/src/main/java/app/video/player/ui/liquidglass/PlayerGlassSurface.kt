@@ -51,16 +51,9 @@ fun Modifier.playerGlassSurface(
   } else {
     shape
   }
-  val preferences = koinInject<AppearancePreferences>()
-  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
-  val darkMode by preferences.darkMode.collectAsState()
-  val systemDark = isSystemInDarkTheme()
-  val isDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   if (!interfaceStyle.usesBlurBackdrop) {

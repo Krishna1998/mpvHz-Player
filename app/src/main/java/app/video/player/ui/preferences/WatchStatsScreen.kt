@@ -642,7 +642,8 @@ private fun LeaderboardMediaRow(
       }
     },
     shape = rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+    color = settingsFrostedCardColor(isAndroid17 = true),
+    border = settingsFrostedCardBorder(isAndroid17 = true),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(

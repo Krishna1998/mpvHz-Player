@@ -39,9 +39,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.sp
-import app.video.player.preferences.SettingsScreenStyle
 import app.video.player.ui.liquidglass.appGlassSurface
 import app.video.player.ui.liquidglass.liquidGlassActive
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import androidx.compose.runtime.Composable
@@ -99,34 +103,50 @@ internal fun settingsFrostedCardColor(
   isAndroid17: Boolean = isAndroid17SettingsStyle(),
 ): Color {
   val colors = MaterialTheme.colorScheme
-  return if (isAndroid17) {
-    if (selected) colors.primaryContainer.copy(alpha = 0.34f)
-    else colors.surfaceContainerHigh.copy(alpha = 0.62f)
-  } else {
-    if (selected) colors.secondaryContainer else colors.surfaceContainerLow
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
+  val wallpaperActive = LocalAppWallpaperActive.current
+  if (selected) {
+    return when (interfaceStyle) {
+      app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline -> colors.primary.copy(alpha = 0.18f)
+      app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive -> colors.secondaryContainer
+      app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte -> colors.primaryContainer.copy(alpha = 0.72f)
+      else -> colors.primaryContainer.copy(alpha = 0.34f)
+    }
   }
+  val liquidFallback = if (isAndroid17) {
+    colors.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.44f else 0.56f)
+  } else {
+    colors.surfaceContainerLow
+  }
+  return interfaceStyle.styledSolidBackground(isDark, liquidFallback, wallpaperActive)
 }
 
 @Composable
 internal fun settingsFrostedCardBorder(
   isAndroid17: Boolean = isAndroid17SettingsStyle(),
 ): BorderStroke? {
-  if (!isAndroid17) return null
-  val borderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
-  return if (borderScale > 0f) {
-    BorderStroke(0.6.dp, Color.White.copy(alpha = 0.08f * borderScale))
-  } else {
-    null
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberSurfaceIsDark()
+  return when (interfaceStyle) {
+    app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
+      if (isAndroid17 && borderScale > 0f) {
+        BorderStroke(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.12f * borderScale))
+      } else {
+        null
+      }
+    else -> interfaceStyle.styledBorderStroke(isDark, borderScale)
   }
 }
 
 @Composable
 internal fun Modifier.settingsScreenBackdrop(
-  settingsStyle: SettingsScreenStyle? = null,
+  settingsStyle: app.video.player.preferences.SettingsScreenStyle? = null,
 ): Modifier {
   val effectiveAndroid17 = when {
     LocalPlayerSettingsPanel.current -> false
-    settingsStyle != null -> settingsStyle == SettingsScreenStyle.Android17Blur
+    settingsStyle != null -> settingsStyle == app.video.player.preferences.SettingsScreenStyle.Android17Blur
     else -> isAndroid17SettingsStyle()
   }
   val wallpaperActive = LocalAppWallpaperActive.current
@@ -201,8 +221,9 @@ fun PreferenceCard(
       label = "connectedPreferenceSelection",
     )
   }
-  val frostedBorderColor = Color.White.copy(alpha = 0.08f)
-  val borderStrokePx = with(LocalDensity.current) { 0.6.dp.toPx() }
+  val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+  val borderStrokePx = with(LocalDensity.current) { (cardBorder?.width ?: 0.dp).toPx() }
+  val borderBrush = cardBorder?.brush
 
   // The outer mask keeps highlight/ripple surfaces within the expressive group boundary.
   Column(
@@ -240,8 +261,8 @@ fun PreferenceCard(
           onDrawBehind {
             connectedPaths.forEach { (path, index) ->
               drawPath(path, color = tileColors[index].value)
-              if (isAndroid17) {
-                drawPath(path, color = frostedBorderColor, style = Stroke(width = borderStrokePx))
+              if (borderBrush != null && borderStrokePx > 0f) {
+                drawPath(path, brush = borderBrush, style = Stroke(width = borderStrokePx))
               }
             }
           }
