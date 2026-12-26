@@ -24,7 +24,7 @@ These notes are written in plain English and focus on what changed for real use.
 - **Performance, Animations & Cleanup:** Offloaded DAC/hardware route probing (`PlaybackFormatBadgeRow`) to `Dispatchers.IO`, removed `runBlocking` in `SongPlayCountTracker`, added `AnimatedContent` / `animateContentSize` to `PlaybackMediaInfoSheet` and `PlaybackFormatBadgeRow`, resolved Kotlin compilation warnings, and completely removed Motion Smoothing and Per-Folder Playback Rules.
 
 ### 📺 YouTube
-- **Members-Only Video Badge:** Added `Members only` badge detection (`metadataBadgeRenderer`, `thumbnailBadgeViewModel`, and `lockupMetadataViewModel` `metadataRows` `badgeViewModel`) and `MeeTubeMembersOnlyBadge` tags across YouTube cards, rows, and detail sheets.
+- **Members-Only Video Badge:** Added `Members only` badge detection (`metadataBadgeRenderer`, `thumbnailBadgeViewModel`, and `lockupMetadataViewModel` `metadataRows` `badgeViewModel`) and `YouTubeMembersOnlyBadge` tags across YouTube cards, rows, and detail sheets.
 
 ## 1.5.7
 
@@ -110,7 +110,7 @@ These notes are written in plain English and focus on what changed for real use.
 - **Liquid Glass MiniPlayer, Tablet Controls & Compact Channels:** Updated the floating `MiniPlayer` bar to match the floating navigation bar's width, reduced mobile vertical gap, and Liquid Glass refraction/rim, fixed landscape/tablet side-by-side placement without navbar overlap, added a frosted tablet transport pill (`Previous` / progress-ring `Play/Pause` / `Next` + `Close`), compacted the Subscriptions channel pills, and simplified **Playlist** / **Download** headers.
 
 ### 📺 YouTube Chapters, Downloads & Subscriptions
-- **YouTube Chapters & Watch Sheet Upgrades:** Added visual YouTube **Chapters** support in Watch Details (`MeeTubeChaptersCard`) and the player Chapters sheet with direct chapter jump-to-play, plus full chapter hydration during playback handoff.
+- **YouTube Chapters & Watch Sheet Upgrades:** Added visual YouTube **Chapters** support in Watch Details (`YouTubeChaptersCard`) and the player Chapters sheet with direct chapter jump-to-play, plus full chapter hydration during playback handoff.
 - **Per-Page View Modes & Redesigned Vaults:** Made **Grid**, **List**, and **Card** layout modes independent per YouTube category (**Subscriptions**, **Playlist**, **Saved**, **History**, **Download**), redesigned **Playlist Vault** and **Offline Downloads**, added **Card** mode for Playlists, and restored the **Play next** (`+`) queue action on YouTube Music rows.
 - **Download Resolution Picker & Pause/Resume:** Added a direct quality/resolution picker popup when tapping the download button on video cards, plus **Pause / Resume** controls for active YouTube downloads.
 - **Sticky Subscriptions Strip & Clear Subscriptions:** Fixed the Subscriptions channel bar jumping back to `All` when filtering a channel (keeping it mounted during loading/errors alongside a one-tap **All** pill), and added a **Clear Subscriptions** button with confirmation inside **YouTube Options**.
@@ -151,7 +151,7 @@ These notes are written in plain English and focus on what changed for real use.
 ## 1.4.2
 
 ### 📺 YouTube Watch Sheet Polish
-- **Share Button in Video Watch Sheet:** Replaced the **Ad-Free Stream** / SponsorBlock status pill in `MeeTubeWatchSheet` with a direct **Share** pill button alongside **Save**, **Playlist**, and **Download**, letting you share YouTube video links straight from the Watch Details sheet (while SponsorBlock auto-skip continues running seamlessly during playback).
+- **Share Button in Video Watch Sheet:** Replaced the **Ad-Free Stream** / SponsorBlock status pill in `YouTubeWatchSheet` with a direct **Share** pill button alongside **Save**, **Playlist**, and **Download**, letting you share YouTube video links straight from the Watch Details sheet (while SponsorBlock auto-skip continues running seamlessly during playback).
 
 ## 1.4.1
 
@@ -166,7 +166,7 @@ These notes are written in plain English and focus on what changed for real use.
 
 ### ⚡ Faster Stream Loading & Smooth Animations
 - **Faster Ad-Free Stream Resolution:** Eliminated duplicate `/next` metadata requests, pre-warmed `visitorData` (and reused it across InnerTube responses), and decoupled **SponsorBlock**, descriptions, related videos, and caption fallbacks so **Play** and quality chips appear much sooner.
-- **Smooth Track & Sheet Transitions:** Added smooth Next/Previous track transitions across the Audio Player, Video Player (both portrait and landscape title pills), and `MiniPlayer` (artwork crossfades + sliding titles), plus crisp transitions across the **YouTube** tab, **YouTube Music** hub navigation, `MeeTubeWatchSheet`, and floating `MiniPlayer` badges.
+- **Smooth Track & Sheet Transitions:** Added smooth Next/Previous track transitions across the Audio Player, Video Player (both portrait and landscape title pills), and `MiniPlayer` (artwork crossfades + sliding titles), plus crisp transitions across the **YouTube** tab, **YouTube Music** hub navigation, `YouTubeWatchSheet`, and floating `MiniPlayer` badges.
 
 ### 🔄 Playback, Navigation & Reliability
 - **YouTube Playlist & Audio Handoff Fixes:** Fixed playlist music playback transitions into the `MiniPlayer` and `InAppMusicPlayer` sheet, plus Home Audio & Recently Played card audio-mode playback.

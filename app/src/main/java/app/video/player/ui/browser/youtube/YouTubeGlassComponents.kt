@@ -321,7 +321,7 @@ internal fun YouTubeSubscriptionsStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            MeeTubeChannelAvatar(
+            YouTubeChannelAvatar(
               name = sub.name,
               channelId = sub.channelId,
               avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,
@@ -368,7 +368,7 @@ internal fun YouTubeSubscriptionsStrip(
 }
 
 @Composable
-internal fun MeeTubeChannelAvatar(
+internal fun YouTubeChannelAvatar(
   name: String,
   channelId: String,
   avatarUrl: String? = null,
@@ -419,7 +419,7 @@ private val CompactVideoCardShape = RoundedCornerShape(16.dp)
 private val RegularVideoCardShape = RoundedCornerShape(18.dp)
 
 @Composable
-internal fun MeeTubeVideoCard(
+internal fun YouTubeVideoCard(
   video: YouTubeVideoItem,
   isSaved: Boolean,
   compact: Boolean,
@@ -455,13 +455,13 @@ internal fun MeeTubeVideoCard(
       )
 
       if (video.isMembersOnly) {
-        MeeTubeMembersOnlyBadge(
+        YouTubeMembersOnlyBadge(
           modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 8.dp),
         )
       }
 
       if (video.badgeLabel().isNotBlank()) {
-        MeeTubeDurationBadge(
+        YouTubeDurationBadge(
           durationText = video.badgeLabel(),
           isLive = video.isLive,
           isUpcoming = video.isUpcoming,
@@ -469,7 +469,7 @@ internal fun MeeTubeVideoCard(
         )
       }
 
-      MeeTubeThumbnailProgressBar(
+      YouTubeThumbnailProgressBar(
         watchProgress = watchProgress,
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
       )
@@ -519,7 +519,7 @@ internal fun MeeTubeVideoCard(
       verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
     ) {
-      MeeTubeChannelAvatar(
+      YouTubeChannelAvatar(
         name = video.channelName,
         channelId = video.channelId,
         avatarUrl = channelAvatarUrl ?: video.channelAvatarUrl,
@@ -572,7 +572,7 @@ internal fun MeeTubeVideoCard(
 }
 
 @Composable
-internal fun MeeTubeCardActionPill(
+internal fun YouTubeCardActionPill(
   icon: AppIcon,
   label: String? = null,
   contentDescription: String,
@@ -643,7 +643,7 @@ internal fun MeeTubeCardActionPill(
 }
 
 @Composable
-internal fun MeeTubePlaylistGridCard(
+internal fun YouTubePlaylistGridCard(
   playlist: YouTubePlaylist,
   onClick: () -> Unit,
   onPlayClick: (() -> Unit)? = null,
@@ -822,7 +822,7 @@ internal fun MeeTubePlaylistGridCard(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               if (onPlayClick != null && playlist.videos.isNotEmpty()) {
-                MeeTubeCardActionPill(
+                YouTubeCardActionPill(
                   icon = Icons.RoundedFilled.PlayArrow,
                   label = "Play All",
                   contentDescription = "Play All",
@@ -832,7 +832,7 @@ internal fun MeeTubePlaylistGridCard(
                   onClick = onPlayClick,
                 )
               }
-              MeeTubeCardActionPill(
+              YouTubeCardActionPill(
                 icon = Icons.RoundedFilled.PlaylistPlay,
                 label = "Open Playlist",
                 contentDescription = "Open Playlist",
@@ -843,7 +843,7 @@ internal fun MeeTubePlaylistGridCard(
               )
             }
             if (onDeleteClick != null) {
-              MeeTubeCardActionPill(
+              YouTubeCardActionPill(
                 icon = Icons.RoundedFilled.Delete,
                 label = "Delete",
                 contentDescription = "Delete playlist",
@@ -861,7 +861,7 @@ internal fun MeeTubePlaylistGridCard(
 }
 
 @Composable
-internal fun MeeTubeVideoListRow(
+internal fun YouTubeVideoListRow(
   video: YouTubeVideoItem,
   isSaved: Boolean,
   channelAvatarUrl: String? = null,
@@ -898,19 +898,19 @@ internal fun MeeTubeVideoListRow(
         modifier = Modifier.fillMaxSize(),
       )
       if (video.isMembersOnly) {
-        MeeTubeMembersOnlyBadge(
+        YouTubeMembersOnlyBadge(
           modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
         )
       }
       if (video.badgeLabel().isNotBlank()) {
-        MeeTubeDurationBadge(
+        YouTubeDurationBadge(
           durationText = video.badgeLabel(),
           isLive = video.isLive,
           isUpcoming = video.isUpcoming,
           modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
         )
       }
-      MeeTubeThumbnailProgressBar(
+      YouTubeThumbnailProgressBar(
         watchProgress = watchProgress,
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
       )
@@ -928,7 +928,7 @@ internal fun MeeTubeVideoListRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        MeeTubeChannelAvatar(
+        YouTubeChannelAvatar(
           name = video.channelName,
           channelId = video.channelId,
           avatarUrl = channelAvatarUrl ?: video.channelAvatarUrl,
@@ -1006,7 +1006,7 @@ internal fun MeeTubeVideoListRow(
 }
 
 @Composable
-internal fun MeeTubeThumbnailProgressBar(
+internal fun YouTubeThumbnailProgressBar(
   watchProgress: YouTubeWatchProgress?,
   modifier: Modifier = Modifier,
 ) {
@@ -1056,7 +1056,7 @@ private fun YouTubeVideoItem.badgeLabel(): String =
   }
 
 @Composable
-internal fun MeeTubeMembersOnlyBadge(
+internal fun YouTubeMembersOnlyBadge(
   modifier: Modifier = Modifier,
 ) {
   Row(
@@ -1085,7 +1085,7 @@ internal fun MeeTubeMembersOnlyBadge(
 }
 
 @Composable
-internal fun MeeTubeDurationBadge(
+internal fun YouTubeDurationBadge(
   durationText: String,
   isLive: Boolean,
   modifier: Modifier = Modifier,
@@ -1129,7 +1129,7 @@ internal fun MeeTubeDurationBadge(
 }
 
 @Composable
-internal fun MeeTubeGlassPillButton(
+internal fun YouTubeGlassPillButton(
   text: String,
   icon: AppIcon? = null,
   onClick: () -> Unit,
@@ -1193,7 +1193,7 @@ internal fun MeeTubeGlassPillButton(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun MeeTubeWatchSheet(
+internal fun YouTubeWatchSheet(
   selected: YouTubeVideoItem,
   channelAvatarUrl: String? = null,
   description: String = "",
@@ -1251,7 +1251,7 @@ internal fun MeeTubeWatchSheet(
     ) {
       item(key = "watch_hero", contentType = "watch_hero") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          // Video Header Preview (MeeTube watch card look)
+          // Video Header Preview (YouTube watch card look)
           Box(
             modifier =
               Modifier
@@ -1274,26 +1274,26 @@ internal fun MeeTubeWatchSheet(
               )
             }
             if (selected.isMembersOnly) {
-              MeeTubeMembersOnlyBadge(
+              YouTubeMembersOnlyBadge(
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
               )
             }
             if (watchProgress?.isWatched == true) {
-              MeeTubeDurationBadge(
+              YouTubeDurationBadge(
                 durationText = "Watched",
                 isLive = false,
                 modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
               )
             }
             if (selected.badgeLabel().isNotBlank()) {
-              MeeTubeDurationBadge(
+              YouTubeDurationBadge(
                 durationText = selected.badgeLabel(),
                 isLive = selected.isLive,
                 isUpcoming = selected.isUpcoming,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
               )
             }
-            MeeTubeThumbnailProgressBar(
+            YouTubeThumbnailProgressBar(
               watchProgress = watchProgress,
               modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
             )
@@ -1322,13 +1322,13 @@ internal fun MeeTubeWatchSheet(
       }
 
       item(key = "watch_channel_row", contentType = "watch_channel_row") {
-        // Channel & High-Contrast Subscribe Pill Row (MeeTube watch.jpg)
+        // Channel & High-Contrast Subscribe Pill Row (YouTube watch.jpg)
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          MeeTubeChannelAvatar(
+          YouTubeChannelAvatar(
             name = selected.channelName,
             channelId = selected.channelId,
             avatarUrl = channelAvatarUrl ?: selected.channelAvatarUrl,
@@ -1343,7 +1343,7 @@ internal fun MeeTubeWatchSheet(
             modifier = Modifier.weight(1f),
           )
           if (selected.channelId.isNotBlank()) {
-            MeeTubeGlassPillButton(
+            YouTubeGlassPillButton(
               text = if (isSubscribed) "Subscribed" else "Subscribe",
               icon = if (isSubscribed) Icons.RoundedFilled.Check else null,
               highlighted = !isSubscribed,
@@ -1380,14 +1380,14 @@ internal fun MeeTubeWatchSheet(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            MeeTubeGlassPillButton(
+            YouTubeGlassPillButton(
               text = if (isSaved) "Saved" else "Save",
               icon = Icons.RoundedFilled.Bookmark,
               highlighted = isSaved,
               onClick = onToggleSave,
             )
             if (onStartEndlessRadio != null) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Radio Mix",
                 icon = Icons.RoundedFilled.QueueMusic,
                 highlighted = false,
@@ -1395,7 +1395,7 @@ internal fun MeeTubeWatchSheet(
               )
             }
             if (onPlayNext != null) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Play Next",
                 icon = Icons.RoundedFilled.SkipNext,
                 highlighted = false,
@@ -1403,7 +1403,7 @@ internal fun MeeTubeWatchSheet(
               )
             }
             if (onAddToQueue != null) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Queue",
                 icon = Icons.RoundedFilled.AddToQueue,
                 highlighted = false,
@@ -1411,7 +1411,7 @@ internal fun MeeTubeWatchSheet(
               )
             }
             if (onAddToPlaylist != null) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Playlist",
                 icon = Icons.RoundedFilled.PlaylistAdd,
                 highlighted = false,
@@ -1423,14 +1423,14 @@ internal fun MeeTubeWatchSheet(
               enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + expandHorizontally(),
               exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140)) + shrinkHorizontally(),
             ) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Download",
                 icon = Icons.RoundedFilled.Download,
                 highlighted = showDownloadPicker,
                 onClick = { showDownloadPicker = !showDownloadPicker },
               )
             }
-            MeeTubeGlassPillButton(
+            YouTubeGlassPillButton(
               text = "Share",
               icon = Icons.RoundedFilled.Share,
               highlighted = false,
@@ -1473,7 +1473,7 @@ internal fun MeeTubeWatchSheet(
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   downloadableQualities.forEach { (presetLabel, option) ->
-                    MeeTubeGlassPillButton(
+                    YouTubeGlassPillButton(
                       text = presetLabel,
                       icon = Icons.RoundedFilled.Download,
                       onClick = {
@@ -1492,7 +1492,7 @@ internal fun MeeTubeWatchSheet(
       val cleanDesc = description.trim()
       if (cleanDesc.isNotEmpty() || isLoadingDescription) {
         item(key = "watch_description", contentType = "watch_description") {
-          MeeTubeDescriptionCard(
+          YouTubeDescriptionCard(
             videoId = selected.videoId,
             description = cleanDesc,
             isLoading = isLoadingDescription,
@@ -1509,7 +1509,7 @@ internal fun MeeTubeWatchSheet(
                 ?.qualities
                 ?.let(resolveAutoQualityOption)
             }
-          MeeTubeChaptersCard(
+          YouTubeChaptersCard(
             chapters = chapters,
             fallbackThumbnailUrl = selected.thumbnailUrl,
             canJumpDirectly = readyQuality != null && onPlayChapter != null,
@@ -1526,7 +1526,7 @@ internal fun MeeTubeWatchSheet(
 
       if (commentsContinuationToken != null || comments.isNotEmpty() || isLoadingComments || commentsError != null) {
         item(key = "watch_comments", contentType = "watch_comments") {
-          MeeTubeCommentsCard(
+          YouTubeCommentsCard(
             videoId = selected.videoId,
             comments = comments,
             hasMore = commentsContinuationToken != null,
@@ -1660,7 +1660,7 @@ internal fun MeeTubeWatchSheet(
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   activeStream.qualities.forEach { option ->
-                    MeeTubeGlassPillButton(
+                    YouTubeGlassPillButton(
                       text = option.label,
                       highlighted = option == autoOption,
                       accentColor = MaterialTheme.colorScheme.primary,
@@ -1711,7 +1711,7 @@ internal fun MeeTubeWatchSheet(
                 modifier = Modifier.fillMaxSize(),
               )
               if (nextVideo.badgeLabel().isNotBlank()) {
-                MeeTubeDurationBadge(
+                YouTubeDurationBadge(
                   durationText = nextVideo.badgeLabel(),
                   isLive = nextVideo.isLive,
                   isUpcoming = nextVideo.isUpcoming,
@@ -1743,7 +1743,7 @@ internal fun MeeTubeWatchSheet(
 }
 
 @Composable
-private fun MeeTubeChaptersCard(
+private fun YouTubeChaptersCard(
   chapters: List<app.video.player.data.youtube.YouTubeChapter>,
   fallbackThumbnailUrl: String,
   canJumpDirectly: Boolean,
@@ -1815,7 +1815,7 @@ private fun MeeTubeChaptersCard(
                 modifier = Modifier.fillMaxSize(),
               )
             }
-            MeeTubeDurationBadge(
+            YouTubeDurationBadge(
               durationText = formatWatchTimestamp((chapter.startMs / 1000L).toInt().coerceAtLeast(0)),
               isLive = false,
               modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
@@ -1836,7 +1836,7 @@ private fun MeeTubeChaptersCard(
 }
 
 @Composable
-private fun MeeTubeDescriptionCard(
+private fun YouTubeDescriptionCard(
   videoId: String,
   description: String,
   isLoading: Boolean,
@@ -1901,7 +1901,7 @@ private fun MeeTubeDescriptionCard(
 }
 
 @Composable
-private fun MeeTubeCommentsCard(
+private fun YouTubeCommentsCard(
   videoId: String,
   comments: List<YouTubeComment>,
   hasMore: Boolean,
@@ -1992,7 +1992,7 @@ private fun MeeTubeCommentsCard(
               horizontalArrangement = Arrangement.spacedBy(10.dp),
               verticalAlignment = Alignment.Top,
             ) {
-              MeeTubeChannelAvatar(
+              YouTubeChannelAvatar(
                 name = comment.author,
                 channelId = comment.author,
                 avatarUrl = comment.avatarUrl.takeIf { it.isNotBlank() },
@@ -2058,7 +2058,7 @@ private fun MeeTubeCommentsCard(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun MeeTubeVerifyWebViewDialog(
+internal fun YouTubeVerifyWebViewDialog(
   url: String,
   onDoneAndRetry: () -> Unit,
   onDismiss: () -> Unit,
@@ -2187,7 +2187,7 @@ internal fun MeeTubeVerifyWebViewDialog(
 }
 
 @Composable
-internal fun MeeTubeDownloadRow(
+internal fun YouTubeDownloadingRow(
   download: AppDownload,
   onPlay: () -> Unit,
   onDelete: () -> Unit,
@@ -2285,7 +2285,7 @@ internal fun MeeTubeDownloadRow(
             download.entity.isAudio -> "Audio"
             else -> "Video"
           }
-        MeeTubeDurationBadge(
+        YouTubeDurationBadge(
           durationText = badgeText,
           isLive = false,
           modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
@@ -2371,7 +2371,7 @@ internal fun MeeTubeDownloadRow(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (canPlay) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.PlayArrow,
             label = if (download.entity.isAudio) "Listen" else "Play",
             contentDescription = "Play offline file",
@@ -2382,7 +2382,7 @@ internal fun MeeTubeDownloadRow(
           )
         }
         if (download.isActive && onPause != null) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.Pause,
             label = "Pause",
             contentDescription = "Pause download",
@@ -2393,7 +2393,7 @@ internal fun MeeTubeDownloadRow(
           )
         }
         if (isPaused && onResume != null) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.PlayArrow,
             label = "Resume",
             contentDescription = "Resume download",
@@ -2404,7 +2404,7 @@ internal fun MeeTubeDownloadRow(
           )
         }
         if (isFailed && onRetry != null) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.Refresh,
             label = "Retry",
             contentDescription = "Retry download",
@@ -2415,7 +2415,7 @@ internal fun MeeTubeDownloadRow(
           )
         }
         if ((download.isActive || isPaused) && onCancel != null) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.Close,
             label = "Cancel",
             contentDescription = "Cancel download",
@@ -2426,7 +2426,7 @@ internal fun MeeTubeDownloadRow(
           )
         }
       }
-      MeeTubeCardActionPill(
+      YouTubeCardActionPill(
         icon = Icons.RoundedFilled.Delete,
         label = if (download.isActive || isPaused) null else "Delete",
         contentDescription = "Delete download",

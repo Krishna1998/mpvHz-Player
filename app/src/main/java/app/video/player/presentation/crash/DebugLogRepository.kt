@@ -195,14 +195,8 @@ internal object DebugLogReader {
     val kept = ArrayDeque<DebugLogEntry>()
     var used = 0
     for (entry in entries.asReversed()) {
-      val bytes = buildString {
-        append(entry.timestamp)
-        entry.pid?.let { pid ->
-          append(' ').append(pid)
-          entry.tid?.let { tid -> append('/').append(tid) }
-        }
-        append(' ').append(entry.level.code).append('/').append(entry.tag).append(": ").append(entry.message).append('\n')
-      }.toByteArray(Charsets.UTF_8).size
+      // Fast length estimate avoids building formatted strings + ByteArrays for every log line on each poll.
+      val bytes = entry.timestamp.length + entry.tag.length + entry.message.length + 24
       if (used + bytes > maxBytes) break
       kept.addFirst(entry)
       used += bytes
@@ -284,15 +278,19 @@ internal object DebugLogReader {
       var rawLineCount = 0
       var retainedBytes = 0
       val lines = ArrayDeque<String>()
+      val sizes = ArrayDeque<Int>()
       BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-        while (true) {
+        while (!Thread.currentThread().isInterrupted) {
           val line = reader.readLine() ?: break
           rawLineCount++
-          val lineBytes = line.toByteArray(Charsets.UTF_8).size + 1
+          // Approximate UTF-8 byte count without allocating a fresh ByteArray per line.
+          val lineBytes = line.length + 1
           lines.addLast(line)
+          sizes.addLast(lineBytes)
           retainedBytes += lineBytes
           while (retainedBytes > maxBytes && lines.isNotEmpty()) {
-            retainedBytes -= lines.removeFirst().toByteArray(Charsets.UTF_8).size + 1
+            lines.removeFirst()
+            retainedBytes -= sizes.removeFirst()
           }
         }
       }

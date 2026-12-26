@@ -895,7 +895,7 @@ fun YouTubeTabScreen(
                         key = { "ch_pl_${it.playlistId}" },
                         contentType = { "yt_channel_pl_grid" },
                       ) { playlist ->
-                        MeeTubePlaylistGridCard(
+                        YouTubePlaylistGridCard(
                           playlist = playlist,
                           onClick = { viewModel.openChannelPlaylist(playlist) },
                           onPlayClick = { viewModel.playPlaylist(playlist, 0) },
@@ -978,7 +978,7 @@ fun YouTubeTabScreen(
                         contentType = { if (activeViewMode == YouTubeViewMode.CARD) "yt_channel_pl_card" else "yt_channel_pl_row" },
                       ) { playlist ->
                         if (activeViewMode == YouTubeViewMode.CARD) {
-                          MeeTubePlaylistGridCard(
+                          YouTubePlaylistGridCard(
                             playlist = playlist,
                             compact = false,
                             onClick = { viewModel.openChannelPlaylist(playlist) },
@@ -1374,7 +1374,7 @@ fun YouTubeTabScreen(
                       onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
                       onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
                     ) {
-                      MeeTubeVideoCard(
+                      YouTubeVideoCard(
                         video = video,
                         isSaved = isSaved,
                         compact = true,
@@ -1422,7 +1422,7 @@ fun YouTubeTabScreen(
                       onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
                       onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
                     ) {
-                      MeeTubeVideoListRow(
+                      YouTubeVideoListRow(
                         video = video,
                         isSaved = isSaved,
                         channelAvatarUrl = uiState.channelAvatars[video.channelId],
@@ -1468,7 +1468,7 @@ fun YouTubeTabScreen(
                       onSwipeRightPlayNext = { viewModel.enqueueVideoNext(video) },
                       onSwipeLeftAddToQueue = { viewModel.appendVideoToQueue(video) },
                     ) {
-                      MeeTubeVideoCard(
+                      YouTubeVideoCard(
                         video = video,
                         isSaved = isSaved,
                         compact = false,
@@ -1713,11 +1713,11 @@ fun YouTubeTabScreen(
     }
   }
 
-  // MeeTube Watch / Quality / Up-Next Sheet
+  // YouTube Watch / Quality / Up-Next Sheet
   uiState.selectedVideo?.let { selected ->
     val isSaved = savedVideos.any { it.videoId == selected.videoId }
     val isSubscribed = selected.channelId.isNotBlank() && subscriptions.any { it.channelId == selected.channelId }
-    MeeTubeWatchSheet(
+    YouTubeWatchSheet(
       selected = selected,
       channelAvatarUrl = uiState.channelAvatars[selected.channelId],
       description = uiState.selectedDescription,
@@ -1857,7 +1857,7 @@ fun YouTubeTabScreen(
   }
 
   uiState.verifyDialogUrl?.let { verifyUrl ->
-    MeeTubeVerifyWebViewDialog(
+    YouTubeVerifyWebViewDialog(
       url = verifyUrl,
       onDoneAndRetry = { viewModel.finishVerificationDialog(retryCurrentVideo = true) },
       onDismiss = { viewModel.finishVerificationDialog(retryCurrentVideo = false) },
@@ -2555,14 +2555,14 @@ private fun FeedHeaderPreamble(
         }
         if (showChannelModeToggle) {
           val selectedChannel = subscriptions.firstOrNull { it.channelId == selectedSubscriptionChannelId }
-          MeeTubeGlassPillButton(
+          YouTubeGlassPillButton(
             text = "All (${subscriptions.size})",
             icon = Icons.RoundedFilled.ArrowBackClassic,
             onClick = { onSelectChannel(null) },
             modifier = Modifier.height(32.dp),
           )
           if (selectedChannel != null) {
-            MeeTubeGlassPillButton(
+            YouTubeGlassPillButton(
               text = selectedChannel.name,
               highlighted = true,
               onClick = {},
@@ -2570,7 +2570,7 @@ private fun FeedHeaderPreamble(
             )
           }
           YouTubeChannelContentMode.entries.forEach { mode ->
-            MeeTubeGlassPillButton(
+            YouTubeGlassPillButton(
               text = mode.title,
               highlighted = channelContentMode == mode,
               onClick = { onSelectChannelContentMode(mode) },
@@ -2656,7 +2656,7 @@ internal fun ChannelLoadMoreFooter(
     if (isLoadingMore) {
       CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
     } else {
-      MeeTubeGlassPillButton(
+      YouTubeGlassPillButton(
         text = label,
         onClick = onLoadMore,
       )
@@ -2815,7 +2815,7 @@ private fun YouTubePlaylistsOverviewContent(
         headerSection()
       }
       gridItems(filteredPlaylists, key = { it.playlistId }, contentType = { "yt_playlist_grid" }) { playlist ->
-        MeeTubePlaylistGridCard(
+        YouTubePlaylistGridCard(
           playlist = playlist,
           compact = true,
           onClick = { onOpenPlaylist(playlist) },
@@ -2849,7 +2849,7 @@ private fun YouTubePlaylistsOverviewContent(
           contentType = { if (viewMode == YouTubeViewMode.CARD) "yt_playlist_card" else "yt_playlist_row" },
         ) { playlist ->
           if (viewMode == YouTubeViewMode.CARD) {
-            MeeTubePlaylistGridCard(
+            YouTubePlaylistGridCard(
               playlist = playlist,
               compact = false,
               onClick = { onOpenPlaylist(playlist) },
@@ -3223,20 +3223,20 @@ private fun YouTubePlaylistDetailContent(
                 Spacer(Modifier.width(4.dp))
                 Text("Play All", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
               }
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Shuffle",
                 icon = Icons.RoundedFilled.Shuffle,
                 onClick = onShufflePlay,
               )
             }
             if (playlist.isFromAccount) {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Refresh",
                 icon = Icons.RoundedFilled.Refresh,
                 onClick = onRefresh,
               )
             } else {
-              MeeTubeGlassPillButton(
+              YouTubeGlassPillButton(
                 text = "Delete Playlist",
                 icon = Icons.RoundedFilled.Delete,
                 onClick = onDeletePlaylist,
@@ -3317,7 +3317,7 @@ private fun YouTubePlaylistDetailContent(
         contentType = { "playlist_video_grid" },
       ) { (idx, video) ->
         val isSaved = video.videoId in savedVideoIds
-        MeeTubeVideoCard(
+        YouTubeVideoCard(
           video = video,
           isSaved = isSaved,
           compact = true,
@@ -3363,7 +3363,7 @@ private fun YouTubePlaylistDetailContent(
         ) { (idx, video) ->
           val isSaved = video.videoId in savedVideoIds
           if (viewMode == YouTubeViewMode.CARD) {
-            MeeTubeVideoCard(
+            YouTubeVideoCard(
               video = video,
               isSaved = isSaved,
               compact = false,
@@ -3462,7 +3462,7 @@ private fun YouTubePlaylistEpisodeCard(
           )
         }
         if (video.isMembersOnly) {
-          MeeTubeMembersOnlyBadge(
+          YouTubeMembersOnlyBadge(
             modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
           )
         }
@@ -3473,14 +3473,14 @@ private fun YouTubePlaylistEpisodeCard(
             else -> video.durationText
           }
         if (badge.isNotBlank()) {
-          MeeTubeDurationBadge(
+          YouTubeDurationBadge(
             durationText = badge,
             isLive = video.isLive,
             isUpcoming = video.isUpcoming,
             modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
           )
         }
-        MeeTubeThumbnailProgressBar(
+        YouTubeThumbnailProgressBar(
           watchProgress = watchProgress,
           modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         )
@@ -3498,7 +3498,7 @@ private fun YouTubePlaylistEpisodeCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          MeeTubeChannelAvatar(
+          YouTubeChannelAvatar(
             name = video.channelName,
             channelId = video.channelId,
             avatarUrl = channelAvatarUrl ?: video.channelAvatarUrl,
@@ -3536,7 +3536,7 @@ private fun YouTubePlaylistEpisodeCard(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        MeeTubeCardActionPill(
+        YouTubeCardActionPill(
           icon = Icons.RoundedFilled.Download,
           label = "Download",
           contentDescription = "Download",
@@ -3545,14 +3545,14 @@ private fun YouTubePlaylistEpisodeCard(
           compact = false,
           onClick = onDownload,
         )
-        MeeTubeCardActionPill(
+        YouTubeCardActionPill(
           icon = Icons.RoundedFilled.Headset,
           label = "Audio",
           contentDescription = "Audio Mode",
           compact = false,
           onClick = onAudio,
         )
-        MeeTubeCardActionPill(
+        YouTubeCardActionPill(
           icon = Icons.RoundedFilled.Bookmark,
           label = if (isSaved) "Saved" else "Save",
           contentDescription = if (isSaved) "Saved" else "Save",
@@ -3567,7 +3567,7 @@ private fun YouTubePlaylistEpisodeCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (canRemove) {
-          MeeTubeCardActionPill(
+          YouTubeCardActionPill(
             icon = Icons.RoundedFilled.Close,
             label = null,
             contentDescription = "Remove from playlist",
@@ -3576,7 +3576,7 @@ private fun YouTubePlaylistEpisodeCard(
             onClick = onRemove,
           )
         }
-        MeeTubeCardActionPill(
+        YouTubeCardActionPill(
           icon = Icons.RoundedFilled.MoreVert,
           label = null,
           contentDescription = "Watch details & quality",
@@ -3685,7 +3685,7 @@ private fun YouTubeDownloadsContent(
       }
     } else {
       items(downloads, key = { "yt_dl_${it.id}" }, contentType = { "yt_dl_row" }) { item ->
-        MeeTubeDownloadRow(
+        YouTubeDownloadingRow(
           download = item,
           onPlay = { onPlay(item) },
           onPause = { onPause(item) },
@@ -3792,7 +3792,7 @@ private fun YouTubeDislikedContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        MeeTubeGlassPillButton(
+        YouTubeGlassPillButton(
           text = "Restore All",
           icon = Icons.RoundedFilled.Refresh,
           onClick = onRestoreAll,
@@ -4046,7 +4046,7 @@ private fun YouTubeSubscriptionsPickerSheet(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              MeeTubeChannelAvatar(
+              YouTubeChannelAvatar(
                 name = sub.name,
                 channelId = sub.channelId,
                 avatarUrl = channelAvatars[sub.channelId] ?: sub.avatarUrl,

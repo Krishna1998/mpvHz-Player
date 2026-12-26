@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.video.player.R
 import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.preference.collectAsState
@@ -89,7 +92,7 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 
-private const val DEBUG_LOG_POLL_INTERVAL_MS = 1_500L
+private const val DEBUG_LOG_POLL_INTERVAL_MS = 3_000L
 private const val DEBUG_LOG_TAG = "HorizonPlayerDebugLogs"
 private const val DEBUG_LOG_FILE_PREFIX = "horizonplayer-debug-"
 private const val DEBUG_LOG_KEEP = 5
@@ -101,6 +104,7 @@ private const val CONFIG_LOG_DIR_NAME = "logs"
 @Composable
 internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
   val listState = rememberLazyListState()
   val preferences = koinInject<AdvancedPreferences>()
@@ -125,29 +129,36 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
     Log.i(DEBUG_LOG_TAG, "Debug log viewer opened for pid=${Process.myPid()}")
   }
 
-  // Keep collecting while the UI is paused. Pause freezes the visible snapshot, not collection,
-  // so resuming catches up immediately instead of losing everything emitted while paused.
-  LaunchedEffect(clearedAt, logSizeMb) {
-    while (isActive) {
-      val result = withContext(Dispatchers.IO) {
-        runCatching { DebugLogReader.readSnapshot(logSizeMb.coerceIn(1, 10) * 1024 * 1024) }
-      }
-      result
-        .onSuccess { snapshot ->
-          val nextEntries = snapshot.entries.filter { it.timeMillis >= clearedAt }
-          // Some Android/vendor builds occasionally return an empty snapshot for one poll. Keep
-          // the last good snapshot instead of making the entire screen flash to an empty state.
-          if (nextEntries.isNotEmpty() || liveEntries.isEmpty()) {
-            liveEntries = nextEntries
-          }
-          readSource = snapshot.source
-          readError = null
-          hasLoadedOnce = true
-        }.onFailure { error ->
-          readError = error.message ?: "Unable to read app logs"
-          hasLoadedOnce = true
+  // Poll only while the log screen is visible (STARTED). Leaving the activity/app in the
+  // background stops logcat subprocess polling immediately so Android never kills the process
+  // for excessive background CPU or GC churn.
+  LaunchedEffect(lifecycleOwner, clearedAt, logSizeMb) {
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (isActive) {
+        val result = withContext(Dispatchers.IO) {
+          runCatching { DebugLogReader.readSnapshot(logSizeMb.coerceIn(1, 10) * 1024 * 1024) }
         }
-      delay(DEBUG_LOG_POLL_INTERVAL_MS)
+        result
+          .onSuccess { snapshot ->
+            val nextEntries = snapshot.entries.filter { it.timeMillis >= clearedAt }
+            // Some Android/vendor builds occasionally return an empty snapshot for one poll. Keep
+            // the last good snapshot instead of making the entire screen flash to an empty state.
+            val unchanged =
+              nextEntries.size == liveEntries.size &&
+                nextEntries.lastOrNull()?.id == liveEntries.lastOrNull()?.id &&
+                nextEntries.firstOrNull()?.id == liveEntries.firstOrNull()?.id
+            if (!unchanged && (nextEntries.isNotEmpty() || liveEntries.isEmpty())) {
+              liveEntries = nextEntries
+            }
+            readSource = snapshot.source
+            readError = null
+            hasLoadedOnce = true
+          }.onFailure { error ->
+            readError = error.message ?: "Unable to read app logs"
+            hasLoadedOnce = true
+          }
+        delay(DEBUG_LOG_POLL_INTERVAL_MS)
+      }
     }
   }
 

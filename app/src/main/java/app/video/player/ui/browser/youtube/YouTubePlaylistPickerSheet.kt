@@ -145,7 +145,7 @@ private fun YouTubePlaylistPickerSheetBody(
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
       )
-      MeeTubeGlassPillButton(
+      YouTubeGlassPillButton(
         text = "New Playlist",
         icon = Icons.RoundedFilled.Add,
         highlighted = true,
