@@ -955,6 +955,12 @@ private fun CinematicHorizonContent(
       .padding(bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    HomeGreetingBanner(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp),
+    )
+
     // 0. Panoramic Spotlight Hero Box / Landscape Dual Hero Single Row
     if (hasDualHeroLandscape) {
       val video = spotlightItem.video

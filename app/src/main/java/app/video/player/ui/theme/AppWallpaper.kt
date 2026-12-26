@@ -233,16 +233,16 @@ fun Modifier.ambientTabGlow(): Modifier {
         tertiary.copy(alpha = 0.06f),
         Color.Transparent,
       ),
-      center = Offset(size.width * 0.50f, size.height * 0.36f),
-      radius = maxOf(size.width, size.height) * 0.68f,
+      center = Offset(size.width * 0.50f, 0f),
+      radius = minOf(size.width * 0.90f, size.height * 0.25f),
     )
     val topCenterGlow = Brush.radialGradient(
       colors = listOf(
         primary.copy(alpha = 0.10f),
         Color.Transparent,
       ),
-      center = Offset(size.width * 0.50f, size.height * 0.04f),
-      radius = size.width * 0.85f,
+      center = Offset(size.width * 0.50f, 0f),
+      radius = minOf(size.width * 0.65f, size.height * 0.16f),
     )
     onDrawBehind {
       drawRect(brush = centerGlow)

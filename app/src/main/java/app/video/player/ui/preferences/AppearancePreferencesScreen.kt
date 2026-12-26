@@ -301,6 +301,8 @@ object AppearancePreferencesScreen : Screen {
               val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
               val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
               val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
+              val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
+              val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = true) {
                   ListPreference(
@@ -351,6 +353,43 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(subCategoryBarStyle.summaryRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+              }
+
+              PreferenceCard {
+                ExpressivePreferenceItem(standalone = false) {
+                  SwitchPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_home_daily_greeting_title),
+                    value = showDailyGreeting,
+                    onValueChange = { enabled ->
+                      preferences.showDailyGreeting.set(enabled)
+                      if (enabled) preferences.dismissedGreetingKey.set("")
+                    },
+                    title = { Text(stringResource(R.string.pref_home_daily_greeting_title)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_home_daily_greeting_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+                ExpressivePreferenceItem(standalone = false) {
+                  SwitchPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_home_festival_wishes_title),
+                    value = showIndianFestivalWishes,
+                    onValueChange = { enabled ->
+                      preferences.showIndianFestivalWishes.set(enabled)
+                      if (enabled) preferences.dismissedGreetingKey.set("")
+                    },
+                    title = { Text(stringResource(R.string.pref_home_festival_wishes_title)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_home_festival_wishes_summary),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },

@@ -2719,6 +2719,10 @@
   <string name="pref_sub_category_style_slim_summary">Clean 30dp text-only rounded chips without icons or counts</string>
   <string name="pref_sub_category_style_tonal_title">Soft tonal pills</string>
   <string name="pref_sub_category_style_tonal_summary">Borderless soft-tinted pills with compact icons</string>
+  <string name="pref_home_daily_greeting_title">Show daily greeting</string>
+  <string name="pref_home_daily_greeting_summary">Show Good Morning, Afternoon, Evening, or Night banner on Home</string>
+  <string name="pref_home_festival_wishes_title">Show Indian festival wishes</string>
+  <string name="pref_home_festival_wishes_summary">Show wishes for Diwali, Holi, Eid, Republic Day, Dussehra, and more</string>
   <string name="pref_hide_navigation_bar_labels_title">Hide navigation bar labels</string>
   <string name="pref_hide_navigation_bar_labels_summary">Show only icons in the navigation bar without text labels</string>
   <string name="pref_shrink_navigation_bar_on_scroll_title">Shrink navigation bar on scroll</string>

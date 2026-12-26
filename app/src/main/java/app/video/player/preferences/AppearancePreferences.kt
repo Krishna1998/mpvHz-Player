@@ -101,6 +101,9 @@ class AppearancePreferences(
     preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
   val subCategoryBarStyle =
     preferenceStore.getEnum("sub_category_bar_style", SubCategoryBarStyle.SoftTonalPills)
+  val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)
+  val showIndianFestivalWishes = preferenceStore.getBoolean("show_indian_festival_wishes", true)
+  val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
