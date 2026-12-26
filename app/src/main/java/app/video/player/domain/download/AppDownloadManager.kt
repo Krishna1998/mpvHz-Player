@@ -336,53 +336,85 @@ class AppDownloadManager(
         }
         emitProgress(force = true)
 
-        // Probe codecs and try muxing (falling back to alternate H.264 video URLs if VP9+AAC).
+        // Probe codecs and try native MediaMuxer first (MP4 for H.264/HEVC+AAC, WebM for VP8/VP9+Opus).
+        // When Instagram/Facebook only offer VP9/AV1 + AAC (rejected by Android's MPEG4Writer),
+        // fall back cleanly to our zero-loss pure-Kotlin SimpleMkvMuxer (.mkv) without discarding
+        // the already-downloaded highest-resolution video.
         val aMime = probeFirstTrackMime(tmpAudio, "audio/") ?: error("No audio track in captured stream")
-        val videoCandidates = listOf(videoUrl) + alternateVideoUrls.filter { it != videoUrl }.distinct()
+        val videoCandidates =
+          listOf(videoUrl) +
+            alternateVideoUrls
+              .filter { it != videoUrl }
+              .distinct()
         var muxedExt: String? = null
         var lastMuxError: Throwable? = null
+        val bestVideoFile = tmpVideo
 
         for ((idx, candidateVideoUrl) in videoCandidates.withIndex()) {
           currentCoroutineContext().ensureActive()
           if (isCancelled()) throw CancellationException("Cancelled by user")
-          if (idx > 0) {
-            tmpVideo.delete()
-            tmpVideo = File(tempDir, "video_${ts}_$idx.part")
-            downloadToTemp(candidateVideoUrl, tmpVideo) { delta, len ->
-              videoBytes.addAndGet(delta)
-              if (len > 0L) videoTotal.set(len)
-              emitProgress()
+          val currentVideoFile =
+            if (idx == 0) {
+              tmpVideo
+            } else {
+              // Only spend bandwidth downloading an alternate when its efg/url suggests H.264/HEVC.
+              if (isLikelyNonMp4CodecUrl(candidateVideoUrl)) continue
+              File(tempDir, "video_${ts}_$idx.part").also { altFile ->
+                downloadToTemp(candidateVideoUrl, altFile) { delta, len ->
+                  videoBytes.addAndGet(delta)
+                  if (len > 0L) videoTotal.set(len)
+                  emitProgress()
+                }
+              }
             }
-          }
-          val vMime = probeFirstTrackMime(tmpVideo, "video/")
+          val vMime = probeFirstTrackMime(currentVideoFile, "video/")
           if (vMime == null) {
+            if (currentVideoFile != bestVideoFile) runCatching { currentVideoFile.delete() }
             lastMuxError = IOException("No video track in captured stream")
             continue
           }
           val isMp4Pair = isMp4CompatibleVideo(vMime) && aMime.contains("mp4a", ignoreCase = true)
           val isWebmPair = isWebmCompatibleVideo(vMime) && (aMime.contains("opus", true) || aMime.contains("vorbis", true))
 
-          if (!isMp4Pair && !isWebmPair && idx < videoCandidates.lastIndex) {
-            Log.i(TAG, "Skipping incompatible codec pair $vMime + $aMime; trying next video candidate")
-            continue
-          }
-
-          val outputFormat =
-            if (isWebmPair) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-          val ext = if (isWebmPair) "webm" else "mp4"
-          tmpMuxed.delete()
-          tmpMuxed = File(tempDir, "muxed_${ts}_$idx.$ext")
-
-          val muxResult =
-            runCatching {
-              muxMediaPair(tmpVideo, tmpAudio, tmpMuxed, outputFormat)
+          if (isMp4Pair || isWebmPair) {
+            val outputFormat =
+              if (isWebmPair) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            val ext = if (isWebmPair) "webm" else "mp4"
+            tmpMuxed.delete()
+            tmpMuxed = File(tempDir, "muxed_${ts}_$idx.$ext")
+            val muxResult =
+              runCatching {
+                muxMediaPair(currentVideoFile, tmpAudio, tmpMuxed, outputFormat)
+              }
+            if (muxResult.isSuccess && tmpMuxed.isFile && tmpMuxed.length() > 0L) {
+              if (currentVideoFile != tmpVideo) runCatching { currentVideoFile.delete() }
+              muxedExt = ext
+              break
+            } else {
+              lastMuxError = muxResult.exceptionOrNull()
+              Log.w(TAG, "MediaMuxer failed for $vMime + $aMime: ${lastMuxError?.message}")
             }
-          if (muxResult.isSuccess && tmpMuxed.isFile && tmpMuxed.length() > 0L) {
-            muxedExt = ext
-            break
           } else {
-            lastMuxError = muxResult.exceptionOrNull()
-            Log.w(TAG, "Mux failed for $vMime + $aMime: ${lastMuxError?.message}")
+            Log.i(TAG, "MediaMuxer doesn't pair $vMime + $aMime; will try H.264 alternate or MKV mux")
+          }
+          if (currentVideoFile != bestVideoFile) runCatching { currentVideoFile.delete() }
+        }
+
+        // Lossless Matroska (.mkv) fallback for VP9 + AAC / AV1 + AAC (keeps full resolution & audio!).
+        if (muxedExt == null) {
+          val vMime = probeFirstTrackMime(bestVideoFile, "video/").orEmpty()
+          Log.i(TAG, "Falling back to SimpleMkvMuxer for $vMime + $aMime")
+          tmpMuxed.delete()
+          tmpMuxed = File(tempDir, "muxed_${ts}.mkv")
+          val mkvResult =
+            runCatching {
+              SimpleMkvMuxer.mux(bestVideoFile, tmpAudio, tmpMuxed)
+            }
+          if (mkvResult.isSuccess && tmpMuxed.isFile && tmpMuxed.length() > 0L) {
+            muxedExt = "mkv"
+          } else {
+            lastMuxError = mkvResult.exceptionOrNull() ?: lastMuxError
+            Log.e(TAG, "SimpleMkvMuxer failed for $vMime + $aMime: ${lastMuxError?.message}")
           }
         }
 
@@ -453,6 +485,27 @@ class AppDownloadManager(
     } finally {
       runCatching { extractor.release() }
     }
+  }
+
+  private fun isLikelyNonMp4CodecUrl(rawUrl: String): Boolean {
+    val lower = rawUrl.lowercase()
+    if (lower.contains("vp9") || lower.contains("vp8") || lower.contains("av1") || lower.contains("av01")) {
+      return true
+    }
+    return runCatching {
+      val efg = android.net.Uri.parse(rawUrl).getQueryParameter("efg") ?: return false
+      val padded =
+        when (efg.length % 4) {
+          2 -> "$efg=="
+          3 -> "$efg="
+          else -> efg
+        }
+      val bytes =
+        runCatching { android.util.Base64.decode(padded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP) }
+          .getOrElse { android.util.Base64.decode(padded, android.util.Base64.DEFAULT) }
+      val decoded = String(bytes, Charsets.UTF_8).lowercase()
+      decoded.contains("vp9") || decoded.contains("vp8") || decoded.contains("av1") || decoded.contains("av01")
+    }.getOrDefault(false)
   }
 
   private fun isMp4CompatibleVideo(mime: String): Boolean {
