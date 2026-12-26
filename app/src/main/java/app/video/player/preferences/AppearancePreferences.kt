@@ -106,8 +106,10 @@ class AppearancePreferences(
   val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
   val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", true)
   val dailyWallpaperSource = preferenceStore.getEnum("daily_wallpaper_source", DailyWallpaperSource.Off)
+  val dailyWallpaperCategory = preferenceStore.getEnum("daily_wallpaper_category", DailyWallpaperCategory.Amoled)
   val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")
   val dailyWallpaperCredit = preferenceStore.getString("daily_wallpaper_credit", "")
+  val surfaceInterfaceStyle = preferenceStore.getEnum("surface_interface_style", SurfaceInterfaceStyle.LiquidGlass)
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
@@ -330,6 +332,23 @@ enum class DailyWallpaperSource(@StringRes val titleRes: Int) {
   Off(R.string.pref_daily_wallpaper_off),
   BingDaily(R.string.pref_daily_wallpaper_bing),
   PicsumRandom(R.string.pref_daily_wallpaper_picsum),
+}
+
+enum class DailyWallpaperCategory(@StringRes val titleRes: Int, val query: String) {
+  All(R.string.pref_daily_wallpaper_cat_all, ""),
+  Amoled(R.string.pref_daily_wallpaper_cat_amoled, "amoled+dark+minimal"),
+  Nature(R.string.pref_daily_wallpaper_cat_nature, "nature+landscape"),
+  Minimal(R.string.pref_daily_wallpaper_cat_minimal, "minimalist+abstract"),
+  Space(R.string.pref_daily_wallpaper_cat_space, "space+galaxy+nebula"),
+  Anime(R.string.pref_daily_wallpaper_cat_anime, "anime+scenery"),
+}
+
+enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val summaryRes: Int) {
+  LiquidGlass(R.string.pref_surface_style_liquid_title, R.string.pref_surface_style_liquid_summary),
+  AmoledMatte(R.string.pref_surface_style_matte_title, R.string.pref_surface_style_matte_summary),
+  MaterialExpressive(R.string.pref_surface_style_m3_title, R.string.pref_surface_style_m3_summary),
+  FrostedSatin(R.string.pref_surface_style_satin_title, R.string.pref_surface_style_satin_summary),
+  MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary),
 }
 
 enum class SeekbarPlacement {

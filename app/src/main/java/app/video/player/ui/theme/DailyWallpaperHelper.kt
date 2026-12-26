@@ -8,6 +8,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.DailyWallpaperCategory
 import app.video.player.preferences.DailyWallpaperSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,9 +50,23 @@ object DailyWallpaperHelper {
     }
 
     runCatching {
+      val category = preferences.dailyWallpaperCategory.get()
       val (imageUrl, credit) = when (source) {
-        DailyWallpaperSource.BingDaily -> resolveBingImage()
-        DailyWallpaperSource.PicsumRandom -> PICSUM_URL to "Random photo (Picsum)"
+        DailyWallpaperSource.BingDaily -> {
+          if (category == DailyWallpaperCategory.All) {
+            resolveBingImage()
+          } else {
+            // Bing's free feed doesn't support category filters; use SFW Wallhaven search for categories.
+            runCatching { resolveWallhavenImage(category) }.getOrElse { resolveBingImage() }
+          }
+        }
+        DailyWallpaperSource.PicsumRandom -> {
+          if (category == DailyWallpaperCategory.All) {
+            PICSUM_URL to "Random photo (Picsum)"
+          } else {
+            runCatching { resolveWallhavenImage(category) }.getOrElse { PICSUM_URL to "Random photo (Picsum)" }
+          }
+        }
         DailyWallpaperSource.Off -> return@withContext Result.success(null)
       }
 
@@ -100,6 +115,28 @@ object DailyWallpaperHelper {
         first.optString("copyright").substringBefore(" (").trim()
       }.ifBlank { "Bing Daily Wallpaper" }
       fullUrl to credit
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun resolveWallhavenImage(category: DailyWallpaperCategory): Pair<String, String> {
+    val q = if (category.query.isNotBlank()) "&q=${category.query}" else ""
+    val apiUrl = "https://wallhaven.cc/api/v1/search?purity=100&sorting=random$q"
+    val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+      connectTimeout = CONNECT_TIMEOUT_MS
+      readTimeout = READ_TIMEOUT_MS
+      instanceFollowRedirects = true
+      setRequestProperty("User-Agent", "HorizonPlayer/1.0")
+    }
+    return try {
+      val body = conn.inputStream.bufferedReader().use { it.readText() }
+      val data = JSONObject(body).getJSONArray("data")
+      if (data.length() == 0) error("No wallpapers found for ${category.name}")
+      val idx = (Math.random() * minOf(data.length(), 10)).toInt()
+      val item = data.getJSONObject(idx)
+      val path = item.getString("path")
+      path to "Wallhaven • ${category.name}"
     } finally {
       conn.disconnect()
     }

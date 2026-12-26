@@ -96,6 +96,7 @@ object WallpaperPreferencesScreen : Screen {
     val wallpaperAlpha by preferences.customWallpaperAlpha.collectAsState()
     val wallpaperScaleMode by preferences.customWallpaperScaleMode.collectAsState()
     val dailyWallpaperSource by preferences.dailyWallpaperSource.collectAsState()
+    val dailyWallpaperCategory by preferences.dailyWallpaperCategory.collectAsState()
     val dailyWallpaperCredit by preferences.dailyWallpaperCredit.collectAsState()
     var isRefreshingDailyWallpaper by remember { mutableStateOf(false) }
 
@@ -370,6 +371,46 @@ object WallpaperPreferencesScreen : Screen {
                 }
               }
               if (dailyWallpaperSource != app.video.player.preferences.DailyWallpaperSource.Off) {
+                Text(
+                  text = stringResource(R.string.pref_daily_wallpaper_category_title),
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  items(app.video.player.preferences.DailyWallpaperCategory.entries) { cat ->
+                    val isCatSelected = dailyWallpaperCategory == cat
+                    Surface(
+                      onClick = {
+                        preferences.dailyWallpaperCategory.set(cat)
+                        isRefreshingDailyWallpaper = true
+                        scope.launch {
+                          val res = app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(
+                            context = context,
+                            preferences = preferences,
+                            force = true,
+                          )
+                          isRefreshingDailyWallpaper = false
+                          if (res.isFailure) {
+                            android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                          }
+                        }
+                      },
+                      shape = CircleShape,
+                      color = if (isCatSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                      Text(
+                        text = stringResource(cat.titleRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCatSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                      )
+                    }
+                  }
+                }
                 androidx.compose.material3.OutlinedButton(
                   enabled = !isRefreshingDailyWallpaper,
                   onClick = {

@@ -174,8 +174,6 @@ object FoldersPreferencesScreen : Screen {
     val noLimitLabel = stringResource(R.string.pref_filter_no_limit)
     var libraryTaskRunning by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
-    var showAutoCacheCleanDialog by remember { mutableStateOf(false) }
-    val autoCacheCleanMode by preferences.autoCacheCleanMode.collectAsState()
     var scanFilterDialog by remember { mutableStateOf<ScanFilterDialog?>(null) }
     fun onScanPreferenceChanged() = invalidateLibraryScan(context)
     fun runLibraryTask(@StringRes doneMessage: Int, task: suspend () -> Unit) {
@@ -552,18 +550,10 @@ object FoldersPreferencesScreen : Screen {
                   title = stringResource(R.string.pref_library_clear_cache),
                   summary = stringResource(R.string.pref_library_clear_cache_summary),
                   icon = Icons.RoundedFilled.Delete,
-                  shape = rememberConnectedShape(1, 3, ConnectedLayout.Vertical),
+                  shape = rememberConnectedShape(1, 2, ConnectedLayout.Vertical),
                   enabled = !libraryTaskRunning,
                   onClick = { confirmClearCache = true },
                   modifier = Modifier.settingsSearchTarget(R.string.pref_library_clear_cache),
-                )
-                SettingsNavigationRow(
-                  title = stringResource(R.string.pref_auto_cache_clean_title),
-                  summary = stringResource(autoCacheCleanMode.titleRes),
-                  icon = Icons.RoundedFilled.AutoAwesome,
-                  shape = rememberConnectedShape(2, 3, ConnectedLayout.Vertical),
-                  onClick = { showAutoCacheCleanDialog = true },
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_auto_cache_clean_title),
                 )
               }
             }
@@ -589,46 +579,6 @@ object FoldersPreferencesScreen : Screen {
         onDismiss = { scanFilterDialog = null },
       )
       null -> Unit
-    }
-    if (showAutoCacheCleanDialog) {
-      AlertDialog(
-        onDismissRequest = { showAutoCacheCleanDialog = false },
-        title = { Text(stringResource(R.string.pref_auto_cache_clean_title)) },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            app.video.player.preferences.AutoCacheCleanMode.entries.forEach { mode ->
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable {
-                    preferences.autoCacheCleanMode.set(mode)
-                    showAutoCacheCleanDialog = false
-                  }
-                  .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                RadioButton(
-                  selected = autoCacheCleanMode == mode,
-                  onClick = {
-                    preferences.autoCacheCleanMode.set(mode)
-                    showAutoCacheCleanDialog = false
-                  },
-                )
-                Text(
-                  text = stringResource(mode.titleRes),
-                  style = MaterialTheme.typography.bodyLarge,
-                )
-              }
-            }
-          }
-        },
-        confirmButton = {
-          TextButton(onClick = { showAutoCacheCleanDialog = false }) {
-            Text(stringResource(R.string.generic_cancel))
-          }
-        },
-      )
     }
     if (confirmClearCache) {
       // Resolved only here so opening Folder settings never builds the metadata and thumbnail caches.

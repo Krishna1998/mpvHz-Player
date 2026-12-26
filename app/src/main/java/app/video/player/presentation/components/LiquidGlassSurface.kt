@@ -4,7 +4,9 @@
 
 package app.video.player.presentation.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.LocalContentColor
@@ -27,6 +29,7 @@ import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import androidx.compose.runtime.getValue
 import app.video.player.ui.theme.LocalAppBackgroundBackdrop
@@ -110,10 +113,12 @@ fun LiquidGlassSurface(
   val glassSettings = rememberLiquidGlassSettings()
   val preferences = koinInject<AppearancePreferences>()
   val glassEnabled by preferences.liquidGlassEnabled.collectAsState()
+  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
   val borderScale = rememberSurfaceBorderScale()
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)
-  val renderGlass = glassEnabled && sceneBackdrop != null
-  val reducedMotion = AppMotion.shouldReduceMotion()
+  val isBlurStyle = interfaceStyle == SurfaceInterfaceStyle.LiquidGlass || interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val renderGlass = glassEnabled && isBlurStyle && sceneBackdrop != null
+  val reducedMotion = AppMotion.shouldReduceMotion() || interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val connection = connectionProgress.coerceIn(0f, 1f)
   val surfaceTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
   val blurRadius = when (style) {
@@ -181,10 +186,22 @@ fun LiquidGlassSurface(
           ) else Modifier,
         )
     } else {
+      val styledBg = when (interfaceStyle) {
+        SurfaceInterfaceStyle.AmoledMatte -> Color(0xFF141518)
+        SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
+        SurfaceInterfaceStyle.MinimalOutline -> Color(0xFF0A0B0D)
+        else -> fallbackColor
+      }
+      val styledBorder = when (interfaceStyle) {
+        SurfaceInterfaceStyle.MinimalOutline -> BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f * borderScale.coerceAtLeast(0.5f)))
+        SurfaceInterfaceStyle.AmoledMatte -> if (borderScale > 0f) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.06f * borderScale)) else null
+        else -> null
+      }
       modifier
-        .outsideShadow(shape, radius = shadowElevation)
+        .then(if (interfaceStyle != SurfaceInterfaceStyle.MinimalOutline) Modifier.outsideShadow(shape, radius = shadowElevation) else Modifier)
         .clip(shape)
-        .background(fallbackColor)
+        .background(styledBg, shape)
+        .then(if (styledBorder != null) Modifier.border(styledBorder, shape) else Modifier)
     }
 
   CompositionLocalProvider(LocalContentColor provides contentColor) {

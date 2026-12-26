@@ -4794,10 +4794,15 @@ private fun Modifier.audioGlassSurface(
       1f to adjustedContainerColor.copy(alpha = (adjustedContainerColor.alpha * 1.05f).coerceIn(0f, 1f)),
     )
   }
-  if (backdrop != null && shape is CornerBasedShape) {
+  val interfaceStyle by koinInject<app.video.player.preferences.AppearancePreferences>().surfaceInterfaceStyle.collectAsState()
+  val isBlurInterface =
+    interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ||
+      interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin
+  if (backdrop != null && isBlurInterface && shape is CornerBasedShape) {
     val settings = rememberLiquidGlassSettings()
     val borderScale = rememberSurfaceBorderScale()
-    val reducedMotion = AppMotion.playerReducedMotion()
+    val isSatin = interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin
+    val reducedMotion = AppMotion.playerReducedMotion() || isSatin
     val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark, borderScale) {
       settings.highlight(
         Highlight.Ambient.copy(
@@ -4866,12 +4871,28 @@ private fun Modifier.audioGlassSurface(
       )
     }
   }
+  val styledFill = when (interfaceStyle) {
+    app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte -> Brush.verticalGradient(listOf(Color(0xFF18191D), Color(0xFF121316)))
+    app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive -> Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerHigh))
+    app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline -> Brush.verticalGradient(listOf(Color(0xFF0A0B0D), Color(0xFF0A0B0D)))
+    else -> fill
+  }
+  val effectiveBorderWidth = if (interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 1.dp else borderWidth
   return this
-    .outsideShadow(shape, radius = elevation)
+    .then(if (interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) Modifier.outsideShadow(shape, radius = elevation) else Modifier)
     .clip(shape)
-    .background(fill, shape)
+    .background(styledFill, shape)
     .then(
-      if (borderScale > 0f) Modifier.border(borderWidth, specularBorder, shape) else Modifier,
+      when {
+        interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
+          Modifier.border(
+            1.dp,
+            if (isDark) Color.White.copy(alpha = 0.24f) else outlineColor.copy(alpha = 0.35f),
+            shape,
+          )
+        borderScale > 0f -> Modifier.border(effectiveBorderWidth, specularBorder, shape)
+        else -> Modifier
+      },
     )
 }
 

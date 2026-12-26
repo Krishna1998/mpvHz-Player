@@ -1393,6 +1393,10 @@ object SearchablePreferences {
           listOf("settings", "style", "layout", "aurora", "android 17", "matte", "expressive", "pill", "theme"),
         ),
         SearchEntrySpec(
+          R.string.pref_surface_style_title,
+          listOf("surface", "interface", "liquid glass", "matte", "amoled", "expressive", "m3", "frosted", "satin", "minimal", "outline", "mono", "blur", "style"),
+        ),
+        SearchEntrySpec(
           R.string.pref_sub_category_style_title,
           listOf("sub", "category", "chips", "tabs", "filter", "music", "movies", "videos", "youtube", "expanding", "slim", "tonal", "pill", "bar", "style"),
         ),
@@ -1420,9 +1424,9 @@ object SearchablePreferences {
       add(
         SearchablePreference(
           titleRes = R.string.pref_auto_cache_clean_title,
-          keywords = listOf("cache", "auto", "clean", "clear", "storage", "weekly", "launch", "manual", "cleanup"),
-          category = "Folders",
-          screen = FoldersPreferencesScreen,
+          keywords = listOf("cache", "auto", "clean", "clear", "storage", "weekly", "launch", "manual", "cleanup", "advanced"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
         ),
       )
       add(

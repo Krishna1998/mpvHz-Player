@@ -687,6 +687,24 @@ object AdvancedPreferencesScreen : Screen {
 
           item {
             PreferenceCard {
+              val autoCacheCleanMode by foldersPreferences.autoCacheCleanMode.collectAsState()
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_auto_cache_clean_title),
+                value = autoCacheCleanMode,
+                onValueChange = foldersPreferences.autoCacheCleanMode::set,
+                values = app.video.player.preferences.AutoCacheCleanMode.entries,
+                valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                title = { Text(stringResource(R.string.pref_auto_cache_clean_title)) },
+                summary = {
+                  Text(
+                    stringResource(autoCacheCleanMode.titleRes),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               var isConfirmDialogShown by remember { mutableStateOf(false) }
               val playbackStateRepository = koinInject<PlaybackStateRepository>()
               val enableRecentlyPlayed by preferences.enableRecentlyPlayed.collectAsState()
