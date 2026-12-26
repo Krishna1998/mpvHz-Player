@@ -54,14 +54,14 @@ fun LiquidGlassEditingBarSurface(
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val shape = CircleShape
   val glassColor = if (isSatin) {
-    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (wallpaperActive) 0.56f else 0.74f)
+    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f)
   } else {
     MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.30f)
   }
   val fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
 
   val surfaceModifier =
-    if (glassEnabled && interfaceStyle.usesBlurBackdrop && sceneBackdrop != null) {
+    if (((glassEnabled && interfaceStyle.usesLiquidGlass) || isSatin) && sceneBackdrop != null) {
       Modifier.drawBackdrop(
         backdrop = sceneBackdrop,
         shape = { Capsule() },

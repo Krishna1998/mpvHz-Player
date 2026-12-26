@@ -359,6 +359,11 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   FrostedSatin(R.string.pref_surface_style_satin_title, R.string.pref_surface_style_satin_summary),
   MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary);
 
+  /** Optical lens refraction + specular rim (strictly Liquid Glass only). */
+  val usesLiquidGlass: Boolean
+    get() = this == LiquidGlass
+
+  /** Any blur-backed style (optical Liquid Glass OR calm uniform Haze Frosted Satin). */
   val usesBlurBackdrop: Boolean
     get() = this == LiquidGlass || this == FrostedSatin
 }

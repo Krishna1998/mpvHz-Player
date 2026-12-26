@@ -79,6 +79,8 @@ object LiquidGlassPreferencesScreen : Screen {
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val enabled by preferences.liquidGlassEnabled.collectAsState()
     val glassInHdr by preferences.liquidGlassInHdr.collectAsState()
+    val decoderPrefs = koinInject<app.video.player.preferences.DecoderPreferences>()
+    val alwaysCoolThermal by decoderPrefs.alwaysCoolThermalMode.collectAsState()
     var showHdrWarning by rememberSaveable { mutableStateOf(false) }
 
     if (showHdrWarning) {
@@ -131,18 +133,27 @@ object LiquidGlassPreferencesScreen : Screen {
                     value = enabled && supported,
                     onValueChange = { newEnabled ->
                       preferences.liquidGlassEnabled.set(newEnabled)
-                      if (newEnabled && !preferences.surfaceInterfaceStyle.get().usesBlurBackdrop) {
+                      if (newEnabled && !preferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
                         preferences.surfaceInterfaceStyle.set(app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass)
+                      } else if (!newEnabled && preferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
+                        preferences.surfaceInterfaceStyle.set(app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin)
                       }
                     },
                     title = { Text(stringResource(R.string.pref_appearance_liquid_glass_title)) },
                     summary = {
                       Text(
-                        text = stringResource(
-                          if (supported) R.string.pref_appearance_liquid_glass_summary
-                          else R.string.pref_appearance_liquid_glass_summary_unavailable,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (!supported) {
+                          stringResource(R.string.pref_appearance_liquid_glass_summary_unavailable)
+                        } else if (alwaysCoolThermal) {
+                          "Always-Cool Thermal Mode is ON — video player blur & refraction are automatically paused"
+                        } else {
+                          stringResource(R.string.pref_appearance_liquid_glass_summary)
+                        },
+                        color = if (alwaysCoolThermal && supported) {
+                          MaterialTheme.colorScheme.primary
+                        } else {
+                          MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                       )
                     },
                     enabled = supported,

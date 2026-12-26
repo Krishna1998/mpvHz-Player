@@ -126,17 +126,17 @@ fun LiquidGlassSurface(
   val borderScale = rememberSurfaceBorderScale()
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
-  val renderGlass = glassEnabled && interfaceStyle.usesBlurBackdrop && sceneBackdrop != null
+  val renderGlass = ((glassEnabled && interfaceStyle.usesLiquidGlass) || isSatin) && sceneBackdrop != null
   val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val connection = connectionProgress.coerceIn(0f, 1f)
   val baseLiquidTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
   val surfaceTint = if (isSatin) {
-    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (wallpaperActive) 0.56f else 0.72f)
+    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f)
   } else {
     baseLiquidTint
   }
   val blurRadius = when {
-    isSatin -> 24.dp
+    isSatin -> 26.dp
     style == LiquidGlassStyle.MiniPlayer -> 8.dp
     else -> 8.dp
   }

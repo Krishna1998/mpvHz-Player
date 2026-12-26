@@ -105,7 +105,12 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
   }
   val lowEnd = rememberLowEndDevice()
   val reduceMotion = AppMotion.shouldReduceMotion()
-  val backgroundBackdrop = if (liquidGlassEnabled && surfaceInterfaceStyle.usesBlurBackdrop) rememberLayerBackdrop() else null
+  val backgroundBackdrop =
+    if ((liquidGlassEnabled && surfaceInterfaceStyle.usesLiquidGlass) || surfaceInterfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin) {
+      rememberLayerBackdrop()
+    } else {
+      null
+    }
 
   val wallpaperUri by preferences.customWallpaperUri.collectAsState()
   val wallpaperScaleMode by preferences.customWallpaperScaleMode.collectAsState()

@@ -160,13 +160,22 @@ object PreferencesScreen : Screen {
       )
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     if (showSurfaceStyleDialog) {
       app.video.player.presentation.components.AppSingleChoiceDialog(
         value = surfaceInterfaceStyle,
         values = SurfaceInterfaceStyle.entries,
         onValueChange = { style ->
           appearancePreferences.surfaceInterfaceStyle.set(style)
-          appearancePreferences.liquidGlassEnabled.set(style.usesBlurBackdrop)
+          // Only Liquid Glass activates optical Liquid Glass mode; Frosted Satin is fully separate.
+          appearancePreferences.liquidGlassEnabled.set(style.usesLiquidGlass)
+          if (style.usesBlurBackdrop && decoderPreferences.alwaysCoolThermalMode.get()) {
+            android.widget.Toast.makeText(
+              context,
+              "Always-Cool Thermal Mode is ON: video player stays cool (no blur/refraction)",
+              android.widget.Toast.LENGTH_LONG,
+            ).show()
+          }
         },
         onDismissRequest = { showSurfaceStyleDialog = false },
         title = { Text(stringResource(R.string.pref_surface_style_title)) },
@@ -520,8 +529,10 @@ object PreferencesScreen : Screen {
             toggleChecked = liquidGlassEnabled,
             onToggleChange = { enabled ->
               appearancePreferences.liquidGlassEnabled.set(enabled)
-              if (enabled && !appearancePreferences.surfaceInterfaceStyle.get().usesBlurBackdrop) {
+              if (enabled && !appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
                 appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.LiquidGlass)
+              } else if (!enabled && appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
+                appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.FrostedSatin)
               }
             },
           ),

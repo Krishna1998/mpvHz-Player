@@ -375,13 +375,14 @@ fun ProvideBrowserTopBarBackdrop(
   content: @Composable (sourceModifier: Modifier) -> Unit,
 ) {
   val glassActive = liquidGlassActive()
+  val satinActive = app.video.player.ui.liquidglass.frostedSatinActive()
   val hazeState = rememberHazeState()
-  val liquidBackdrop = rememberLiquidGlassBackdrop().takeIf { glassActive }
+  val liquidBackdrop = rememberLiquidGlassBackdrop().takeIf { glassActive || satinActive }
   val sourceModifier =
     Modifier
       .captureLiquidGlassBackdrop(liquidBackdrop)
       .then(
-        if (!glassActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!glassActive && !satinActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
           Modifier.hazeSource(hazeState)
         } else {
           Modifier
@@ -435,8 +436,9 @@ internal fun Modifier.fullDockedTopBarSurface(
   val frostedTint = when {
     !usesBlur -> interfaceStyle.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
     isSatin ->
-      if (wallpaperActive) Color.Black.copy(alpha = 0.56f)
-      else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.74f else 0.80f)
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f,
+      )
     wallpaperActive -> Color.Black.copy(alpha = if (canRealBlur) 0.24f else 0.42f)
     isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealBlur) 0.52f else 0.84f)
     isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.56f else 0.86f)
@@ -467,7 +469,7 @@ internal fun Modifier.fullDockedTopBarSurface(
             .background(frostedTint, shape)
             .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, shape) else Modifier)
         }
-        glassActive && sceneBackdrop != null -> {
+        (glassActive || isSatin) && sceneBackdrop != null -> {
           Modifier.drawBackdrop(
             backdrop = sceneBackdrop,
             shape = { shape },
@@ -590,8 +592,9 @@ internal fun Modifier.subCategoryGlassSurface(
   val frostedTint = when {
     !usesBlur -> interfaceStyle.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
     isSatin ->
-      if (wallpaperActive) Color.Black.copy(alpha = 0.56f)
-      else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.74f else 0.80f)
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f,
+      )
     wallpaperActive -> Color.Black.copy(alpha = if (canRealBlur) 0.24f else 0.42f)
     isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealBlur) 0.50f else 0.84f)
     isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.52f else 0.86f)
@@ -627,14 +630,14 @@ internal fun Modifier.subCategoryGlassSurface(
         .background(frostedTint, shape)
         .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, shape) else Modifier)
     }
-    glassActive && sceneBackdrop != null -> {
+    (glassActive || isSatin) && sceneBackdrop != null -> {
       this.drawBackdrop(
         backdrop = sceneBackdrop,
         shape = { glassShape },
         effects = {
           liquidGlassEffects(
             glassSettings,
-            blurRadius = if (isSatin) 24.dp.toPx() else 12.dp.toPx(),
+            blurRadius = if (isSatin) 26.dp.toPx() else 12.dp.toPx(),
             refractionHeight = 14.dp.toPx(),
             refractionAmount = 20.dp.toPx(),
             vibrant = !isSatin,
@@ -643,19 +646,19 @@ internal fun Modifier.subCategoryGlassSurface(
         },
         highlight = {
           glassSettings.highlight(
-            Highlight.Ambient.copy(alpha = if (isSatin) 0.14f else if (reducedMotion) 0.28f else 0.52f),
+            Highlight.Ambient.copy(alpha = if (isSatin) 0.08f else if (reducedMotion) 0.28f else 0.52f),
           )
         },
         shadow = {
           Shadow(
-            radius = if (isSatin) 4.dp else 8.dp,
-            color = Color.Black.copy(alpha = if (isSatin) 0.08f else 0.16f),
+            radius = if (isSatin) 2.dp else 8.dp,
+            color = Color.Black.copy(alpha = if (isSatin) 0.06f else 0.16f),
           )
         },
         innerShadow = {
           InnerShadow(
             radius = 2.dp,
-            color = Color.White.copy(alpha = if (isSatin) 0.05f else 0.14f),
+            color = Color.White.copy(alpha = if (isSatin) 0.0f else 0.14f),
           )
         },
         onDrawSurface = {
@@ -1099,6 +1102,9 @@ fun SubCategoryTabChip(
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val style by appearancePreferences.subCategoryBarStyle.collectAsState()
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
+  val borderScale = rememberSurfaceBorderScale()
   val primary = MaterialTheme.colorScheme.primary
   val onPrimary = MaterialTheme.colorScheme.onPrimary
   val onSurface = MaterialTheme.colorScheme.onSurface
@@ -1114,10 +1120,46 @@ fun SubCategoryTabChip(
     label = "sub_cat_chip_scale",
   )
 
+  val unselectedChipBg = when (surfaceStyle) {
+    SurfaceInterfaceStyle.MinimalOutline -> if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+    SurfaceInterfaceStyle.AmoledMatte -> if (isDark) Color(0xFF1D1F24) else Color(0xFFDFE2E7)
+    SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHighest
+    SurfaceInterfaceStyle.FrostedSatin -> onSurface.copy(alpha = 0.09f)
+    SurfaceInterfaceStyle.LiquidGlass -> onSurface.copy(alpha = 0.065f)
+  }
+  val chipBorder: BorderStroke? = when (surfaceStyle) {
+    SurfaceInterfaceStyle.MinimalOutline ->
+      BorderStroke(
+        width = 0.9.dp,
+        color = if (selected) primary.copy(alpha = 0.65f) else (if (isDark) Color.White else Color.Black).copy(alpha = 0.22f),
+      )
+    SurfaceInterfaceStyle.AmoledMatte ->
+      if (borderScale > 0f && !selected) {
+        BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f * borderScale))
+      } else null
+    SurfaceInterfaceStyle.FrostedSatin ->
+      if (borderScale > 0f && !selected) {
+        BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f * borderScale))
+      } else null
+    SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+  }
+  val tonalSelectedBg = when (surfaceStyle) {
+    SurfaceInterfaceStyle.MinimalOutline -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF060608) else Color.White, primary, 0.18f)
+    SurfaceInterfaceStyle.AmoledMatte -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF1D1F24) else Color(0xFFDFE2E7), primary, 0.26f)
+    SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.primaryContainer
+    SurfaceInterfaceStyle.FrostedSatin -> primary.copy(alpha = 0.26f)
+    SurfaceInterfaceStyle.LiquidGlass -> primary.copy(alpha = 0.20f)
+  }
+  val tonalSelectedFg = if (surfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) {
+    MaterialTheme.colorScheme.onPrimaryContainer
+  } else {
+    primary
+  }
+
   when (style) {
     SubCategoryBarStyle.ExpandingIcons -> {
       val bg by animateColorAsState(
-        targetValue = if (selected) primary else onSurface.copy(alpha = 0.07f),
+        targetValue = if (selected) primary else unselectedChipBg,
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_exp_bg",
       )
@@ -1136,6 +1178,7 @@ fun SubCategoryTabChip(
           .widthIn(min = 36.dp)
           .clip(CircleShape)
           .background(bg)
+          .then(if (chipBorder != null) Modifier.border(chipBorder, CircleShape) else Modifier)
           .clickable(onClick = onClick)
           .padding(horizontal = if (selected) 13.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1168,7 +1211,7 @@ fun SubCategoryTabChip(
     SubCategoryBarStyle.SlimChips -> {
       val shape = RoundedCornerShape(9.dp)
       val bg by animateColorAsState(
-        targetValue = if (selected) primary else onSurface.copy(alpha = 0.08f),
+        targetValue = if (selected) primary else unselectedChipBg,
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_slim_bg",
       )
@@ -1186,6 +1229,7 @@ fun SubCategoryTabChip(
           .height(30.dp)
           .clip(shape)
           .background(bg)
+          .then(if (chipBorder != null) Modifier.border(chipBorder, shape) else Modifier)
           .clickable(onClick = onClick)
           .padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center,
@@ -1203,12 +1247,12 @@ fun SubCategoryTabChip(
 
     SubCategoryBarStyle.SoftTonalPills -> {
       val bg by animateColorAsState(
-        targetValue = if (selected) primary.copy(alpha = 0.20f) else onSurface.copy(alpha = 0.055f),
+        targetValue = if (selected) tonalSelectedBg else unselectedChipBg,
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_tonal_bg",
       )
       val fg by animateColorAsState(
-        targetValue = if (selected) primary else onSurfaceVariant,
+        targetValue = if (selected) tonalSelectedFg else onSurfaceVariant,
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_tonal_fg",
       )
@@ -1221,6 +1265,7 @@ fun SubCategoryTabChip(
           .height(30.dp)
           .clip(CircleShape)
           .background(bg)
+          .then(if (chipBorder != null) Modifier.border(chipBorder, CircleShape) else Modifier)
           .clickable(onClick = onClick)
           .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

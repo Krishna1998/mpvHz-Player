@@ -280,6 +280,10 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val showNetworkTab by appearancePreferences.showNetworkTab.collectAsState()
     val showYouTubeTab by appearancePreferences.showYouTubeTab.collectAsState()
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
+    val mainSurfaceStyle = rememberSurfaceInterfaceStyle()
+    val captureLayerBackdrop =
+      (liquidGlassEnabled && mainSurfaceStyle.usesLiquidGlass) ||
+        mainSurfaceStyle == SurfaceInterfaceStyle.FrostedSatin
     val progressiveNavigationBlur by appearancePreferences.progressiveNavigationBlur.collectAsState()
     val appBackgroundBackdrop = LocalAppBackgroundBackdrop.current
     val backdropBackgroundColor = MaterialTheme.colorScheme.background
@@ -649,7 +653,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 .padding(tvContentPadding)
                 .then(
                     when {
-                      liquidGlassEnabled -> Modifier.layerBackdrop(liquidLayerBackdrop)
+                      captureLayerBackdrop -> Modifier.layerBackdrop(liquidLayerBackdrop)
                       else -> Modifier.hazeSource(navigationBackdrop)
                     },
                   ),
@@ -679,7 +683,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .nestedScroll(NavigationBarState.navScrollConnection)
                   .then(
                     when {
-                      liquidGlassEnabled -> Modifier.layerBackdrop(liquidLayerBackdrop)
+                      captureLayerBackdrop -> Modifier.layerBackdrop(liquidLayerBackdrop)
                       else -> Modifier.hazeSource(navigationBackdrop)
                     },
                   ),
@@ -723,7 +727,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         val isTopMainScreen = backStack.lastOrNull() == MainScreen
         ProvideLiquidGlassBackdrop(
           backdrop = liquidLayerBackdrop,
-          enabled = liquidGlassEnabled,
+          enabled = captureLayerBackdrop,
         ) {
           AnimatedVisibility(
             visible = showBottomNavigation && isTopMainScreen && !isYouTubeFocusMode,
@@ -1113,8 +1117,9 @@ internal fun ExpressivePillNavigationBar(
   val fullDockedSurface = when {
     !usesBlur -> interfaceStyle.styledSolidBackground(isDarkTheme, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
     isSatin ->
-      if (wallpaperActive) Color.Black.copy(alpha = 0.56f)
-      else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDarkTheme) 0.74f else 0.80f)
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (wallpaperActive) 0.50f else if (isDarkTheme) 0.68f else 0.80f,
+      )
     wallpaperActive -> Color.Black.copy(alpha = if (canRealFullDockedBlur) 0.24f else 0.42f)
     isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealFullDockedBlur) 0.52f else 0.84f)
     isDarkTheme -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealFullDockedBlur) 0.56f else 0.86f)
@@ -1158,7 +1163,7 @@ internal fun ExpressivePillNavigationBar(
             }
           },
       )
-    } else if (liquidGlassEnabled && kyantBackdrop != null) {
+    } else if (((liquidGlassEnabled && interfaceStyle.usesLiquidGlass) || isSatin) && kyantBackdrop != null) {
       Box(
         modifier =
           backdropModifier

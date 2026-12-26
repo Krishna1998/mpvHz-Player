@@ -89,14 +89,25 @@ internal val LocalSurfaceBorderScale = staticCompositionLocalOf<Float?> { null }
 internal val LocalSurfaceIsDark = staticCompositionLocalOf<Boolean?> { null }
 
 /**
- * Whether Liquid Glass applies here. Player components read this instead of the raw preference,
- * so they fall back to their regular, non-glass form whenever the player turns glass off.
+ * Whether optical Liquid Glass applies here (strictly [SurfaceInterfaceStyle.LiquidGlass] only).
+ * Frosted Satin uses its own calm uniform silk blur via [frostedSatinActive] without lens optics.
  */
 @Composable
 fun liquidGlassActive(): Boolean {
     val enabled by koinInject<AppearancePreferences>().liquidGlassEnabled.collectAsState()
     val interfaceStyle = rememberSurfaceInterfaceStyle()
-    return enabled && interfaceStyle.usesBlurBackdrop && LocalPlayerLiquidGlassActive.current != false
+    return enabled && interfaceStyle.usesLiquidGlass && LocalPlayerLiquidGlassActive.current != false
+}
+
+/**
+ * Whether calm uniform Frosted Satin silk blur applies here (no lens refraction, no specular rim,
+ * and completely independent of the Liquid Glass toggle). Paused automatically in video player
+ * whenever Cool Thermal / Battery Saver sets [LocalPlayerLiquidGlassActive] to false.
+ */
+@Composable
+fun frostedSatinActive(): Boolean {
+    val interfaceStyle = rememberSurfaceInterfaceStyle()
+    return interfaceStyle == SurfaceInterfaceStyle.FrostedSatin && LocalPlayerLiquidGlassActive.current != false
 }
 
 @Composable
@@ -139,7 +150,7 @@ fun SurfaceInterfaceStyle.styledSolidBackground(
         if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
     SurfaceInterfaceStyle.FrostedSatin ->
         MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-            alpha = if (wallpaperActive) 0.46f else if (isDark) 0.62f else 0.78f,
+            alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f,
         )
     SurfaceInterfaceStyle.LiquidGlass -> fallbackColor
 }
@@ -159,7 +170,7 @@ fun SurfaceInterfaceStyle.styledBorderStroke(
         }
     SurfaceInterfaceStyle.FrostedSatin ->
         if (borderScale > 0f) {
-            BorderStroke(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.14f * borderScale))
+            BorderStroke(0.65.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f * borderScale))
         } else {
             null
         }

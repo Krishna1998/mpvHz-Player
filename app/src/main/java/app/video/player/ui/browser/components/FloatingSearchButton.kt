@@ -111,9 +111,9 @@ fun FloatingSearchButton(
             .background(styledBg, CircleShape)
             .then(if (styledBorder != null) Modifier.border(styledBorder, CircleShape) else Modifier),
       )
-    } else if (liquidGlassEnabled && kyantBackdrop != null) {
+    } else if (((liquidGlassEnabled && interfaceStyle.usesLiquidGlass) || isSatin) && kyantBackdrop != null) {
       val tint = if (isSatin) {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (wallpaperActive) 0.56f else 0.74f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f)
       } else {
         surfaceColor.copy(alpha = 0.34f)
       }
