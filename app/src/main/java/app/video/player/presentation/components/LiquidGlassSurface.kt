@@ -131,7 +131,13 @@ fun LiquidGlassSurface(
   val connection = connectionProgress.coerceIn(0f, 1f)
   val baseLiquidTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
   val surfaceTint = if (isSatin) {
-    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f)
+    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+      alpha = if (style == LiquidGlassStyle.MiniPlayer) {
+        if (wallpaperActive) 0.76f else if (isDark) 0.84f else 0.90f
+      } else {
+        if (wallpaperActive) 0.62f else if (isDark) 0.74f else 0.84f
+      },
+    )
   } else {
     baseLiquidTint
   }
@@ -210,7 +216,11 @@ fun LiquidGlassSurface(
           },
         )
     } else {
-      val styledBg = interfaceStyle.styledSolidBackground(isDark, fallbackColor, wallpaperActive)
+      val styledBg = if (isSatin) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.88f else 0.94f)
+      } else {
+        interfaceStyle.styledSolidBackground(isDark, fallbackColor, wallpaperActive)
+      }
       val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
       val showShadow = interfaceStyle != SurfaceInterfaceStyle.MinimalOutline && interfaceStyle != SurfaceInterfaceStyle.AmoledMatte
       modifier

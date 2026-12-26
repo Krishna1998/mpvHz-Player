@@ -113,7 +113,7 @@ class AppearancePreferences(
   val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)
   val showIndianFestivalWishes = preferenceStore.getBoolean("show_indian_festival_wishes", true)
   val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
-  val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", true)
+  val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", false)
   val dailyWallpaperSource = preferenceStore.getEnum("daily_wallpaper_source", DailyWallpaperSource.Off)
   val dailyWallpaperCategory = preferenceStore.getEnum("daily_wallpaper_category", DailyWallpaperCategory.Amoled)
   val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")

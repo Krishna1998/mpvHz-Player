@@ -703,6 +703,10 @@ open class MainActivity : AppCompatActivity() {
       }
     }
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
+    val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
+    val captureMiniPlayerBackdrop =
+      (liquidGlassEnabled && surfaceInterfaceStyle.usesLiquidGlass) ||
+        surfaceInterfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin
     val musicSheet = LocalInAppMusicSheet.current
 
     // Provide both LocalBackStack, LocalUpdateViewModel and the LazyList/Grid states to all screens
@@ -763,7 +767,7 @@ open class MainActivity : AppCompatActivity() {
                   .fillMaxSize()
                   .coveredByInAppMusicSheet(musicSheet)
                   .playerSheetBackdrop()
-                  .captureLiquidGlassBackdrop(miniPlayerBackdrop, liquidGlassEnabled),
+                  .captureLiquidGlassBackdrop(miniPlayerBackdrop, captureMiniPlayerBackdrop),
               backStack = typedBackstack,
               tvSafeArea = true,
               bottomOverlayClearance = NavigationBarState.miniPlayerClearance,
@@ -850,7 +854,7 @@ open class MainActivity : AppCompatActivity() {
           )
           ProvideLiquidGlassBackdrop(
             backdrop = NavigationBarState.dockBackdrop?.takeIf { dockFraction > 0f } ?: miniPlayerBackdrop,
-            enabled = liquidGlassEnabled,
+            enabled = captureMiniPlayerBackdrop,
           ) {
             MiniPlayer(
               modifier = miniPlayerModifier.inAppMusicSheetMiniSource(musicSheet, miniPlayerShape),

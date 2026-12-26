@@ -771,7 +771,7 @@ private fun MiniPlayerContent(
       .then(gestureCardModifier),
     shape = miniPlayerShape,
     style = LiquidGlassStyle.MiniPlayer,
-    glassColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.34f),
+    glassColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
     fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
     connectionProgress = NavigationBarState.dockProgress,
   ) {
