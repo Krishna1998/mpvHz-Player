@@ -1404,6 +1404,10 @@ object SearchablePreferences {
           R.string.pref_home_festival_wishes_title,
           listOf("festival", "indian", "diwali", "holi", "eid", "dussehra", "republic", "independence", "christmas", "chhath", "ganesh", "rakhi", "janmashtami", "wishes", "greeting", "banner", "home"),
         ),
+        SearchEntrySpec(
+          R.string.pref_swipe_between_main_tabs_title,
+          listOf("swipe", "tabs", "main", "home", "movies", "videos", "music", "stream", "youtube", "pager", "horizontal", "gesture", "navigation", "enable", "disable"),
+        ),
       )
       add(
         SearchablePreference(

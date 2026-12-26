@@ -298,6 +298,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val bottomNavigationOrder by appearancePreferences.bottomNavigationOrder.collectAsState()
     val enabledBottomNavTabs by appearancePreferences.enabledBottomNavTabs.collectAsState()
     val bottomNavBarStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
+    val swipeBetweenMainTabs by appearancePreferences.swipeBetweenMainTabs.collectAsState()
     val visibleTabs =
       remember(showProfileTab, showNetworkTab, showYouTubeTab, bottomNavigationOrder, enabledBottomNavTabs) {
         mainNavigationTabs(
@@ -678,7 +679,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   ),
               key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
               beyondViewportPageCount = if (adjacentTabsWarm) 1 else 0,
-              userScrollEnabled = false,
+              userScrollEnabled = swipeBetweenMainTabs && !isTelevision,
               activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
             ) { page ->
               val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager

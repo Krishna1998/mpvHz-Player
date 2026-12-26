@@ -2723,6 +2723,8 @@
   <string name="pref_home_daily_greeting_summary">Show Good Morning, Afternoon, Evening, or Night banner on Home</string>
   <string name="pref_home_festival_wishes_title">Show Indian festival wishes</string>
   <string name="pref_home_festival_wishes_summary">Show wishes for Diwali, Holi, Eid, Republic Day, Dussehra, and more</string>
+  <string name="pref_swipe_between_main_tabs_title">Swipe between main tabs</string>
+  <string name="pref_swipe_between_main_tabs_summary">Swipe left or right to switch between Home, Movies, Music, Stream, and YouTube</string>
   <string name="pref_hide_navigation_bar_labels_title">Hide navigation bar labels</string>
   <string name="pref_hide_navigation_bar_labels_summary">Show only icons in the navigation bar without text labels</string>
   <string name="pref_shrink_navigation_bar_on_scroll_title">Shrink navigation bar on scroll</string>

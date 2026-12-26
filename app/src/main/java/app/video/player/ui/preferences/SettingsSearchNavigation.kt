@@ -71,6 +71,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_sub_category_style_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_home_daily_greeting_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_home_festival_wishes_title, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_swipe_between_main_tabs_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_amoled_mode_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_app_icon_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_system_font_title, itemIndex = 1),

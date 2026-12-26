@@ -303,6 +303,7 @@ object AppearancePreferencesScreen : Screen {
               val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
               val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
               val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
+              val swipeBetweenMainTabs by preferences.swipeBetweenMainTabs.collectAsState()
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = true) {
                   ListPreference(
@@ -390,6 +391,23 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(R.string.pref_home_festival_wishes_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+              }
+
+              PreferenceCard {
+                ExpressivePreferenceItem(standalone = true) {
+                  SwitchPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_swipe_between_main_tabs_title),
+                    value = swipeBetweenMainTabs,
+                    onValueChange = preferences.swipeBetweenMainTabs::set,
+                    title = { Text(stringResource(R.string.pref_swipe_between_main_tabs_title)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_swipe_between_main_tabs_summary),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },
