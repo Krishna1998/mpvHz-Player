@@ -99,7 +99,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.preferences.preference.collectAsState
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.DarkMode
+import org.koin.compose.koinInject
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -146,6 +155,46 @@ private val AvatarGradients =
     listOf(Color(0xFFFF8F00), Color(0xFFE65100)),
     listOf(Color(0xFFE91E63), Color(0xFF880E4F)),
   )
+
+@Composable
+internal fun rememberIsDarkForSurface(): Boolean {
+  val prefs = koinInject<AppearancePreferences>()
+  val darkMode by prefs.darkMode.collectAsState()
+  val systemDark = isSystemInDarkTheme()
+  return when (darkMode) {
+    DarkMode.System -> systemDark
+    DarkMode.Dark -> true
+    DarkMode.Light -> false
+  }
+}
+
+@Composable
+internal fun Modifier.youtubeCardSurface(
+  shape: Shape,
+  alpha: Float = 0.56f,
+  accentBorder: Color? = null,
+): Modifier {
+  val prefs = koinInject<AppearancePreferences>()
+  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberIsDarkForSurface()
+  val fallback = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
+  val bg = style.styledSolidBackground(isDark, fallback)
+  val border = when {
+    style == SurfaceInterfaceStyle.MinimalOutline ->
+      BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f))
+    style == SurfaceInterfaceStyle.MaterialExpressive -> null
+    accentBorder != null && style == SurfaceInterfaceStyle.LiquidGlass ->
+      if (borderScale > 0f) BorderStroke(0.75.dp, accentBorder.copy(alpha = 0.26f * borderScale)) else null
+    style == SurfaceInterfaceStyle.LiquidGlass ->
+      if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale)) else null
+    else -> style.styledBorderStroke(isDark, borderScale)
+  }
+  return this
+    .clip(shape)
+    .background(bg, shape)
+    .then(if (border != null) Modifier.border(border, shape) else Modifier)
+}
 
 @Composable
 internal fun YouTubeSubscriptionsStrip(
@@ -522,18 +571,25 @@ internal fun MeeTubeCardActionPill(
         if (active) {
           accentTint.copy(alpha = 0.22f)
         } else {
-          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+          val prefs = koinInject<AppearancePreferences>()
+          val style by prefs.surfaceInterfaceStyle.collectAsState()
+          val isDark = rememberIsDarkForSurface()
+          style.styledSolidBackground(isDark, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
         },
       border =
-        BorderStroke(
-          width = 0.75.dp,
-          color =
-            if (active) {
-              accentTint.copy(alpha = 0.55f)
-            } else {
-              MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-            },
-        ),
+        if (active) {
+          BorderStroke(0.75.dp, accentTint.copy(alpha = 0.55f))
+        } else {
+          val prefs = koinInject<AppearancePreferences>()
+          val style by prefs.surfaceInterfaceStyle.collectAsState()
+          val isDark = rememberIsDarkForSurface()
+          val borderScale = rememberSurfaceBorderScale()
+          when (style) {
+            SurfaceInterfaceStyle.LiquidGlass ->
+              if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale)) else null
+            else -> style.styledBorderStroke(isDark, borderScale)
+          }
+        },
       modifier = Modifier.heightIn(min = pillHeight),
     ) {
       Row(
@@ -597,12 +653,10 @@ internal fun MeeTubePlaylistGridCard(
       modifier =
         Modifier
           .fillMaxWidth()
-          .clip(shape)
-          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (compact) 0.58f else 0.62f))
-          .border(
-            width = 0.75.dp,
-            color = cardAccent.copy(alpha = 0.26f),
+          .youtubeCardSurface(
             shape = shape,
+            alpha = if (compact) 0.58f else 0.62f,
+            accentBorder = cardAccent,
           ).clickable(onClick = onClick),
     ) {
       Box(
@@ -802,9 +856,7 @@ internal fun MeeTubeVideoListRow(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f))
-        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
+        .youtubeCardSurface(shape = shape, alpha = 0.52f)
         .clickable(onClick = onClick)
         .padding(8.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1065,11 +1117,15 @@ internal fun MeeTubeGlassPillButton(
   highlighted: Boolean = false,
   accentColor: Color? = null,
 ) {
+  val prefs = koinInject<AppearancePreferences>()
+  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberIsDarkForSurface()
   val bg =
     when {
       highlighted && accentColor != null -> accentColor
       highlighted -> MaterialTheme.colorScheme.primaryContainer
-      else -> MaterialTheme.colorScheme.surfaceContainerHigh
+      else -> style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh)
     }
   val fg =
     when {
@@ -1078,13 +1134,19 @@ internal fun MeeTubeGlassPillButton(
       !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
       else -> MaterialTheme.colorScheme.onSurface
     }
+  val border = when {
+    highlighted -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+    style == SurfaceInterfaceStyle.LiquidGlass ->
+      if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)) else null
+    else -> style.styledBorderStroke(isDark, borderScale)
+  }
   Row(
     modifier =
       modifier
         .height(38.dp)
         .clip(Capsule())
         .background(bg)
-        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), Capsule())
+        .then(if (border != null) Modifier.border(border, Capsule()) else Modifier)
         .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1672,9 +1734,7 @@ private fun MeeTubeChaptersCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f))
-        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
+        .youtubeCardSurface(shape = shape, alpha = 0.56f)
         .padding(vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
@@ -1767,9 +1827,7 @@ private fun MeeTubeDescriptionCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f))
-        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
+        .youtubeCardSurface(shape = shape, alpha = 0.56f)
         .animateContentSize()
         .then(if (description.isNotEmpty()) Modifier.clickable { expanded = !expanded } else Modifier)
         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1837,9 +1895,7 @@ private fun MeeTubeCommentsCard(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f))
-        .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
+        .youtubeCardSurface(shape = shape, alpha = 0.56f)
         .animateContentSize()
         .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),

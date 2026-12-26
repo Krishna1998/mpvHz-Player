@@ -81,6 +81,7 @@ class App :
   private val networkAutoConnectStarted = AtomicBoolean(false)
   private val metadataMaintenanceStarted = AtomicBoolean(false)
   private val fastThumbnailsStarted = AtomicBoolean(false)
+  private val dailyWallpaperStarted = AtomicBoolean(false)
   private val imageCacheCleanupStarted = AtomicBoolean(false)
   private val settingsAutoBackupRunning = AtomicBoolean(false)
   private var startedActivityCount = 0
@@ -394,6 +395,7 @@ class App :
       TvRemoteServer.onAppForeground(this)
       scheduleFastThumbnailWarmupOnce()
       scheduleMetadataMaintenanceOnce()
+      scheduleDailyWallpaperRefreshOnce()
       scheduleImageCacheCleanupOnce()
     }
   }
@@ -647,15 +649,32 @@ class App :
     }
   }
 
+  private fun scheduleDailyWallpaperRefreshOnce() {
+    if (!dailyWallpaperStarted.compareAndSet(false, true)) return
+    applicationScope.launch(Dispatchers.IO) {
+      try {
+        delay(2_500L)
+        val appearancePreferences: app.video.player.preferences.AppearancePreferences = getKoin().get()
+        if (appearancePreferences.dailyWallpaperSource.get() != app.video.player.preferences.DailyWallpaperSource.Off) {
+          app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(this@App, appearancePreferences)
+        } else {
+          dailyWallpaperStarted.set(false)
+        }
+      } catch (cancellation: CancellationException) {
+        dailyWallpaperStarted.set(false)
+        throw cancellation
+      } catch (error: Exception) {
+        dailyWallpaperStarted.set(false)
+        Log.e(TAG, "Daily wallpaper refresh failed", error)
+      }
+    }
+  }
+
   private fun scheduleImageCacheCleanupOnce() {
     if (!imageCacheCleanupStarted.compareAndSet(false, true)) return
     applicationScope.launch(Dispatchers.IO) {
       try {
-        delay(POST_START_MAINTENANCE_DELAY_MS)
-        val appearancePreferences: app.video.player.preferences.AppearancePreferences = getKoin().get()
-        if (appearancePreferences.dailyWallpaperSource.get() != app.video.player.preferences.DailyWallpaperSource.Off) {
-          app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(this@App, appearancePreferences)
-        }
+        delay(5_000L)
         val foldersPreferences: app.video.player.preferences.FoldersPreferences = getKoin().get()
         val cleanMode = foldersPreferences.autoCacheCleanMode.get()
         val nowMs = System.currentTimeMillis()
@@ -667,26 +686,26 @@ class App :
             nowMs - foldersPreferences.lastAutoCacheCleanEpochMs.get() >= weekMs
         }
         if (!shouldClean) {
+          // Reset guard when disabled so turning it back on later runs cleanly in this session.
+          if (cleanMode == app.video.player.preferences.AutoCacheCleanMode.Off) {
+            imageCacheCleanupStarted.set(false)
+          }
           Log.d(TAG, "Auto cache cleanup skipped (mode=$cleanMode)")
           return@launch
         }
-        app.video.player.domain.archive.ZipArchiveMedia.clearLegacyCache(
-          this@App,
-          PlaybackSession.state.value.currentItem?.originalUri,
-        )
         val imageRepository: NetworkImageRepository = getKoin().get()
-        imageRepository.evictStaleImageCaches()
-        val thumbnailRepository: app.video.player.domain.thumbnail.ThumbnailRepository = getKoin().get()
-        thumbnailRepository.trimDiskCacheIfNeeded()
-        app.video.player.presentation.components.RemoteImageLoader.trimDiskCache(this@App)
-        foldersPreferences.lastAutoCacheCleanEpochMs.set(nowMs)
-        Log.d(TAG, "Network image cache cleanup completed")
+        app.video.player.utils.AppCacheCleaner.clean(
+          context = this@App,
+          foldersPreferences = foldersPreferences,
+          imageRepository = imageRepository,
+          maxAgeDays = if (cleanMode == app.video.player.preferences.AutoCacheCleanMode.Weekly) 7 else 14,
+        )
       } catch (cancellation: CancellationException) {
         imageCacheCleanupStarted.set(false)
         throw cancellation
       } catch (error: Exception) {
         imageCacheCleanupStarted.set(false)
-        Log.w(TAG, "Network image cache cleanup failed", error)
+        Log.e(TAG, "Auto cache cleanup failed", error)
       }
     }
   }

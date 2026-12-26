@@ -28,11 +28,16 @@ import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.outsideShadow
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import androidx.compose.foundation.isSystemInDarkTheme
+import app.video.player.ui.theme.DarkMode
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import androidx.compose.runtime.getValue
 import app.video.player.ui.theme.LocalAppBackgroundBackdrop
+import app.video.player.ui.theme.LocalAppWallpaperActive
 import org.koin.compose.koinInject
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -114,16 +119,30 @@ fun LiquidGlassSurface(
   val preferences = koinInject<AppearancePreferences>()
   val glassEnabled by preferences.liquidGlassEnabled.collectAsState()
   val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val darkMode by preferences.darkMode.collectAsState()
+  val systemDark = isSystemInDarkTheme()
+  val isDark = when (darkMode) {
+    DarkMode.System -> systemDark
+    DarkMode.Dark -> true
+    DarkMode.Light -> false
+  }
+  val wallpaperActive = LocalAppWallpaperActive.current
   val borderScale = rememberSurfaceBorderScale()
   val sceneBackdrop = rememberSceneGlassBackdrop(backdrop)
-  val isBlurStyle = interfaceStyle == SurfaceInterfaceStyle.LiquidGlass || interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
-  val renderGlass = glassEnabled && isBlurStyle && sceneBackdrop != null
-  val reducedMotion = AppMotion.shouldReduceMotion() || interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val renderGlass = glassEnabled && interfaceStyle.usesBlurBackdrop && sceneBackdrop != null
+  val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val connection = connectionProgress.coerceIn(0f, 1f)
-  val surfaceTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
-  val blurRadius = when (style) {
-    LiquidGlassStyle.MiniPlayer -> 8.dp
-    LiquidGlassStyle.Navigation -> 8.dp
+  val baseLiquidTint = lerp(glassColor, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f), connection)
+  val surfaceTint = if (isSatin) {
+    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (wallpaperActive) 0.56f else 0.72f)
+  } else {
+    baseLiquidTint
+  }
+  val blurRadius = when {
+    isSatin -> 24.dp
+    style == LiquidGlassStyle.MiniPlayer -> 8.dp
+    else -> 8.dp
   }
   val refractionHeight = when (style) {
     LiquidGlassStyle.MiniPlayer -> 24.dp
@@ -150,27 +169,27 @@ fun LiquidGlassSurface(
           effects = {
             liquidGlassEffects(
               glassSettings, blurRadius.toPx(), refractionHeight.toPx(), refractionAmount.toPx(),
-              vibrant = true,
+              vibrant = !isSatin,
               refractionEnabled = !reducedMotion,
             )
           },
           highlight = {
             glassSettings.highlight(
               Highlight.Ambient.copy(
-                alpha = (if (reducedMotion) 0.28f else 0.58f) * glowStrength * (1f - connection) * borderScale,
+                alpha = if (isSatin) 0.16f * borderScale else 0.58f * glowStrength * (1f - connection) * borderScale,
               ),
             )
           },
           shadow = {
             Shadow(
-              radius = shadowElevation,
-              color = Color.Black.copy(alpha = 0.16f * glowStrength * (1f - connection)),
+              radius = if (isSatin) 4.dp else shadowElevation,
+              color = Color.Black.copy(alpha = (if (isSatin) 0.10f else 0.16f) * glowStrength * (1f - connection)),
             )
           },
           innerShadow = {
             InnerShadow(
               radius = 2.dp,
-              color = Color.White.copy(alpha = 0.14f * glowStrength * (1f - connection) * borderScale),
+              color = Color.White.copy(alpha = if (isSatin) 0.05f * borderScale else 0.14f * glowStrength * (1f - connection) * borderScale),
             )
           },
           onDrawSurface = {
@@ -178,27 +197,28 @@ fun LiquidGlassSurface(
           },
         )
         .then(
-          if (borderScale > 0f && (style == LiquidGlassStyle.MiniPlayer || connection > 0f)) Modifier.connectedGlassRim(
-            glassShape,
-            joinedAtTop = false,
-            strength = (if (style == LiquidGlassStyle.MiniPlayer) 1f else connection) * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f) * borderScale,
-            connectionProgress = connection,
-          ) else Modifier,
+          if (isSatin && borderScale > 0f) {
+            Modifier.border(
+              BorderStroke(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.14f * borderScale)),
+              shape,
+            )
+          } else if (!isSatin && borderScale > 0f && (style == LiquidGlassStyle.MiniPlayer || connection > 0f)) {
+            Modifier.connectedGlassRim(
+              glassShape,
+              joinedAtTop = false,
+              strength = (if (style == LiquidGlassStyle.MiniPlayer) 1f else connection) * glowStrength * glassSettings.highlightStrength.coerceAtMost(1f) * borderScale,
+              connectionProgress = connection,
+            )
+          } else {
+            Modifier
+          },
         )
     } else {
-      val styledBg = when (interfaceStyle) {
-        SurfaceInterfaceStyle.AmoledMatte -> Color(0xFF141518)
-        SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
-        SurfaceInterfaceStyle.MinimalOutline -> Color(0xFF0A0B0D)
-        else -> fallbackColor
-      }
-      val styledBorder = when (interfaceStyle) {
-        SurfaceInterfaceStyle.MinimalOutline -> BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f * borderScale.coerceAtLeast(0.5f)))
-        SurfaceInterfaceStyle.AmoledMatte -> if (borderScale > 0f) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.06f * borderScale)) else null
-        else -> null
-      }
+      val styledBg = interfaceStyle.styledSolidBackground(isDark, fallbackColor, wallpaperActive)
+      val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+      val showShadow = interfaceStyle != SurfaceInterfaceStyle.MinimalOutline && interfaceStyle != SurfaceInterfaceStyle.AmoledMatte
       modifier
-        .then(if (interfaceStyle != SurfaceInterfaceStyle.MinimalOutline) Modifier.outsideShadow(shape, radius = shadowElevation) else Modifier)
+        .then(if (showShadow) Modifier.outsideShadow(shape, radius = shadowElevation) else Modifier)
         .clip(shape)
         .background(styledBg, shape)
         .then(if (styledBorder != null) Modifier.border(styledBorder, shape) else Modifier)

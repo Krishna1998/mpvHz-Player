@@ -19,9 +19,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.preferences.preference.collectAsState
+import app.video.player.ui.theme.DarkMode
+import org.koin.compose.koinInject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,9 +84,21 @@ fun LiquidButton(
   shape: androidx.compose.ui.graphics.Shape = Capsule(),
   content: @Composable RowScope.() -> Unit,
 ) {
+  val preferences = koinInject<AppearancePreferences>()
+  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val darkMode by preferences.darkMode.collectAsState()
+  val systemDark = isSystemInDarkTheme()
+  val isDark = when (darkMode) {
+    DarkMode.System -> systemDark
+    DarkMode.Dark -> true
+    DarkMode.Light -> false
+  }
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val satinTint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
   val glassSettings = rememberLiquidGlassSettings()
-  val reducedMotion = AppMotion.shouldReduceMotion()
-  val animatePress = enabled && !reducedMotion
+  val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
+  val animatePress = enabled && !AppMotion.shouldReduceMotion()
   val interactionSource = remember { MutableInteractionSource() }
   val animationScope = rememberCoroutineScope()
   val interactiveHighlight =
@@ -121,36 +140,66 @@ fun LiquidButton(
     }
   }
   val glassModifier =
-    if (backdrop != null) {
+    if (!interfaceStyle.usesBlurBackdrop) {
+      val baseColor = when {
+        surfaceColor.isSpecified -> surfaceColor
+        tint.isSpecified -> tint
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+      }
+      val styledBg = interfaceStyle.styledSolidBackground(isDark, baseColor)
+      val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+      Modifier
+        .graphicsLayer(pressTransform)
+        .then(if (interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) Modifier.outsideShadow(shape, radius = 4.dp) else Modifier)
+        .clip(shape)
+        .background(styledBg, shape)
+        .then(if (styledBorder != null) Modifier.border(styledBorder, shape) else Modifier)
+    } else if (backdrop != null) {
       Modifier.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
           liquidGlassEffects(
             glassSettings,
-            8.dp.toPx(),
+            if (isSatin) 24.dp.toPx() else 8.dp.toPx(),
             14.dp.toPx(),
             24.dp.toPx(),
-            vibrant = true,
+            vibrant = !isSatin,
             refractionEnabled = !reducedMotion,
           )
         },
-        highlight = { rememberedHighlight },
-        shadow = { rememberedShadow },
-        innerShadow = { rememberedInnerShadow },
+        highlight = {
+          if (isSatin) glassSettings.highlight(Highlight.Ambient.copy(alpha = 0.14f)) else rememberedHighlight
+        },
+        shadow = {
+          if (isSatin) Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.10f)) else rememberedShadow
+        },
+        innerShadow = {
+          if (isSatin) InnerShadow(radius = 1.dp, color = Color.White.copy(alpha = 0.05f)) else rememberedInnerShadow
+        },
         layerBlock = if (animatePress) pressTransform else null,
         onDrawSurface = {
           // The backdrop API samples a rectangular offscreen layer, but the visible
           // surface must be painted only inside its capsule. A full drawRect leaked a
           // thin rectangular box around LUA/speed/seek pills with Liquid Glass enabled.
           val capsuleCorner = CornerRadius(size.height / 2f)
-          if (tint.isSpecified) {
-            drawRoundRect(tint, cornerRadius = capsuleCorner, blendMode = BlendMode.Hue)
-            drawRoundRect(glassSettings.surfaceColor(tint.copy(alpha = 0.75f)), cornerRadius = capsuleCorner)
+          if (isSatin) {
+            drawRoundRect(glassSettings.surfaceColor(satinTint), cornerRadius = capsuleCorner)
+          } else {
+            if (tint.isSpecified) {
+              drawRoundRect(tint, cornerRadius = capsuleCorner, blendMode = BlendMode.Hue)
+              drawRoundRect(glassSettings.surfaceColor(tint.copy(alpha = 0.75f)), cornerRadius = capsuleCorner)
+            }
+            if (surfaceColor.isSpecified) {
+              drawRoundRect(glassSettings.surfaceColor(surfaceColor), cornerRadius = capsuleCorner)
+            }
           }
-          if (surfaceColor.isSpecified) {
-            drawRoundRect(glassSettings.surfaceColor(surfaceColor), cornerRadius = capsuleCorner)
-          }
+        },
+      ).then(
+        if (isSatin && borderScale > 0f) {
+          Modifier.border(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.14f * borderScale), shape)
+        } else {
+          Modifier
         },
       )
     } else {

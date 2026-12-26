@@ -98,6 +98,7 @@ object WallpaperPreferencesScreen : Screen {
     val dailyWallpaperSource by preferences.dailyWallpaperSource.collectAsState()
     val dailyWallpaperCategory by preferences.dailyWallpaperCategory.collectAsState()
     val dailyWallpaperCredit by preferences.dailyWallpaperCredit.collectAsState()
+    val dailyWallpaperLastDate by preferences.dailyWallpaperLastDate.collectAsState()
     var isRefreshingDailyWallpaper by remember { mutableStateOf(false) }
 
     var showRestartDialog by remember { mutableStateOf(false) }
@@ -317,7 +318,7 @@ object WallpaperPreferencesScreen : Screen {
               )
               Text(
                 text = if (dailyWallpaperSource != app.video.player.preferences.DailyWallpaperSource.Off && dailyWallpaperCredit.isNotBlank()) {
-                  dailyWallpaperCredit
+                  if (dailyWallpaperLastDate.isNotBlank()) "$dailyWallpaperCredit • $dailyWallpaperLastDate" else dailyWallpaperCredit
                 } else {
                   stringResource(R.string.pref_daily_wallpaper_summary)
                 },
@@ -344,8 +345,11 @@ object WallpaperPreferencesScreen : Screen {
                             force = true,
                           )
                           isRefreshingDailyWallpaper = false
-                          if (res.isFailure) {
-                            android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                          if (res.isSuccess) {
+                            android.widget.Toast.makeText(context, "Wallpaper updated!", android.widget.Toast.LENGTH_SHORT).show()
+                          } else {
+                            val err = res.exceptionOrNull()?.message ?: "Check internet."
+                            android.widget.Toast.makeText(context, "Wallpaper error: $err", android.widget.Toast.LENGTH_LONG).show()
                           }
                         }
                       }
@@ -392,8 +396,11 @@ object WallpaperPreferencesScreen : Screen {
                             force = true,
                           )
                           isRefreshingDailyWallpaper = false
-                          if (res.isFailure) {
-                            android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                          if (res.isSuccess) {
+                            android.widget.Toast.makeText(context, "Wallpaper updated!", android.widget.Toast.LENGTH_SHORT).show()
+                          } else {
+                            val err = res.exceptionOrNull()?.message ?: "Check internet."
+                            android.widget.Toast.makeText(context, "Wallpaper error: $err", android.widget.Toast.LENGTH_LONG).show()
                           }
                         }
                       },
@@ -425,7 +432,8 @@ object WallpaperPreferencesScreen : Screen {
                       if (res.isSuccess) {
                         android.widget.Toast.makeText(context, "Wallpaper updated!", android.widget.Toast.LENGTH_SHORT).show()
                       } else {
-                        android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                        val err = res.exceptionOrNull()?.message ?: "Check internet."
+                        android.widget.Toast.makeText(context, "Wallpaper error: $err", android.widget.Toast.LENGTH_LONG).show()
                       }
                     }
                   },

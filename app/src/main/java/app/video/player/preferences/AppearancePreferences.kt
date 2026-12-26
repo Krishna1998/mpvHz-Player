@@ -336,10 +336,10 @@ enum class DailyWallpaperSource(@StringRes val titleRes: Int) {
 
 enum class DailyWallpaperCategory(@StringRes val titleRes: Int, val query: String) {
   All(R.string.pref_daily_wallpaper_cat_all, ""),
-  Amoled(R.string.pref_daily_wallpaper_cat_amoled, "amoled+dark+minimal"),
-  Nature(R.string.pref_daily_wallpaper_cat_nature, "nature+landscape"),
-  Minimal(R.string.pref_daily_wallpaper_cat_minimal, "minimalist+abstract"),
-  Space(R.string.pref_daily_wallpaper_cat_space, "space+galaxy+nebula"),
+  Amoled(R.string.pref_daily_wallpaper_cat_amoled, "dark+minimal"),
+  Nature(R.string.pref_daily_wallpaper_cat_nature, "nature"),
+  Minimal(R.string.pref_daily_wallpaper_cat_minimal, "minimal"),
+  Space(R.string.pref_daily_wallpaper_cat_space, "space"),
   Anime(R.string.pref_daily_wallpaper_cat_anime, "anime+scenery"),
 }
 
@@ -348,7 +348,10 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   AmoledMatte(R.string.pref_surface_style_matte_title, R.string.pref_surface_style_matte_summary),
   MaterialExpressive(R.string.pref_surface_style_m3_title, R.string.pref_surface_style_m3_summary),
   FrostedSatin(R.string.pref_surface_style_satin_title, R.string.pref_surface_style_satin_summary),
-  MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary),
+  MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary);
+
+  val usesBlurBackdrop: Boolean
+    get() = this == LiquidGlass || this == FrostedSatin
 }
 
 enum class SeekbarPlacement {

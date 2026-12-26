@@ -688,20 +688,92 @@ object AdvancedPreferencesScreen : Screen {
           item {
             PreferenceCard {
               val autoCacheCleanMode by foldersPreferences.autoCacheCleanMode.collectAsState()
+              val lastAutoCleanMs by foldersPreferences.lastAutoCacheCleanEpochMs.collectAsState()
+              val networkImageRepository = koinInject<app.video.player.domain.network.NetworkImageRepository>()
+              var isAutoCleaning by remember { mutableStateOf(false) }
+
               ListPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_auto_cache_clean_title),
                 value = autoCacheCleanMode,
-                onValueChange = foldersPreferences.autoCacheCleanMode::set,
+                onValueChange = { newMode ->
+                  foldersPreferences.autoCacheCleanMode.set(newMode)
+                  if (newMode == app.video.player.preferences.AutoCacheCleanMode.OnLaunch && !isAutoCleaning) {
+                    isAutoCleaning = true
+                    scope.launch {
+                      val freed = app.video.player.utils.AppCacheCleaner.clean(
+                        context = context,
+                        foldersPreferences = foldersPreferences,
+                        imageRepository = networkImageRepository,
+                        maxAgeDays = 14,
+                      )
+                      isAutoCleaning = false
+                      val msg = if (freed > 0L) {
+                        "Cleaned ${formatFileSize(freed)} of stale cache"
+                      } else {
+                        "Auto-clean enabled (cache is already clean)"
+                      }
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                },
                 values = app.video.player.preferences.AutoCacheCleanMode.entries,
                 valueToText = { AnnotatedString(stringResource(it.titleRes)) },
                 title = { Text(stringResource(R.string.pref_auto_cache_clean_title)) },
                 summary = {
-                  Text(
-                    stringResource(autoCacheCleanMode.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
+                  val lastLabel = if (lastAutoCleanMs > 0L) {
+                    stringResource(
+                      R.string.pref_auto_cache_last_cleaned,
+                      android.text.format.DateUtils.getRelativeTimeSpanString(lastAutoCleanMs),
+                    )
+                  } else {
+                    stringResource(R.string.pref_auto_cache_never_cleaned)
+                  }
+                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                      stringResource(autoCacheCleanMode.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                    Text(
+                      lastLabel,
+                      color = MaterialTheme.colorScheme.outline,
+                      style = MaterialTheme.typography.bodySmall,
+                    )
+                  }
                 },
               )
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+                Preference(
+                  title = { Text(stringResource(R.string.pref_auto_cache_clean_now_title)) },
+                  summary = {
+                    Text(
+                      if (isAutoCleaning) "Cleaning…" else stringResource(R.string.pref_auto_cache_clean_now_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onClick = {
+                    if (isAutoCleaning) return@Preference
+                    isAutoCleaning = true
+                    scope.launch {
+                      val freed = app.video.player.utils.AppCacheCleaner.clean(
+                        context = context,
+                        foldersPreferences = foldersPreferences,
+                        imageRepository = networkImageRepository,
+                        maxAgeDays = 7,
+                      )
+                      isAutoCleaning = false
+                      val msg = if (freed > 0L) {
+                        "Cleaned ${formatFileSize(freed)} of stale cache"
+                      } else {
+                        "Cache is already clean"
+                      }
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                  },
+                )
+              }
 
               PreferenceDivider()
 

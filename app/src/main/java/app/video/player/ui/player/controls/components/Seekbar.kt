@@ -18,8 +18,18 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.preferences.preference.collectAsState as collectPrefAsState
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.DarkMode
+import org.koin.compose.koinInject
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1800,8 +1810,19 @@ private fun LiquidSeekbar(
       }
     val thumbBackdrop =
       if (playerBackdrop != null) rememberCombinedBackdrop(playerBackdrop, trackLensBackdrop) else trackLensBackdrop
-    Box(
-      modifier = Modifier
+    val seekPrefs = koinInject<AppearancePreferences>()
+    val thumbInterfaceStyle by seekPrefs.surfaceInterfaceStyle.collectPrefAsState()
+    val thumbBorderScale = rememberSurfaceBorderScale()
+    val thumbDarkMode by seekPrefs.darkMode.collectPrefAsState()
+    val thumbSystemDark = isSystemInDarkTheme()
+    val thumbIsDark = when (thumbDarkMode) {
+      DarkMode.System -> thumbSystemDark
+      DarkMode.Dark -> true
+      DarkMode.Light -> false
+    }
+    val thumbIsSatin = thumbInterfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+    val thumbModifier =
+      Modifier
         .align(Alignment.CenterStart)
         .graphicsLayer {
           val thumbWidthPx = with(density) { thumbWidthDp.toPx() }
@@ -1810,69 +1831,94 @@ private fun LiquidSeekbar(
             .coerceIn(minCenterPx, trackWidthPx - minCenterPx)
           translationX = (safeCenterPx - thumbWidthPx / 2f) * if (isLtr) 1f else -1f
         }
-        .drawBackdrop(
-          backdrop = thumbBackdrop,
-          shape = { Capsule() },
-          effects = {
-            val progress = dampedDragAnimation.pressProgress
-            liquidGlassEffects(
-              glassSettings,
-              with(density) { 8.dp.toPx() * (1f - progress) },
-              with(density) { 10.dp.toPx() * progress },
-              with(density) { 14.dp.toPx() * progress },
-            )
-          },
-          highlight = {
-            val progress = dampedDragAnimation.pressProgress
-            glassSettings.highlight(Highlight.Ambient.copy(
-              width = Highlight.Ambient.width / 1.5f,
-              blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-              alpha = 0.55f + 0.35f * progress,
-            ))
-          },
-          shadow = {
-            Shadow(
-              radius = 8.dp,
-              color = Color.Black.copy(alpha = 0.30f),
-            )
-          },
-          innerShadow = {
-            val progress = dampedDragAnimation.pressProgress
-            InnerShadow(
-              radius = 3.dp,
-              alpha = 0.40f + 0.35f * progress,
-              color = Color.White,
-            )
-          },
-          layerBlock = {
-            scaleX = dampedDragAnimation.scaleX
-            scaleY = dampedDragAnimation.scaleY
-            val velocity = dampedDragAnimation.velocity / 10f
-            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-          },
-          onDrawSurface = {
-            val progress = dampedDragAnimation.pressProgress
-            val film = androidx.compose.ui.graphics.lerp(
-              Color.White,
-              liquidThumbFilm.copy(alpha = 0.72f - 0.28f * progress),
-              progress.coerceIn(0f, 1f),
-            )
-            drawCapsuleTint(glassSettings.surfaceColor(film))
+        .then(
+          if (!thumbInterfaceStyle.usesBlurBackdrop) {
+            val solidColor = when (thumbInterfaceStyle) {
+              SurfaceInterfaceStyle.AmoledMatte -> if (thumbIsDark) Color(0xFF2B2D33) else Color(0xFFE0E2E6)
+              SurfaceInterfaceStyle.MaterialExpressive -> accentColor
+              SurfaceInterfaceStyle.MinimalOutline -> if (thumbIsDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+              else -> Color.White
+            }
+            val solidBorder = thumbInterfaceStyle.styledBorderStroke(thumbIsDark, thumbBorderScale)
+            Modifier
+              .clip(Capsule())
+              .background(solidColor, Capsule())
+              .then(if (solidBorder != null) Modifier.border(solidBorder, Capsule()) else Modifier)
+          } else {
+            Modifier
+              .drawBackdrop(
+                backdrop = thumbBackdrop,
+                shape = { Capsule() },
+                effects = {
+                  val progress = dampedDragAnimation.pressProgress
+                  liquidGlassEffects(
+                    glassSettings,
+                    with(density) { (if (thumbIsSatin) 18.dp else 8.dp).toPx() * (1f - progress * if (thumbIsSatin) 0.2f else 1f) },
+                    with(density) { 10.dp.toPx() * progress },
+                    with(density) { 14.dp.toPx() * progress },
+                    vibrant = !thumbIsSatin,
+                    refractionEnabled = !thumbIsSatin,
+                  )
+                },
+                highlight = {
+                  val progress = dampedDragAnimation.pressProgress
+                  glassSettings.highlight(Highlight.Ambient.copy(
+                    width = Highlight.Ambient.width / 1.5f,
+                    blurRadius = Highlight.Ambient.blurRadius / 1.5f,
+                    alpha = if (thumbIsSatin) 0.22f else 0.55f + 0.35f * progress,
+                  ))
+                },
+                shadow = {
+                  Shadow(
+                    radius = if (thumbIsSatin) 4.dp else 8.dp,
+                    color = Color.Black.copy(alpha = if (thumbIsSatin) 0.16f else 0.30f),
+                  )
+                },
+                innerShadow = {
+                  val progress = dampedDragAnimation.pressProgress
+                  InnerShadow(
+                    radius = 3.dp,
+                    alpha = if (thumbIsSatin) 0.14f else 0.40f + 0.35f * progress,
+                    color = Color.White,
+                  )
+                },
+                layerBlock = {
+                  scaleX = dampedDragAnimation.scaleX
+                  scaleY = dampedDragAnimation.scaleY
+                  val velocity = dampedDragAnimation.velocity / 10f
+                  scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                  scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                },
+                onDrawSurface = {
+                  val progress = dampedDragAnimation.pressProgress
+                  val film = if (thumbIsSatin) {
+                    Color.White.copy(alpha = 0.86f)
+                  } else {
+                    androidx.compose.ui.graphics.lerp(
+                      Color.White,
+                      liquidThumbFilm.copy(alpha = 0.72f - 0.28f * progress),
+                      progress.coerceIn(0f, 1f),
+                    )
+                  }
+                  drawCapsuleTint(glassSettings.surfaceColor(film))
+                },
+              )
+              .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                  listOf(
+                    Color.White.copy(alpha = if (thumbIsSatin) 0.32f else 0.60f),
+                    Color.White.copy(alpha = if (thumbIsSatin) 0.14f else 0.18f),
+                    Color.White.copy(alpha = 0.04f),
+                  ),
+                ),
+                shape = Capsule(),
+              )
           },
         )
-        .border(
-          width = 1.dp,
-          brush = Brush.verticalGradient(
-            listOf(
-              Color.White.copy(alpha = 0.60f),
-              Color.White.copy(alpha = 0.18f),
-              Color.White.copy(alpha = 0.04f),
-            ),
-          ),
-          shape = Capsule(),
-        )
-        .size(thumbWidthDp, 24.dp),
+        .size(thumbWidthDp, 24.dp)
+    Box(
+      modifier = thumbModifier,
     )
   }
 }

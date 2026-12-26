@@ -76,6 +76,7 @@ import app.video.player.preferences.BottomNavigationBarStyle
 import app.video.player.preferences.DecoderPreferences
 import app.video.player.preferences.SecureFolderPreferences
 import app.video.player.preferences.SettingsScreenStyle
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
 import app.video.player.ui.browser.LocalNavigationBarHeight
@@ -140,7 +141,9 @@ object PreferencesScreen : Screen {
     val secureFolderPreferences = koinInject<SecureFolderPreferences>()
     val settingsStyle by appearancePreferences.settingsScreenStyle.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
+    val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
     var showNavBarStyleDialog by remember { mutableStateOf(false) }
+    var showSurfaceStyleDialog by remember { mutableStateOf(false) }
 
     if (showNavBarStyleDialog) {
       app.video.player.presentation.components.AppSingleChoiceDialog(
@@ -157,11 +160,27 @@ object PreferencesScreen : Screen {
       )
     }
 
+    if (showSurfaceStyleDialog) {
+      app.video.player.presentation.components.AppSingleChoiceDialog(
+        value = surfaceInterfaceStyle,
+        values = SurfaceInterfaceStyle.entries,
+        onValueChange = { style ->
+          appearancePreferences.surfaceInterfaceStyle.set(style)
+        },
+        onDismissRequest = { showSurfaceStyleDialog = false },
+        title = { Text(stringResource(R.string.pref_surface_style_title)) },
+        valueToText = {
+          androidx.compose.ui.text.AnnotatedString(stringResource(it.titleRes))
+        },
+      )
+    }
+
     val sections = settingsSections(
       appearancePreferences = appearancePreferences,
       decoderPreferences = decoderPreferences,
       secureFolderPreferences = secureFolderPreferences,
       onNavBarStyleClick = { showNavBarStyleDialog = true },
+      onSurfaceStyleClick = { showSurfaceStyleDialog = true },
     ).mapNotNull { section ->
       val items = section.items.filter { !television || TvSettingsPolicy.supportsScreen(it.screen) }
       section.copy(items = items).takeIf { items.isNotEmpty() }
@@ -438,11 +457,13 @@ object PreferencesScreen : Screen {
     decoderPreferences: DecoderPreferences,
     secureFolderPreferences: SecureFolderPreferences,
     onNavBarStyleClick: () -> Unit,
+    onSurfaceStyleClick: () -> Unit,
   ): List<SettingsSection> {
     val colorScheme = MaterialTheme.colorScheme
     val isSecureFolderEntryHidden by secureFolderPreferences.isEntryPointHidden.collectAsState()
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
+    val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
     val tryHwDecoding by decoderPreferences.tryHWDecoding.collectAsState()
 
     val navStyleSummary =
@@ -474,6 +495,15 @@ object PreferencesScreen : Screen {
             gradient = listOf(Color(0xFF00E5FF), Color(0xFF2979FF)),
             pastelColor = Color(0xFFBCE0FF),
             onCustomClick = onNavBarStyleClick,
+          ),
+          SettingsDestination(
+            title = stringResource(R.string.pref_surface_style_title),
+            summary = "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}",
+            icon = Icons.RoundedFilled.AutoAwesome,
+            screen = PreferencesScreen,
+            gradient = listOf(Color(0xFF40C4FF), Color(0xFF536DFE)),
+            pastelColor = Color(0xFFC2DCFF),
+            onCustomClick = onSurfaceStyleClick,
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_appearance_category_liquid_glass),

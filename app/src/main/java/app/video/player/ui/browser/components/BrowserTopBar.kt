@@ -56,6 +56,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
 import app.video.player.preferences.SubCategoryBarStyle
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.browser.profile.rememberProfileAvatar
 import app.video.player.presentation.components.AppDropdownMenu as DropdownMenu
 import app.video.player.presentation.components.AppDropdownMenuItem as DropdownMenuItem
@@ -409,8 +413,12 @@ internal fun Modifier.fullDockedTopBarSurface(
   val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
   val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
   val glassSettings = rememberLiquidGlassSettings()
-  val reducedMotion = AppMotion.shouldReduceMotion()
   val preferences = koinInject<AppearancePreferences>()
+  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val usesBlur = interfaceStyle.usesBlurBackdrop
+  val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val darkMode by preferences.darkMode.collectAsState()
   val darkTheme = isSystemInDarkTheme()
   val isDark = when (darkMode) {
@@ -423,12 +431,16 @@ internal fun Modifier.fullDockedTopBarSurface(
   val primaryColor = MaterialTheme.colorScheme.primary
 
   val canRealBlur =
-    (glassActive && sceneBackdrop != null) ||
-      (!glassActive && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    usesBlur && ((glassActive && sceneBackdrop != null) ||
+      (!glassActive && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
 
   // Translucent frosted glass tint so scrolling content visibly blurs through the top bar,
   // even over custom wallpapers and AMOLED pure-black mode (matching the bottom FullDocked bar).
   val frostedTint = when {
+    !usesBlur -> interfaceStyle.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
+    isSatin ->
+      if (wallpaperActive) Color.Black.copy(alpha = 0.56f)
+      else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.74f else 0.80f)
     wallpaperActive -> Color.Black.copy(alpha = if (canRealBlur) 0.24f else 0.42f)
     isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealBlur) 0.52f else 0.84f)
     isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.56f else 0.86f)
@@ -436,23 +448,29 @@ internal fun Modifier.fullDockedTopBarSurface(
   }
   val blurFallbackBg = when {
     wallpaperActive -> Color.Transparent
-    isDark -> Color(0xFF0D0F14).copy(alpha = 0.68f)
-    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+    isDark -> Color(0xFF0D0F14).copy(alpha = if (isSatin) 0.80f else 0.68f)
+    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isSatin) 0.86f else 0.78f)
   }
   val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-  val blurStyle = remember(blurFallbackBg, isTablet) {
+  val blurStyle = remember(blurFallbackBg, isTablet, isSatin) {
     HazeBlurStyle {
-      blurRadius(if (isTablet) 16.dp else 28.dp)
+      blurRadius(if (isSatin) 26.dp else if (isTablet) 16.dp else 28.dp)
       backgroundColor(blurFallbackBg)
       colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
       noiseFactor(0f)
     }
   }
+  val styledSolidBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
 
   return this
     .clip(shape)
     .then(
       when {
+        !usesBlur -> {
+          Modifier
+            .background(frostedTint, shape)
+            .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, shape) else Modifier)
+        }
         glassActive && sceneBackdrop != null -> {
           Modifier.drawBackdrop(
             backdrop = sceneBackdrop,
@@ -460,10 +478,10 @@ internal fun Modifier.fullDockedTopBarSurface(
             effects = {
               liquidGlassEffects(
                 glassSettings,
-                blurRadius = 14.dp.toPx(),
+                blurRadius = if (isSatin) 26.dp.toPx() else 14.dp.toPx(),
                 refractionHeight = 16.dp.toPx(),
                 refractionAmount = 20.dp.toPx(),
-                vibrant = true,
+                vibrant = !isSatin,
                 refractionEnabled = !reducedMotion,
               )
             },
@@ -561,8 +579,12 @@ internal fun Modifier.subCategoryGlassSurface(
   val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
   val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
   val glassSettings = rememberLiquidGlassSettings()
-  val reducedMotion = AppMotion.shouldReduceMotion()
   val preferences = koinInject<AppearancePreferences>()
+  val interfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val usesBlur = interfaceStyle.usesBlurBackdrop
+  val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val darkMode by preferences.darkMode.collectAsState()
   val darkTheme = isSystemInDarkTheme()
   val isDark = when (darkMode) {
@@ -573,10 +595,14 @@ internal fun Modifier.subCategoryGlassSurface(
   val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
 
   val canRealBlur =
-    (glassActive && sceneBackdrop != null) ||
-      (!glassActive && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    usesBlur && ((glassActive && sceneBackdrop != null) ||
+      (!glassActive && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
 
   val frostedTint = when {
+    !usesBlur -> interfaceStyle.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
+    isSatin ->
+      if (wallpaperActive) Color.Black.copy(alpha = 0.56f)
+      else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.74f else 0.80f)
     wallpaperActive -> Color.Black.copy(alpha = if (canRealBlur) 0.24f else 0.42f)
     isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealBlur) 0.50f else 0.84f)
     isDark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealBlur) 0.52f else 0.86f)
@@ -584,18 +610,19 @@ internal fun Modifier.subCategoryGlassSurface(
   }
   val blurFallbackBg = when {
     wallpaperActive -> Color.Transparent
-    isDark -> Color(0xFF0D0F14).copy(alpha = 0.64f)
-    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.76f)
+    isDark -> Color(0xFF0D0F14).copy(alpha = if (isSatin) 0.80f else 0.64f)
+    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isSatin) 0.86f else 0.76f)
   }
   val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-  val blurStyle = remember(blurFallbackBg, isTablet) {
+  val blurStyle = remember(blurFallbackBg, isTablet, isSatin) {
     HazeBlurStyle {
-      blurRadius(if (isTablet) 16.dp else 26.dp)
+      blurRadius(if (isSatin) 26.dp else if (isTablet) 16.dp else 26.dp)
       backgroundColor(blurFallbackBg)
       colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
       noiseFactor(0f)
     }
   }
+  val styledSolidBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
   val hairlineColor =
     if (isDark || wallpaperActive) {
       Color.White.copy(alpha = 0.14f)
@@ -605,6 +632,12 @@ internal fun Modifier.subCategoryGlassSurface(
   val glassShape = remember { Capsule() }
 
   return when {
+    !usesBlur -> {
+      this
+        .clip(shape)
+        .background(frostedTint, shape)
+        .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, shape) else Modifier)
+    }
     glassActive && sceneBackdrop != null -> {
       this.drawBackdrop(
         backdrop = sceneBackdrop,
@@ -612,28 +645,28 @@ internal fun Modifier.subCategoryGlassSurface(
         effects = {
           liquidGlassEffects(
             glassSettings,
-            blurRadius = 12.dp.toPx(),
+            blurRadius = if (isSatin) 24.dp.toPx() else 12.dp.toPx(),
             refractionHeight = 14.dp.toPx(),
             refractionAmount = 20.dp.toPx(),
-            vibrant = true,
+            vibrant = !isSatin,
             refractionEnabled = !reducedMotion,
           )
         },
         highlight = {
           glassSettings.highlight(
-            Highlight.Ambient.copy(alpha = if (reducedMotion) 0.28f else 0.52f),
+            Highlight.Ambient.copy(alpha = if (isSatin) 0.14f else if (reducedMotion) 0.28f else 0.52f),
           )
         },
         shadow = {
           Shadow(
-            radius = 8.dp,
-            color = Color.Black.copy(alpha = 0.16f),
+            radius = if (isSatin) 4.dp else 8.dp,
+            color = Color.Black.copy(alpha = if (isSatin) 0.08f else 0.16f),
           )
         },
         innerShadow = {
           InnerShadow(
             radius = 2.dp,
-            color = Color.White.copy(alpha = 0.14f),
+            color = Color.White.copy(alpha = if (isSatin) 0.05f else 0.14f),
           )
         },
         onDrawSurface = {

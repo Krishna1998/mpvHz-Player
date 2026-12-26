@@ -54,8 +54,10 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.opacity
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import androidx.compose.foundation.BorderStroke
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.LiquidGlassHighlightStyle
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.player.controls.PlayerButtonAlpha
 import org.koin.compose.koinInject
@@ -86,14 +88,62 @@ internal val LocalPlayerLiquidGlassActive = staticCompositionLocalOf<Boolean?> {
  */
 @Composable
 fun liquidGlassActive(): Boolean {
-    val enabled by koinInject<AppearancePreferences>().liquidGlassEnabled.collectAsState()
-    return enabled && LocalPlayerLiquidGlassActive.current != false
+    val prefs = koinInject<AppearancePreferences>()
+    val enabled by prefs.liquidGlassEnabled.collectAsState()
+    val interfaceStyle by prefs.surfaceInterfaceStyle.collectAsState()
+    return enabled && interfaceStyle.usesBlurBackdrop && LocalPlayerLiquidGlassActive.current != false
 }
 
 @Composable
 fun rememberSurfaceBorderScale(): Float {
     val style by koinInject<AppearancePreferences>().surfaceBorderStyle.collectAsState()
     return style.alphaScale
+}
+
+@Composable
+fun rememberSurfaceInterfaceStyle(): SurfaceInterfaceStyle {
+    val style by koinInject<AppearancePreferences>().surfaceInterfaceStyle.collectAsState()
+    return style
+}
+
+@Composable
+fun SurfaceInterfaceStyle.styledSolidBackground(
+    isDark: Boolean,
+    fallbackColor: Color,
+    wallpaperActive: Boolean = false,
+): Color = when (this) {
+    SurfaceInterfaceStyle.AmoledMatte ->
+        if (isDark) Color(0xFF141518) else Color(0xFFE8EAED)
+    SurfaceInterfaceStyle.MaterialExpressive ->
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    SurfaceInterfaceStyle.MinimalOutline ->
+        if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+    SurfaceInterfaceStyle.FrostedSatin ->
+        if (wallpaperActive) Color.Black.copy(alpha = 0.62f)
+        else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.78f else 0.84f)
+    SurfaceInterfaceStyle.LiquidGlass -> fallbackColor
+}
+
+@Composable
+fun SurfaceInterfaceStyle.styledBorderStroke(
+    isDark: Boolean,
+    borderScale: Float,
+): BorderStroke? = when (this) {
+    SurfaceInterfaceStyle.MinimalOutline ->
+        BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f))
+    SurfaceInterfaceStyle.AmoledMatte ->
+        if (borderScale > 0f) {
+            BorderStroke(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f * borderScale))
+        } else {
+            null
+        }
+    SurfaceInterfaceStyle.FrostedSatin ->
+        if (borderScale > 0f) {
+            BorderStroke(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.14f * borderScale))
+        } else {
+            null
+        }
+    SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
 }
 
 object LiquidControlColors {

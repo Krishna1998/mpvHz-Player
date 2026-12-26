@@ -67,6 +67,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.preferences.preference.collectAsState
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import org.koin.compose.koinInject
 import app.video.player.data.youtube.YouTubeMusicChip
 import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.data.youtube.YouTubeMusicCollection
@@ -691,11 +698,19 @@ private fun MusicCollectionSquareCard(
 ) {
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
+  val prefs = koinInject<AppearancePreferences>()
+  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberIsDarkForSurface()
   Surface(
     onClick = onClick,
     shape = MusicSquareCardShape,
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
-    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+    color = style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f)),
+    border = when (style) {
+      SurfaceInterfaceStyle.LiquidGlass ->
+        if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * borderScale)) else null
+      else -> style.styledBorderStroke(isDark, borderScale)
+    },
     modifier = Modifier.width(cardSize),
   ) {
     Column(
@@ -806,24 +821,28 @@ private fun MusicTrackRow(
   onStartRadio: (() -> Unit)? = null,
   onMoreClick: () -> Unit,
 ) {
+  val prefs = koinInject<AppearancePreferences>()
+  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberIsDarkForSurface()
   Surface(
     shape = MusicTrackRowShape,
     color =
       if (isPlaying) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
       } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f)
+        style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f))
       },
     border =
-      BorderStroke(
-        width = if (isPlaying) 1.dp else 0.75.dp,
-        color =
-          if (isPlaying) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-          } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-          },
-      ),
+      if (isPlaying) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+      } else {
+        when (style) {
+          SurfaceInterfaceStyle.LiquidGlass ->
+            if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * borderScale)) else null
+          else -> style.styledBorderStroke(isDark, borderScale)
+        }
+      },
     modifier =
       Modifier
         .fillMaxWidth()
@@ -976,9 +995,17 @@ private fun MusicCollectionRow(
   collection: YouTubeMusicCollection,
   onClick: () -> Unit,
 ) {
+  val prefs = koinInject<AppearancePreferences>()
+  val style by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val isDark = rememberIsDarkForSurface()
   Surface(
     shape = MusicCollectionRowShape,
-    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f),
+    color = style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)),
+    border = when (style) {
+      SurfaceInterfaceStyle.LiquidGlass -> null
+      else -> style.styledBorderStroke(isDark, borderScale)
+    },
     modifier =
       Modifier
         .fillMaxWidth()

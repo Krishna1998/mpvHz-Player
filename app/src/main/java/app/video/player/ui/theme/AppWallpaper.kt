@@ -13,6 +13,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -87,7 +88,8 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
   val context = LocalContext.current
   val preferences = koinInject<AppearancePreferences>()
   val liquidGlassEnabled by preferences.liquidGlassEnabled.collectAsState()
-  val backgroundBackdrop = if (liquidGlassEnabled) rememberLayerBackdrop() else null
+  val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val backgroundBackdrop = if (liquidGlassEnabled && surfaceInterfaceStyle.usesBlurBackdrop) rememberLayerBackdrop() else null
 
   val wallpaperUri by preferences.customWallpaperUri.collectAsState()
   val wallpaperScaleMode by preferences.customWallpaperScaleMode.collectAsState()
@@ -110,14 +112,9 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
     if (isCustomImage) {
       customBitmap = withContext(Dispatchers.IO) {
         runCatching {
-          val uri = Uri.parse(wallpaperUri)
-          if (uri.scheme == "file" || uri.scheme.isNullOrBlank()) {
-            BitmapFactory.decodeFile(uri.path ?: wallpaperUri)
-          } else {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-              BitmapFactory.decodeStream(stream)
-            }
-          }
+          decodeSampledWallpaper(context, wallpaperUri, maxDimensionPx = 2560)
+        }.onFailure { err ->
+          Log.e("AppWallpaper", "Failed to decode wallpaper: $wallpaperUri", err)
         }.getOrNull()
       }
     } else {
@@ -213,6 +210,43 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
 fun wallpaperAwareBackgroundColor(): Color {
   val isWallpaperActive = LocalAppWallpaperActive.current
   return if (isWallpaperActive) Color.Transparent else MaterialTheme.colorScheme.background
+}
+
+private fun decodeSampledWallpaper(
+  context: Context,
+  wallpaperUri: String,
+  maxDimensionPx: Int,
+): Bitmap? {
+  val uri = Uri.parse(wallpaperUri)
+  val isFile = uri.scheme == "file" || uri.scheme.isNullOrBlank()
+  val filePath = uri.path ?: wallpaperUri
+
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  if (isFile) {
+    BitmapFactory.decodeFile(filePath, bounds)
+  } else {
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, bounds)
+    }
+  }
+  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+  var sampleSize = 1
+  val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+  while (maxSide / sampleSize > maxDimensionPx) {
+    sampleSize *= 2
+  }
+  val decodeOptions = BitmapFactory.Options().apply {
+    inSampleSize = sampleSize
+    inPreferredConfig = Bitmap.Config.ARGB_8888
+  }
+  return if (isFile) {
+    BitmapFactory.decodeFile(filePath, decodeOptions)
+  } else {
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, decodeOptions)
+    }
+  }
 }
 
 suspend fun saveWallpaperCopy(

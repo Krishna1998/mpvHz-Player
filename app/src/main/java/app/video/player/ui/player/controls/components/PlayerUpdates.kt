@@ -28,7 +28,17 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.preferences.preference.collectAsState
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.styledBorderStroke
+import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.DarkMode
+import org.koin.compose.koinInject
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -161,11 +171,26 @@ fun PlayerUpdate(
   val controlsOffset = rememberPlayerUpdateOffset()
   val backdrop = LocalKyantPlayerBackdrop.current
   val glassSettings = rememberLiquidGlassSettings()
+  val prefs = koinInject<AppearancePreferences>()
+  val interfaceStyle by prefs.surfaceInterfaceStyle.collectAsState()
+  val borderScale = rememberSurfaceBorderScale()
+  val darkMode by prefs.darkMode.collectAsState()
+  val systemDark = isSystemInDarkTheme()
+  val isDark = when (darkMode) {
+    DarkMode.System -> systemDark
+    DarkMode.Dark -> true
+    DarkMode.Light -> false
+  }
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val glassEnabled = liquidGlassActive()
-  val reducedMotion = AppMotion.shouldReduceMotion()
+  val reducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val renderGlass = glassEnabled && backdrop != null
   // Capture composable-context colors before entering DrawScope lambdas
-  val pillColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
+  val pillColor = if (isSatin) {
+    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.74f)
+  } else {
+    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
+  }
   val contentColor = MaterialTheme.colorScheme.onSurface
 
   val glassModifier =
@@ -178,33 +203,43 @@ fun PlayerUpdate(
           effects = {
             liquidGlassEffects(
               glassSettings,
-              blurRadius = 8.dp.toPx(),
+              blurRadius = if (isSatin) 24.dp.toPx() else 8.dp.toPx(),
               refractionHeight = 14.dp.toPx(),
               refractionAmount = 22.dp.toPx(),
-              vibrant = true,
+              vibrant = !isSatin,
               refractionEnabled = !reducedMotion,
             )
           },
           highlight = {
             glassSettings.highlight(
-              Highlight.Ambient.copy(alpha = if (reducedMotion) 0.28f else 0.52f),
+              Highlight.Ambient.copy(alpha = if (isSatin) 0.14f else if (reducedMotion) 0.28f else 0.52f),
             )
           },
           shadow = {
-            Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.16f))
+            Shadow(radius = if (isSatin) 3.dp else 8.dp, color = Color.Black.copy(alpha = if (isSatin) 0.10f else 0.16f))
           },
           innerShadow = {
-            InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.14f))
+            InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = if (isSatin) 0.05f else 0.14f))
           },
           onDrawSurface = {
             drawCapsuleTint(glassSettings.surfaceColor(pillColor))
           },
         )
+        .then(
+          if (isSatin && borderScale > 0f) {
+            Modifier.border(0.75.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.14f * borderScale), Capsule())
+          } else {
+            Modifier
+          },
+        )
     } else {
+      val styledBg = interfaceStyle.styledSolidBackground(isDark, pillColor)
+      val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
       Modifier
-        .outsideShadow(Capsule(), radius = 8.dp)
+        .then(if (interfaceStyle != SurfaceInterfaceStyle.MinimalOutline && interfaceStyle != SurfaceInterfaceStyle.AmoledMatte) Modifier.outsideShadow(Capsule(), radius = 8.dp) else Modifier)
         .clip(Capsule())
-        .background(pillColor)
+        .background(styledBg, Capsule())
+        .then(if (styledBorder != null) Modifier.border(styledBorder, Capsule()) else Modifier)
     }
 
   CompositionLocalProvider(LocalContentColor provides contentColor) {

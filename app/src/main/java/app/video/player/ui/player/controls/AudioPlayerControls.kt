@@ -4803,25 +4803,31 @@ private fun Modifier.audioGlassSurface(
     val borderScale = rememberSurfaceBorderScale()
     val isSatin = interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin
     val reducedMotion = AppMotion.playerReducedMotion() || isSatin
-    val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark, borderScale) {
+    val rememberedHighlight = remember(settings, reducedMotion, highlightAlpha, isDark, borderScale, isSatin) {
       settings.highlight(
         Highlight.Ambient.copy(
-          alpha = (if (reducedMotion) highlightAlpha * 0.7f else highlightAlpha * 1.25f)
+          alpha = if (isSatin) 0.12f * borderScale else (if (reducedMotion) highlightAlpha * 0.7f else highlightAlpha * 1.25f)
             .coerceIn(0.18f, if (isDark) 0.50f else 0.65f) * borderScale,
         ),
       )
     }
-    val rememberedShadow = remember(elevation, isDark) {
+    val rememberedShadow = remember(elevation, isDark, isSatin) {
       Shadow(
-        radius = (elevation * 2f).coerceAtLeast(4.dp),
-        color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f),
+        radius = if (isSatin) 4.dp else (elevation * 2f).coerceAtLeast(4.dp),
+        color = Color.Black.copy(alpha = if (isSatin) 0.10f else if (isDark) 0.28f else 0.14f),
       )
     }
-    val rememberedInnerShadow = remember(isDark, borderScale) {
+    val rememberedInnerShadow = remember(isDark, borderScale, isSatin) {
       InnerShadow(
         radius = 2.dp,
-        color = Color.White.copy(alpha = (if (isDark) 0.16f else 0.30f) * borderScale),
+        color = Color.White.copy(alpha = if (isSatin) 0.04f * borderScale else (if (isDark) 0.16f else 0.30f) * borderScale),
       )
+    }
+    val effectiveFill = if (isSatin) {
+      val sFill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+      Brush.verticalGradient(listOf(sFill, sFill))
+    } else {
+      fill
     }
     return this.drawBackdrop(
       backdrop = backdrop,
@@ -4829,17 +4835,17 @@ private fun Modifier.audioGlassSurface(
       effects = {
         liquidGlassEffects(
           settings,
-          blurRadius = 18.dp.toPx(),
+          blurRadius = if (isSatin) 26.dp.toPx() else 18.dp.toPx(),
           refractionHeight = 14.dp.toPx(),
           refractionAmount = 22.dp.toPx(),
-          vibrant = true,
+          vibrant = !isSatin,
           refractionEnabled = !reducedMotion,
         )
       },
       highlight = { rememberedHighlight },
       shadow = { rememberedShadow },
       innerShadow = { rememberedInnerShadow },
-      onDrawSurface = { drawShapeTint(shape, fill) },
+      onDrawSurface = { drawShapeTint(shape, effectiveFill) },
     )
   }
   val borderScale = rememberSurfaceBorderScale()
@@ -4872,14 +4878,25 @@ private fun Modifier.audioGlassSurface(
     }
   }
   val styledFill = when (interfaceStyle) {
-    app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte -> Brush.verticalGradient(listOf(Color(0xFF18191D), Color(0xFF121316)))
-    app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive -> Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerHigh))
-    app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline -> Brush.verticalGradient(listOf(Color(0xFF0A0B0D), Color(0xFF0A0B0D)))
+    app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte -> {
+      val c = if (isDark) Color(0xFF15161A) else Color(0xFFE8EAED)
+      Brush.verticalGradient(listOf(c, c))
+    }
+    app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive ->
+      Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerHigh))
+    app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline -> {
+      val c = if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+      Brush.verticalGradient(listOf(c, c))
+    }
     else -> fill
   }
   val effectiveBorderWidth = if (interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 1.dp else borderWidth
   return this
-    .then(if (interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) Modifier.outsideShadow(shape, radius = elevation) else Modifier)
+    .then(
+      if (interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline &&
+        interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte
+      ) Modifier.outsideShadow(shape, radius = elevation) else Modifier,
+    )
     .clip(shape)
     .background(styledFill, shape)
     .then(
@@ -4887,9 +4904,10 @@ private fun Modifier.audioGlassSurface(
         interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
           Modifier.border(
             1.dp,
-            if (isDark) Color.White.copy(alpha = 0.24f) else outlineColor.copy(alpha = 0.35f),
+            (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f),
             shape,
           )
+        interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive -> Modifier
         borderScale > 0f -> Modifier.border(effectiveBorderWidth, specularBorder, shape)
         else -> Modifier
       },

@@ -56,7 +56,6 @@ import app.video.player.preferences.AudioPulsingProgressStyle
 import app.video.player.preferences.BottomNavigationBarStyle
 import app.video.player.preferences.SettingsScreenStyle
 import app.video.player.preferences.SurfaceBorderStyle
-import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.preferences.DualHorizonHeaderStyle
 import app.video.player.preferences.HeroSpotlightSeekbarStyle
@@ -301,7 +300,6 @@ object AppearancePreferencesScreen : Screen {
             Column(modifier = Modifier.fillMaxWidth()) {
               val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
               val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
-              val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
               val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
               val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
               val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
@@ -318,25 +316,6 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(settingsScreenStyle.titleRes),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-              }
-
-              PreferenceCard {
-                ExpressivePreferenceItem(standalone = true) {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_surface_style_title),
-                    value = surfaceInterfaceStyle,
-                    onValueChange = preferences.surfaceInterfaceStyle::set,
-                    values = SurfaceInterfaceStyle.entries,
-                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
-                    title = { Text(stringResource(R.string.pref_surface_style_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(surfaceInterfaceStyle.summaryRes),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },

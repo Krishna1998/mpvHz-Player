@@ -57,14 +57,14 @@ object DailyWallpaperHelper {
             resolveBingImage()
           } else {
             // Bing's free feed doesn't support category filters; use SFW Wallhaven search for categories.
-            runCatching { resolveWallhavenImage(category) }.getOrElse { resolveBingImage() }
+            resolveWallhavenImage(category)
           }
         }
         DailyWallpaperSource.PicsumRandom -> {
           if (category == DailyWallpaperCategory.All) {
             PICSUM_URL to "Random photo (Picsum)"
           } else {
-            runCatching { resolveWallhavenImage(category) }.getOrElse { PICSUM_URL to "Random photo (Picsum)" }
+            resolveWallhavenImage(category)
           }
         }
         DailyWallpaperSource.Off -> return@withContext Result.success(null)
@@ -104,11 +104,16 @@ object DailyWallpaperHelper {
       readTimeout = READ_TIMEOUT_MS
       instanceFollowRedirects = true
       setRequestProperty("User-Agent", "HorizonPlayer/1.0")
+      setRequestProperty("Accept", "application/json")
     }
     return try {
+      val code = conn.responseCode
+      if (code !in 200..299) error("Bing HTTP $code")
       val body = conn.inputStream.bufferedReader().use { it.readText() }
       val root = JSONObject(body)
-      val first = root.getJSONArray("images").getJSONObject(0)
+      val images = root.getJSONArray("images")
+      if (images.length() == 0) error("Bing returned no images")
+      val first = images.getJSONObject(0)
       val relativePath = first.getString("url")
       val fullUrl = if (relativePath.startsWith("http")) relativePath else "https://www.bing.com$relativePath"
       val credit = first.optString("title").ifBlank {
@@ -122,21 +127,29 @@ object DailyWallpaperHelper {
 
   private fun resolveWallhavenImage(category: DailyWallpaperCategory): Pair<String, String> {
     val q = if (category.query.isNotBlank()) "&q=${category.query}" else ""
-    val apiUrl = "https://wallhaven.cc/api/v1/search?purity=100&sorting=random$q"
+    val primaryUrl = "https://wallhaven.cc/api/v1/search?purity=100&sorting=toplist&topRange=1y$q"
+    val fallbackUrl = "https://wallhaven.cc/api/v1/search?purity=100&sorting=random$q"
+    val data = fetchWallhavenData(primaryUrl).takeIf { it.length() > 0 } ?: fetchWallhavenData(fallbackUrl)
+    if (data.length() == 0) error("No wallpapers found for ${category.name}")
+    val idx = (Math.random() * minOf(data.length(), 24)).toInt()
+    val item = data.getJSONObject(idx)
+    val path = item.getString("path")
+    return path to "Wallhaven • ${category.name}"
+  }
+
+  private fun fetchWallhavenData(apiUrl: String): org.json.JSONArray {
     val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
       connectTimeout = CONNECT_TIMEOUT_MS
       readTimeout = READ_TIMEOUT_MS
       instanceFollowRedirects = true
       setRequestProperty("User-Agent", "HorizonPlayer/1.0")
+      setRequestProperty("Accept", "application/json")
     }
     return try {
+      val code = conn.responseCode
+      if (code !in 200..299) error("Wallhaven HTTP $code")
       val body = conn.inputStream.bufferedReader().use { it.readText() }
-      val data = JSONObject(body).getJSONArray("data")
-      if (data.length() == 0) error("No wallpapers found for ${category.name}")
-      val idx = (Math.random() * minOf(data.length(), 10)).toInt()
-      val item = data.getJSONObject(idx)
-      val path = item.getString("path")
-      path to "Wallhaven • ${category.name}"
+      JSONObject(body).getJSONArray("data")
     } finally {
       conn.disconnect()
     }
@@ -150,6 +163,8 @@ object DailyWallpaperHelper {
       setRequestProperty("User-Agent", "HorizonPlayer/1.0")
     }
     try {
+      val code = conn.responseCode
+      if (code !in 200..299) error("Download HTTP $code")
       conn.inputStream.use { input ->
         FileOutputStream(target).use { output ->
           input.copyTo(output, bufferSize = 16 * 1024)
