@@ -5,6 +5,7 @@
 package app.video.player.ui.theme
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.DailyWallpaperSource
@@ -35,10 +36,16 @@ object DailyWallpaperHelper {
     val today = LocalDate.now().toString()
     val currentUri = preferences.customWallpaperUri.get()
     val wallpaperDir = File(context.filesDir, "wallpapers").apply { mkdirs() }
-    val destFile = File(wallpaperDir, "daily_wallpaper.jpg")
+    val currentFile = currentUri.removePrefix("file://").takeIf { it.isNotBlank() }?.let(::File)
 
-    if (!force && preferences.dailyWallpaperLastDate.get() == today && destFile.exists() && currentUri == destFile.absolutePath) {
-      return@withContext Result.success(destFile.absolutePath)
+    if (
+      !force &&
+      preferences.dailyWallpaperLastDate.get() == today &&
+      currentFile != null &&
+      currentFile.exists() &&
+      currentFile.name.startsWith("daily_wallpaper_")
+    ) {
+      return@withContext Result.success(Uri.fromFile(currentFile).toString())
     }
 
     runCatching {
@@ -54,19 +61,25 @@ object DailyWallpaperHelper {
         tmpFile.delete()
         error("Downloaded wallpaper was empty")
       }
-      if (destFile.exists()) destFile.delete()
+      // Unique timestamped filename so Compose LaunchedEffect(wallpaperUri) immediately reloads.
+      val destFile = File(wallpaperDir, "daily_wallpaper_${System.currentTimeMillis()}.jpg")
       if (!tmpFile.renameTo(destFile)) {
         tmpFile.copyTo(destFile, overwrite = true)
         tmpFile.delete()
       }
+      // Clean up older daily wallpaper files so storage never grows.
+      wallpaperDir.listFiles()
+        ?.filter { it.name.startsWith("daily_wallpaper") && it.name != destFile.name }
+        ?.forEach { it.delete() }
 
-      preferences.customWallpaperUri.set(destFile.absolutePath)
+      val fileUri = Uri.fromFile(destFile).toString()
+      preferences.customWallpaperUri.set(fileUri)
       preferences.dailyWallpaperLastDate.set(today)
       preferences.dailyWallpaperCredit.set(credit)
-      Log.d(TAG, "Updated daily wallpaper from $source: $credit")
-      destFile.absolutePath
+      Log.d(TAG, "Updated daily wallpaper from $source: $credit -> $fileUri")
+      fileUri
     }.onFailure { err ->
-      Log.w(TAG, "Failed to update daily wallpaper from $source", err)
+      Log.e(TAG, "Failed to update daily wallpaper from $source", err)
     }
   }
 

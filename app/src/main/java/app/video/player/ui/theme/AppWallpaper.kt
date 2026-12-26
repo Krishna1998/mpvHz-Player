@@ -111,8 +111,8 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
       customBitmap = withContext(Dispatchers.IO) {
         runCatching {
           val uri = Uri.parse(wallpaperUri)
-          if (uri.scheme == "file") {
-            BitmapFactory.decodeFile(uri.path)
+          if (uri.scheme == "file" || uri.scheme.isNullOrBlank()) {
+            BitmapFactory.decodeFile(uri.path ?: wallpaperUri)
           } else {
             context.contentResolver.openInputStream(uri)?.use { stream ->
               BitmapFactory.decodeStream(stream)
