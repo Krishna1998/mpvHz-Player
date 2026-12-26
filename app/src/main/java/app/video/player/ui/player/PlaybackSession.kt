@@ -328,12 +328,23 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var bitPerfectEofReached = false
   @Volatile private var bitPerfectLastObserverEmitMs = 0L
 
+  @Volatile private var bitPerfectVolumeModeLabel: String = ""
+  @Volatile private var lastBitPerfectToggleUri: String? = null
+  @Volatile private var lastBitPerfectTogglePosSec: Double = 0.0
+
   val isBitPerfectActive: Boolean
     get() = bitPerfectActive
+
+  val currentBitPerfectVolumeMode: String
+    get() = bitPerfectVolumeModeLabel
+
+  val currentBitPerfectUserspaceUsb: Boolean
+    get() = bitPerfectUsingUserspaceUsb
 
   private fun stopBitPerfectLocked(keepUsbWarm: Boolean = false) {
     bitPerfectActive = false
     bitPerfectUsingUserspaceUsb = false
+    bitPerfectVolumeModeLabel = ""
     bitPerfectGeneration = 0L
     bitPerfectDurationSec = null
     bitPerfectPositionSec = 0.0
@@ -374,7 +385,13 @@ object PlaybackSession : MPVLib.EventObserver {
         if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
           return@withLock null
         }
-        Triple(item, bitPerfectPositionSec.coerceAtLeast(0.0), desiredPaused)
+        val posSec =
+          bitPerfectPositionSec.takeIf { it.isFinite() && it > 0.0 }
+            ?: propDouble["time-pos"].value?.takeIf { it.isFinite() && it > 0.0 }
+            ?: 0.0
+        lastBitPerfectToggleUri = item.playableUri
+        lastBitPerfectTogglePosSec = posSec
+        Triple(item, posSec, desiredPaused)
       } ?: return
     val (item, posSec, wasPaused) = reload
     Log.i(TAG, "Bit-Perfect disabled; switching active audio back to libmpv at ${posSec}s")
@@ -416,10 +433,16 @@ object PlaybackSession : MPVLib.EventObserver {
         }
         val posSec =
           if (bitPerfectActive) {
-            bitPerfectPositionSec
+            bitPerfectPositionSec.takeIf { it.isFinite() && it > 0.0 }
+              ?: propDouble["time-pos"].value?.takeIf { it.isFinite() && it > 0.0 }
+              ?: 0.0
           } else {
-            runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
+            runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+              ?: propDouble["time-pos"].value?.takeIf { it.isFinite() && it > 0.0 }
+              ?: (if (lastBitPerfectToggleUri == uri) lastBitPerfectTogglePosSec else 0.0)
           }
+        lastBitPerfectToggleUri = uri
+        lastBitPerfectTogglePosSec = posSec.coerceAtLeast(0.0)
         Triple(item, posSec.coerceAtLeast(0.0), desiredPaused)
       } ?: return
     val (item, posSec, wasPaused) = reload
@@ -1544,7 +1567,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         val loadParams =
           stateLock.withLock {
             if (!nativeCoreReady || _state.value.phase == PlaybackPhase.STOPPING) return@withLock null
-            val wasMpvPlaying = !bitPerfectActive && loadedGeneration > 0L
+            val wasBitPerfectBeforeStop = bitPerfectActive
+            val wasMpvPlaying = !wasBitPerfectBeforeStop && loadedGeneration > 0L
             val nextWillUseBitPerfect =
               audioPreferences.bitPerfectAudio.get() &&
                 (item ?: PlaybackItem.fromUri(playableUri)).isDefinitelyAudioOnly() &&
@@ -1684,9 +1708,14 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               bitPerfectGeneration = generation
               bitPerfectEofReached = false
             }
-            Triple(generation, loadOptions, Triple(useBitPerfectLocal, wasMpvPlaying, resolvedItem to (initialPosition ?: 0.0)))
+            Triple(
+              generation to wasBitPerfectBeforeStop,
+              loadOptions,
+              Triple(useBitPerfectLocal, wasMpvPlaying, resolvedItem to (initialPosition ?: 0.0)),
+            )
           } ?: return@withLock -1L
-        val (generation, loadOptions, bitPerfectMeta) = loadParams
+        val (genPair, loadOptions, bitPerfectMeta) = loadParams
+        val (generation, wasBitPerfectBeforeStop) = genPair
         val (useBitPerfectLocal, wasMpvPlaying, itemAndPos) = bitPerfectMeta
         if (useBitPerfectLocal) {
           if (wasMpvPlaying) {
@@ -1741,6 +1770,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   loadedGeneration = generation
                   loadedPlaybackItem = itemAndPos.first
                   bitPerfectUsingUserspaceUsb = info.isUsingUserspaceUsb
+                  bitPerfectVolumeModeLabel = player.volumeModeLabel
                   preparedDur = info.durationMs / 1000.0
                   bitPerfectDurationSec = preparedDur
                   bitPerfectSampleRate = info.sampleRateHz
@@ -1861,6 +1891,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             },
           )
         } else {
+          // Wait for the userspace USB DAC driver to release interfaces back to snd-usb-audio
+          // BEFORE mpv starts playing, eliminating underruns, EBUSY races, and silent handoffs.
+          if (wasBitPerfectBeforeStop) {
+            kotlinx.coroutines.runBlocking {
+              bitPerfectPlayer?.stopAndAwait(timeoutMs = 900L)
+            }
+          }
           MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
         }
         generation

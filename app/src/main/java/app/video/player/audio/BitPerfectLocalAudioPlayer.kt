@@ -60,6 +60,9 @@ class BitPerfectLocalAudioPlayer(
   val isUsingUserspaceUsb: Boolean
     get() = bitPerfectManager.isUsingUserspaceUsb
 
+  val volumeModeLabel: String
+    get() = bitPerfectManager.volumeModeLabel
+
   fun setVolume(volume: Float) {
     bitPerfectManager.setVolume(volume)
   }

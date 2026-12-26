@@ -248,12 +248,16 @@ fun AudioPropertiesSheet(
               append("3. Output: ${dacName ?: "Internal Speaker"}$exclusiveSuffix")
             }
           }
-          val extraProps = remember(dacName, bitPerfectEnabled, signalPathText) {
-            listOf(
-              "Output Device" to (dacName ?: "Internal Speaker (No USB DAC)"),
-              "Bit-Perfect Mode" to if (bitPerfectEnabled) "ON" else "OFF",
-              "Signal Path" to signalPathText,
-            )
+          val volumeMode = app.video.player.ui.player.PlaybackSession.currentBitPerfectVolumeMode
+          val extraProps = remember(dacName, bitPerfectEnabled, signalPathText, volumeMode) {
+            buildList {
+              add("Output Device" to (dacName ?: "Internal Speaker (No USB DAC)"))
+              add("Bit-Perfect Mode" to if (bitPerfectEnabled) "ON" else "OFF")
+              if (bitPerfectEnabled && volumeMode.isNotBlank()) {
+                add("Volume Control" to volumeMode)
+              }
+              add("Signal Path" to signalPathText)
+            }
           }
           extraProps.forEach { (label, value) ->
             Surface(

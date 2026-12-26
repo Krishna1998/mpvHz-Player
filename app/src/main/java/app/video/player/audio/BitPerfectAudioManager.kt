@@ -45,6 +45,11 @@ class BitPerfectAudioManager(
   var isUsingUserspaceUsb: Boolean = false
     private set
 
+  /** Human-readable active volume path for in-app Signal Path diagnostics (survives R8 Log stripping). */
+  @Volatile
+  var volumeModeLabel: String = "Pending"
+    private set
+
   // True while the active USB DAC is applying hardware volume via UAC 1.0/2.0 Feature Unit.
   @Volatile
   private var hwVolumeActive: Boolean = false
@@ -82,17 +87,26 @@ class BitPerfectAudioManager(
 
   private fun syncHardwareVolumeIfActive(force: Boolean = false) {
     val dev = activeUsbDevice ?: return
-    if (!dev.supportsHardwareVolume || hwVolumeFailCount >= MAX_HW_VOLUME_FAILS) return
+    if (!dev.supportsHardwareVolume || hwVolumeFailCount >= MAX_HW_VOLUME_FAILS) {
+      volumeModeLabel = "USB SW (-60 dB curve)"
+      return
+    }
     val residual = dev.applyHardwareVolume(targetVolume, force = force)
     if (residual != null) {
       hwVolumeFailCount = 0
       hwVolumeActive = true
       hwSoftwareResidualGain = residual
+      val rangeText =
+        dev.hardwareVolumeRangeDb?.let { "[${"%.1f".format(it.first)}..${"%.1f".format(it.second)} dB]" }.orEmpty()
+      volumeModeLabel =
+        if (residual < 0.999f) "USB HW $rangeText + SW trim"
+        else "USB HW $rangeText (Bit-Perfect)"
     } else {
       hwVolumeFailCount++
       if (hwVolumeFailCount >= MAX_HW_VOLUME_FAILS) {
         hwVolumeActive = false
         hwSoftwareResidualGain = 1f
+        volumeModeLabel = "USB SW (-60 dB fallback)"
         Log.w(TAG, "USB hardware volume failed $hwVolumeFailCount times; falling back to -60 dB software taper")
       }
     }
@@ -143,6 +157,7 @@ class BitPerfectAudioManager(
     }
     activeStream = stream
     lastAppliedGain = volumeToGain(targetVolume)
+    volumeModeLabel = "Exclusive SW (-60 dB curve)"
     return true
   }
 
@@ -374,6 +389,7 @@ class BitPerfectAudioManager(
     trackStream.play()
     activeDirectTrack = trackStream
     lastAppliedGain = volumeToGain(targetVolume)
+    volumeModeLabel = if (trackStream.isBitPerfectMixerActive) "Direct Mixer SW (-60 dB curve)" else "Direct SW (-60 dB curve)"
     return true
   }
 
@@ -850,7 +866,7 @@ class BitPerfectAudioManager(
 
   companion object {
     private const val TAG = "BitPerfectAudioManager"
-    private const val USB_BUFFER_MS = 72
+    private const val USB_BUFFER_MS = 100
     private const val PLL_SETTLE_MS = 10L
     private const val KEEP_ALIVE_SAMPLE_RATE = 48_000
     private const val KEEP_ALIVE_FRAMES = 4_800
