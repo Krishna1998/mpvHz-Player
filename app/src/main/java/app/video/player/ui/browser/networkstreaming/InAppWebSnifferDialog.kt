@@ -111,8 +111,11 @@ fun InAppWebSnifferDialog(
   val seenUrls = remember { HashSet<String>() }
 
   fun recordSniffed(candidateUrl: String, referer: String) {
-    val clean = candidateUrl.trim()
-    if (!looksLikeVideoAsset(clean)) return
+    val raw = candidateUrl.trim()
+    if (!looksLikeVideoAsset(raw)) return
+    // Strip CDN byte-range fragment params (e.g. Instagram/Facebook bytestart/byteend) so mpv
+    // and the downloader receive the full MP4 with its ftyp/moov/tfhd header instead of a mid-file chunk.
+    val clean = stripByteRangeParams(raw)
     synchronized(seenUrls) {
       if (!seenUrls.add(clean)) return
     }
@@ -126,7 +129,14 @@ fun InAppWebSnifferDialog(
           ?.let { put("Cookie", it) }
       }
     val label = buildSniffedLabel(clean, pageTitle)
-    detectedUrls.add(0, SniffedMediaUrl(url = clean, label = label, pageUrl = referer, headers = headers))
+    // Prefer full/video tracks at the top so the primary Download/Stream buttons target video first.
+    val isAudioTrack = isLikelyDashAudioUrl(clean)
+    val entry = SniffedMediaUrl(url = clean, label = label, pageUrl = referer, headers = headers)
+    if (isAudioTrack) {
+      detectedUrls.add(entry)
+    } else {
+      detectedUrls.add(0, entry)
+    }
     if (detectedUrls.size > 12) detectedUrls.removeAt(detectedUrls.lastIndex)
   }
 
@@ -274,17 +284,18 @@ fun InAppWebSnifferDialog(
                 setDownloadListener(
                   DownloadListener { url, _, _, _, _ ->
                     if (url.startsWith("http", ignoreCase = true)) {
+                      val cleanUrl = stripByteRangeParams(url)
                       val ref = currentPageUrl
                       val headers =
                         buildMap {
                           put("User-Agent", SNIFFER_USER_AGENT)
                           if (ref.startsWith("http", true)) put("Referer", ref)
-                          runCatching { CookieManager.getInstance().getCookie(url) }
+                          runCatching { CookieManager.getInstance().getCookie(cleanUrl) }
                             .getOrNull()
                             ?.takeIf { it.isNotBlank() }
                             ?.let { put("Cookie", it) }
                         }
-                      val item = SniffedMediaUrl(url, buildSniffedLabel(url, pageTitle), ref, headers)
+                      val item = SniffedMediaUrl(cleanUrl, buildSniffedLabel(cleanUrl, pageTitle), ref, headers)
                       onDownloadUrl(item)
                     }
                   },
@@ -417,9 +428,41 @@ private fun looksLikeVideoAsset(url: String): Boolean {
     (lower.contains("twimg.com") && lower.contains(".mp4"))
 }
 
+private fun stripByteRangeParams(rawUrl: String): String {
+  if (!rawUrl.contains("bytestart=", ignoreCase = true) &&
+    !rawUrl.contains("byteend=", ignoreCase = true) &&
+    !rawUrl.contains("range=", ignoreCase = true)
+  ) {
+    return rawUrl
+  }
+  return runCatching {
+    val uri = Uri.parse(rawUrl)
+    val builder = uri.buildUpon().clearQuery()
+    for (key in uri.queryParameterNames) {
+      val k = key.lowercase()
+      if (k == "bytestart" || k == "byteend" || k == "range") continue
+      for (value in uri.getQueryParameters(key)) {
+        builder.appendQueryParameter(key, value)
+      }
+    }
+    builder.build().toString()
+  }.getOrDefault(rawUrl)
+}
+
+private fun isLikelyDashAudioUrl(url: String): Boolean {
+  val lower = url.lowercase()
+  return lower.contains("mime=audio") ||
+    lower.contains("dash_ln_heaac") ||
+    lower.contains("dash_heaac") ||
+    lower.contains("dash_audio") ||
+    lower.contains("audio_only") ||
+    lower.contains(".m4a")
+}
+
 private fun buildSniffedLabel(url: String, pageTitle: String): String {
   val ext =
     when {
+      isLikelyDashAudioUrl(url) -> "Audio"
       url.contains(".m3u8", true) -> "HLS"
       url.contains(".mpd", true) -> "DASH"
       url.contains(".webm", true) -> "WEBM"

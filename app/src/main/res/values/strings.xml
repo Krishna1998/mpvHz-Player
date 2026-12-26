@@ -2217,6 +2217,7 @@
   <string name="downloads_location">Download location</string>
   <string name="downloads_location_default">App storage (removed when the app is uninstalled)</string>
   <string name="downloads_location_invalid">This folder can\'t be used for downloads</string>
+  <string name="downloads_link_unsupported">This link can\'t be downloaded directly</string>
   <string name="downloads_location_reset">Reset to app storage</string>
   <string name="downloads_queued">Queued</string>
   <string name="downloads_failed">Failed</string>

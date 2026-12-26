@@ -66,6 +66,7 @@ object HttpUtils {
   data class ResolvedStream(
     val streamUrl: String,
     val title: String? = null,
+    val isConfirmedDirect: Boolean = false,
   )
 
   data class YouTubeMetadata(
@@ -285,15 +286,25 @@ object HttpUtils {
       // e.g., https://.../watch/477107/Ninja+Assassin...mkv?hash=AgADqQ -> https://.../477107/Ninja+Assassin...mkv?hash=AgADqQ
       val path = uri.path.orEmpty()
       if (path.contains("/watch/")) {
-        val directCandidate = trimmed.replace("/watch/", "/")
-        try {
-          val (isDirect, directTitle) = probeDirectStream(directCandidate)
-          if (isDirect) {
-            Log.d(TAG, "Resolved /watch/ URL to direct stream: $directCandidate (title: $directTitle)")
-            return@withContext ResolvedStream(directCandidate, directTitle)
+        val candidates =
+          listOf(
+            trimmed.replace("/watch/", "/"),
+            trimmed.replace("/watch/", "/dl/"),
+          ).distinct()
+        for (directCandidate in candidates) {
+          try {
+            val probe = probeDirectStream(directCandidate)
+            if (probe.isMedia) {
+              Log.d(TAG, "Resolved /watch/ URL to direct stream: $directCandidate (title: ${probe.title})")
+              return@withContext ResolvedStream(
+                streamUrl = directCandidate,
+                title = probe.title,
+                isConfirmedDirect = !probe.isManifest,
+              )
+            }
+          } catch (e: Exception) {
+            Log.w(TAG, "Probe candidate $directCandidate failed: ${e.message}")
           }
-        } catch (e: Exception) {
-          Log.w(TAG, "Probe candidate $directCandidate failed: ${e.message}")
         }
       }
 
@@ -325,7 +336,12 @@ object HttpUtils {
           contentType.contains("mp4") ||
           contentType.contains("mpegurl")
         ) {
-          return@withContext ResolvedStream(trimmed, contentTitle)
+          val isManifest = contentType.contains("mpegurl") || contentType.contains("dash+xml")
+          return@withContext ResolvedStream(
+            streamUrl = trimmed,
+            title = contentTitle,
+            isConfirmedDirect = !isManifest,
+          )
         }
 
         // If it returned HTML, inspect the page for video elements, og:video, or embedded stream URLs
@@ -395,7 +411,13 @@ object HttpUtils {
       ResolvedStream(trimmed)
     }
 
-  private fun probeDirectStream(url: String): Pair<Boolean, String?> {
+  private data class ProbeResult(
+    val isMedia: Boolean,
+    val title: String?,
+    val isManifest: Boolean,
+  )
+
+  private fun probeDirectStream(url: String): ProbeResult {
     var connection: HttpURLConnection? = null
     try {
       connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -413,6 +435,7 @@ object HttpUtils {
       val disposition = connection.getHeaderField("Content-Disposition")
       val title = disposition?.let { parseContentDisposition(it) }
 
+      val isManifest = contentType.contains("mpegurl") || contentType.contains("dash+xml")
       val isMedia = responseCode in 200..299 && (
         contentType.startsWith("video/") ||
           contentType.startsWith("audio/") ||
@@ -421,9 +444,9 @@ object HttpUtils {
           contentType.contains("mp4") ||
           contentType.contains("mpegurl")
       )
-      return Pair(isMedia, title)
+      return ProbeResult(isMedia = isMedia, title = title, isManifest = isManifest)
     } catch (_: Exception) {
-      return Pair(false, null)
+      return ProbeResult(isMedia = false, title = null, isManifest = false)
     } finally {
       connection?.disconnect()
     }

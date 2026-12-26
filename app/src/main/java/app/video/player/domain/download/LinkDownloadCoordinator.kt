@@ -25,17 +25,22 @@ class LinkDownloadCoordinator(
 ) {
   enum class Route { DIRECT, YTDLP, UNSUPPORTED }
 
-  fun routeFor(url: String): Route {
+  fun routeFor(
+    url: String,
+    forceDirect: Boolean = false,
+  ): Route {
     val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return Route.UNSUPPORTED
     val scheme = uri.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") return Route.UNSUPPORTED
     val path = uri.path?.lowercase().orEmpty()
     return when {
       !BuildConfig.ENABLE_YTDLP ->
-        if (path.endsWith(".m3u8") || path.endsWith(".mpd") || !HttpUtils.isDirectMediaUrl(uri)) {
+        if (path.endsWith(".m3u8") || path.endsWith(".mpd")) {
           Route.UNSUPPORTED
-        } else {
+        } else if (forceDirect || HttpUtils.isDirectMediaUrl(uri)) {
           Route.DIRECT
+        } else {
+          Route.UNSUPPORTED
         }
       // Manifests play directly in mpv but need yt-dlp to be downloaded as one file.
       path.endsWith(".m3u8") || path.endsWith(".mpd") -> Route.YTDLP
@@ -48,14 +53,16 @@ class LinkDownloadCoordinator(
   fun enqueue(
     url: String,
     title: String?,
+    forceDirect: Boolean = false,
+    sourceUrl: String? = null,
   ): Route {
-    val route = routeFor(url)
+    val route = routeFor(url, forceDirect = forceDirect)
     val directory = downloadManager.locations.linksDir()
-    val displayTitle = title?.takeIf { it.isNotBlank() } ?: fileNameFromUrl(url).substringBeforeLast('.')
+    val fileName = resolveFileName(url, title)
+    val displayTitle = title?.takeIf { it.isNotBlank() } ?: fileName.substringBeforeLast('.')
 
     when (route) {
       Route.DIRECT -> {
-        val fileName = fileNameFromUrl(url)
         downloadManager.enqueueVideo(
           url = url,
           directory = directory,
@@ -64,7 +71,7 @@ class LinkDownloadCoordinator(
             DownloadMetadata(
               source = DownloadSources.LINK,
               title = displayTitle,
-              sourceUrl = url,
+              sourceUrl = sourceUrl ?: url,
             ),
         )
       }
@@ -86,7 +93,51 @@ class LinkDownloadCoordinator(
   companion object {
     private const val YOUTUBE_DOWNLOAD_FORMAT =
       "bestvideo[vcodec^=avc1]/bestvideo,bestaudio[ext=m4a]/bestaudio"
+    private val KNOWN_MEDIA_EXTENSIONS =
+      setOf(
+        "mp4",
+        "mkv",
+        "webm",
+        "mov",
+        "avi",
+        "m4v",
+        "flv",
+        "wmv",
+        "ts",
+        "m2ts",
+        "3gp",
+        "m4a",
+        "mp3",
+        "flac",
+        "aac",
+        "ogg",
+        "opus",
+        "wav",
+      )
     private val MEDIA_EXTENSION_REGEX = Regex("""\.[a-z0-9]{2,5}$""", RegexOption.IGNORE_CASE)
+
+    fun resolveFileName(
+      url: String,
+      title: String?,
+    ): String {
+      val cleanTitle =
+        title
+          ?.trim()
+          ?.takeIf { it.isNotBlank() }
+          ?.let(DownloadLocations::sanitizeName)
+      if (!cleanTitle.isNullOrBlank()) {
+        val ext = cleanTitle.substringAfterLast('.', "").lowercase()
+        if (ext in KNOWN_MEDIA_EXTENSIONS) return cleanTitle
+        val urlExt =
+          runCatching { Uri.parse(url).lastPathSegment }
+            .getOrNull()
+            ?.substringAfterLast('.', "")
+            ?.lowercase()
+            ?.takeIf { it in KNOWN_MEDIA_EXTENSIONS }
+        return "$cleanTitle.${urlExt ?: "mp4"}"
+      }
+      return fileNameFromUrl(url)
+    }
 
     fun fileNameFromUrl(url: String): String {
       val lastSegment =

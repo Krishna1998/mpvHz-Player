@@ -328,8 +328,12 @@ object NetworkStreamingScreen : Screen {
                   headers = social.headers.takeIf { it.isNotEmpty() },
                 )
                 onSuccessClear()
-              }.onFailure { err ->
-                showToast(err.message ?: "Unable to resolve social video link")
+              }.onFailure {
+                val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
+                showToast("Opening $platform in browser — play video to stream")
+                webSnifferRefreshTarget = null
+                webSnifferInitialUrl = trimmedUrl
+                showWebSniffer = true
               }
               return@launch
             }
@@ -413,8 +417,11 @@ object NetworkStreamingScreen : Screen {
                 viewModel.recordSubmittedLink(trimmedUrl, social.title)
                 showToast("Downloading ${social.title}")
                 onSuccessClear()
-              }.onFailure { err ->
-                showToast(err.message ?: "Unable to download $platform video")
+              }.onFailure {
+                showToast("Opening $platform in browser — play video to download")
+                webSnifferRefreshTarget = null
+                webSnifferInitialUrl = trimmedUrl
+                showWebSniffer = true
               }
               return@launch
             }
@@ -422,16 +429,24 @@ object NetworkStreamingScreen : Screen {
             val resolved = HttpUtils.resolveDirectStreamUrl(trimmedUrl)
             val directUrl = resolved.streamUrl
             val pathLower = runCatching { android.net.Uri.parse(directUrl).path?.lowercase().orEmpty() }.getOrDefault("")
-            val looksDirect =
+            val isManifest = pathLower.endsWith(".m3u8") || pathLower.endsWith(".mpd")
+            val hasDirectExt =
               pathLower.endsWith(".mp4") || pathLower.endsWith(".mkv") || pathLower.endsWith(".webm") ||
                 pathLower.endsWith(".mov") || pathLower.endsWith(".avi") || pathLower.endsWith(".m4a") ||
-                pathLower.endsWith(".mp3") || pathLower.endsWith(".flac") ||
-                directUrl != trimmedUrl
+                pathLower.endsWith(".mp3") || pathLower.endsWith(".flac")
+            val looksDirect =
+              !isManifest && (resolved.isConfirmedDirect || hasDirectExt || directUrl != trimmedUrl)
 
             if (looksDirect) {
-              val route = linkDownloadCoordinator.enqueue(directUrl, resolved.title)
+              val route =
+                linkDownloadCoordinator.enqueue(
+                  url = directUrl,
+                  title = resolved.title,
+                  forceDirect = resolved.isConfirmedDirect || directUrl != trimmedUrl,
+                  sourceUrl = trimmedUrl,
+                )
               if (route == app.video.player.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED) {
-                showToast(context.getString(R.string.downloads_location_invalid))
+                showToast(context.getString(R.string.downloads_link_unsupported))
               } else {
                 viewModel.recordSubmittedLink(trimmedUrl, resolved.title)
                 showToast(context.getString(R.string.downloads_started))
@@ -1135,19 +1150,6 @@ private fun StreamLinkSection(
   val playStreamContentDescription = stringResource(R.string.ui_play_stream)
   val isBusy = isPreparing || isDownloading
   var linkUrl by rememberSaveable { mutableStateOf("") }
-  var dismissedClipboardUrl by rememberSaveable { mutableStateOf("") }
-  val clipboardDetectedUrl =
-    remember(linkUrl, dismissedClipboardUrl) {
-      val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-      val raw = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
-      val normalized = SharedUrlExtractor.normalizeInput(raw)
-      normalized.takeIf {
-        it.startsWith("http", ignoreCase = true) &&
-          it != linkUrl &&
-          it != dismissedClipboardUrl &&
-          it.length > 10
-      }
-    }
 
   fun pasteFromClipboard() {
     val clipboardManager =
@@ -1191,48 +1193,6 @@ private fun StreamLinkSection(
         .padding(horizontal = 16.dp, vertical = 6.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Smart Clipboard Link Detector Banner
-    AnimatedVisibility(
-      visible = !clipboardDetectedUrl.isNullOrBlank(),
-      enter = fadeIn() + expandVertically(),
-      exit = fadeOut() + shrinkVertically(),
-    ) {
-      val clipUrl = clipboardDetectedUrl.orEmpty()
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Icon(Icons.RoundedFilled.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Link detected in clipboard", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(clipUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-          Button(
-            onClick = { onDownloadLink(clipUrl) { dismissedClipboardUrl = clipUrl } },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            shape = CircleShape,
-          ) {
-            Text("Download", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-          }
-          AppTooltipIconButton(
-            tooltipTitle = "Dismiss",
-            tooltipDescription = "Hide clipboard suggestion",
-            onClick = { dismissedClipboardUrl = clipUrl },
-            modifier = Modifier.size(28.dp),
-          ) {
-            Icon(Icons.RoundedFilled.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-          }
-        }
-      }
-    }
-
     // 1. Stream / Download URL Input Box
     Card(
       modifier = Modifier.fillMaxWidth(),

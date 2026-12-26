@@ -97,6 +97,7 @@ class SocialMediaLinkResolver(
             "Pinterest" -> resolvePinterest(trimmed)
             "Instagram" -> resolveInstagram(trimmed)
             "Facebook" -> resolveFacebook(trimmed)
+            "X" -> resolveX(trimmed)
             else -> resolveGenericOpenGraph(trimmed, platform)
           }
         }.getOrElse { err ->
@@ -217,12 +218,115 @@ class SocialMediaLinkResolver(
       fetchHtml(embedUrl, DESKTOP_USER_AGENT)?.let { (_, html) ->
         extractInstagramFromHtml(html)?.let { return it }
       }
+      fetchHtml(embedUrl, MOBILE_USER_AGENT)?.let { (_, html) ->
+        extractInstagramFromHtml(html)?.let { return it }
+      }
     }
     fetchHtml(url, MOBILE_USER_AGENT)?.let { (_, html) ->
       extractInstagramFromHtml(html)?.let { return it }
     }
     return null
   }
+
+  private fun resolveX(url: String): ResolvedSocialMedia? {
+    val tweetId = TWEET_ID_REGEX.find(url)?.groupValues?.getOrNull(1)
+    if (!tweetId.isNullOrBlank()) {
+      resolveXViaSyndication(tweetId)?.let { return it }
+      resolveXViaJsonBridge("https://api.vxtwitter.com/Twitter/status/$tweetId")?.let { return it }
+      resolveXViaJsonBridge("https://api.fxtwitter.com/status/$tweetId")?.let { return it }
+    }
+    return resolveGenericOpenGraph(url, "X")
+  }
+
+  private fun resolveXViaSyndication(tweetId: String): ResolvedSocialMedia? =
+    runCatching {
+      val req =
+        Request.Builder()
+          .url("https://cdn.syndication.twimg.com/tweet-result?id=$tweetId&lang=en&token=a")
+          .header("User-Agent", DESKTOP_USER_AGENT)
+          .header("Accept", "application/json")
+          .build()
+      client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val body = resp.body.string()
+        if (body.isBlank()) return@use null
+        val root = json.parseToJsonElement(body).jsonObject
+        val text = root["text"]?.jsonPrimitive?.contentOrNull?.replace(Regex("""https?://\S+"""), "")?.trim()
+        val variants = mutableListOf<Pair<Long, String>>()
+        root["mediaDetails"]?.jsonArray?.forEach { elem ->
+          val mediaObj = elem.jsonObject
+          mediaObj["video_info"]?.jsonObject?.get("variants")?.jsonArray?.forEach { v ->
+            val vo = v.jsonObject
+            val ct = vo["content_type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val vUrl = vo["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val bitrate = vo["bitrate"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+            if (ct.contains("mp4", ignoreCase = true) && vUrl.startsWith("http", ignoreCase = true)) {
+              variants += bitrate to vUrl
+            }
+          }
+        }
+        root["video"]?.jsonObject?.get("variants")?.jsonArray?.forEach { v ->
+          val vo = v.jsonObject
+          val type = vo["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          val src = vo["src"]?.jsonPrimitive?.contentOrNull ?: vo["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          if (type.contains("mp4", ignoreCase = true) && src.startsWith("http", ignoreCase = true)) {
+            variants += 0L to src
+          }
+        }
+        val bestUrl = variants.maxByOrNull { it.first }?.second ?: return@use null
+        val title = text?.take(72)?.ifBlank { null } ?: "X video $tweetId"
+        ResolvedSocialMedia(
+          streamUrl = bestUrl,
+          title = title,
+          platform = "X",
+          headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to "https://x.com/"),
+          suggestedFileName = buildSafeFileName(title, bestUrl),
+        )
+      }
+    }.getOrNull()
+
+  private fun resolveXViaJsonBridge(endpoint: String): ResolvedSocialMedia? =
+    runCatching {
+      val req =
+        Request.Builder()
+          .url(endpoint)
+          .header("User-Agent", DESKTOP_USER_AGENT)
+          .header("Accept", "application/json")
+          .build()
+      client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val body = resp.body.string()
+        if (body.isBlank()) return@use null
+        val root = json.parseToJsonElement(body).jsonObject
+        val candidates = mutableListOf<String>()
+        root["media_extended"]?.jsonArray?.forEach { elem ->
+          val obj = elem.jsonObject
+          val type = obj["type"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+          val url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          if ((type == "video" || type == "gif") && url.startsWith("http", ignoreCase = true)) {
+            candidates += url
+          }
+        }
+        root["tweet"]?.jsonObject?.get("media")?.jsonObject?.get("videos")?.jsonArray?.forEach { elem ->
+          elem.jsonObject["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) }?.let {
+            candidates += it
+          }
+        }
+        val bestUrl = pickBestVideoUrl(candidates) ?: return@use null
+        val rawTitle =
+          root["text"]?.jsonPrimitive?.contentOrNull
+            ?: root["tweet"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+            ?: "X video"
+        val title = rawTitle.replace(Regex("""https?://\S+"""), "").trim().take(72).ifBlank { "X video" }
+        ResolvedSocialMedia(
+          streamUrl = bestUrl,
+          title = title,
+          platform = "X",
+          headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to "https://x.com/"),
+          suggestedFileName = buildSafeFileName(title, bestUrl),
+        )
+      }
+    }.getOrNull()
 
   private fun extractInstagramFromHtml(html: String): ResolvedSocialMedia? {
     val candidates = ArrayList<String>()
@@ -306,12 +410,28 @@ class SocialMediaLinkResolver(
   private fun pickBestVideoUrl(candidates: List<String>): String? {
     val valid =
       candidates
-        .map { it.trim() }
+        .map { stripByteRange(it.trim()) }
         .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
         .filterNot { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".png", true) || it.endsWith(".webp", true) }
         .distinct()
     return valid.firstOrNull { it.contains(".mp4", ignoreCase = true) }
       ?: valid.firstOrNull { !it.contains("embed", ignoreCase = true) && !it.endsWith(".html", true) }
+  }
+
+  private fun stripByteRange(rawUrl: String): String {
+    if (!rawUrl.contains("bytestart=", true) && !rawUrl.contains("byteend=", true) && !rawUrl.contains("range=", true)) {
+      return rawUrl
+    }
+    return runCatching {
+      val uri = Uri.parse(rawUrl)
+      val b = uri.buildUpon().clearQuery()
+      for (k in uri.queryParameterNames) {
+        val kl = k.lowercase()
+        if (kl == "bytestart" || kl == "byteend" || kl == "range") continue
+        for (v in uri.getQueryParameters(k)) b.appendQueryParameter(k, v)
+      }
+      b.build().toString()
+    }.getOrDefault(rawUrl)
   }
 
   private fun extractJsonLdVideoUrl(html: String): String? =
@@ -389,6 +509,7 @@ class SocialMediaLinkResolver(
     private val GENERIC_MP4_TAG_REGEX =
       Regex("""<(?:video|source)[^>]+src=["'](https?://[^"']+?\.mp4[^"']*)["']""", RegexOption.IGNORE_CASE)
     private val TITLE_TAG_REGEX = Regex("""<title[^>]*>([^<]+)</title>""", RegexOption.IGNORE_CASE)
+    private val TWEET_ID_REGEX = Regex("""/status/(\d+)""")
 
     fun buildSafeFileName(title: String, url: String): String {
       val ext =

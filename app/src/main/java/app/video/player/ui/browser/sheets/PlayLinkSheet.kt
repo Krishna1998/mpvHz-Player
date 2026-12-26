@@ -254,7 +254,7 @@ fun PlayLinkSheet(
               when (linkDownloadCoordinator.enqueue(playableSource, MediaInfoParser.parseStreamTitle(playableSource))) {
                 app.video.player.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED ->
                   app.video.player.ui.components.AppToast
-                    .makeText(context, app.video.player.R.string.downloads_location_invalid, app.video.player.ui.components.AppToast.LENGTH_SHORT)
+                    .makeText(context, app.video.player.R.string.downloads_link_unsupported, app.video.player.ui.components.AppToast.LENGTH_SHORT)
                     .show()
                 else ->
                   app.video.player.ui.components.AppToast
