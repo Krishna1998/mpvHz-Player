@@ -46,6 +46,7 @@ data class ResolvedSocialMedia(
 class SocialMediaLinkResolver(
   okHttpClient: OkHttpClient,
   private val downloadPreferences: DownloadPreferences,
+  private val pluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient? = null,
 ) {
   private val client =
     okHttpClient.newBuilder()
@@ -87,10 +88,29 @@ class SocialMediaLinkResolver(
         if (apiResult.isSuccess) {
           return@withContext apiResult
         }
-        Log.w(TAG, "Cobalt API fallback to built-in resolver: ${apiResult.exceptionOrNull()?.message}")
+        Log.w(TAG, "Cobalt API fallback to plugin/built-in resolver: ${apiResult.exceptionOrNull()?.message}")
       }
 
-      // 2. Lightweight pure-Kotlin public page extractor.
+      // 2. Try optional companion Media Extractor Plugin APK (yt-dlp + FFmpeg, signature-verified).
+      if (pluginClient != null && pluginClient.findInstalledPackage() != null) {
+        val pluginResult = pluginClient.resolve(trimmed)
+        if (pluginResult.isSuccess) {
+          val media = pluginResult.getOrThrow()
+          return@withContext Result.success(
+            ResolvedSocialMedia(
+              streamUrl = media.streamUrl,
+              title = media.title,
+              platform = platform,
+              headers = media.headers,
+              suggestedFileName = buildSafeFileName(media.title, media.streamUrl),
+              viaApi = true,
+            ),
+          )
+        }
+        Log.w(TAG, "Plugin fallback to built-in resolver: ${pluginResult.exceptionOrNull()?.message}")
+      }
+
+      // 3. Lightweight pure-Kotlin public page extractor.
       val builtIn =
         runCatching {
           when (platform) {

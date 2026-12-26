@@ -44,6 +44,14 @@
         android:name="android.software.leanback"
         android:required="false" />
 
+    <queries>
+        <package android:name="video.music.player.mediaplugin" />
+        <package android:name="video.music.player.mediaplugin.debug" />
+        <intent>
+            <action android:name="video.music.player.action.MEDIA_EXTRACTOR_PLUGIN" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:appCategory="video"

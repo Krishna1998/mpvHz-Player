@@ -1,0 +1,280 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+package video.music.player.mediaplugin
+
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.Process
+import java.security.MessageDigest
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * Companion APK IPC service mirroring HorizonPlayer's `MediaExtractorPluginContract`.
+ * Bundles yt-dlp + FFmpeg inside its own `jniLibs` so Android 10–16 executes binaries cleanly
+ * without adding any weight to the main HorizonPlayer APK.
+ */
+class MediaExtractorPluginService : Service() {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val activeJobs = ConcurrentHashMap<String, Boolean>()
+  @Volatile private var engineInitialized = false
+  @Volatile private var hasFfmpeg = false
+
+  private val messenger =
+    Messenger(
+      object : Handler(Looper.getMainLooper()) {
+        override fun handleMessage(msg: Message) {
+          val replyTo = msg.replyTo ?: return
+          if (!isCallerTrusted(msg.sendingUid)) {
+            val err = Bundle().apply {
+              putBoolean(KEY_OK, false)
+              putString(KEY_ERROR, "Untrusted caller signature")
+            }
+            val resultWhat =
+              when (msg.what) {
+                MSG_GET_INFO -> MSG_INFO_RESULT
+                MSG_RESOLVE_URL -> MSG_RESOLVE_RESULT
+                MSG_DOWNLOAD -> MSG_DOWNLOAD_DONE
+                MSG_UPDATE_ENGINE -> MSG_UPDATE_RESULT
+                else -> return
+              }
+            sendReply(replyTo, resultWhat, err)
+            return
+          }
+          val args = msg.data ?: Bundle()
+          when (msg.what) {
+            MSG_GET_INFO -> scope.launch { handleGetInfo(replyTo) }
+            MSG_RESOLVE_URL -> scope.launch { handleResolve(args, replyTo) }
+            MSG_DOWNLOAD -> scope.launch { handleDownload(args, replyTo) }
+            MSG_CANCEL_DOWNLOAD -> {
+              val reqId = args.getString(KEY_REQUEST_ID).orEmpty()
+              if (reqId.isNotBlank()) {
+                activeJobs[reqId] = false
+                runCatching { YoutubeDL.getInstance().destroyProcessById(reqId) }
+              }
+            }
+            MSG_UPDATE_ENGINE -> scope.launch { handleUpdate(replyTo) }
+          }
+        }
+      },
+    )
+
+  override fun onBind(intent: Intent?): IBinder = messenger.binder
+
+  override fun onDestroy() {
+    super.onDestroy()
+    scope.cancel()
+  }
+
+  private fun ensureInitialized() {
+    if (engineInitialized) return
+    synchronized(this) {
+      if (engineInitialized) return
+      YoutubeDL.getInstance().init(applicationContext)
+      hasFfmpeg = runCatching {
+        FFmpeg.getInstance().init(applicationContext)
+        true
+      }.getOrDefault(false)
+      engineInitialized = true
+    }
+  }
+
+  private fun handleGetInfo(replyTo: Messenger) {
+    val bundle = Bundle()
+    runCatching {
+      ensureInitialized()
+      val ytdlpVer = runCatching { YoutubeDL.getInstance().version(applicationContext) }.getOrNull().orEmpty()
+      val pkgVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+      bundle.putBoolean(KEY_OK, true)
+      bundle.putString(KEY_PLUGIN_VERSION, pkgVer.ifBlank { "1.0.0" })
+      bundle.putString(KEY_YTDLP_VERSION, ytdlpVer.ifBlank { "bundled" })
+      bundle.putBoolean(KEY_HAS_FFMPEG, hasFfmpeg)
+    }.onFailure { err ->
+      bundle.putBoolean(KEY_OK, false)
+      bundle.putString(KEY_ERROR, err.message ?: "Initialization failed")
+    }
+    sendReply(replyTo, MSG_INFO_RESULT, bundle)
+  }
+
+  private fun handleResolve(args: Bundle, replyTo: Messenger) {
+    val url = args.getString(KEY_URL).orEmpty().trim()
+    val bundle = Bundle()
+    runCatching {
+      ensureInitialized()
+      val info = YoutubeDL.getInstance().getInfo(url)
+      val bestUrl =
+        info.url?.takeIf { it.startsWith("http", true) }
+          ?: info.formats?.firstOrNull { !it.url.isNullOrBlank() }?.url
+          ?: error("No playable stream found")
+      val headersJson = JSONObject()
+      info.httpHeaders?.forEach { (k, v) -> headersJson.put(k, v) }
+      bundle.putBoolean(KEY_OK, true)
+      bundle.putString(KEY_STREAM_URL, bestUrl)
+      bundle.putString(KEY_TITLE, info.title.orEmpty().ifBlank { "Video" })
+      bundle.putString(KEY_EXT, info.ext.orEmpty().ifBlank { "mp4" })
+      bundle.putString(KEY_HEADERS_JSON, headersJson.toString())
+    }.onFailure { err ->
+      bundle.putBoolean(KEY_OK, false)
+      bundle.putString(KEY_ERROR, err.message ?: "Extraction failed")
+    }
+    sendReply(replyTo, MSG_RESOLVE_RESULT, bundle)
+  }
+
+  private fun handleDownload(args: Bundle, replyTo: Messenger) {
+    val reqId = args.getString(KEY_REQUEST_ID).orEmpty().ifBlank { System.currentTimeMillis().toString() }
+    val url = args.getString(KEY_URL).orEmpty().trim()
+    val outputDir = File(args.getString(KEY_OUTPUT_DIR).orEmpty())
+    val fileName = args.getString(KEY_FILE_NAME).orEmpty().trim()
+    val formatSelector = args.getString(KEY_FORMAT_SELECTOR).orEmpty().trim()
+    val bundle = Bundle()
+    activeJobs[reqId] = true
+
+    runCatching {
+      ensureInitialized()
+      if (!outputDir.exists()) outputDir.mkdirs()
+      val template =
+        if (fileName.isNotBlank()) {
+          File(outputDir, "${fileName.substringBeforeLast('.')}.%(ext)s").absolutePath
+        } else {
+          File(outputDir, "%(title).72s.%(ext)s").absolutePath
+        }
+      val request =
+        YoutubeDLRequest(url).apply {
+          addOption("-o", template)
+          addOption("--no-mtime")
+          if (formatSelector.isNotBlank()) {
+            addOption("-f", formatSelector)
+          } else {
+            addOption("-f", "bv*+ba/b")
+          }
+          if (hasFfmpeg) {
+            addOption("--merge-output-format", "mp4")
+          }
+        }
+      YoutubeDL.getInstance().execute(request, processId = reqId) { progress, _, line ->
+        val progBundle =
+          Bundle().apply {
+            putString(KEY_REQUEST_ID, reqId)
+            putInt(KEY_PROGRESS, progress.toInt().coerceIn(0, 100))
+            putString(KEY_STATUS_LINE, line.orEmpty())
+          }
+        sendReply(replyTo, MSG_DOWNLOAD_PROGRESS, progBundle)
+      }
+      val latestFile =
+        outputDir.listFiles()
+          ?.filter { it.isFile }
+          ?.maxByOrNull { it.lastModified() }
+          ?: error("Output file not found")
+      bundle.putBoolean(KEY_OK, true)
+      bundle.putString(KEY_OUTPUT_PATH, latestFile.absolutePath)
+    }.onFailure { err ->
+      bundle.putBoolean(KEY_OK, false)
+      bundle.putString(KEY_ERROR, err.message ?: "Download failed")
+    }
+    activeJobs.remove(reqId)
+    sendReply(replyTo, MSG_DOWNLOAD_DONE, bundle)
+  }
+
+  private fun handleUpdate(replyTo: Messenger) {
+    val bundle = Bundle()
+    runCatching {
+      ensureInitialized()
+      val status = YoutubeDL.getInstance().updateYoutubeDL(applicationContext)
+      val ver = runCatching { YoutubeDL.getInstance().version(applicationContext) }.getOrNull().orEmpty()
+      bundle.putBoolean(KEY_OK, true)
+      bundle.putString(KEY_YTDLP_VERSION, ver.ifBlank { status?.name ?: "updated" })
+    }.onFailure { err ->
+      bundle.putBoolean(KEY_OK, false)
+      bundle.putString(KEY_ERROR, err.message ?: "Update failed")
+    }
+    sendReply(replyTo, MSG_UPDATE_RESULT, bundle)
+  }
+
+  private fun isCallerTrusted(callingUid: Int): Boolean {
+    if (callingUid == Process.myUid()) return true
+    val callerPackages = packageManager.getPackagesForUid(callingUid).orEmpty()
+    val ownDigests = getCertDigests(packageName)
+    if (ownDigests.isEmpty() || callerPackages.isEmpty()) return false
+    return callerPackages.any { pkg ->
+      getCertDigests(pkg).any { it in ownDigests }
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun getCertDigests(pkgName: String): Set<String> =
+    runCatching {
+      val certs =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          val info = packageManager.getPackageInfo(pkgName, PackageManager.GET_SIGNING_CERTIFICATES)
+          val signingInfo = info.signingInfo ?: return@runCatching emptySet()
+          if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
+          } else {
+            signingInfo.signingCertificateHistory
+          }
+        } else {
+          packageManager.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES).signatures.orEmpty()
+        }
+      certs.map { sig ->
+        MessageDigest.getInstance("SHA-256")
+          .digest(sig.toByteArray())
+          .joinToString("") { "%02x".format(it) }
+      }.toSet()
+    }.getOrDefault(emptySet())
+
+  private fun sendReply(replyTo: Messenger, what: Int, data: Bundle) {
+    runCatching {
+      replyTo.send(Message.obtain(null, what).apply { this.data = data })
+    }
+  }
+
+  companion object {
+    private const val MSG_GET_INFO = 1
+    private const val MSG_INFO_RESULT = 2
+    private const val MSG_RESOLVE_URL = 10
+    private const val MSG_RESOLVE_RESULT = 11
+    private const val MSG_DOWNLOAD = 20
+    private const val MSG_DOWNLOAD_PROGRESS = 21
+    private const val MSG_DOWNLOAD_DONE = 22
+    private const val MSG_CANCEL_DOWNLOAD = 23
+    private const val MSG_UPDATE_ENGINE = 30
+    private const val MSG_UPDATE_RESULT = 31
+
+    private const val KEY_REQUEST_ID = "request_id"
+    private const val KEY_URL = "url"
+    private const val KEY_OUTPUT_DIR = "output_dir"
+    private const val KEY_FILE_NAME = "file_name"
+    private const val KEY_FORMAT_SELECTOR = "format_selector"
+    private const val KEY_OK = "ok"
+    private const val KEY_ERROR = "error"
+    private const val KEY_PLUGIN_VERSION = "plugin_version"
+    private const val KEY_YTDLP_VERSION = "ytdlp_version"
+    private const val KEY_HAS_FFMPEG = "has_ffmpeg"
+    private const val KEY_TITLE = "title"
+    private const val KEY_STREAM_URL = "stream_url"
+    private const val KEY_EXT = "ext"
+    private const val KEY_HEADERS_JSON = "headers_json"
+    private const val KEY_OUTPUT_PATH = "output_path"
+    private const val KEY_PROGRESS = "progress"
+    private const val KEY_STATUS_LINE = "status_line"
+  }
+}

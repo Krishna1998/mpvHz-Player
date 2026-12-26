@@ -31,10 +31,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -43,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.video.player.R
 import app.video.player.domain.download.DownloadLocations
+import app.video.player.domain.plugin.MediaExtractorPluginClient
+import app.video.player.domain.plugin.MediaExtractorPluginContract
+import app.video.player.domain.plugin.PluginStatus
 import app.video.player.preferences.DownloadPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
@@ -70,10 +77,18 @@ object DownloaderPreferencesScreen : Screen {
     val backStack = LocalBackStack.current
     val downloadPreferences = koinInject<DownloadPreferences>()
     val downloadLocations = koinInject<DownloadLocations>()
+    val pluginClient = koinInject<MediaExtractorPluginClient>()
+    val scope = rememberCoroutineScope()
 
     val downloadLocationPath by downloadPreferences.downloadLocationPath.collectAsState()
     val downloadPartsCount by downloadPreferences.downloadPartsCount.collectAsState()
     val socialExtractorApiUrl by downloadPreferences.socialExtractorApiUrl.collectAsState()
+    val pluginStatus by pluginClient.status.collectAsState()
+    var isUpdatingPlugin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+      pluginClient.refreshStatus()
+    }
 
     var showExtractorApiDialog by remember { mutableStateOf(false) }
     var extractorApiDraft by remember { mutableStateOf("") }
@@ -310,7 +325,7 @@ object DownloaderPreferencesScreen : Screen {
                   title = { Text("Built-in browser & auto-mix") },
                   summary = {
                     Text(
-                      text = "Use the globe icon in Online Streaming for login-protected sites. Instagram/Facebook video + audio DASH tracks auto-combine into a single MP4.",
+                      text = "Use the globe icon in Online Streaming for login-protected sites. Instagram/Facebook video + audio DASH tracks auto-combine into a single video file.",
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
@@ -323,6 +338,116 @@ object DownloaderPreferencesScreen : Screen {
                   },
                   onClick = {},
                 )
+              }
+            }
+          }
+
+          // 3b. Optional Companion Media Extractor Plugin (yt-dlp + FFmpeg)
+          item {
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
+              title = "Media Extractor Plugin (Optional)",
+            )
+          }
+          item {
+            PreferenceCard {
+              ExpressivePreferenceItem {
+                val (statusTitle, statusSummary) =
+                  when (val s = pluginStatus) {
+                    is PluginStatus.Installed -> {
+                      val ff = if (s.hasFfmpeg) " • FFmpeg" else ""
+                      "Plugin active (v${s.pluginVersion})" to
+                        "yt-dlp: ${s.ytdlpVersion}$ff • Signature verified"
+                    }
+                    is PluginStatus.SignatureMismatch ->
+                      "Signature mismatch" to
+                        "Plugin ${s.packageName} is signed with a different key and was blocked for security."
+                    PluginStatus.NotInstalled ->
+                      "Not installed (+0 MB main app)" to
+                        "Install the optional HorizonPlayer Media Plugin APK for yt-dlp + FFmpeg support (1000+ sites & universal MP4 merging)."
+                  }
+                Preference(
+                  title = { Text(statusTitle) },
+                  summary = {
+                    Text(
+                      text = statusSummary,
+                      color =
+                        if (pluginStatus is PluginStatus.SignatureMismatch) {
+                          MaterialTheme.colorScheme.error
+                        } else {
+                          MaterialTheme.colorScheme.outline
+                        },
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.Download,
+                      contentDescription = null,
+                      tint =
+                        when (pluginStatus) {
+                          is PluginStatus.Installed -> MaterialTheme.colorScheme.primary
+                          is PluginStatus.SignatureMismatch -> MaterialTheme.colorScheme.error
+                          PluginStatus.NotInstalled -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                  },
+                  onClick = {
+                    when (pluginStatus) {
+                      PluginStatus.NotInstalled -> {
+                        runCatching {
+                          val intent =
+                            Intent(
+                              Intent.ACTION_VIEW,
+                              Uri.parse(MediaExtractorPluginContract.PLUGIN_RELEASES_URL),
+                            )
+                          context.startActivity(intent)
+                        }.onFailure {
+                          Toast.makeText(context, "Could not open releases page", Toast.LENGTH_SHORT).show()
+                        }
+                      }
+                      else -> {
+                        scope.launch {
+                          pluginClient.refreshStatus()
+                          Toast.makeText(context, "Plugin status refreshed", Toast.LENGTH_SHORT).show()
+                        }
+                      }
+                    }
+                  },
+                )
+              }
+
+              if (pluginStatus is PluginStatus.Installed) {
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text(if (isUpdatingPlugin) "Updating yt-dlp..." else "Update yt-dlp engine") },
+                    summary = {
+                      Text(
+                        text = "Ask the installed plugin to check for the latest yt-dlp extractor updates",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Refresh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      if (isUpdatingPlugin) return@Preference
+                      isUpdatingPlugin = true
+                      scope.launch {
+                        pluginClient.updateEngine().onSuccess { ver ->
+                          Toast.makeText(context, "yt-dlp updated: $ver", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                          Toast.makeText(context, err.message ?: "Update failed", Toast.LENGTH_LONG).show()
+                        }
+                        isUpdatingPlugin = false
+                      }
+                    },
+                  )
+                }
               }
             }
           }
