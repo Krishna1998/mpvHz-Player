@@ -216,8 +216,10 @@ internal fun resolutionBadge(width: Int, height: Int): PlaybackFormatBadge {
     else -> "${shortEdge}p"
   }
   val asset = when (label) {
+    "8K" -> "resolution/8k.svg"
     "4K" -> "resolution/4k.svg"
-    "1080p", "720p", "576p", "480p", "360p", "240p" -> "resolution/$label.svg"
+    "4320p", "2160p", "1440p", "1200p", "1080p", "1024p", "900p",
+    "720p", "576p", "540p", "480p", "360p", "240p", "144p", -> "resolution/$label.svg"
     else -> null
   }
   val (lightTint, darkTint) = when (label) {
@@ -257,6 +259,12 @@ internal fun bitDepthBadge(depth: Int): PlaybackFormatBadge =
       lightTintArgb = 0xFF946700,
       darkTintArgb = 0xFFFFD56B,
     )
+    9, 11, 12, 13, 14, 15, 16, 18, 20, 24, 32, 48, 64 -> PlaybackFormatBadge(
+      "$depth-bit",
+      "video/$depth-bit.svg",
+      lightTintArgb = if (depth >= 12) 0xFF946700 else 0xFF5F6C7D,
+      darkTintArgb = if (depth >= 12) 0xFFFFD56B else 0xFFBBC7D6,
+    )
     else -> PlaybackFormatBadge("$depth-bit")
   }
 
@@ -286,6 +294,7 @@ internal fun subtitleFormatBadge(
     "ttml", "dfxp" -> "ttml"
     "sbv" -> "sbv"
     "stl" -> "stl"
+    "txt" -> "txt"
     else -> null
   }
   val format = extensionFormat ?: when {
@@ -299,6 +308,7 @@ internal fun subtitleFormatBadge(
     "ttml" in tokens || "dfxp" in tokens || "stpp" in tokens -> "ttml"
     "sbv" in tokens -> "sbv"
     "ebustl" in tokens || "stl" in tokens || "ebu-stl" in descriptor -> "stl"
+    "txt" in tokens -> "txt"
     else -> return null
   }
   val detail = when (format) {
@@ -311,6 +321,7 @@ internal fun subtitleFormatBadge(
     "sup" -> "PGS bitmap subtitles (SUP)"
     "ttml" -> "Timed Text Markup Language subtitles (TTML)"
     "sbv" -> "SBV subtitles"
+    "txt" -> "Plain text subtitles (TXT)"
     else -> "EBU STL subtitles"
   }
   return PlaybackFormatBadge(
@@ -360,10 +371,32 @@ internal fun videoCodecBadge(codec: String?): PlaybackFormatBadge? =
     )
     "av1" -> PlaybackFormatBadge(
       "AV1",
-      "video/av1.svg",
+      "symbols/av1.svg",
       lightTintArgb = 0xFF006F73,
       darkTintArgb = 0xFF69DED7,
     )
+    "vvc", "h266" -> PlaybackFormatBadge(
+      "VVC",
+      "video/vvc.svg",
+      detail = "VVC (H.266)",
+      lightTintArgb = 0xFF006F73,
+      darkTintArgb = 0xFF69DED7,
+    )
+    "vp9" -> PlaybackFormatBadge("VP9", "codecs/vp9.svg", BadgeArtwork.OnLight)
+    "vp8" -> PlaybackFormatBadge("VP8", "codecs/vp8.svg", BadgeArtwork.OnLight)
+    "vp7" -> PlaybackFormatBadge("VP7", "codecs/vp7.svg", BadgeArtwork.OnLight)
+    "vp6" -> PlaybackFormatBadge("VP6", "codecs/vp6.svg", BadgeArtwork.OnLight)
+    "prores" -> PlaybackFormatBadge("ProRes", "video/prores.svg")
+    "dnxhd", "dnxhr" -> PlaybackFormatBadge("DNxHD", "video/dnxhd.svg")
+    "divx" -> PlaybackFormatBadge("DivX", "video/divx.svg")
+    "rawvideo" -> PlaybackFormatBadge("RAW", "video/raw-video.svg")
+    "vc1", "wvc1" -> PlaybackFormatBadge("VC-1", "codecs/vc-1.svg")
+    "mjpeg" -> PlaybackFormatBadge("MJPEG", "codecs/mjpeg.svg")
+    "h263" -> PlaybackFormatBadge("H.263", "codecs/h263.svg")
+    "ffv1" -> PlaybackFormatBadge("FFV1", "codecs/ffv1.svg")
+    "huffyuv" -> PlaybackFormatBadge("HuffYUV", "codecs/huffyuv.svg")
+    "utvideo" -> PlaybackFormatBadge("UtVideo", "codecs/utvideo.svg")
+    "dirac" -> PlaybackFormatBadge("Dirac", "codecs/dirac.svg")
     "mpeg4" -> PlaybackFormatBadge(
       "MPEG-4",
       "codecs/mpeg-4.svg",
@@ -379,11 +412,13 @@ internal fun videoCodecBadge(codec: String?): PlaybackFormatBadge? =
     )
     "mpeg2video" -> PlaybackFormatBadge(
       "MPEG-2",
+      "codecs/mpeg-2.svg",
       lightTintArgb = 0xFF52617A,
       darkTintArgb = 0xFFB7C7E0,
     )
     "mpeg1video" -> PlaybackFormatBadge(
       "MPEG-1",
+      "codecs/mpeg-1.svg",
       lightTintArgb = 0xFF52617A,
       darkTintArgb = 0xFFB7C7E0,
     )
@@ -415,6 +450,7 @@ internal fun hdrBadges(
     add(
       PlaybackFormatBadge(
         "HLG",
+        "video/hlg.svg",
         lightTintArgb = 0xFF31764D,
         darkTintArgb = 0xFF7DE0A0,
       ),
@@ -457,7 +493,7 @@ internal fun hdrBadges(
     add(
       PlaybackFormatBadge(
         "IMAX Enhanced",
-        "video/imax-enhanced.svg",
+        "symbols/imax-enhanced.svg",
         lightTintArgb = 0xFF345A78,
         darkTintArgb = 0xFF9BD6FF,
       ),
@@ -580,6 +616,21 @@ private fun audioCodecBadge(label: String): PlaybackFormatBadge =
       lightTintArgb = 0xFF596779,
       darkTintArgb = 0xFFC5D0DE,
     )
+    "ALAC" -> PlaybackFormatBadge("ALAC", "codecs/alac.svg")
+    "PCM" -> PlaybackFormatBadge("PCM", "codecs/pcm.svg")
+    "MQA" -> PlaybackFormatBadge("MQA", "audio/mqa.svg", BadgeArtwork.OnLight)
+    "MPEG-H", "MPEGH" -> PlaybackFormatBadge("MPEG-H", "audio/mpeg-h.svg", BadgeArtwork.OnLight)
+    "DOLBY AC-4", "AC4" -> PlaybackFormatBadge("Dolby AC-4", "audio/dolby-ac4.svg")
+    "TAK" -> PlaybackFormatBadge("TAK", "codecs/tak.svg")
+    "TTA" -> PlaybackFormatBadge("TTA", "codecs/tta.svg")
+    "MLP" -> PlaybackFormatBadge("MLP", "codecs/mlp.svg")
+    "AMR" -> PlaybackFormatBadge("AMR", "codecs/amr.svg")
+    "ATRAC" -> PlaybackFormatBadge("ATRAC", "codecs/atrac.svg")
+    "MP1" -> PlaybackFormatBadge("MP1", "codecs/mp1.svg")
+    "MP2" -> PlaybackFormatBadge("MP2", "codecs/mp2.svg")
+    "WMA" -> PlaybackFormatBadge("WMA", "codecs/wma.svg")
+    "WMA PRO" -> PlaybackFormatBadge("WMA Pro", "codecs/wma-pro.svg")
+    "WMA LOSSLESS" -> PlaybackFormatBadge("WMA Lossless", "codecs/wma-lossless.svg")
     else -> PlaybackFormatBadge(label.take(22))
   }
 
@@ -596,7 +647,8 @@ internal fun audioChannelsBadge(layout: String?, count: Long?): PlaybackFormatBa
     count != null && count in 3L..64L -> "$count ch"
     else -> return null
   }
-  val asset = label.takeIf { it in setOf("5.1", "6.1", "7.1") }?.let { "channels/$it.svg" }
+  val channelAssetKey = label.replace(" ", "").lowercase(Locale.ROOT)
+  val asset = channelAssetKey.takeIf { it in SUPPORTED_CHANNEL_ASSETS }?.let { "channels/$it.svg" }
   return PlaybackFormatBadge(
     label,
     asset,
@@ -618,14 +670,16 @@ internal fun sourceBadge(fileFormat: String?, vararg filenames: String?): Playba
     (isMatroska || isWebM) && extension == "webm" || isWebM && !isMatroska ->
       PlaybackFormatBadge("WebM", "codecs/webm.svg", BadgeArtwork.OnLight)
     isMatroska -> PlaybackFormatBadge("Matroska", "codecs/matroska.svg", BadgeArtwork.OnLight)
-    "mp4" in formats -> PlaybackFormatBadge(
-      if (extension == "mov") "MOV" else if (extension == "3gp") "3GP" else "MP4",
-    )
+    "mp4" in formats -> when (extension) {
+      "mov" -> PlaybackFormatBadge("MOV", "codecs/mov.svg")
+      "3gp" -> PlaybackFormatBadge("3GP", "codecs/3gp.svg", BadgeArtwork.OnLight)
+      else -> PlaybackFormatBadge("MP4", "codecs/mp4.svg")
+    }
     "ogg" in formats -> PlaybackFormatBadge("Ogg", "codecs/ogg.svg")
     "flac" in formats -> PlaybackFormatBadge("FLAC", "codecs/flac.svg", BadgeArtwork.Original)
-    "avi" in formats -> PlaybackFormatBadge("AVI")
-    "mpegts" in formats -> PlaybackFormatBadge("MPEG-TS")
-    "flv" in formats -> PlaybackFormatBadge("FLV")
+    "avi" in formats -> PlaybackFormatBadge("AVI", "codecs/avi.svg")
+    "mpegts" in formats -> PlaybackFormatBadge("MPEG-TS", "codecs/mpeg-ts.svg")
+    "flv" in formats -> PlaybackFormatBadge("FLV", "codecs/flv.svg")
     else -> null
   }
 }
@@ -738,22 +792,34 @@ private val PLANAR_EIGHT_BIT = Regex("""(?:yuva?\d{3}p|yuvj\d{3}p|gbrap?|gray8|g
 private val LISTED_BIT_DEPTH =
   Regex("""^(?:(?:yuva?\d{3}p|gbrap?|gray|xyz|p[024])0?)(9|10|12|14|16)(?:le|be)?$""")
 
+private val SUPPORTED_CHANNEL_ASSETS = setOf(
+  "1.0", "2.0", "2.1", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.1.2", "5.1.4",
+  "6.0", "6.1", "7.0", "7.1", "7.1.2", "7.1.4", "9.1.4", "9.1.6",
+  "3ch", "4ch", "5ch", "6ch", "7ch", "8ch", "9ch", "10ch", "12ch", "16ch",
+)
+
 internal fun videoToFormatBadges(video: app.video.player.domain.media.model.Video): List<PlaybackFormatBadge> = buildList {
   val res = video.resolution.lowercase(Locale.ROOT)
   when {
+    "4320" in res || "8k" in res -> add(PlaybackFormatBadge("8K", "resolution/8k.svg"))
     "2160" in res || "4k" in res -> add(PlaybackFormatBadge("4K", "resolution/4k.svg"))
+    "1440" in res -> add(PlaybackFormatBadge("1440p", "resolution/1440p.svg"))
     "1080" in res -> add(PlaybackFormatBadge("1080p", "resolution/1080p.svg"))
     "720" in res -> add(PlaybackFormatBadge("720p", "resolution/720p.svg"))
     "480" in res -> add(PlaybackFormatBadge("480p", "resolution/480p.svg"))
+    "360" in res -> add(PlaybackFormatBadge("360p", "resolution/360p.svg"))
+    "240" in res -> add(PlaybackFormatBadge("240p", "resolution/240p.svg"))
     res.isNotBlank() -> add(PlaybackFormatBadge(video.resolution))
   }
 
   val vCodec = video.videoCodec.lowercase(Locale.ROOT)
   when {
-    "hevc" in vCodec || "265" in vCodec -> add(PlaybackFormatBadge("HEVC", "codecs/hevc.svg"))
-    "264" in vCodec || "avc" in vCodec -> add(PlaybackFormatBadge("H.264", "codecs/h264.svg"))
-    "av1" in vCodec -> add(PlaybackFormatBadge("AV1", "codecs/av1.svg"))
-    "vp9" in vCodec -> add(PlaybackFormatBadge("VP9", "codecs/vp9.svg"))
+    "hevc" in vCodec || "265" in vCodec -> add(PlaybackFormatBadge("HEVC", "video/hevc.svg"))
+    "264" in vCodec || "avc" in vCodec -> add(PlaybackFormatBadge("H.264", "video/avc.svg"))
+    "vvc" in vCodec || "266" in vCodec -> add(PlaybackFormatBadge("VVC", "video/vvc.svg"))
+    "av1" in vCodec -> add(PlaybackFormatBadge("AV1", "symbols/av1.svg"))
+    "vp9" in vCodec -> add(PlaybackFormatBadge("VP9", "codecs/vp9.svg", BadgeArtwork.OnLight))
+    "vp8" in vCodec -> add(PlaybackFormatBadge("VP8", "codecs/vp8.svg", BadgeArtwork.OnLight))
     vCodec.isNotBlank() -> add(PlaybackFormatBadge(video.videoCodec.uppercase(Locale.ROOT)))
   }
 
