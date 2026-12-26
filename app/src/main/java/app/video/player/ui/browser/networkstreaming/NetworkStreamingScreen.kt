@@ -186,6 +186,64 @@ object NetworkStreamingScreen : Screen {
     var webSnifferInitialUrl by remember { mutableStateOf("") }
     var webSnifferRefreshTarget by remember { mutableStateOf<app.video.player.domain.download.AppDownload?>(null) }
 
+    // YouTube Download Quality Picker state
+    var ytPickerVideo by remember { mutableStateOf<app.video.player.data.youtube.YouTubeVideoItem?>(null) }
+    var ytPickerQualities by remember { mutableStateOf<List<app.video.player.data.youtube.YouTubeQualityOption>>(emptyList()) }
+    var ytPickerCaptions by remember { mutableStateOf<List<app.video.player.data.youtube.YouTubeCaptionTrack>>(emptyList()) }
+    var ytPickerLoading by remember { mutableStateOf(false) }
+    var ytPickerError by remember { mutableStateOf<String?>(null) }
+    var ytPickerSourceUrl by remember { mutableStateOf("") }
+    var ytPickerOnClear by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var ytPickerJob by remember { mutableStateOf<Job?>(null) }
+
+    fun closeYouTubePicker() {
+      ytPickerJob?.cancel()
+      ytPickerJob = null
+      ytPickerVideo = null
+      ytPickerQualities = emptyList()
+      ytPickerCaptions = emptyList()
+      ytPickerLoading = false
+      ytPickerError = null
+      ytPickerSourceUrl = ""
+      ytPickerOnClear = null
+    }
+
+    fun openYouTubeQualityPicker(
+      ytId: String,
+      sourceUrl: String,
+      onSuccessClear: () -> Unit = {},
+    ) {
+      ytPickerJob?.cancel()
+      ytPickerSourceUrl = sourceUrl
+      ytPickerOnClear = onSuccessClear
+      ytPickerVideo =
+        app.video.player.data.youtube.YouTubeVideoItem(
+          videoId = ytId,
+          title = "Loading YouTube video…",
+          channelName = "",
+        )
+      ytPickerQualities = emptyList()
+      ytPickerCaptions = emptyList()
+      ytPickerLoading = true
+      ytPickerError = null
+      ytPickerJob =
+        coroutineScope.launch {
+          youTubeRepository
+            .resolveStream(ytId, includeMetadata = false, requireDirectStreams = true)
+            .onSuccess { resolved ->
+              val downloadable = resolved.qualities.filterNot { it.isHls }
+              ytPickerVideo = resolved.video
+              ytPickerQualities = downloadable
+              ytPickerCaptions = resolved.captions
+              ytPickerLoading = false
+              ytPickerError = if (downloadable.isEmpty()) "No downloadable resolutions available" else null
+            }.onFailure { err ->
+              ytPickerLoading = false
+              ytPickerError = err.message ?: "Unable to load quality options"
+            }
+        }
+    }
+
     fun showToast(message: String) {
       app.video.player.ui.components.AppToast
         .makeText(context, message, app.video.player.ui.components.AppToast.LENGTH_SHORT)
@@ -310,26 +368,7 @@ object NetworkStreamingScreen : Screen {
           try {
             val ytId = if (HttpUtils.isYouTubeUrl(trimmedUrl)) extractYouTubeVideoId(trimmedUrl) else null
             if (!ytId.isNullOrBlank()) {
-              showToast("Fetching YouTube download link...")
-              youTubeRepository
-                .resolveStream(ytId, includeMetadata = false, requireDirectStreams = true)
-                .onSuccess { resolved ->
-                  val nonHls = resolved.qualities.filterNot { it.isHls }
-                  val picked =
-                    nonHls.filter { !it.isAudioOnly && it.height <= 720 }.maxByOrNull { it.height }
-                      ?: nonHls.firstOrNull { !it.isAudioOnly }
-                      ?: nonHls.firstOrNull()
-                  if (picked == null) {
-                    showToast("No direct downloadable format available")
-                    return@onSuccess
-                  }
-                  youTubeDownloadHelper.enqueueDownload(resolved.video, picked, resolved.captions)
-                  viewModel.recordSubmittedLink(trimmedUrl, resolved.video.title)
-                  showToast("Downloading ${resolved.video.title} (${picked.label})")
-                  onSuccessClear()
-                }.onFailure { err ->
-                  showToast(err.message ?: "Unable to resolve YouTube download")
-                }
+              openYouTubeQualityPicker(ytId, trimmedUrl, onSuccessClear)
               return@launch
             }
 
@@ -740,6 +779,28 @@ object NetworkStreamingScreen : Screen {
             )
           }
         }
+      }
+
+      ytPickerVideo?.let { pickerVideo ->
+        app.video.player.ui.browser.youtube.YouTubeDownloadQualityDialog(
+          video = pickerVideo,
+          qualities = ytPickerQualities,
+          isLoading = ytPickerLoading,
+          errorMessage = ytPickerError,
+          onSelectQuality = { option ->
+            youTubeDownloadHelper.enqueueDownload(pickerVideo, option, ytPickerCaptions)
+            viewModel.recordSubmittedLink(ytPickerSourceUrl, pickerVideo.title)
+            ytPickerOnClear?.invoke()
+            closeYouTubePicker()
+            coroutineScope.launch {
+              subPagerState.animateScrollToPage(1)
+            }
+          },
+          onRetry = {
+            openYouTubeQualityPicker(pickerVideo.videoId, ytPickerSourceUrl, ytPickerOnClear ?: {})
+          },
+          onDismiss = { closeYouTubePicker() },
+        )
       }
 
       if (showPartsDialog) {

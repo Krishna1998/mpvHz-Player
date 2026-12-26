@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.decent.usbaudio.UsbAudioDevice
@@ -37,10 +38,26 @@ class BitPerfectAudioManager(
   private var usbInputEncoding: Int = InternalDirectStream.ENC_I16
   private var usbScratchBytes: ByteArray = ByteArray(0)
   private var usbFloatScratch: FloatArray = FloatArray(0)
+  private var directScratchBuf: ByteBuffer? = null
+  private var directScratchBytes: ByteArray = ByteArray(0)
 
   @Volatile
   var isUsingUserspaceUsb: Boolean = false
     private set
+
+  // True while the active USB DAC is applying hardware volume via UAC 1.0/2.0 Feature Unit.
+  @Volatile
+  private var hwVolumeActive: Boolean = false
+
+  // Leftover software attenuation (1f = untouched bit-perfect PCM) when DAC hardware hits its floor.
+  @Volatile
+  private var hwSoftwareResidualGain: Float = 1f
+
+  @Volatile
+  private var hwVolumeFailCount: Int = 0
+
+  @Volatile
+  private var hwVolumeDirty: Boolean = false
 
   // Normalized volume in 0f..1f (1f = exact bit-perfect passthrough with zero DSP).
   @Volatile
@@ -49,6 +66,36 @@ class BitPerfectAudioManager(
 
   fun setVolume(volume: Float) {
     targetVolume = volume.coerceIn(0f, 1f)
+    if (activeUsbDevice?.supportsHardwareVolume == true && hwVolumeFailCount < MAX_HW_VOLUME_FAILS) {
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        // Avoid blocking the UI thread with a USB control transfer; apply on the audio thread.
+        hwVolumeDirty = true
+      } else {
+        hwVolumeDirty = false
+        syncHardwareVolumeIfActive()
+      }
+    }
+  }
+
+  private fun resolveTargetSoftwareGain(volume: Float): Float =
+    if (activeUsbStream != null && hwVolumeActive) hwSoftwareResidualGain else volumeToGain(volume)
+
+  private fun syncHardwareVolumeIfActive(force: Boolean = false) {
+    val dev = activeUsbDevice ?: return
+    if (!dev.supportsHardwareVolume || hwVolumeFailCount >= MAX_HW_VOLUME_FAILS) return
+    val residual = dev.applyHardwareVolume(targetVolume, force = force)
+    if (residual != null) {
+      hwVolumeFailCount = 0
+      hwVolumeActive = true
+      hwSoftwareResidualGain = residual
+    } else {
+      hwVolumeFailCount++
+      if (hwVolumeFailCount >= MAX_HW_VOLUME_FAILS) {
+        hwVolumeActive = false
+        hwSoftwareResidualGain = 1f
+        Log.w(TAG, "USB hardware volume failed $hwVolumeFailCount times; falling back to -60 dB software taper")
+      }
+    }
   }
 
   private var activeDirectTrack: DirectTrackStream? = null
@@ -95,6 +142,7 @@ class BitPerfectAudioManager(
       return false
     }
     activeStream = stream
+    lastAppliedGain = volumeToGain(targetVolume)
     return true
   }
 
@@ -134,18 +182,18 @@ class BitPerfectAudioManager(
           if (existingStream.start()) {
             usbInputEncoding = encoding
             isUsingUserspaceUsb = true
-            val v = targetVolume
-            lastAppliedGain = v * v
+            syncHardwareVolumeIfActive(force = true)
+            lastAppliedGain = resolveTargetSoftwareGain(targetVolume)
             ensureKeepAlivePlaying()
-            Log.i(TAG, "Reused warm USB DAC stream: ${sampleRateHz}Hz ${usbWireBits}bit alt=$usbSelectedAlt")
+            Log.i(TAG, "Reused warm USB DAC stream: ${sampleRateHz}Hz ${usbWireBits}bit alt=$usbSelectedAlt hwVol=$hwVolumeActive")
             return true
           }
         } else {
           existingStream.flush()
           usbInputEncoding = encoding
           isUsingUserspaceUsb = true
-          val v = targetVolume
-          lastAppliedGain = v * v
+          syncHardwareVolumeIfActive(force = false)
+          lastAppliedGain = resolveTargetSoftwareGain(targetVolume)
           ensureKeepAlivePlaying()
           return true
         }
@@ -244,6 +292,15 @@ class BitPerfectAudioManager(
       }
     }
 
+    // Apply initial hardware volume BEFORE starting the isochronous stream so playback
+    // never blasts at 100% when the system volume is low (e.g., 20%).
+    activeUsbDevice = usbAudio
+    hwVolumeFailCount = 0
+    hwVolumeActive = false
+    hwSoftwareResidualGain = 1f
+    hwVolumeDirty = false
+    syncHardwareVolumeIfActive(force = true)
+
     if (!stream.setSampleRate(sampleRateHz, info.clockSourceId) || !stream.start()) {
       val closed = AtomicBoolean(false)
       stream.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } }
@@ -252,13 +309,14 @@ class BitPerfectAudioManager(
       return false
     }
 
+    val hwRangeDesc = usbAudio.hardwareVolumeRangeDb?.let { "[${"%.1f".format(it.first)}, ${"%.1f".format(it.second)}] dB" } ?: "none"
     Log.i(
       TAG,
       "Userspace USB DAC active: ${usbDev.productName} ${sampleRateHz}Hz ${selectedWireBits}bit " +
         "alt=$selectedAlt epOut=0x${(ep?.endpointOut ?: info.endpointOutAddress).toString(16)} " +
-        "maxPkt=${ep?.maxPacketSize ?: info.maxPacketSize} rateSetOk=$rateSetOk reusedFd=$sameDevice",
+        "maxPkt=${ep?.maxPacketSize ?: info.maxPacketSize} rateSetOk=$rateSetOk reusedFd=$sameDevice " +
+        "hwVol=$hwVolumeActive range=$hwRangeDesc",
     )
-    activeUsbDevice = usbAudio
     activeUsbStream = stream
     usbDeviceId = usbDev.deviceId
     usbSampleRate = sampleRateHz
@@ -267,8 +325,7 @@ class BitPerfectAudioManager(
     usbWireBits = selectedWireBits
     usbInputEncoding = encoding
     isUsingUserspaceUsb = true
-    val v = targetVolume
-    lastAppliedGain = v * v
+    lastAppliedGain = resolveTargetSoftwareGain(targetVolume)
     ensureKeepAlivePlaying()
     return true
   }
@@ -316,6 +373,7 @@ class BitPerfectAudioManager(
 
     trackStream.play()
     activeDirectTrack = trackStream
+    lastAppliedGain = volumeToGain(targetVolume)
     return true
   }
 
@@ -326,8 +384,11 @@ class BitPerfectAudioManager(
     activeUsbStream?.let { usbStream ->
       val remaining = buffer.remaining()
       if (remaining <= 0) return 0
-      val targetLinear = targetVolume
-      val targetGain = targetLinear * targetLinear
+      if (hwVolumeDirty) {
+        hwVolumeDirty = false
+        syncHardwareVolumeIfActive()
+      }
+      val targetGain = resolveTargetSoftwareGain(targetVolume)
       val startGain = lastAppliedGain
       lastAppliedGain = targetGain
       if (inputEncoding == InternalDirectStream.ENC_FLOAT) {
@@ -371,17 +432,91 @@ class BitPerfectAudioManager(
     }
 
     activeDirectTrack?.let { trackStream ->
-      val before = buffer.position()
-      return if (trackStream.write(buffer, inputEncoding, inputChannels)) {
-        buffer.position() - before
-      } else {
-        0
+      val remaining = buffer.remaining()
+      if (remaining <= 0) return 0
+      val targetGain = volumeToGain(targetVolume)
+      val startGain = lastAppliedGain
+      if (startGain >= 0.9999f && targetGain >= 0.9999f) {
+        lastAppliedGain = 1f
+        val before = buffer.position()
+        return if (trackStream.write(buffer, inputEncoding, inputChannels)) {
+          buffer.position() - before
+        } else {
+          0
+        }
       }
+      val scaledBuf = prepareScaledDirectBuffer(buffer, remaining, inputEncoding, inputChannels, startGain, targetGain)
+      val ok = trackStream.write(scaledBuf, inputEncoding, inputChannels)
+      val consumed = scaledBuf.position()
+      if (consumed > 0) {
+        buffer.position(buffer.position() + consumed)
+      }
+      lastAppliedGain = interpolateGain(startGain, targetGain, consumed, remaining)
+      return if (ok) consumed else 0
     }
 
     val stream = activeStream ?: return 0
-    return stream.write(buffer, inputEncoding, inputChannels)
+    val remaining = buffer.remaining()
+    if (remaining <= 0) return 0
+    val targetGain = volumeToGain(targetVolume)
+    val startGain = lastAppliedGain
+    if (startGain >= 0.9999f && targetGain >= 0.9999f) {
+      lastAppliedGain = 1f
+      return stream.write(buffer, inputEncoding, inputChannels)
+    }
+    val scaledBuf = prepareScaledDirectBuffer(buffer, remaining, inputEncoding, inputChannels, startGain, targetGain)
+    val accepted = stream.write(scaledBuf, inputEncoding, inputChannels)
+    val consumed = scaledBuf.position()
+    if (consumed > 0) {
+      buffer.position(buffer.position() + consumed)
+    }
+    lastAppliedGain = interpolateGain(startGain, targetGain, consumed, remaining)
+    return accepted
   }
+
+  /**
+   * Copies [length] bytes from [src] (without mutating [src]) into a reusable direct buffer and
+   * applies the perceptual -60 dB gain ramp so partial non-blocking writes never double-scale.
+   */
+  private fun prepareScaledDirectBuffer(
+    src: ByteBuffer,
+    length: Int,
+    encoding: Int,
+    channels: Int,
+    startGain: Float,
+    targetGain: Float,
+  ): ByteBuffer {
+    val payload = if (directScratchBytes.size >= length) {
+      directScratchBytes
+    } else {
+      ByteArray(length).also { directScratchBytes = it }
+    }
+    src.duplicate().get(payload, 0, length)
+    if (encoding == InternalDirectStream.ENC_FLOAT) {
+      applyFloatPcmVolume(payload, length, channels, startGain, targetGain)
+    } else {
+      applyUsbPcmVolume(payload, length, encoding, channels, startGain, targetGain)
+    }
+    val existing = directScratchBuf
+    val direct = if (existing != null && existing.capacity() >= length) {
+      existing.clear()
+      existing
+    } else {
+      ByteBuffer.allocateDirect(maxOf(length, 64 * 1024)).order(ByteOrder.LITTLE_ENDIAN).also {
+        directScratchBuf = it
+      }
+    }
+    direct.put(payload, 0, length)
+    direct.flip()
+    return direct
+  }
+
+  private fun interpolateGain(startGain: Float, targetGain: Float, consumed: Int, total: Int): Float =
+    when {
+      consumed <= 0 || total <= 0 -> startGain
+      consumed >= total -> targetGain
+      else -> startGain + (targetGain - startGain) * (consumed.toFloat() / total.toFloat())
+    }
 
   fun flush() {
     activeUsbStream?.flush()
@@ -457,6 +592,10 @@ class BitPerfectAudioManager(
     usbSelectedAlt = -1
     usbWireBits = -1
     isUsingUserspaceUsb = false
+    hwVolumeActive = false
+    hwSoftwareResidualGain = 1f
+    hwVolumeFailCount = 0
+    hwVolumeDirty = false
   }
 
   private fun ensureKeepAlivePlaying() {
@@ -670,12 +809,69 @@ class BitPerfectAudioManager(
     }
   }
 
+  private fun applyFloatPcmVolume(
+    payload: ByteArray,
+    length: Int,
+    channels: Int,
+    startGain: Float,
+    targetGain: Float,
+  ) {
+    if (startGain >= 0.9999f && targetGain >= 0.9999f) return
+    if (startGain <= 0.0001f && targetGain <= 0.0001f) {
+      payload.fill(0, 0, length)
+      return
+    }
+    val ch = channels.coerceAtLeast(1)
+    val totalSamples = length / 4
+    val frames = (totalSamples / ch).coerceAtLeast(1)
+    val step = (targetGain - startGain) / frames
+    var sampleIdx = 0
+    var frameIdx = 0
+    while (sampleIdx < totalSamples) {
+      val g = startGain + step * frameIdx
+      for (c in 0 until ch) {
+        if (sampleIdx >= totalSamples) break
+        val off = sampleIdx * 4
+        val bits =
+          (payload[off].toInt() and 0xFF) or
+            ((payload[off + 1].toInt() and 0xFF) shl 8) or
+            ((payload[off + 2].toInt() and 0xFF) shl 16) or
+            (payload[off + 3].toInt() shl 24)
+        val scaledBits = java.lang.Float.floatToRawIntBits(java.lang.Float.intBitsToFloat(bits) * g)
+        payload[off] = (scaledBits and 0xFF).toByte()
+        payload[off + 1] = ((scaledBits shr 8) and 0xFF).toByte()
+        payload[off + 2] = ((scaledBits shr 16) and 0xFF).toByte()
+        payload[off + 3] = ((scaledBits shr 24) and 0xFF).toByte()
+        sampleIdx++
+      }
+      frameIdx++
+    }
+  }
+
   companion object {
     private const val TAG = "BitPerfectAudioManager"
     private const val USB_BUFFER_MS = 72
     private const val PLL_SETTLE_MS = 10L
     private const val KEEP_ALIVE_SAMPLE_RATE = 48_000
     private const val KEEP_ALIVE_FRAMES = 4_800
+    private const val MAX_HW_VOLUME_FAILS = 2
+    private const val MIN_GAIN_DB = 60.0
+
+    /**
+     * Universal perceptual volume curve (-60 dB floor) with exact 0 dB passthrough at 100%
+     * and true silence at 0%:
+     *  - 10% -> -54 dB
+     *  - 20% -> -48 dB
+     *  - 50% -> -30 dB
+     *  - 80% -> -12 dB
+     *  - 100% -> 0 dB (exact untouched PCM bytes)
+     */
+    fun volumeToGain(volume: Float): Float {
+      val v = volume.coerceIn(0f, 1f)
+      if (v <= 0.001f) return 0f
+      if (v >= 0.999f) return 1f
+      return Math.pow(10.0, (MIN_GAIN_DB * (v - 1.0)) / 20.0).toFloat().coerceIn(0f, 1f)
+    }
 
     /**
      * Suppresses transient USB device remove/add callbacks triggered by releasing/re-claiming

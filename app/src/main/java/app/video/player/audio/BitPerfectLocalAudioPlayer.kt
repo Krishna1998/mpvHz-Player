@@ -190,6 +190,7 @@ class BitPerfectLocalAudioPlayer(
             sampleRate = newRate
             channelCount = newChannels
             directEncoding = newEncoding
+            syncSystemVolume()
             if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
               error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
             }
@@ -243,6 +244,7 @@ class BitPerfectLocalAudioPlayer(
             updateWakeLock(false)
             streamPaused = true
           } else if (!wantPaused && streamPaused) {
+            syncSystemVolume()
             if (streamReleasedForPause) {
               if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
                 error("Failed to reopen bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")

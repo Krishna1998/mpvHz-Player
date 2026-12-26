@@ -45,17 +45,20 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -79,29 +82,59 @@ class YouTubeDownloadHelper(
     private const val CHANNEL_ID = "direct_downloads"
   }
 
+  data class LiveProgress(
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val progress: Int,
+    val speedBytesPerSec: Long,
+  )
+
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val mainHandler = Handler(Looper.getMainLooper())
   private val httpClient = okHttpClient.newBuilder().build()
   private val activeJobs = ConcurrentHashMap<Long, Job>()
+  private val activeCalls = ConcurrentHashMap<Long, MutableSet<Call>>()
   private val pausedIds = MutableStateFlow<Set<Long>>(emptySet())
   private val cancelledIds = ConcurrentHashMap.newKeySet<Long>()
+  private val _liveProgress = MutableStateFlow<Map<Long, LiveProgress>>(emptyMap())
+  val liveProgress: StateFlow<Map<Long, LiveProgress>> = _liveProgress.asStateFlow()
 
   fun handlesDownload(rowId: Long): Boolean = activeJobs.containsKey(rowId)
 
+  fun isPaused(rowId: Long): Boolean = rowId in pausedIds.value
+
+  private fun abortInFlightCalls(rowId: Long) {
+    activeCalls[rowId]?.let { calls ->
+      calls.toList().forEach { call ->
+        runCatching { call.cancel() }
+      }
+      calls.clear()
+    }
+  }
+
   fun pause(rowId: Long) {
     pausedIds.update { it + rowId }
+    abortInFlightCalls(rowId)
+    _liveProgress.update { map ->
+      val cur = map[rowId] ?: return@update map
+      map + (rowId to cur.copy(speedBytesPerSec = 0L))
+    }
     scope.launch {
       downloadDao.findById(rowId)?.let { cur ->
         if (cur.status == AppDownloadStatus.RUNNING.name || cur.status == AppDownloadStatus.QUEUED.name) {
-          downloadDao.update(cur.copy(status = AppDownloadStatus.PAUSED.name))
+          val live = _liveProgress.value[rowId]
+          val pct = live?.progress ?: cur.progress
+          val total = live?.totalBytes?.takeIf { it > 0L } ?: cur.totalBytes
+          downloadDao.update(cur.copy(status = AppDownloadStatus.PAUSED.name, progress = pct, totalBytes = total))
           val notifId = 0x6200 + (rowId and 0x0FFF).toInt()
-          updateProgressNotification(notifId, cur.title, cur.progress, ongoing = false, summary = "Paused (${cur.progress}%)")
+          updateProgressNotification(notifId, cur.title, pct, ongoing = false, summary = "Paused ($pct%)")
         }
       }
     }
   }
 
   fun resume(rowId: Long) {
+    if (rowId in cancelledIds) return
     pausedIds.update { it - rowId }
     scope.launch {
       downloadDao.findById(rowId)?.let { cur ->
@@ -117,7 +150,10 @@ class YouTubeDownloadHelper(
   fun cancel(rowId: Long) {
     cancelledIds.add(rowId)
     pausedIds.update { it - rowId }
+    abortInFlightCalls(rowId)
+    activeCalls.remove(rowId)
     activeJobs.remove(rowId)?.cancel()
+    _liveProgress.update { it - rowId }
     scope.launch {
       downloadDao.findById(rowId)?.let { cur ->
         if (cur.status != AppDownloadStatus.SUCCESS.name) {
@@ -140,7 +176,10 @@ class YouTubeDownloadHelper(
       return
     }
     val publicDir = resolvePublicOutputDir()
-    val safeBaseName = sanitizeFileName("${video.title}_${quality.label}").ifBlank { "youtube_${video.videoId}" }
+    // Truncate title FIRST so the quality label (e.g. 720p, 1080p60, Audio) is never chopped off.
+    val safeTitle = sanitizeFileName(video.title).take(58).trimEnd('_', ' ').ifBlank { "youtube_${video.videoId}" }
+    val safeQuality = sanitizeFileName(quality.label).take(20).ifBlank { if (quality.isAudioOnly) "Audio" else "Video" }
+    val safeBaseName = "${safeTitle}_$safeQuality"
     val isSingleStream = quality.audioUrl.isNullOrBlank()
     val isWebmPair =
       !isSingleStream &&
@@ -185,6 +224,9 @@ class YouTubeDownloadHelper(
         val videoLen = AtomicLong(quality.videoContentLength.coerceAtLeast(0L))
         val audioLen = AtomicLong(if (isSingleStream) 0L else quality.audioContentLength.coerceAtLeast(0L))
         val downloadedBytes = AtomicLong(0L)
+        val speedWindowStartMs = AtomicLong(android.os.SystemClock.elapsedRealtime())
+        val speedWindowStartBytes = AtomicLong(0L)
+        val lastSpeedBps = AtomicLong(0L)
         var lastReportedPct = -1
         var lastReportAtMs = 0L
 
@@ -198,6 +240,9 @@ class YouTubeDownloadHelper(
 
         val notifId = 0x6200 + (rowId and 0x0FFF).toInt()
         updateProgressNotification(notifId, video.title, 0, ongoing = true)
+        _liveProgress.update {
+          it + (rowId to LiveProgress(0L, videoLen.get() + audioLen.get(), 0, 0L))
+        }
 
         fun reportProgress() {
           if (rowId in pausedIds.value || rowId in cancelledIds) return
@@ -206,14 +251,30 @@ class YouTubeDownloadHelper(
           val cap = if (isSingleStream) 99 else 95
           val pct = if (total > 0L) ((done * cap.toLong()) / total).toInt().coerceIn(0, cap) else 0
           val now = android.os.SystemClock.elapsedRealtime()
+          val elapsedMs = now - speedWindowStartMs.get()
+          if (elapsedMs >= 450L) {
+            val deltaBytes = (done - speedWindowStartBytes.get()).coerceAtLeast(0L)
+            val bps = (deltaBytes * 1000L) / elapsedMs.coerceAtLeast(1L)
+            lastSpeedBps.set(bps)
+            speedWindowStartMs.set(now)
+            speedWindowStartBytes.set(done)
+          }
           val significantChange = pct >= lastReportedPct + 5 || (pct == cap && pct != lastReportedPct)
+          if (now - lastReportAtMs >= 300L || pct != lastReportedPct) {
+            _liveProgress.update {
+              if (rowId in pausedIds.value || rowId in cancelledIds) it
+              else it + (rowId to LiveProgress(done, total, pct, lastSpeedBps.get()))
+            }
+          }
           if (pct != lastReportedPct && (significantChange || now - lastReportAtMs >= 500L)) {
             lastReportedPct = pct
             lastReportAtMs = now
             updateProgressNotification(notifId, video.title, pct, ongoing = true)
             scope.launch {
+              if (rowId in pausedIds.value || rowId in cancelledIds) return@launch
               updateRow { cur ->
-                if (cur.status == AppDownloadStatus.SUCCESS.name ||
+                if (rowId in pausedIds.value || rowId in cancelledIds ||
+                  cur.status == AppDownloadStatus.SUCCESS.name ||
                   cur.status == AppDownloadStatus.FAILED.name ||
                   cur.status == AppDownloadStatus.PAUSED.name ||
                   cur.status == AppDownloadStatus.CANCELLED.name
@@ -341,8 +402,10 @@ class YouTubeDownloadHelper(
         showToast("Download failed: ${e.message ?: "Error"}")
       } finally {
         activeJobs.remove(rowId)
+        activeCalls.remove(rowId)
         pausedIds.update { it - rowId }
         cancelledIds.remove(rowId)
+        _liveProgress.update { it - rowId }
         runCatching { tmpVideo.delete() }
         runCatching { tmpAudio.delete() }
         runCatching { tmpMuxed.delete() }
@@ -441,37 +504,60 @@ class YouTubeDownloadHelper(
         reqBuilder.header("Range", "bytes=$offset-$end")
         var receivedThisChunk = 0L
         var pausedMidChunk = false
-        httpClient.newCall(reqBuilder.build()).awaitResponse().use { resp ->
-          if (!resp.isSuccessful) {
-            error("HTTP ${resp.code} while downloading stream")
+        val call = httpClient.newCall(reqBuilder.build())
+        val callSet = activeCalls.computeIfAbsent(downloadId) { ConcurrentHashMap.newKeySet() }
+        callSet.add(call)
+        try {
+          if (downloadId in cancelledIds) {
+            call.cancel()
+            throw CancellationException("Download cancelled")
           }
-          if (totalLen <= 0L) {
-            val crTotal =
-              (resp.header("Content-Range")
-                ?.substringAfterLast('/', "")
-                ?.trim()
-                ?.toLongOrNull()
-                ?: if (resp.code == 200) resp.header("Content-Length")?.toLongOrNull() else null)
-                ?: -1L
-            if (crTotal > 0L) {
-              totalLen = crTotal
-              onTotalResolved(crTotal)
+          if (downloadId in pausedIds.value) {
+            call.cancel()
+            pausedMidChunk = true
+          } else {
+            call.awaitResponse().use { resp ->
+              if (!resp.isSuccessful) {
+                error("HTTP ${resp.code} while downloading stream")
+              }
+              if (totalLen <= 0L) {
+                val crTotal =
+                  (resp.header("Content-Range")
+                    ?.substringAfterLast('/', "")
+                    ?.trim()
+                    ?.toLongOrNull()
+                    ?: if (resp.code == 200) resp.header("Content-Length")?.toLongOrNull() else null)
+                    ?: -1L
+                if (crTotal > 0L) {
+                  totalLen = crTotal
+                  onTotalResolved(crTotal)
+                }
+              }
+              val input = resp.body.byteStream()
+              while (true) {
+                currentCoroutineContext().ensureActive()
+                if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+                if (downloadId in pausedIds.value) {
+                  pausedMidChunk = true
+                  break
+                }
+                val n = input.read(buf)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                receivedThisChunk += n
+                onBytesWritten(n.toLong())
+              }
             }
           }
-          val input = resp.body.byteStream()
-          while (true) {
-            currentCoroutineContext().ensureActive()
-            if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
-            if (downloadId in pausedIds.value) {
-              pausedMidChunk = true
-              break
-            }
-            val n = input.read(buf)
-            if (n <= 0) break
-            out.write(buf, 0, n)
-            receivedThisChunk += n
-            onBytesWritten(n.toLong())
+        } catch (io: IOException) {
+          if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+          if (downloadId in pausedIds.value) {
+            pausedMidChunk = true
+          } else {
+            throw io
           }
+        } finally {
+          callSet.remove(call)
         }
         offset += receivedThisChunk
         if (pausedMidChunk) {

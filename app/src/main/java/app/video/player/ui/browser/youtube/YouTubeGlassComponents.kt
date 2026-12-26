@@ -2200,6 +2200,14 @@ internal fun MeeTubeDownloadRow(
   val canPlay =
     download.isPlayable ||
       download.entity.stagingPath?.startsWith("content://") == true
+  val qualityLabel =
+    remember(download.entity.fileName, download.entity.isAudio) {
+      val base = download.entity.fileName.substringBeforeLast('.')
+      Regex("""(\d{3,4}p(?:60|50|30)?|4K|2K|8K)""", RegexOption.IGNORE_CASE).find(base)?.groupValues?.get(1)
+        ?.uppercase(java.util.Locale.US)?.replace("P", "p")
+        ?: Regex("""(\d{2,3}\s*kbps)""", RegexOption.IGNORE_CASE).find(base)?.groupValues?.get(1)?.replace(" ", "")
+        ?: if (download.entity.isAudio) "Audio" else null
+    }
   val sizeText =
     download.entity.totalBytes.takeIf { it > 0L }?.let { bytes ->
       val mb = bytes / (1024.0 * 1024.0)
@@ -2271,7 +2279,9 @@ internal fun MeeTubeDownloadRow(
         }
         val badgeText =
           when {
+            download.isActive && !qualityLabel.isNullOrBlank() -> "$qualityLabel • ${download.entity.progress.coerceIn(0, 100)}%"
             download.isActive -> "${download.entity.progress.coerceIn(0, 100)}%"
+            !qualityLabel.isNullOrBlank() -> qualityLabel
             download.entity.isAudio -> "Audio"
             else -> "Video"
           }
@@ -2307,6 +2317,21 @@ internal fun MeeTubeDownloadRow(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
+          }
+          if (!qualityLabel.isNullOrBlank()) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+            ) {
+              Text(
+                text = qualityLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+              )
+            }
           }
           if (!sizeText.isNullOrBlank()) {
             Text(

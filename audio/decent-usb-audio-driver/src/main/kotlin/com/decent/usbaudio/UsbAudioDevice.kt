@@ -48,6 +48,34 @@ class UsbAudioDevice private constructor(private val context: Context) {
     @Volatile var currentUacVersion: Int = 0
         private set
 
+    /** Discovered playback Feature Unit hardware volume descriptor, if supported. */
+    private class HardwareVolumeControl(
+        val unitId: Int,
+        val isUac2: Boolean,
+        val volumeChannels: List<Int>,
+        val muteChannels: List<Int>,
+        val minRaw: Int,
+        val maxRaw: Int,
+        val effectiveMaxRaw: Int,
+        val resRaw: Int,
+    ) {
+        val minDb: Float get() = minRaw / 256f
+        val maxDb: Float get() = effectiveMaxRaw / 256f
+    }
+
+    private val volumeLock = Any()
+    @Volatile private var hardwareVolume: HardwareVolumeControl? = null
+    @Volatile private var lastHwVolumeRaw: Int = Int.MIN_VALUE
+    @Volatile private var lastHwMuted: Boolean? = null
+
+    /** True when the connected DAC exposes a usable playback UAC 1.0/2.0 hardware volume control. */
+    val supportsHardwareVolume: Boolean
+        get() = hardwareVolume != null
+
+    /** Hardware volume range in dB (minDb, effectiveMaxDb), or null if unsupported. */
+    val hardwareVolumeRangeDb: Pair<Float, Float>?
+        get() = hardwareVolume?.let { it.minDb to it.maxDb }
+
     /** Per playback alt: sample rates from the UAC1 Format Type I descriptor (empty = not stated). */
     private var parsedAltRates: Map<Int, AltRates> = emptyMap()
     private var parsedAltChannels: Map<Int, Int> = emptyMap()
@@ -340,12 +368,17 @@ class UsbAudioDevice private constructor(private val context: Context) {
         connection = conn
         currentDevice = device
 
-        // Auto-detect Clock Source ID, best alt setting, and UAC version from USB descriptors
+        // Auto-detect Clock Source ID, best alt setting, UAC version, and playback Feature Unit volume
         val uacVersion = parseUacVersion(conn)
         currentUacVersion = uacVersion
         synchronized(trace) { trace.setLength(0) }
         trace("device=${device.productName} vid=0x${device.vendorId.toString(16)} pid=0x${device.productId.toString(16)} uac=$uacVersion playbackIface=$playbackInterfaceId speed=${UsbAudioStream.usbSpeedName(conn.fileDescriptor)}")
         val clockSourceId = parseClockSourceId(conn)
+        synchronized(volumeLock) {
+            lastHwVolumeRaw = Int.MIN_VALUE
+            lastHwMuted = null
+            hardwareVolume = parsePlaybackHardwareVolume(conn, uacVersion)
+        }
         val (bestAlt, bestBits) = parseBestAltSetting(conn, uacVersion)
         val bestAltInterface = (0 until device.interfaceCount)
             .map { device.getInterface(it) }
@@ -885,6 +918,11 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
     fun closeDevice() {
         cachedDeviceInfo = null
+        synchronized(volumeLock) {
+            hardwareVolume = null
+            lastHwVolumeRaw = Int.MIN_VALUE
+            lastHwMuted = null
+        }
         clockSourceRateMap.clear()
         parsedClockSourceIds = emptyList()
         playbackClockSourceIds = emptyList()
@@ -1072,6 +1110,375 @@ class UsbAudioDevice private constructor(private val context: Context) {
             ((buf[offset + 1].toInt() and 0xFF) shl 8) or
             ((buf[offset + 2].toInt() and 0xFF) shl 16) or
             ((buf[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun readLeSigned16(buf: ByteArray, offset: Int): Int {
+        val u = (buf[offset].toInt() and 0xFF) or ((buf[offset + 1].toInt() and 0xFF) shl 8)
+        return if (u >= 0x8000) u - 0x10000 else u
+    }
+
+    private fun readLeUnsigned16(buf: ByteArray, offset: Int): Int =
+        (buf[offset].toInt() and 0xFF) or ((buf[offset + 1].toInt() and 0xFF) shl 8)
+
+    private data class ParsedFeatureUnit(
+        val unitId: Int,
+        val sourceId: Int,
+        val volumeChannels: List<Int>,
+        val muteChannels: List<Int>,
+    )
+
+    /**
+     * Universally probes UAC 1.0 / UAC 2.0 AudioControl descriptors for the PLAYBACK
+     * Feature Unit (`0x06`) with host-programmable volume control (`CS_VOLUME = 0x02`).
+     * Walks backward from playback Output Terminals (speakers, headphones, headsets,
+     * line/analog outs — never USB Streaming OUT or mic capture terminals) so combo
+     * headset dongles never adjust the microphone gain instead of playback volume.
+     */
+    private fun parsePlaybackHardwareVolume(
+        conn: UsbDeviceConnection,
+        uacVersion: Int,
+    ): HardwareVolumeControl? {
+        if (uacVersion <= 0 || uacVersion >= 300) {
+            trace("hwVol: unsupported UAC version=$uacVersion")
+            return null
+        }
+        val raw = conn.rawDescriptors ?: return null
+        val isUac2 = uacVersion >= 200
+
+        val featureUnits = mutableMapOf<Int, ParsedFeatureUnit>()
+        val sourceLinks = mutableMapOf<Int, List<Int>>() // unit/terminal ID -> upstream source ID(s)
+        val inputTerminalTypes = mutableMapOf<Int, Int>()
+        val playbackOutputTerminals = mutableListOf<Int>()
+
+        var i = 0
+        var inAudioControl = false
+        while (i + 1 < raw.size) {
+            val bLength = raw[i].toInt() and 0xFF
+            if (bLength < 2 || i + bLength > raw.size) break
+            val type = raw[i + 1].toInt() and 0xFF
+            if (type == 0x04 && bLength >= 9) {
+                val cls = raw[i + 5].toInt() and 0xFF
+                val sub = raw[i + 6].toInt() and 0xFF
+                inAudioControl = (cls == 1 && sub == 1)
+            } else if (inAudioControl && type == 0x24 && bLength >= 4) {
+                val subtype = raw[i + 2].toInt() and 0xFF
+                val id = raw[i + 3].toInt() and 0xFF
+                when (subtype) {
+                    0x02 -> { // INPUT_TERMINAL
+                        if (bLength >= 6) {
+                            inputTerminalTypes[id] = readLeUnsigned16(raw, i + 4)
+                        }
+                    }
+                    0x03 -> { // OUTPUT_TERMINAL
+                        if (bLength >= 8) {
+                            val termType = readLeUnsigned16(raw, i + 4)
+                            val sourceId = raw[i + 7].toInt() and 0xFF
+                            sourceLinks[id] = listOf(sourceId)
+                            // Exclude USB Streaming (0x0101 = mic/capture return to host).
+                            val isPlaybackOut = termType in 0x0300..0x03FF ||
+                                termType in 0x0400..0x04FF ||
+                                termType in 0x0600..0x06FF ||
+                                termType in 0x0700..0x07FF
+                            if (isPlaybackOut) {
+                                playbackOutputTerminals += id
+                            }
+                        }
+                    }
+                    0x04, 0x05 -> { // MIXER_UNIT, SELECTOR_UNIT
+                        if (bLength >= 5) {
+                            val nrInPins = raw[i + 4].toInt() and 0xFF
+                            val pins = (0 until nrInPins).mapNotNull { p ->
+                                (i + 5 + p).takeIf { it < i + bLength }?.let { raw[it].toInt() and 0xFF }
+                            }
+                            if (pins.isNotEmpty()) sourceLinks[id] = pins
+                        }
+                    }
+                    0x06 -> { // FEATURE_UNIT
+                        if (bLength >= 6) {
+                            val sourceId = raw[i + 4].toInt() and 0xFF
+                            sourceLinks[id] = listOf(sourceId)
+                            val volCh = mutableListOf<Int>()
+                            val muteCh = mutableListOf<Int>()
+                            if (isUac2) {
+                                // UAC 2.0: bmaControls start at offset 5, 4 bytes each, trailing iFeature byte.
+                                val chCount = ((bLength - 6) / 4).coerceAtLeast(0)
+                                for (ch in 0 until chCount) {
+                                    val off = i + 5 + ch * 4
+                                    if (off + 3 >= i + bLength) break
+                                    val ctl = readLeInt32(raw, off)
+                                    val muteBits = ctl and 0x03
+                                    val volBits = (ctl ushr 2) and 0x03
+                                    if (volBits == 0x03) volCh += ch
+                                    if (muteBits == 0x03) muteCh += ch
+                                }
+                            } else {
+                                // UAC 1.0: bControlSize at offset 5, bmaControls start at offset 6, trailing iFeature.
+                                val controlSize = raw[i + 5].toInt() and 0xFF
+                                if (controlSize in 1..4 && bLength >= 7 + controlSize) {
+                                    val chCount = ((bLength - 7) / controlSize).coerceAtLeast(0)
+                                    for (ch in 0 until chCount) {
+                                        val off = i + 6 + ch * controlSize
+                                        if (off >= i + bLength) break
+                                        val b0 = raw[off].toInt() and 0xFF
+                                        if ((b0 and 0x02) != 0) volCh += ch
+                                        if ((b0 and 0x01) != 0) muteCh += ch
+                                    }
+                                }
+                            }
+                            if (volCh.isNotEmpty()) {
+                                // Prefer master channel (0) when present; otherwise use per-channel (e.g., L=1, R=2).
+                                val chosenVol = if (0 in volCh) listOf(0) else volCh.take(8)
+                                val chosenMute = if (0 in muteCh) listOf(0) else muteCh.take(8)
+                                featureUnits[id] = ParsedFeatureUnit(id, sourceId, chosenVol, chosenMute)
+                            }
+                        }
+                    }
+                    0x07, 0x08 -> { // PROCESSING_UNIT, EXTENSION_UNIT
+                        if (bLength >= 7) {
+                            val nrInPins = raw[i + 6].toInt() and 0xFF
+                            val pins = (0 until nrInPins).mapNotNull { p ->
+                                (i + 7 + p).takeIf { it < i + bLength }?.let { raw[it].toInt() and 0xFF }
+                            }
+                            if (pins.isNotEmpty()) sourceLinks[id] = pins
+                        }
+                    }
+                }
+            }
+            i += bLength
+        }
+
+        if (featureUnits.isEmpty()) {
+            trace("hwVol: no writable playback FEATURE_UNIT found (uac=$uacVersion)")
+            return null
+        }
+
+        // BFS backward from playback output terminals so the unit closest to output wins
+        // and capture/microphone units are never selected.
+        val orderedCandidates = linkedSetOf<ParsedFeatureUnit>()
+        val visited = mutableSetOf<Int>()
+        val queue = ArrayDeque<Int>(playbackOutputTerminals)
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!visited.add(id)) continue
+            featureUnits[id]?.let { orderedCandidates += it }
+            sourceLinks[id]?.forEach { upstream ->
+                val upType = inputTerminalTypes[upstream]
+                // Never follow a microphone/capture input terminal branch (0x0200..0x02FF).
+                if (upType == null || upType !in 0x0200..0x02FF) {
+                    queue.addLast(upstream)
+                }
+            }
+        }
+        // Fallback when output-terminal topology wasn't resolved: accept units not fed by a mic terminal.
+        if (orderedCandidates.isEmpty()) {
+            for (fu in featureUnits.values) {
+                val srcType = inputTerminalTypes[fu.sourceId]
+                if (srcType == null || srcType !in 0x0200..0x02FF) {
+                    orderedCandidates += fu
+                }
+            }
+        }
+
+        for (fu in orderedCandidates) {
+            val range = queryFeatureUnitVolumeRange(conn, fu, isUac2) ?: continue
+            val (minRaw, maxRaw, resRaw) = range
+            // Never apply positive digital/analog boost at 100% volume (prevents clipping).
+            val effectiveMaxRaw = if (maxRaw > 0 && minRaw < 0) 0 else maxRaw
+            val spanRaw = effectiveMaxRaw - minRaw.coerceAtLeast(-127 * 256)
+            // Require at least 6 dB usable hardware attenuation range; otherwise let software -60 dB handle it.
+            if (spanRaw < 6 * 256) {
+                trace("hwVol: unit=0x${fu.unitId.toString(16)} range too narrow (${minRaw / 256f}..${effectiveMaxRaw / 256f} dB), skipping")
+                continue
+            }
+            val safeRes = if (resRaw in 1..(effectiveMaxRaw - minRaw)) resRaw else 0
+            val control = HardwareVolumeControl(
+                unitId = fu.unitId,
+                isUac2 = isUac2,
+                volumeChannels = fu.volumeChannels,
+                muteChannels = fu.muteChannels,
+                minRaw = minRaw,
+                maxRaw = maxRaw,
+                effectiveMaxRaw = effectiveMaxRaw,
+                resRaw = safeRes,
+            )
+            trace(
+                "hwVol: DETECTED unit=0x${fu.unitId.toString(16)} uac=${if (isUac2) "2.0" else "1.0"} " +
+                    "ch=${fu.volumeChannels} muteCh=${fu.muteChannels} " +
+                    "range=[${"%.1f".format(minRaw / 256f)}, ${"%.1f".format(effectiveMaxRaw / 256f)}] dB " +
+                    "(rawMax=${"%.1f".format(maxRaw / 256f)} dB, res=${"%.2f".format(safeRes / 256f)} dB)",
+            )
+            return control
+        }
+
+        trace("hwVol: candidate FEATURE_UNIT(s) failed GET_RANGE/GET_MIN-MAX; using -60 dB software curve")
+        return null
+    }
+
+    /** Returns (minRaw, maxRaw, resRaw) in 1/256 dB signed units, or null if unsupported/invalid. */
+    private fun queryFeatureUnitVolumeRange(
+        conn: UsbDeviceConnection,
+        fu: ParsedFeatureUnit,
+        isUac2: Boolean,
+    ): Triple<Int, Int, Int>? {
+        val ch = fu.volumeChannels.firstOrNull() ?: return null
+        val wIndex = (fu.unitId shl 8) or (audioControlInterfaceId and 0xFF)
+        val wValue = (0x02 shl 8) or (ch and 0xFF) // FU_VOLUME_CONTROL = 0x02
+        if (isUac2) {
+            val buf = ByteArray(64)
+            val ret = conn.controlTransfer(0xA1, 0x02, wValue, wIndex, buf, buf.size, CONTROL_TIMEOUT_MS)
+            if (ret < 8) return null
+            val numSubRanges = readLeUnsigned16(buf, 0)
+            if (numSubRanges <= 0) return null
+            val available = ((ret - 2) / 6).coerceAtMost(numSubRanges)
+            var bestMin = 0
+            var bestMax = 0
+            var bestRes = 0
+            var bestSpan = -1
+            for (idx in 0 until available) {
+                val base = 2 + idx * 6
+                val rMin = readLeSigned16(buf, base)
+                val rMax = readLeSigned16(buf, base + 2)
+                val rRes = readLeUnsigned16(buf, base + 4)
+                if (rMax > rMin) {
+                    val span = (if (rMax > 0 && rMin < 0) 0 else rMax) - rMin.coerceAtLeast(-127 * 256)
+                    if (span > bestSpan) {
+                        bestSpan = span
+                        bestMin = rMin
+                        bestMax = rMax
+                        bestRes = rRes
+                    }
+                }
+            }
+            return if (bestSpan > 0) Triple(bestMin, bestMax, bestRes) else null
+        } else {
+            val minBuf = ByteArray(2)
+            val maxBuf = ByteArray(2)
+            val resBuf = ByteArray(2)
+            val rMinRet = conn.controlTransfer(0xA1, 0x82, wValue, wIndex, minBuf, 2, CONTROL_TIMEOUT_MS)
+            val rMaxRet = conn.controlTransfer(0xA1, 0x83, wValue, wIndex, maxBuf, 2, CONTROL_TIMEOUT_MS)
+            if (rMinRet < 2 || rMaxRet < 2) return null
+            val rMin = readLeSigned16(minBuf, 0)
+            val rMax = readLeSigned16(maxBuf, 0)
+            if (rMax <= rMin) return null
+            val rResRet = conn.controlTransfer(0xA1, 0x84, wValue, wIndex, resBuf, 2, CONTROL_TIMEOUT_MS)
+            val rRes = if (rResRet >= 2) readLeUnsigned16(resBuf, 0) else 0
+            return Triple(rMin, rMax, rRes)
+        }
+    }
+
+    /**
+     * Applies normalized volume (0f..1f) directly to the connected DAC's UAC 1.0/2.0
+     * hardware Feature Unit using a universal perceptual -60 dB curve.
+     *
+     * Return value (residual linear software gain):
+     * - `1f`  : hardware handled the full target volume -> keep PCM bytes 100% untouched (True BitPerfect!).
+     * - `<1f` : hardware hit its floor (e.g. a -30 dB dongle asked for -48 dB) -> apply ONLY this small
+     *           residual gain in software so 20% volume feels identically quiet across all DACs.
+     * - `0f`  : true mute at 0%.
+     * - `null`: hardware volume unsupported or USB control transfer failed -> use full -60 dB software fallback.
+     */
+    fun applyHardwareVolume(normalized: Float, force: Boolean = false): Float? {
+        synchronized(volumeLock) {
+            val hw = hardwareVolume ?: return null
+            val conn = connection ?: return null
+            val v = normalized.coerceIn(0f, 1f)
+            val wIndex = (hw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
+
+            if (v <= 0.001f) {
+                var ok = false
+                if (hw.muteChannels.isNotEmpty() && (force || lastHwMuted != true)) {
+                    val muteBuf = byteArrayOf(1)
+                    ok = writeFeatureControl(conn, wIndex, 0x01, hw.muteChannels, muteBuf)
+                    if (ok) lastHwMuted = true
+                } else if (lastHwMuted == true) {
+                    ok = true
+                }
+                if (force || lastHwVolumeRaw != hw.minRaw) {
+                    val volBuf = encodeSigned16Le(hw.minRaw)
+                    if (writeFeatureControl(conn, wIndex, 0x02, hw.volumeChannels, volBuf)) {
+                        lastHwVolumeRaw = hw.minRaw
+                        ok = true
+                    }
+                } else if (lastHwVolumeRaw == hw.minRaw) {
+                    ok = true
+                }
+                return if (ok) 0f else null
+            }
+
+            // Ensure unmuted above 0% volume.
+            if (hw.muteChannels.isNotEmpty() && (force || lastHwMuted != false)) {
+                val unmuteBuf = byteArrayOf(0)
+                if (writeFeatureControl(conn, wIndex, 0x01, hw.muteChannels, unmuteBuf)) {
+                    lastHwMuted = false
+                }
+            }
+
+            // Map 0..1 perceptually over a 60 dB range anchored at effectiveMaxDb (usually 0 dB).
+            val minDb = hw.minDb
+            val maxDb = hw.maxDb
+            val desiredDb = if (v >= 0.999f) maxDb else maxDb + 60f * (v - 1f)
+            val hwDb = desiredDb.coerceIn(minDb, maxDb)
+            val rawTarget = snapRawToResolution((hwDb * 256f).toInt(), hw)
+
+            if (force || lastHwVolumeRaw != rawTarget) {
+                val volBuf = encodeSigned16Le(rawTarget)
+                if (!writeFeatureControl(conn, wIndex, 0x02, hw.volumeChannels, volBuf)) {
+                    Log.w(TAG, "applyHardwareVolume: SET_CUR failed (unit=0x${hw.unitId.toString(16)} raw=$rawTarget)")
+                    return null
+                }
+                lastHwVolumeRaw = rawTarget
+            }
+
+            if (v >= 0.999f) return 1f
+            // If DAC's hardware floor is shallower than our -60 dB target (e.g. minDb = -30 dB at 20% = -48 dB),
+            // trim only the leftover deficit in software so sensitive IEMs never blast.
+            val deficitDb = desiredDb - minDb
+            return if (deficitDb < -0.5f) {
+                Math.pow(10.0, deficitDb / 20.0).toFloat().coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+        }
+    }
+
+    private fun writeFeatureControl(
+        conn: UsbDeviceConnection,
+        wIndex: Int,
+        controlSelector: Int,
+        channels: List<Int>,
+        data: ByteArray,
+    ): Boolean {
+        var anyOk = false
+        for (ch in channels) {
+            val wValue = (controlSelector shl 8) or (ch and 0xFF)
+            val ret = conn.controlTransfer(
+                0x21, // Host-to-Device | Class | Interface
+                0x01, // SET_CUR
+                wValue,
+                wIndex,
+                data,
+                data.size,
+                CONTROL_TIMEOUT_MS,
+            )
+            if (ret == data.size) {
+                anyOk = true
+            }
+        }
+        return anyOk
+    }
+
+    private fun encodeSigned16Le(value: Int): ByteArray {
+        val clamped = value.coerceIn(-32768, 32767)
+        return byteArrayOf((clamped and 0xFF).toByte(), ((clamped shr 8) and 0xFF).toByte())
+    }
+
+    private fun snapRawToResolution(targetRaw: Int, hw: HardwareVolumeControl): Int {
+        if (targetRaw >= hw.effectiveMaxRaw) return hw.effectiveMaxRaw
+        if (targetRaw <= hw.minRaw) return hw.minRaw
+        val res = hw.resRaw
+        if (res <= 0) return targetRaw
+        val steps = Math.round((targetRaw - hw.minRaw).toFloat() / res.toFloat())
+        return (hw.minRaw + steps * res).coerceIn(hw.minRaw, hw.effectiveMaxRaw)
+    }
 
     private fun selectClockSelectorPinIfNeeded(conn: UsbDeviceConnection, targetClockSourceId: Int) {
         if (parsedClockSelectorId <= 0 || parsedClockSelectorPins.isEmpty()) return

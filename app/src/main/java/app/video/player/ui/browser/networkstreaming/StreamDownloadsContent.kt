@@ -83,9 +83,11 @@ internal fun StreamDownloadsContent(
 ) {
   val context = LocalContext.current
   val downloadManager = koinInject<AppDownloadManager>()
+  val youTubeDownloadHelper = koinInject<app.video.player.data.youtube.YouTubeDownloadHelper>()
   val downloadPreferences = koinInject<DownloadPreferences>()
   val downloads by downloadManager.downloads.collectAsState()
   val activeSnapshot by downloadManager.activeSnapshot.collectAsState()
+  val ytLiveProgress by youTubeDownloadHelper.liveProgress.collectAsState()
   val nonResumableIds by downloadManager.nonResumableIds.collectAsState()
   val partsCount by downloadPreferences.downloadPartsCount.collectAsState()
   val topClearance = LocalBrowserTopBarContentPadding.current
@@ -245,11 +247,19 @@ internal fun StreamDownloadsContent(
       }
     } else {
       items(filtered, key = { it.entity.id }) { download ->
+        val isYtManaged = youTubeDownloadHelper.handlesDownload(download.entity.id)
         val snap = activeSnapshot?.takeIf { it.id == download.entity.id }
-        val nonResumable = download.entity.id in nonResumableIds || (snap != null && !snap.resumable)
+        val ytSnap = ytLiveProgress[download.entity.id]
+        val nonResumable = !isYtManaged && (download.entity.id in nonResumableIds || (snap != null && !snap.resumable))
+        val qualityBadge =
+          remember(download.entity.fileName, download.entity.isAudio) {
+            extractDownloadQualityLabel(download.entity.fileName, download.entity.isAudio)
+          }
         DownloadQueueCard(
           download = download,
           snapshot = snap,
+          ytLive = ytSnap,
+          qualityBadge = qualityBadge,
           resumable = !nonResumable,
           cardBg = cardPalette.containerColor,
           cardBorder = cardPalette.border,
@@ -257,14 +267,28 @@ internal fun StreamDownloadsContent(
           subtitleColor = cardPalette.subtitleColor,
           wallpaperActive = wallpaperActive,
           onPause = {
-            if (nonResumable) {
+            if (isYtManaged) {
+              youTubeDownloadHelper.pause(download.entity.id)
+            } else if (nonResumable) {
               pauseConfirmTarget = download
             } else {
               downloadManager.pause(download.entity.id)
             }
           },
-          onResume = { downloadManager.resume(download.entity.id) },
-          onCancel = { downloadManager.cancel(download.entity.id) },
+          onResume = {
+            if (isYtManaged) {
+              youTubeDownloadHelper.resume(download.entity.id)
+            } else {
+              downloadManager.resume(download.entity.id)
+            }
+          },
+          onCancel = {
+            if (isYtManaged) {
+              youTubeDownloadHelper.cancel(download.entity.id)
+            } else {
+              downloadManager.cancel(download.entity.id)
+            }
+          },
           onRefresh = { onAutoRefreshLink(download) },
           onReplace = {
             replaceTarget = download
@@ -272,17 +296,30 @@ internal fun StreamDownloadsContent(
           },
           onOpenPage = { onOpenPageToRefresh(download) },
           onPlay = {
-            if (download.file.isFile) {
+            val contentUri = download.entity.stagingPath?.takeIf { it.startsWith("content://") }
+            val source =
+              when {
+                download.file.isFile -> download.file.absolutePath
+                contentUri != null -> contentUri
+                else -> null
+              }
+            if (source != null) {
               MediaUtils.playFile(
-                source = download.file.absolutePath,
+                source = source,
                 context = context,
                 launchSource = "stream_downloads",
                 title = download.entity.title.ifBlank { download.entity.fileName },
+                isAudio = download.entity.isAudio,
               )
             }
           },
           onShare = { shareDownloadedFile(context, download.file) },
-          onDelete = { downloadManager.remove(download, deleteFile = true) },
+          onDelete = {
+            if (isYtManaged) {
+              youTubeDownloadHelper.cancel(download.entity.id)
+            }
+            downloadManager.remove(download, deleteFile = true)
+          },
         )
       }
     }
@@ -359,6 +396,8 @@ internal fun StreamDownloadsContent(
 private fun DownloadQueueCard(
   download: AppDownload,
   snapshot: AppDownloadManager.ActiveSnapshot?,
+  ytLive: app.video.player.data.youtube.YouTubeDownloadHelper.LiveProgress?,
+  qualityBadge: String?,
   resumable: Boolean,
   cardBg: Color,
   cardBorder: BorderStroke?,
@@ -376,10 +415,16 @@ private fun DownloadQueueCard(
   onDelete: () -> Unit,
 ) {
   val status = download.status
-  val progress = snapshot?.progress ?: download.entity.progress
-  val totalBytes = snapshot?.totalBytes?.takeIf { it > 0L } ?: download.entity.totalBytes
-  val downloadedBytes = snapshot?.downloadedBytes ?: if (totalBytes > 0L) (totalBytes * progress) / 100L else 0L
-  val speed = snapshot?.speedBytesPerSec ?: 0L
+  val progress = ytLive?.progress ?: snapshot?.progress ?: download.entity.progress
+  val totalBytes =
+    ytLive?.totalBytes?.takeIf { it > 0L }
+      ?: snapshot?.totalBytes?.takeIf { it > 0L }
+      ?: download.entity.totalBytes
+  val downloadedBytes =
+    ytLive?.downloadedBytes
+      ?: snapshot?.downloadedBytes
+      ?: if (totalBytes > 0L) (totalBytes * progress) / 100L else 0L
+  val speed = ytLive?.speedBytesPerSec ?: snapshot?.speedBytesPerSec ?: 0L
   val etaText =
     if (status == AppDownloadStatus.RUNNING && speed > 0L && totalBytes > downloadedBytes) {
       val sec = (totalBytes - downloadedBytes) / speed
@@ -452,36 +497,53 @@ private fun DownloadQueueCard(
         }
       }
 
-      // Resume: Yes / No + Parts badge on active/paused/failed items
-      if (status != AppDownloadStatus.SUCCESS) {
+      // Quality + Resume: Yes / No + Parts badges
+      if (status != AppDownloadStatus.SUCCESS || qualityBadge != null) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          val resumeColor = if (resumable) Color(0xFF10B981) else Color(0xFFF59E0B)
-          Surface(
-            shape = CircleShape,
-            color = resumeColor.copy(alpha = 0.16f),
-            border = BorderStroke(0.5.dp, resumeColor.copy(alpha = 0.55f)),
-          ) {
-            Text(
-              text = if (resumable) "Resume: Yes" else "Resume: No",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = if (wallpaperActive) Color.White else resumeColor,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-          }
-          val activeParts = snapshot?.partsCount ?: 1
-          if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
+          if (!qualityBadge.isNullOrBlank()) {
             Surface(
               shape = CircleShape,
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+              border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
             ) {
               Text(
-                text = "$activeParts parts",
+                text = qualityBadge,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
+            }
+          }
+          if (status != AppDownloadStatus.SUCCESS) {
+            val resumeColor = if (resumable) Color(0xFF10B981) else Color(0xFFF59E0B)
+            Surface(
+              shape = CircleShape,
+              color = resumeColor.copy(alpha = 0.16f),
+              border = BorderStroke(0.5.dp, resumeColor.copy(alpha = 0.55f)),
+            ) {
+              Text(
+                text = if (resumable) "Resume: Yes" else "Resume: No",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (wallpaperActive) Color.White else resumeColor,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+            val activeParts = snapshot?.partsCount ?: 1
+            if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              ) {
+                Text(
+                  text = "$activeParts parts",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
             }
           }
         }
@@ -654,6 +716,24 @@ private fun shareDownloadedFile(context: android.content.Context, file: File) {
       }
     context.startActivity(Intent.createChooser(intent, "Share video"))
   }
+}
+
+internal fun extractDownloadQualityLabel(fileName: String, isAudio: Boolean): String? {
+  val base = fileName.substringBeforeLast('.')
+  Regex("""(\d{3,4}p(?:60|50|30)?|4K|2K|8K)""", RegexOption.IGNORE_CASE).find(base)?.let {
+    return it.groupValues[1].uppercase(Locale.US).replace("P", "p")
+  }
+  Regex("""(\d{2,3}\s*kbps)""", RegexOption.IGNORE_CASE).find(base)?.let {
+    return it.groupValues[1].replace(" ", "")
+  }
+  if (isAudio || base.contains("audio", ignoreCase = true) ||
+    fileName.endsWith(".m4a", ignoreCase = true) ||
+    fileName.endsWith(".mp3", ignoreCase = true) ||
+    fileName.endsWith(".opus", ignoreCase = true)
+  ) {
+    return "Audio"
+  }
+  return null
 }
 
 private fun formatBytes(bytes: Long): String {
