@@ -53,8 +53,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1516,42 +1521,70 @@ fun YouTubeTabScreen(
           uiState.selectedSubscriptionChannelId.isNullOrBlank() &&
           uiState.selectedPlaylistId.isNullOrBlank() &&
           categories.size > 1
+      val categoryDragOffsetPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
       val pagerOrSearchBody: @Composable () -> Unit = {
         Box(
           modifier =
             Modifier
               .fillMaxSize()
-              .draggable(
-                orientation = Orientation.Horizontal,
-                enabled = canSwipeCategories,
-                state =
-                  rememberDraggableState { delta ->
+              .then(
+                if (canSwipeCategories) {
+                  Modifier.pointerInput(categories, uiState.selectedCategory, categorySwipeThresholdPx, categorySwipeFlingPx) {
                     val idx = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
-                    val atStart = idx == 0 && delta > 0f
-                    val atEnd = idx == categories.lastIndex && delta < 0f
-                    val dampedDelta = if (atStart || atEnd) delta * 0.28f else delta * 0.65f
-                    val nextOffset = (categorySlideX.value + dampedDelta).coerceIn(-160f, 160f)
-                    coroutineScope.launch { categorySlideX.snapTo(nextOffset) }
-                  },
-                onDragStopped = { velocity ->
-                  val idx = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
-                  val dx = categorySlideX.value
-                  val goNext = (dx <= -categorySwipeThresholdPx || velocity <= -categorySwipeFlingPx) && idx < categories.lastIndex
-                  val goPrev = (dx >= categorySwipeThresholdPx || velocity >= categorySwipeFlingPx) && idx > 0
-                  when {
-                    goNext -> viewModel.selectCategory(categories[idx + 1])
-                    goPrev -> viewModel.selectCategory(categories[idx - 1])
-                    else -> {
-                      coroutineScope.launch {
-                        categorySlideX.animateTo(0f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
+                    awaitEachGesture {
+                      val down = awaitFirstDown(requireUnconsumed = false)
+                      var totalDx = 0f
+                      var claimed = false
+                      val velocityTracker = VelocityTracker()
+                      velocityTracker.addPosition(down.uptimeMillis, down.position)
+                      val change = awaitHorizontalTouchSlopOrCancellation(down.id) { pointerChange, overSlop ->
+                        // At the start/end YouTube sub-tab, yield immediately so MainScreen's
+                        // NavigationPager handles swiping to Online Streaming or the next main tab!
+                        val goingRightAtStart = idx == 0 && overSlop > 0f
+                        val goingLeftAtEnd = idx == categories.lastIndex && overSlop < 0f
+                        if (!goingRightAtStart && !goingLeftAtEnd) {
+                          pointerChange.consume()
+                          totalDx = overSlop
+                          claimed = true
+                          velocityTracker.addPosition(pointerChange.uptimeMillis, pointerChange.position)
+                        }
+                      }
+                      if (!claimed || change == null) return@awaitEachGesture
+                      categoryDragOffsetPx.floatValue = (totalDx * 0.65f).coerceIn(-180f, 180f)
+                      var finished = false
+                      try {
+                        finished = horizontalDrag(change.id) { dragChange ->
+                          val dx = dragChange.positionChange().x
+                          val goingRightAtStart = idx == 0 && (totalDx + dx) > 0f
+                          val goingLeftAtEnd = idx == categories.lastIndex && (totalDx + dx) < 0f
+                          if (!goingRightAtStart && !goingLeftAtEnd) {
+                            dragChange.consume()
+                            totalDx += dx
+                            categoryDragOffsetPx.floatValue = (totalDx * 0.65f).coerceIn(-180f, 180f)
+                            velocityTracker.addPosition(dragChange.uptimeMillis, dragChange.position)
+                          }
+                        }
+                      } finally {
+                        val vx = if (finished) velocityTracker.calculateVelocity().x else 0f
+                        val dx = categoryDragOffsetPx.floatValue
+                        val goNext = (dx <= -categorySwipeThresholdPx || vx <= -categorySwipeFlingPx) && idx < categories.lastIndex
+                        val goPrev = (dx >= categorySwipeThresholdPx || vx >= categorySwipeFlingPx) && idx > 0
+                        categoryDragOffsetPx.floatValue = 0f
+                        when {
+                          goNext -> viewModel.selectCategory(categories[idx + 1])
+                          goPrev -> viewModel.selectCategory(categories[idx - 1])
+                          else -> Unit
+                        }
                       }
                     }
                   }
+                } else {
+                  Modifier
                 },
               )
               .graphicsLayer {
                 alpha = categoryAlpha.value
-                translationX = categorySlideX.value
+                translationX = categorySlideX.value + categoryDragOffsetPx.floatValue
               },
         ) {
           feedBody()

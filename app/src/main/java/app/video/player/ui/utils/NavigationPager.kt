@@ -5,8 +5,11 @@
 package app.video.player.ui.utils
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
+import app.video.player.ui.theme.rememberLowEndDevice
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -89,6 +92,7 @@ internal fun NavigationPager(
   val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
   val style by playerPreferences.appNavStyle.collectAsState()
   val reduceMotion = AppMotion.shouldReduceMotion()
+  val lowEnd = rememberLowEndDevice()
   val isTelevision = isTelevision()
   val isNestedPager = LocalNavigationPagerPresent.current
   val ownsHorizontalSwipes =
@@ -99,6 +103,14 @@ internal fun NavigationPager(
     // Disabling drag alone does not disable a pager's nested-scroll/fling consumption.
     PassThroughPageScrollConnection
   }
+  val smoothFlingBehavior = PagerDefaults.flingBehavior(
+    state = state,
+    snapPositionalThreshold = 0.28f,
+    snapAnimationSpec = spring(
+      dampingRatio = Spring.DampingRatioNoBouncy,
+      stiffness = if (lowEnd) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
+    ),
+  )
 
   CompositionLocalProvider(LocalNavigationPagerPresent provides true) {
     HorizontalPager(
@@ -108,15 +120,15 @@ internal fun NavigationPager(
       beyondViewportPageCount = if (isNestedPager || isTelevision) 0 else beyondViewportPageCount,
       userScrollEnabled = ownsHorizontalSwipes,
       pageNestedScrollConnection = nestedScrollConnection,
+      flingBehavior = smoothFlingBehavior,
       overscrollEffect = null,
       key = key,
-      // Keep HorizontalPager's velocity-aware fling and settling defaults in both directions.
     ) { page ->
       BrowserTabPage(
         pagerState = state,
         page = page,
         style = style,
-        reduceMotion = reduceMotion,
+        reduceMotion = reduceMotion || lowEnd,
         activePageFocusRequester = activePageFocusRequester,
       ) {
         content(page)
@@ -185,26 +197,32 @@ private fun BrowserTabPage(
         when (style) {
           NavigationAnimStyle.None -> Unit
           NavigationAnimStyle.Minimal -> {
-            alpha = 1f - (0.10f * distance)
+            if (distance > 0.001f) alpha = 1f - (0.08f * distance)
           }
           NavigationAnimStyle.FlipFade -> {
-            alpha = 1f - (0.28f * distance)
-            val scale = 1f - (0.012f * distance)
-            scaleX = scale
-            scaleY = scale
+            if (distance > 0.001f) {
+              alpha = 1f - (0.24f * distance)
+              val scale = 1f - (0.012f * distance)
+              scaleX = scale
+              scaleY = scale
+            }
           }
           NavigationAnimStyle.Depth -> {
-            alpha = 1f - (0.18f * distance)
-            val scale = 1f - (0.035f * distance)
-            scaleX = scale
-            scaleY = scale
-            translationY = size.height * 0.012f * distance
+            if (distance > 0.001f) {
+              alpha = 1f - (0.14f * distance)
+              val scale = 1f - (0.028f * distance)
+              scaleX = scale
+              scaleY = scale
+              translationY = size.height * 0.010f * distance
+            }
           }
           NavigationAnimStyle.Default -> {
-            alpha = 1f - (0.06f * distance)
-            val scale = 1f - (0.010f * distance)
-            scaleX = scale
-            scaleY = scale
+            // Keep alpha at 1f on Default so full-screen media libraries skip expensive offscreen alpha layers.
+            if (distance > 0.001f) {
+              val scale = 1f - (0.012f * distance)
+              scaleX = scale
+              scaleY = scale
+            }
           }
         }
       }

@@ -98,6 +98,12 @@ import androidx.compose.ui.graphics.compositeOver
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.ui.player.visualizer.resolveWaveformColors
 import app.video.player.ui.theme.AppTheme
+import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.liquidglass.styledSolidBackground
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1194,6 +1200,35 @@ private fun HorizonRailSection(
 ) {
   val isMusic = title.contains("Music", ignoreCase = true)
   val subtitleLabel = if (isMusic) "Lossless soundstage" else "Cinema collection"
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
+  val borderScale = rememberSurfaceBorderScale()
+  val headerBaseColor = surfaceStyle.styledSolidBackground(
+    isDark = isDark,
+    fallbackColor = Color.Black.copy(alpha = if (wallpaperActive) 0.64f else 0.16f),
+    wallpaperActive = wallpaperActive,
+  )
+  val capsuleBg = if (wallpaperActive) {
+    lerp(headerBaseColor, accentColor, 0.18f)
+  } else {
+    accentColor.copy(alpha = 0.16f)
+  }
+  val seeAllBg = if (wallpaperActive) {
+    lerp(headerBaseColor, accentColor, 0.14f)
+  } else {
+    accentColor.copy(alpha = 0.12f)
+  }
+  val headingShadow = if (wallpaperActive) {
+    androidx.compose.ui.graphics.Shadow(
+      color = Color.Black.copy(alpha = 0.88f),
+      offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+      blurRadius = 6f,
+    )
+  } else null
+  val headerTextColor = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface
+  val seeAllTextColor = if (wallpaperActive) Color.White else accentColor
+  val badgeTextColor = if (wallpaperActive) Color.White else accentColor
 
   Column(
     modifier = Modifier.fillMaxWidth(),
@@ -1208,22 +1243,22 @@ private fun HorizonRailSection(
     ) {
       Box(modifier = Modifier.weight(1f)) {
       when (style) {
-        // 1. Liquid Glass Aura Capsule (Original / Enhanced)
+        // 1. Liquid Glass Aura Capsule (Enhanced for wallpaper readability)
         DualHorizonHeaderStyle.LiquidCapsule -> {
           Surface(
             shape = RoundedCornerShape(999.dp),
-            color = accentColor.copy(alpha = 0.16f),
+            color = capsuleBg,
             border = BorderStroke(
               width = 1.dp,
               brush = Brush.linearGradient(
                 colors = listOf(
-                  accentColor.copy(alpha = 0.75f),
-                  Color.White.copy(alpha = 0.35f),
-                  accentColor.copy(alpha = 0.25f),
+                  accentColor.copy(alpha = 0.82f),
+                  Color.White.copy(alpha = if (wallpaperActive) 0.40f else 0.35f),
+                  accentColor.copy(alpha = 0.32f),
                 ),
               ),
             ),
-            shadowElevation = 3.dp,
+            shadowElevation = if (surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 0.dp else 4.dp,
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1239,14 +1274,15 @@ private fun HorizonRailSection(
                 style = MaterialTheme.typography.titleMedium.copy(
                   fontWeight = FontWeight.ExtraBold,
                   fontSize = 15.sp,
-                  letterSpacing = 0.5.sp,
+                  letterSpacing = 0.4.sp,
+                  shadow = headingShadow,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = headerTextColor,
               )
               Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = accentColor.copy(alpha = 0.25f),
-                border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.60f)),
+                color = if (wallpaperActive) accentColor.copy(alpha = 0.82f) else accentColor.copy(alpha = 0.25f),
+                border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.70f)),
               ) {
                 Text(
                   text = "$count",
@@ -1254,7 +1290,7 @@ private fun HorizonRailSection(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                   ),
-                  color = accentColor,
+                  color = badgeTextColor,
                   modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
               }
@@ -1459,18 +1495,28 @@ private fun HorizonRailSection(
       }
       }
       if (onSeeAllClick != null && style != DualHorizonHeaderStyle.BentoStrip) {
-        Text(
-          text = "See all ›",
-          style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-          ),
-          color = accentColor,
-          modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .clickable { onSeeAllClick() }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        Surface(
+          onClick = onSeeAllClick,
+          shape = CircleShape,
+          color = seeAllBg,
+          border = if (borderScale > 0f || wallpaperActive) {
+            BorderStroke(0.85.dp, accentColor.copy(alpha = if (wallpaperActive) 0.72f else 0.45f))
+          } else {
+            null
+          },
+          shadowElevation = if (wallpaperActive && surfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 2.dp else 0.dp,
+        ) {
+          Text(
+            text = "See all ›",
+            style = MaterialTheme.typography.labelMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              shadow = headingShadow,
+            ),
+            color = seeAllTextColor,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+          )
+        }
       }
     }
 
