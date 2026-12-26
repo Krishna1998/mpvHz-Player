@@ -171,10 +171,6 @@ class YouTubeDownloadHelper(
     quality: YouTubeQualityOption,
     captions: List<YouTubeCaptionTrack>,
   ) {
-    if (quality.isHls) {
-      showToast("HLS streams cannot be downloaded directly; pick MP4 or Audio quality")
-      return
-    }
     val publicDir = resolvePublicOutputDir()
     // Truncate title FIRST so the quality label (e.g. 720p, 1080p60, Audio) is never chopped off.
     val safeTitle = sanitizeFileName(video.title).take(58).trimEnd('_', ' ').ifBlank { "youtube_${video.videoId}" }
@@ -182,11 +178,13 @@ class YouTubeDownloadHelper(
     val safeBaseName = "${safeTitle}_$safeQuality"
     val isSingleStream = quality.audioUrl.isNullOrBlank()
     val isWebmPair =
-      !isSingleStream &&
+      !quality.isHls &&
+        !isSingleStream &&
         quality.mimeType?.contains("webm", ignoreCase = true) == true &&
         quality.audioMimeType?.contains("webm", ignoreCase = true) == true
     val ext =
       when {
+        quality.isHls -> "ts"
         quality.isAudioOnly && quality.mimeType?.contains("webm", ignoreCase = true) == true -> "webm"
         quality.isAudioOnly -> "m4a"
         !isSingleStream -> if (isWebmPair) "webm" else "mp4"
@@ -288,7 +286,54 @@ class YouTubeDownloadHelper(
           }
         }
 
-        if (isSingleStream) {
+        var hlsSavedExt = ext
+        if (quality.isHls) {
+          hlsSavedExt = downloadHlsToFile(
+            downloadId = rowId,
+            playlistUrl = quality.videoUrl,
+            targetHeight = quality.height,
+            dest = tmpMuxed,
+            userAgent = quality.userAgent,
+            onProgress = { doneBytes, segDone, segTotal ->
+              if (rowId in pausedIds.value || rowId in cancelledIds) return@downloadHlsToFile
+              downloadedBytes.set(doneBytes)
+              val pct = if (segTotal > 0) ((segDone * 99) / segTotal).coerceIn(0, 99) else 0
+              val now = android.os.SystemClock.elapsedRealtime()
+              val elapsedMs = now - speedWindowStartMs.get()
+              if (elapsedMs >= 450L) {
+                val deltaBytes = (doneBytes - speedWindowStartBytes.get()).coerceAtLeast(0L)
+                lastSpeedBps.set((deltaBytes * 1000L) / elapsedMs.coerceAtLeast(1L))
+                speedWindowStartMs.set(now)
+                speedWindowStartBytes.set(doneBytes)
+              }
+              val estTotal = if (segDone > 0 && segTotal > 0) (doneBytes * segTotal) / segDone else doneBytes
+              _liveProgress.update {
+                if (rowId in pausedIds.value || rowId in cancelledIds) it
+                else it + (rowId to LiveProgress(doneBytes, estTotal, pct, lastSpeedBps.get()))
+              }
+              if (pct != lastReportedPct && (pct >= lastReportedPct + 5 || now - lastReportAtMs >= 500L)) {
+                lastReportedPct = pct
+                lastReportAtMs = now
+                updateProgressNotification(notifId, video.title, pct, ongoing = true)
+                scope.launch {
+                  if (rowId in pausedIds.value || rowId in cancelledIds) return@launch
+                  updateRow { cur ->
+                    if (rowId in pausedIds.value || rowId in cancelledIds ||
+                      cur.status == AppDownloadStatus.SUCCESS.name ||
+                      cur.status == AppDownloadStatus.FAILED.name ||
+                      cur.status == AppDownloadStatus.PAUSED.name ||
+                      cur.status == AppDownloadStatus.CANCELLED.name
+                    ) {
+                      cur
+                    } else {
+                      cur.copy(totalBytes = estTotal, progress = pct)
+                    }
+                  }
+                }
+              }
+            },
+          )
+        } else if (isSingleStream) {
           downloadChunkedToFile(
             downloadId = rowId,
             url = quality.videoUrl,
@@ -342,14 +387,17 @@ class YouTubeDownloadHelper(
           muxVideoAndAudio(tmpVideo, tmpAudio, tmpMuxed, outputFormat)
         }
 
+        val finalTargetFile =
+          if (hlsSavedExt != ext) uniqueTargetFile(publicDir, safeBaseName, hlsSavedExt) else targetFile
         val mimeType =
-          when (ext) {
+          when (hlsSavedExt) {
             "webm" -> if (quality.isAudioOnly) "audio/webm" else "video/webm"
             "m4a" -> "audio/mp4"
+            "ts" -> "video/mp2t"
             else -> "video/mp4"
           }
         val finalSize = tmpMuxed.length()
-        val savedLocation = publishToPublicStorage(tmpMuxed, targetFile, mimeType)
+        val savedLocation = publishToPublicStorage(tmpMuxed, finalTargetFile, mimeType)
 
         if (!quality.isAudioOnly) {
           captions.firstOrNull()?.let { firstSub ->
@@ -365,13 +413,13 @@ class YouTubeDownloadHelper(
             progress = 100,
             totalBytes = finalSize,
             dirPath = if (savedLocation.startsWith("/")) File(savedLocation).parent ?: publicDir.absolutePath else publicDir.absolutePath,
-            fileName = targetFile.name,
+            fileName = finalTargetFile.name,
             stagingPath = savedLocation.takeIf { it.startsWith("content://") },
             failureReason = null,
           )
         }
         updateProgressNotification(notifId, video.title, 100, ongoing = false, summary = "Saved to Download/$PUBLIC_SUBDIR")
-        showToast("Saved ${targetFile.name} to Download/$PUBLIC_SUBDIR")
+        showToast("Saved ${finalTargetFile.name} to Download/$PUBLIC_SUBDIR")
       } catch (cancel: CancellationException) {
         withContext(NonCancellable) {
           runCatching { targetFile.delete() }
@@ -569,6 +617,158 @@ class YouTubeDownloadHelper(
       }
     }
   }
+
+  /**
+   * Pure-Kotlin HLS (`.m3u8`) downloader fallback for YouTube videos where only HLS streams
+   * are returned. Handles master playlists, fMP4 `#EXT-X-MAP` init segments, MPEG-TS segments,
+   * and instant pause/resume/cancel via [activeCalls]/[pausedIds]/[cancelledIds].
+   * Returns `"mp4"` for fMP4 playlists or `"ts"` for MPEG-TS playlists.
+   */
+  private suspend fun downloadHlsToFile(
+    downloadId: Long,
+    playlistUrl: String,
+    targetHeight: Int,
+    dest: File,
+    userAgent: String?,
+    onProgress: (downloadedBytes: Long, segmentsDone: Int, segmentsTotal: Int) -> Unit,
+  ): String {
+    suspend fun fetchText(url: String): String {
+      val req = Request.Builder().url(url).get().apply {
+        if (!userAgent.isNullOrBlank()) header("User-Agent", userAgent)
+      }.build()
+      val call = httpClient.newCall(req)
+      val callSet = activeCalls.computeIfAbsent(downloadId) { ConcurrentHashMap.newKeySet() }
+      callSet.add(call)
+      try {
+        call.awaitResponse().use { resp ->
+          if (!resp.isSuccessful) error("HTTP ${resp.code} while loading HLS playlist")
+          return resp.body.string()
+        }
+      } finally {
+        callSet.remove(call)
+      }
+    }
+
+    var mediaUrl = playlistUrl
+    var playlistText = fetchText(mediaUrl)
+    if (playlistText.contains("#EXT-X-STREAM-INF")) {
+      val variants = mutableListOf<Pair<Int, String>>()
+      val lines = playlistText.lineSequence().map { it.trim() }.toList()
+      var i = 0
+      while (i < lines.size) {
+        val line = lines[i]
+        if (line.startsWith("#EXT-X-STREAM-INF")) {
+          val h = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+          val nextUri = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+          if (!nextUri.isNullOrBlank()) {
+            variants += h to resolveRelativeUri(mediaUrl, nextUri)
+          }
+        }
+        i++
+      }
+      val picked =
+        if (targetHeight > 0) {
+          variants.firstOrNull { it.first == targetHeight }
+            ?: variants.filter { it.first in 1..targetHeight }.maxByOrNull { it.first }
+            ?: variants.maxByOrNull { it.first }
+        } else {
+          variants.maxByOrNull { it.first }
+        }
+      mediaUrl = picked?.second ?: error("No HLS stream variants found")
+      playlistText = fetchText(mediaUrl)
+    }
+
+    if (playlistText.contains("#EXT-X-KEY") &&
+      !Regex("""#EXT-X-KEY:[^\n]*METHOD=NONE""").containsMatchIn(playlistText)
+    ) {
+      error("Protected/DRM HLS stream cannot be downloaded directly")
+    }
+
+    var initSegmentUrl: String? = null
+    val segmentUrls = mutableListOf<String>()
+    playlistText.lineSequence().map { it.trim() }.forEach { line ->
+      when {
+        line.startsWith("#EXT-X-MAP:") -> {
+          Regex("""URI="([^"]+)"""").find(line)?.groupValues?.getOrNull(1)?.let {
+            initSegmentUrl = resolveRelativeUri(mediaUrl, it)
+          }
+        }
+        line.isNotBlank() && !line.startsWith("#") -> {
+          segmentUrls += resolveRelativeUri(mediaUrl, line)
+        }
+      }
+    }
+    if (segmentUrls.isEmpty()) error("HLS playlist contains no downloadable segments")
+
+    val allUrls = buildList {
+      initSegmentUrl?.let(::add)
+      addAll(segmentUrls)
+    }
+    val buf = ByteArray(16 * 1024)
+    var totalWritten = 0L
+    FileOutputStream(dest).use { out ->
+      var segIdx = 0
+      while (segIdx < allUrls.size) {
+        currentCoroutineContext().ensureActive()
+        if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+        if (downloadId in pausedIds.value) {
+          pausedIds.first { downloadId !in it || downloadId in cancelledIds }
+          currentCoroutineContext().ensureActive()
+          if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+        }
+        val segUrl = allUrls[segIdx]
+        val req = Request.Builder().url(segUrl).get().apply {
+          if (!userAgent.isNullOrBlank()) header("User-Agent", userAgent)
+        }.build()
+        val call = httpClient.newCall(req)
+        val callSet = activeCalls.computeIfAbsent(downloadId) { ConcurrentHashMap.newKeySet() }
+        callSet.add(call)
+        var pausedThisSeg = false
+        try {
+          val segBytes = java.io.ByteArrayOutputStream()
+          call.awaitResponse().use { resp ->
+            if (!resp.isSuccessful) error("HTTP ${resp.code} on HLS segment ${segIdx + 1}/${allUrls.size}")
+            val input = resp.body.byteStream()
+            while (true) {
+              currentCoroutineContext().ensureActive()
+              if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+              if (downloadId in pausedIds.value) {
+                pausedThisSeg = true
+                break
+              }
+              val n = input.read(buf)
+              if (n <= 0) break
+              segBytes.write(buf, 0, n)
+            }
+          }
+          if (!pausedThisSeg) {
+            val data = segBytes.toByteArray()
+            out.write(data)
+            totalWritten += data.size
+            segIdx++
+            onProgress(totalWritten, segIdx, allUrls.size)
+          }
+        } catch (io: IOException) {
+          if (downloadId in cancelledIds) throw CancellationException("Download cancelled")
+          if (downloadId in pausedIds.value) {
+            pausedThisSeg = true
+          } else {
+            throw io
+          }
+        } finally {
+          callSet.remove(call)
+        }
+      }
+    }
+    return if (initSegmentUrl != null || segmentUrls.first().contains(".m4s", ignoreCase = true) || segmentUrls.first().contains(".mp4", ignoreCase = true)) {
+      "mp4"
+    } else {
+      "ts"
+    }
+  }
+
+  private fun resolveRelativeUri(baseUrl: String, ref: String): String =
+    runCatching { java.net.URI(baseUrl).resolve(ref).toString() }.getOrDefault(ref)
 
   private fun muxVideoAndAudio(
     videoFile: File,

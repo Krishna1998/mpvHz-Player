@@ -337,7 +337,7 @@ These notes are written in plain English and focus on what changed for real use.
 
 ### 📊 MediaInfo & Format Badges
 - **Comprehensive Media Format Badges:**
-  - Integrated `mediainfo-lib` and media format SVG badges ported from mpvRx.
+  - Integrated `mediainfo-lib` and media format SVG badges for HorizonPlayer.
   - MediaInfo bottom sheet displaying detailed container, video, audio codec, and subtitle format badges.
   - Added color-coded badges to Player title pill and media cards.
 

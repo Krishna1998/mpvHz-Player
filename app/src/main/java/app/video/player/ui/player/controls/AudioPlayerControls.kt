@@ -1843,7 +1843,10 @@ fun AudioPlayerControls(
                 onClick = {
                   moreMenuExpanded = false
                   val enabled = !bitPerfectAudio
-                  audioPreferences.bitPerfectAutoEnabled.set(false)
+                  val hasUsbDac = app.video.player.audio.UsbDacMonitor.getConnectedDacName(context) != null
+                  // Keep auto-disable armed when enabled with a USB DAC attached so unplugging
+                  // the DAC always turns Bit-Perfect back OFF automatically.
+                  audioPreferences.bitPerfectAutoEnabled.set(enabled && hasUsbDac)
                   audioPreferences.bitPerfectAudio.set(enabled)
                   if (enabled) audioPreferences.autoEqEnabled.set(false)
                   PlaybackSession.onBitPerfectToggled(enabled)
@@ -1860,7 +1863,7 @@ fun AudioPlayerControls(
               )
 
               AppDropdownMenuItem(
-                text = { Text("Audio Details") },
+                text = { Text("Song Details") },
                 leadingIcon = {
                   Icon(
                     imageVector = Icons.RoundedFilled.Info,
@@ -1872,7 +1875,7 @@ fun AudioPlayerControls(
                 itemCount = menuItemCount,
                 onClick = {
                   moreMenuExpanded = false
-                  onOpenSheet(Sheets.AudioProperties)
+                  onOpenSheet(Sheets.MediaInfo)
                 },
               )
             }

@@ -2705,18 +2705,38 @@ class YouTubeViewModel(
     }
     downloadPickerJob =
       viewModelScope.launch {
-        repository
-          .resolveStream(video.videoId, includeMetadata = false, requireDirectStreams = true)
-          .onSuccess { resolved ->
-            val downloadable = resolved.qualities.filterNot { it.isHls }
+        var result = repository.resolveStream(video.videoId, includeMetadata = false, requireDirectStreams = true)
+        var resolved = result.getOrNull()
+        if (resolved != null && resolved.qualities.none { !it.isHls }) {
+          val retryResult =
+            repository.resolveStream(
+              video.videoId,
+              forceRefresh = true,
+              includeMetadata = false,
+              requireDirectStreams = true,
+            )
+          if (retryResult.isSuccess) {
+            result = retryResult
+            resolved = retryResult.getOrNull()
+          }
+        }
+        result
+          .onSuccess { stream ->
+            val direct = stream.qualities.filterNot { it.isHls }
+            val downloadable = direct.ifEmpty { stream.qualities }
             _uiState.update { state ->
               if (state.downloadPickerVideo?.videoId != video.videoId) return@update state
               state.copy(
-                downloadPickerVideo = resolved.video,
+                downloadPickerVideo = stream.video,
                 downloadPickerQualities = downloadable,
-                downloadPickerCaptions = resolved.captions,
+                downloadPickerCaptions = stream.captions,
                 isLoadingDownloadPicker = false,
-                downloadPickerError = if (downloadable.isEmpty()) "No downloadable streams available" else null,
+                downloadPickerError =
+                  if (downloadable.isEmpty()) {
+                    "No downloadable streams found for this video. Try Retry."
+                  } else {
+                    null
+                  },
               )
             }
           }.onFailure { err ->

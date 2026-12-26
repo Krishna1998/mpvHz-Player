@@ -2573,12 +2573,14 @@ internal fun YouTubeDownloadQualityDialog(
                       )
                       val formatLabel =
                         when {
+                          option.isHls -> "HLS"
                           option.mimeType?.contains("webm", ignoreCase = true) == true -> "WEBM"
                           option.isAudioOnly -> "M4A"
                           else -> "MP4"
                         }
                       val kindLabel =
                         when {
+                          option.isHls -> "Segment download"
                           option.isAudioOnly -> "Audio"
                           option.audioUrl != null -> "Adaptive"
                           else -> "Muxed"

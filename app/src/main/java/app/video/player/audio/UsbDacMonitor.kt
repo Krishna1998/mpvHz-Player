@@ -2,7 +2,7 @@ package app.video.player.audio
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,6 +15,8 @@ import android.hardware.usb.UsbManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -23,11 +25,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.video.player.R
@@ -69,7 +73,7 @@ class UsbDacMonitor(
   @Volatile
   private var pendingPromptDacName: String? = null
   private var currentActivityRef: WeakReference<Activity>? = null
-  private var activePromptDialog: AlertDialog? = null
+  private var activePromptDialog: Dialog? = null
   private var receiverRegistered = false
   private val recheckDisconnectRunnable = Runnable {
     if (!isAnyUsbDacConnected()) {
@@ -179,7 +183,7 @@ class UsbDacMonitor(
     cancelNotification()
     lastPermissionRequestedDeviceId = null
     permissionRequestInFlight.set(false)
-    if (audioPreferences.bitPerfectAutoEnabled.get()) {
+    if (audioPreferences.bitPerfectAutoEnabled.get() || PlaybackSession.currentBitPerfectUserspaceUsb) {
       audioPreferences.bitPerfectAutoEnabled.set(false)
       audioPreferences.bitPerfectAudio.set(false)
       PlaybackSession.onBitPerfectToggled(false)
@@ -314,30 +318,108 @@ class UsbDacMonitor(
       val isNight =
         (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
           Configuration.UI_MODE_NIGHT_YES
-      val theme =
-        if (isNight) {
-          android.R.style.Theme_DeviceDefault_Dialog_Alert
-        } else {
-          android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-        }
-      val highlightColor =
-        if (isNight) Color.parseColor("#FFB74D") else Color.parseColor("#C65100")
+      val density = activity.resources.displayMetrics.density
+      fun dp(v: Int): Int = (v * density).toInt()
 
-      val message = SpannableStringBuilder().apply {
-        append("$dacName is connected.\n\n")
-        append("Enable Bit-Perfect Audio to bypass Android resampling? ")
-        append("Select Refuse to keep standard audio output.\n\n")
-        append("Bit-Perfect playback stays active in the background using a keep-alive media session.\n\n")
-        val hintStart = length
-        append("⚠ Important: Pause playback here before playing a video in another app (YouTube, browser, etc.) so audio switches over properly.")
-        setSpan(StyleSpan(Typeface.BOLD), hintStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(ForegroundColorSpan(highlightColor), hintStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      val cardBg = if (isNight) Color.parseColor("#1D1B22") else Color.parseColor("#FFFFFF")
+      val cardStroke = if (isNight) Color.parseColor("#40FFFFFF") else Color.parseColor("#1F000000")
+      val titleColor = if (isNight) Color.parseColor("#FFFFFF") else Color.parseColor("#111827")
+      val bodyColor = if (isNight) Color.parseColor("#E6E1E5") else Color.parseColor("#374151")
+      val warnBg = if (isNight) Color.parseColor("#2E2110") else Color.parseColor("#FEF3C7")
+      val warnStroke = if (isNight) Color.parseColor("#80FFB74D") else Color.parseColor("#D97706")
+      val warnText = if (isNight) Color.parseColor("#FFD180") else Color.parseColor("#92400E")
+      val acceptBg = if (isNight) Color.parseColor("#10B981") else Color.parseColor("#059669")
+      val acceptText = Color.parseColor("#FFFFFF")
+      val refuseStroke = if (isNight) Color.parseColor("#99FFFFFF") else Color.parseColor("#6B7280")
+      val refuseText = if (isNight) Color.parseColor("#FFFFFF") else Color.parseColor("#111827")
+
+      val dialog = Dialog(activity).apply {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        setCancelable(true)
+        setCanceledOnTouchOutside(false)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
       }
 
-      val dialog = AlertDialog.Builder(activity, theme)
-        .setTitle("USB DAC Detected")
-        .setMessage(message)
-        .setPositiveButton("Accept") { _, _ ->
+      val card = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(22), dp(22), dp(18))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(24).toFloat()
+          setColor(cardBg)
+          setStroke(dp(1), cardStroke)
+        }
+      }
+
+      val titleView = TextView(activity).apply {
+        text = "USB DAC Detected"
+        setTextColor(titleColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        setTypeface(typeface, Typeface.BOLD)
+      }
+      card.addView(titleView)
+
+      val subView = TextView(activity).apply {
+        text = "$dacName is connected.\n\nEnable Bit-Perfect Audio to bypass Android resampling? Tap Refuse to keep standard audio output."
+        setTextColor(bodyColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        setLineSpacing(dp(2).toFloat(), 1.1f)
+        setPadding(0, dp(10), 0, dp(12))
+      }
+      card.addView(subView)
+
+      val warnView = TextView(activity).apply {
+        text = "⚠ Important: Pause playback here before playing video or audio in another app so sound switches over cleanly."
+        setTextColor(warnText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(12).toFloat()
+          setColor(warnBg)
+          setStroke(dp(1), warnStroke)
+        }
+      }
+      card.addView(warnView)
+
+      val buttonRow = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END
+        setPadding(0, dp(18), 0, 0)
+      }
+
+      val refuseBtn = TextView(activity).apply {
+        text = "Refuse"
+        setTextColor(refuseText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(20), dp(11), dp(20), dp(11))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(999).toFloat()
+          setColor(Color.TRANSPARENT)
+          setStroke(dp(1), refuseStroke)
+        }
+        setOnClickListener {
+          pendingPromptDacName = null
+          activePromptDialog = null
+          audioPreferences.bitPerfectAutoEnabled.set(false)
+          cancelNotification()
+          runCatching { dialog.dismiss() }
+        }
+      }
+
+      val acceptBtn = TextView(activity).apply {
+        text = "Accept"
+        setTextColor(acceptText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(24), dp(11), dp(24), dp(11))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(999).toFloat()
+          setColor(acceptBg)
+        }
+        setOnClickListener {
           pendingPromptDacName = null
           activePromptDialog = null
           audioPreferences.bitPerfectAutoEnabled.set(true)
@@ -345,21 +427,34 @@ class UsbDacMonitor(
           audioPreferences.bitPerfectAudio.set(true)
           PlaybackSession.onBitPerfectToggled(true)
           showActiveToggleNotification(dacName)
+          runCatching { dialog.dismiss() }
         }
-        .setNegativeButton("Refuse") { _, _ ->
-          pendingPromptDacName = null
-          activePromptDialog = null
-          audioPreferences.bitPerfectAutoEnabled.set(false)
-          cancelNotification()
-        }
-        .setOnCancelListener {
-          pendingPromptDacName = null
-          activePromptDialog = null
-        }
-        .create()
+      }
 
+      buttonRow.addView(
+        refuseBtn,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+          marginEnd = dp(10)
+        },
+      )
+      buttonRow.addView(
+        acceptBtn,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+      )
+      card.addView(buttonRow)
+
+      dialog.setOnCancelListener {
+        pendingPromptDacName = null
+        activePromptDialog = null
+      }
+      dialog.setContentView(card)
+
+      val maxWidthPx = (activity.resources.displayMetrics.widthPixels * 0.90f).toInt().coerceAtMost(dp(440))
       activePromptDialog = dialog
-      runCatching { dialog.show() }.onFailure { activePromptDialog = null }
+      runCatching {
+        dialog.show()
+        dialog.window?.setLayout(maxWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+      }.onFailure { activePromptDialog = null }
     }
   }
 

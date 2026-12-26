@@ -228,15 +228,37 @@ object NetworkStreamingScreen : Screen {
       ytPickerError = null
       ytPickerJob =
         coroutineScope.launch {
-          youTubeRepository
-            .resolveStream(ytId, includeMetadata = false, requireDirectStreams = true)
-            .onSuccess { resolved ->
-              val downloadable = resolved.qualities.filterNot { it.isHls }
-              ytPickerVideo = resolved.video
+          var result = youTubeRepository.resolveStream(ytId, includeMetadata = false, requireDirectStreams = true)
+          var resolved = result.getOrNull()
+          // Option A: if only HLS (or empty) came back, force a fresh retry once for direct streams.
+          if (resolved != null && resolved.qualities.none { !it.isHls }) {
+            val retryResult =
+              youTubeRepository.resolveStream(
+                ytId,
+                forceRefresh = true,
+                includeMetadata = false,
+                requireDirectStreams = true,
+              )
+            if (retryResult.isSuccess) {
+              result = retryResult
+              resolved = retryResult.getOrNull()
+            }
+          }
+          result
+            .onSuccess { stream ->
+              val direct = stream.qualities.filterNot { it.isHls }
+              // Option B: fall back to HLS qualities when direct MP4/adaptive formats are unavailable.
+              val downloadable = direct.ifEmpty { stream.qualities }
+              ytPickerVideo = stream.video
               ytPickerQualities = downloadable
-              ytPickerCaptions = resolved.captions
+              ytPickerCaptions = stream.captions
               ytPickerLoading = false
-              ytPickerError = if (downloadable.isEmpty()) "No downloadable resolutions available" else null
+              ytPickerError =
+                if (downloadable.isEmpty()) {
+                  "No downloadable streams found for this video. Try Retry or open in the WebView browser."
+                } else {
+                  null
+                }
             }.onFailure { err ->
               ytPickerLoading = false
               ytPickerError = err.message ?: "Unable to load quality options"

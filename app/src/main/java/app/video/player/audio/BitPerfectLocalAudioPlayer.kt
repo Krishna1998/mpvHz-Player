@@ -162,6 +162,15 @@ class BitPerfectLocalAudioPlayer(
           ),
         )
 
+        val initialSeekUs = pendingSeekUs.getAndSet(-1L)
+        var dropOutputBeforeUs = -1L
+        var droppedLeadInCount = 0
+        if (initialSeekUs > 0L) {
+          seekExtractorAccurately(extractor, initialSeekUs, mime)
+          dropOutputBeforeUs = (initialSeekUs - 50_000L).coerceAtLeast(0L)
+          onProgress(initialSeekUs / 1000L, durationMs)
+        }
+
         codec = MediaCodec.createDecoderByType(mime).apply {
           configure(format, null, null, 0)
           start()
@@ -170,6 +179,7 @@ class BitPerfectLocalAudioPlayer(
         val bufferInfo = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
+        var hasQueuedInput = false
         var streamOpened = false
         var streamPaused = false
         var streamReleasedForPause = false
@@ -265,8 +275,13 @@ class BitPerfectLocalAudioPlayer(
         while (isActive && !outputDone) {
           val seekUs = pendingSeekUs.getAndSet(-1L)
           if (seekUs >= 0L) {
-            extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            codec.flush()
+            seekExtractorAccurately(extractor, seekUs, mime)
+            dropOutputBeforeUs = if (seekUs > 0L) (seekUs - 50_000L).coerceAtLeast(0L) else -1L
+            droppedLeadInCount = 0
+            if (hasQueuedInput) {
+              codec.flush()
+              hasQueuedInput = false
+            }
             if (streamOpened && !streamReleasedForPause) {
               bitPerfectManager.flush()
             }
@@ -293,6 +308,7 @@ class BitPerfectLocalAudioPlayer(
               } else {
                 val sampleTime = extractor.sampleTime.coerceAtLeast(0L)
                 codec.queueInputBuffer(inputIndex, 0, sampleSize, sampleTime, 0)
+                hasQueuedInput = true
                 extractor.advance()
               }
             }
@@ -311,6 +327,22 @@ class BitPerfectLocalAudioPlayer(
               ensureDirectStreamOpen(runCatching { codec.outputFormat }.getOrDefault(format))
             }
             val outputBuffer = codec.getOutputBuffer(outputIndex)
+            val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+            val shouldDropLeadIn =
+              dropOutputBeforeUs >= 0L &&
+                !isEos &&
+                droppedLeadInCount < MAX_LEAD_IN_DROPS &&
+                bufferInfo.presentationTimeUs in 0L until dropOutputBeforeUs
+            if (shouldDropLeadIn) {
+              // Discard decoded pre-seek lead-in frames silently so resume/toggle never jumps back
+              // to 0:00 or plays earlier audio after a coarse/fallback seek.
+              droppedLeadInCount++
+              codec.releaseOutputBuffer(outputIndex, false)
+              continue
+            } else if (dropOutputBeforeUs >= 0L) {
+              dropOutputBeforeUs = -1L
+              droppedLeadInCount = 0
+            }
             if (outputBuffer != null && bufferInfo.size > 0) {
               val existing = reusableDirectBuf
               val directBuf =
@@ -350,7 +382,7 @@ class BitPerfectLocalAudioPlayer(
               }
             }
             codec.releaseOutputBuffer(outputIndex, false)
-            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+            if (isEos) {
               outputDone = true
             }
           }
@@ -432,6 +464,43 @@ class BitPerfectLocalAudioPlayer(
     withTimeoutOrNull(timeoutMs) { pending.join() }
   }
 
+  /**
+   * Seeks [extractor] reliably even on FLAC / high-res files lacking a SEEKTABLE (where Android's
+   * `MediaExtractor.seekTo` silently stays at 0). Falls back to fast raw packet advancing for
+   * frame-independent audio formats so Bit-Perfect resume/toggle always lands on the right second.
+   */
+  private fun seekExtractorAccurately(
+    extractor: MediaExtractor,
+    targetUs: Long,
+    mime: String,
+  ) {
+    extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    if (targetUs <= 500_000L) return
+    var sampleUs = extractor.sampleTime
+    if (sampleUs < 0L || sampleUs < targetUs - 1_500_000L) {
+      extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+      sampleUs = extractor.sampleTime
+    }
+    if (sampleUs in 0L until (targetUs - 1_500_000L) && mime.lowercase() in SELF_SYNC_AUDIO_MIMES) {
+      var skipped = 0
+      var lastTime = sampleUs
+      var stagnantCount = 0
+      while (skipped < MAX_SEEK_ADVANCE_FRAMES) {
+        val t = extractor.sampleTime
+        if (t < 0L || t >= targetUs - 100_000L) break
+        if (!extractor.advance()) break
+        skipped++
+        if (t == lastTime) {
+          stagnantCount++
+          if (stagnantCount > 1_000) break
+        } else {
+          lastTime = t
+          stagnantCount = 0
+        }
+      }
+    }
+  }
+
   private fun resolveSourceBitDepth(format: MediaFormat, encoding: Int, mime: String): Int? {
     val isLossless = mime.lowercase() in setOf("audio/flac", "audio/alac", "audio/raw", "audio/x-wav", "audio/wav")
     if (!isLossless) return null
@@ -496,5 +565,20 @@ class BitPerfectLocalAudioPlayer(
   private companion object {
     const val TAG = "BitPerfectLocalPlayer"
     const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+    const val MAX_SEEK_ADVANCE_FRAMES = 100_000
+    const val MAX_LEAD_IN_DROPS = 250
+    val SELF_SYNC_AUDIO_MIMES = setOf(
+      "audio/flac",
+      "audio/mpeg",
+      "audio/mp4a-latm",
+      "audio/alac",
+      "audio/opus",
+      "audio/vorbis",
+      "audio/raw",
+      "audio/x-wav",
+      "audio/wav",
+      "audio/ac3",
+      "audio/eac3",
+    )
   }
 }
