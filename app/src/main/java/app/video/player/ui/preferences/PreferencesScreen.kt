@@ -633,6 +633,14 @@ object PreferencesScreen : Screen {
             pastelColor = Color(0xFFB9C8DF),
           ),
           SettingsDestination(
+            title = stringResource(R.string.pref_downloader_title),
+            summary = stringResource(R.string.pref_downloader_summary),
+            icon = Icons.RoundedFilled.Download,
+            screen = DownloaderPreferencesScreen,
+            gradient = listOf(Color(0xFF00B8D4), Color(0xFF0277BD)),
+            pastelColor = Color(0xFFB3E5FC),
+          ),
+          SettingsDestination(
             title = stringResource(R.string.pref_advanced),
             summary = listOf(
               stringResource(R.string.pref_section_backup_restore),

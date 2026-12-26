@@ -407,14 +407,37 @@ class SocialMediaLinkResolver(
     }.getOrNull()
   }
 
+  private fun decodeEfgTag(rawUrl: String): String {
+    return runCatching {
+      val efg = Uri.parse(rawUrl).getQueryParameter("efg") ?: return ""
+      val padded =
+        when (efg.length % 4) {
+          2 -> "$efg=="
+          3 -> "$efg="
+          else -> efg
+        }
+      val bytes =
+        runCatching { android.util.Base64.decode(padded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP) }
+          .getOrElse { android.util.Base64.decode(padded, android.util.Base64.DEFAULT) }
+      json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject["vencode_tag"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+    }.getOrDefault("")
+  }
+
   private fun pickBestVideoUrl(candidates: List<String>): String? {
     val valid =
       candidates
         .map { stripByteRange(it.trim()) }
         .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
         .filterNot { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".png", true) || it.endsWith(".webp", true) }
+        .filterNot { url ->
+          val tag = decodeEfgTag(url)
+          tag.contains("audio") || tag.contains("heaac") || url.contains("mime=audio", true)
+        }
         .distinct()
-    return valid.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+    // Prefer progressive combined (video+audio) MP4 URLs over DASH video-only streams.
+    return valid.firstOrNull { decodeEfgTag(it).contains("progressive") }
+      ?: valid.firstOrNull { it.contains(".mp4", ignoreCase = true) && !decodeEfgTag(it).contains("dash_") }
+      ?: valid.firstOrNull { it.contains(".mp4", ignoreCase = true) }
       ?: valid.firstOrNull { !it.contains("embed", ignoreCase = true) && !it.endsWith(".html", true) }
   }
 

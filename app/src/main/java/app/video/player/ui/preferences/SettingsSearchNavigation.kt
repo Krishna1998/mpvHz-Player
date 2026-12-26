@@ -236,6 +236,13 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_subtitles_clear_downloads, itemIndex = 5),
       ),
 
+    DownloaderPreferencesScreen to
+      listOf(
+        SettingsSearchListAnchor(titleRes = R.string.downloads_location, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_download_parts_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_social_extractor_api_title, itemIndex = 5),
+      ),
+
     AdvancedPreferencesScreen to
       listOf(
         SettingsSearchListAnchor(titleRes = R.string.pref_advanced, itemIndex = 8),

@@ -639,7 +639,7 @@ object NetworkStreamingScreen : Screen {
                 onSortClick = null,
                 onSearchClick = null,
                 onSettingsClick = {
-                  backstack.navigateTo(app.video.player.ui.preferences.PreferencesScreen)
+                  backstack.navigateTo(app.video.player.ui.preferences.DownloaderPreferencesScreen)
                 },
                 onDeleteClick = null,
                 onRenameClick = null,
@@ -895,15 +895,34 @@ object NetworkStreamingScreen : Screen {
               appDownloadManager.replaceUrlAndResume(target.entity.id, sniffed.url, sniffed.headers)
               showToast("Fresh link captured — resuming!")
               webSnifferRefreshTarget = null
-            } else {
-              appDownloadManager.enqueueVideo(
-                url = sniffed.url,
+            } else if (!sniffed.pairedAudioUrl.isNullOrBlank()) {
+              val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
+              appDownloadManager.enqueueMuxedVideoAndAudio(
+                videoUrl = sniffed.url,
+                audioUrl = sniffed.pairedAudioUrl,
                 directory = appDownloadManager.locations.linksDir(),
-                fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(sniffed.label, sniffed.url),
+                fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(cleanTitle, sniffed.url),
                 meta =
                   app.video.player.domain.download.DownloadMetadata(
                     source = app.video.player.domain.download.DownloadSources.LINK,
-                    title = sniffed.label,
+                    title = cleanTitle,
+                    sourceUrl = sniffed.pageUrl,
+                  ),
+                headers = sniffed.headers,
+                alternateVideoUrls = sniffed.alternateVideoUrls,
+              )
+              showToast("Downloading video + audio — auto-mixing to MP4!")
+              coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+            } else {
+              val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
+              appDownloadManager.enqueueVideo(
+                url = sniffed.url,
+                directory = appDownloadManager.locations.linksDir(),
+                fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(cleanTitle, sniffed.url),
+                meta =
+                  app.video.player.domain.download.DownloadMetadata(
+                    source = app.video.player.domain.download.DownloadSources.LINK,
+                    title = cleanTitle,
                     sourceUrl = sniffed.pageUrl,
                   ),
                 headers = sniffed.headers,
@@ -954,7 +973,7 @@ object NetworkStreamingScreen : Screen {
         onConfigure = {
           showYtdlpInstallPrompt = false
           pendingYtdlpUrl = null
-          backstack.navigateTo(PreferencesScreen)
+          backstack.navigateTo(app.video.player.ui.preferences.DownloaderPreferencesScreen)
         },
         onDismiss = {
           showYtdlpInstallPrompt = false

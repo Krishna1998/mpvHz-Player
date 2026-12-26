@@ -6,6 +6,7 @@ package app.video.player.ui.browser.networkstreaming
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
@@ -14,6 +15,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,11 +75,37 @@ import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 
+enum class SniffedTrackKind {
+  PROGRESSIVE,
+  VIDEO_ONLY,
+  AUDIO_ONLY,
+}
+
 data class SniffedMediaUrl(
   val url: String,
   val label: String,
   val pageUrl: String,
   val headers: Map<String, String>,
+  val kind: SniffedTrackKind = SniffedTrackKind.PROGRESSIVE,
+  val pairedAudioUrl: String? = null,
+  val alternateVideoUrls: List<String> = emptyList(),
+  val assetId: String? = null,
+  val isH264: Boolean = false,
+  val qualityScore: Int = 0,
+  val downloadTitle: String = label,
+)
+
+private data class RawSniffedAsset(
+  val url: String,
+  val pageUrl: String,
+  val headers: Map<String, String>,
+  val pageTitle: String,
+  val kind: SniffedTrackKind,
+  val assetId: String?,
+  val vencodeTag: String?,
+  val isH264: Boolean,
+  val qualityScore: Int,
+  val resolutionLabel: String?,
 )
 
 /**
@@ -107,8 +137,113 @@ fun InAppWebSnifferDialog(
   var pageTitle by remember { mutableStateOf("") }
   var loadProgress by remember { mutableIntStateOf(0) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  val rawAssets = remember { mutableListOf<RawSniffedAsset>() }
   val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>() }
   val seenUrls = remember { HashSet<String>() }
+
+  fun rebuildDetectedList() {
+    val audioAssets = rawAssets.filter { it.kind == SniffedTrackKind.AUDIO_ONLY }
+    val videoOnlyAssets = rawAssets.filter { it.kind == SniffedTrackKind.VIDEO_ONLY }
+    val progressiveAssets = rawAssets.filter { it.kind == SniffedTrackKind.PROGRESSIVE }
+
+    fun findBestAudio(video: RawSniffedAsset): RawSniffedAsset? {
+      if (!video.assetId.isNullOrBlank()) {
+        audioAssets.lastOrNull { it.assetId == video.assetId }?.let { return it }
+      }
+      audioAssets.lastOrNull { it.pageUrl == video.pageUrl }?.let { return it }
+      return audioAssets.lastOrNull()
+    }
+
+    fun buildCleanTitle(asset: RawSniffedAsset): String {
+      val base =
+        asset.pageTitle
+          .replace(Regex("""\s+"""), " ")
+          .trim()
+          .take(40)
+          .ifBlank { Uri.parse(asset.url).host.orEmpty().removePrefix("www.") }
+      val res = asset.resolutionLabel?.let { "_$it" }.orEmpty()
+      return "${base}$res".ifBlank { "video" }
+    }
+
+    val sortedVideos =
+      videoOnlyAssets.sortedWith(
+        compareByDescending<RawSniffedAsset> { findBestAudio(it) != null }
+          .thenByDescending { it.isH264 }
+          .thenByDescending { it.qualityScore },
+      )
+
+    val combined = ArrayList<SniffedMediaUrl>()
+    progressiveAssets.forEach { asset ->
+      val resText = asset.resolutionLabel?.let { " · $it" }.orEmpty()
+      val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
+      combined +=
+        SniffedMediaUrl(
+          url = asset.url,
+          label = "Full MP4$resText · $base",
+          pageUrl = asset.pageUrl,
+          headers = asset.headers,
+          kind = SniffedTrackKind.PROGRESSIVE,
+          assetId = asset.assetId,
+          isH264 = asset.isH264,
+          qualityScore = asset.qualityScore,
+          downloadTitle = buildCleanTitle(asset),
+        )
+    }
+
+    sortedVideos.forEach { asset ->
+      val pairedAudio = findBestAudio(asset)
+      val alternates =
+        sortedVideos
+          .filter { other ->
+            other.url != asset.url &&
+              (
+                (!asset.assetId.isNullOrBlank() && other.assetId == asset.assetId) ||
+                  other.pageUrl == asset.pageUrl
+              )
+          }.map { it.url }
+      val resText = asset.resolutionLabel?.let { " · $it" }.orEmpty()
+      val codecText =
+        when {
+          asset.isH264 -> " H.264"
+          asset.vencodeTag?.contains("vp9", true) == true -> " VP9"
+          asset.vencodeTag?.contains("av1", true) == true -> " AV1"
+          else -> ""
+        }
+      val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(20) ?: Uri.parse(asset.url).host.orEmpty()
+      val prefix = if (pairedAudio != null) "MP4 (V+A)" else "Video Only"
+      combined +=
+        SniffedMediaUrl(
+          url = asset.url,
+          label = "$prefix$resText$codecText · $base",
+          pageUrl = asset.pageUrl,
+          headers = asset.headers,
+          kind = SniffedTrackKind.VIDEO_ONLY,
+          pairedAudioUrl = pairedAudio?.url,
+          alternateVideoUrls = alternates,
+          assetId = asset.assetId,
+          isH264 = asset.isH264,
+          qualityScore = asset.qualityScore,
+          downloadTitle = buildCleanTitle(asset),
+        )
+    }
+
+    audioAssets.asReversed().forEach { asset ->
+      val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
+      combined +=
+        SniffedMediaUrl(
+          url = asset.url,
+          label = "Audio Only · $base",
+          pageUrl = asset.pageUrl,
+          headers = asset.headers,
+          kind = SniffedTrackKind.AUDIO_ONLY,
+          assetId = asset.assetId,
+          downloadTitle = buildCleanTitle(asset) + "_audio",
+        )
+    }
+
+    detectedUrls.clear()
+    detectedUrls.addAll(combined.take(12))
+  }
 
   fun recordSniffed(candidateUrl: String, referer: String) {
     val raw = candidateUrl.trim()
@@ -128,16 +263,26 @@ fun InAppWebSnifferDialog(
           ?.takeIf { it.isNotBlank() }
           ?.let { put("Cookie", it) }
       }
-    val label = buildSniffedLabel(clean, pageTitle)
-    // Prefer full/video tracks at the top so the primary Download/Stream buttons target video first.
-    val isAudioTrack = isLikelyDashAudioUrl(clean)
-    val entry = SniffedMediaUrl(url = clean, label = label, pageUrl = referer, headers = headers)
-    if (isAudioTrack) {
-      detectedUrls.add(entry)
-    } else {
-      detectedUrls.add(0, entry)
+    val meta = parseSniffedAssetMetadata(clean)
+    rawAssets.add(
+      RawSniffedAsset(
+        url = clean,
+        pageUrl = referer,
+        headers = headers,
+        pageTitle = pageTitle,
+        kind = meta.kind,
+        assetId = meta.assetId,
+        vencodeTag = meta.vencodeTag,
+        isH264 = meta.isH264,
+        qualityScore = meta.qualityScore,
+        resolutionLabel = meta.resolutionLabel,
+      ),
+    )
+    if (rawAssets.size > 30) {
+      val removed = rawAssets.removeAt(0)
+      synchronized(seenUrls) { seenUrls.remove(removed.url) }
     }
-    if (detectedUrls.size > 12) detectedUrls.removeAt(detectedUrls.lastIndex)
+    rebuildDetectedList()
   }
 
   fun navigate(raw: String) {
@@ -269,6 +414,26 @@ fun InAppWebSnifferDialog(
                       }
                     }
 
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                      val page = url ?: currentPageUrl
+                      val lower = page.lowercase()
+                      if (lower.contains("instagram.com") || lower.contains("facebook.com") || lower.contains("fb.watch")) {
+                        view?.evaluateJavascript(PROGRESSIVE_SCAN_JS) { result ->
+                          if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
+                          runCatching {
+                            val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
+                            val arr = JSONArray(decoded)
+                            for (i in 0 until arr.length()) {
+                              val found = arr.optString(i)
+                              if (found.startsWith("http", ignoreCase = true)) {
+                                post { recordSniffed(found, page) }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+
                     override fun shouldInterceptRequest(
                       view: WebView?,
                       request: WebResourceRequest?,
@@ -295,7 +460,19 @@ fun InAppWebSnifferDialog(
                             ?.takeIf { it.isNotBlank() }
                             ?.let { put("Cookie", it) }
                         }
-                      val item = SniffedMediaUrl(cleanUrl, buildSniffedLabel(cleanUrl, pageTitle), ref, headers)
+                      val meta = parseSniffedAssetMetadata(cleanUrl)
+                      val item =
+                        SniffedMediaUrl(
+                          url = cleanUrl,
+                          label = buildSniffedLabel(cleanUrl, pageTitle),
+                          pageUrl = ref,
+                          headers = headers,
+                          kind = meta.kind,
+                          assetId = meta.assetId,
+                          isH264 = meta.isH264,
+                          qualityScore = meta.qualityScore,
+                          downloadTitle = pageTitle.take(40).ifBlank { "video" },
+                        )
                       onDownloadUrl(item)
                     }
                   },
@@ -340,6 +517,7 @@ fun InAppWebSnifferDialog(
                     modifier =
                       Modifier
                         .clickable {
+                          rawAssets.clear()
                           detectedUrls.clear()
                           synchronized(seenUrls) { seenUrls.clear() }
                         }
@@ -347,6 +525,23 @@ fun InAppWebSnifferDialog(
                   )
                 }
                 val top = detectedUrls.first()
+                val statusHint =
+                  when {
+                    top.kind == SniffedTrackKind.PROGRESSIVE -> "Video + Audio ready (combined MP4)" to Color(0xFF34D399)
+                    top.kind == SniffedTrackKind.VIDEO_ONLY && top.pairedAudioUrl != null ->
+                      "Video + Audio paired — will auto-mix to MP4" to Color(0xFF34D399)
+                    top.kind == SniffedTrackKind.VIDEO_ONLY ->
+                      "Only video captured so far — play reel 1s for audio" to Color(0xFFFBBF24)
+                    else -> "Only audio captured so far — play reel for video" to Color(0xFFFBBF24)
+                  }
+                Text(
+                  text = statusHint.first,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = statusHint.second,
+                  fontWeight = FontWeight.Medium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -409,6 +604,121 @@ fun InAppWebSnifferDialog(
 
 private const val SNIFFER_USER_AGENT =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+private const val PROGRESSIVE_SCAN_JS = """
+(function() {
+  try {
+    var out = [];
+    var seen = {};
+    function push(u) {
+      if (!u || typeof u !== 'string') return;
+      u = u.replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\u0025/g, '%').replace(/\\u003d/gi, '=').replace(/\\u003f/gi, '?').replace(/&amp;/g, '&');
+      if (u.indexOf('http') !== 0) return;
+      if (u.indexOf('.mp4') === -1 && u.indexOf('video_') === -1) return;
+      if (seen[u]) return;
+      seen[u] = true;
+      out.push(u);
+    }
+    var html = document.documentElement ? document.documentElement.innerHTML : '';
+    var patterns = [
+      /"video_url"\s*:\s*"(https?:[^"]+)"/gi,
+      /"browser_native_hd_url"\s*:\s*"(https?:[^"]+)"/gi,
+      /"browser_native_sd_url"\s*:\s*"(https?:[^"]+)"/gi,
+      /"playable_url_quality_hd"\s*:\s*"(https?:[^"]+)"/gi,
+      /"playable_url"\s*:\s*"(https?:[^"]+)"/gi,
+      /"hd_src(?:_no_ratelimit)?"\s*:\s*"(https?:[^"]+)"/gi,
+      /"sd_src(?:_no_ratelimit)?"\s*:\s*"(https?:[^"]+)"/gi
+    ];
+    for (var p = 0; p < patterns.length; p++) {
+      var m;
+      while ((m = patterns[p].exec(html)) !== null) { push(m[1]); }
+    }
+    var vids = document.querySelectorAll('video, source');
+    for (var i = 0; i < vids.length; i++) {
+      push(vids[i].currentSrc || vids[i].src);
+    }
+    return JSON.stringify(out.slice(0, 12));
+  } catch (e) {
+    return '[]';
+  }
+})();
+"""
+
+private data class SniffedAssetMeta(
+  val kind: SniffedTrackKind,
+  val assetId: String?,
+  val vencodeTag: String?,
+  val isH264: Boolean,
+  val qualityScore: Int,
+  val resolutionLabel: String?,
+)
+
+private fun parseSniffedAssetMetadata(url: String): SniffedAssetMeta {
+  val lower = url.lowercase()
+  var vencodeTag: String? = null
+  var assetId: String? = null
+  runCatching {
+    val efg = Uri.parse(url).getQueryParameter("efg")
+    if (!efg.isNullOrBlank()) {
+      val padded =
+        when (efg.length % 4) {
+          2 -> "$efg=="
+          3 -> "$efg="
+          else -> efg
+        }
+      val decoded =
+        runCatching { Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP) }
+          .getOrElse { Base64.decode(padded, Base64.DEFAULT) }
+          .toString(Charsets.UTF_8)
+      val json = JSONObject(decoded)
+      vencodeTag = json.optString("vencode_tag").takeIf { it.isNotBlank() }
+      assetId = json.opt("xpv_asset_id")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+    }
+  }
+  val tagLower = vencodeTag?.lowercase().orEmpty()
+  val isMetaDashCdn = lower.contains("cdninstagram.com") || lower.contains("fbcdn.net")
+  val isAudio =
+    tagLower.contains("audio") ||
+      tagLower.contains("heaac") ||
+      tagLower.contains("aac") ||
+      tagLower.contains("opus") ||
+      isLikelyDashAudioUrl(url)
+  val isProgressive =
+    tagLower.contains("progressive") ||
+      (!isAudio && !isMetaDashCdn && !tagLower.contains("dash_")) ||
+      (!isAudio && isMetaDashCdn && tagLower.isBlank() && lower.contains("_n.mp4") && !lower.contains("dash"))
+  val kind =
+    when {
+      isAudio -> SniffedTrackKind.AUDIO_ONLY
+      isProgressive -> SniffedTrackKind.PROGRESSIVE
+      else -> SniffedTrackKind.VIDEO_ONLY
+    }
+  val isH264 =
+    tagLower.contains("h264") ||
+      tagLower.contains("avc") ||
+      tagLower.contains("baseline") ||
+      tagLower.contains("main") ||
+      tagLower.contains("high") ||
+      tagLower.contains("progressive") ||
+      (!tagLower.contains("vp9") && !tagLower.contains("av1") && !tagLower.contains("vp8"))
+  val resMatch = Regex("""(\d{3,4})p""", RegexOption.IGNORE_CASE).find(tagLower)
+    ?: Regex("""\.(1080|720|540|480|360)\.""").find(tagLower)
+  val qualityScore = resMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+    ?: when {
+      tagLower.contains("hd") -> 720
+      tagLower.contains("sd") -> 480
+      else -> 0
+    }
+  val resolutionLabel = if (qualityScore > 0) "${qualityScore}p" else null
+  return SniffedAssetMeta(
+    kind = kind,
+    assetId = assetId,
+    vencodeTag = vencodeTag,
+    isH264 = isH264,
+    qualityScore = qualityScore,
+    resolutionLabel = resolutionLabel,
+  )
+}
 
 private fun looksLikeVideoAsset(url: String): Boolean {
   val lower = url.lowercase()

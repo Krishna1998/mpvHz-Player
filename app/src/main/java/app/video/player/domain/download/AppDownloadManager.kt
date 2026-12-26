@@ -10,9 +10,14 @@
 package app.video.player.domain.download
 
 import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.nio.ByteBuffer
 import app.video.player.ui.components.AppToast as Toast
 import app.video.player.R
 import app.video.player.database.dao.DownloadItemDao
@@ -188,6 +193,347 @@ class AppDownloadManager(
             ).show()
         }
       }
+    }
+  }
+
+  /**
+   * Downloads a separate DASH video-only URL and audio-only URL in parallel (e.g. from Instagram
+   * or Facebook WebView sniffing), muxes them into a single playable file with Android's
+   * [MediaMuxer], and saves it to [directory]. If the primary video codec cannot be muxed with
+   * the audio codec (e.g. VP9 + AAC), automatically tries [alternateVideoUrls] (preferring H.264).
+   */
+  fun enqueueMuxedVideoAndAudio(
+    videoUrl: String,
+    audioUrl: String,
+    directory: File,
+    fileName: String,
+    meta: DownloadMetadata,
+    headers: Map<String, String> = emptyMap(),
+    alternateVideoUrls: List<String> = emptyList(),
+  ) {
+    scope.launch {
+      var rowId = 0L
+      val tempDir = File(context.cacheDir, "mux_tmp").apply { mkdirs() }
+      val ts = System.currentTimeMillis()
+      val tmpAudio = File(tempDir, "audio_$ts.part")
+      var tmpVideo = File(tempDir, "video_$ts.part")
+      var tmpMuxed = File(tempDir, "muxed_$ts.out")
+      var finalReserved: DownloadOutputReservations.Reservation? = null
+
+      suspend fun updateRow(transform: (DownloadItemEntity) -> DownloadItemEntity) {
+        if (rowId <= 0L) return
+        runCatching {
+          dao.findById(rowId)?.let { cur -> dao.update(transform(cur)) }
+        }
+      }
+
+      suspend fun isCancelled(): Boolean =
+        rowId > 0L && dao.findById(rowId)?.status == AppDownloadStatus.CANCELLED.name
+
+      suspend fun downloadToTemp(
+        url: String,
+        target: File,
+        onBytes: (readDelta: Long, contentLength: Long) -> Unit,
+      ) {
+        val reqBuilder = Request.Builder().url(url).get()
+        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        httpClient.newCall(reqBuilder.build()).awaitResponse().use { resp ->
+          if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+          val body = resp.body
+          val contentLen = body.contentLength().coerceAtLeast(0L)
+          target.parentFile?.mkdirs()
+          body.byteStream().use { input ->
+            FileOutputStream(target).use { output ->
+              val buf = ByteArray(64 * 1024)
+              while (true) {
+                currentCoroutineContext().ensureActive()
+                if (isCancelled()) throw CancellationException("Cancelled by user")
+                val n = input.read(buf)
+                if (n < 0) break
+                output.write(buf, 0, n)
+                onBytes(n.toLong(), contentLen)
+              }
+            }
+          }
+        }
+      }
+
+      try {
+        val reservation = outputReservations.reserve(directory, fileName)
+        finalReserved = reservation
+        rowId =
+          dao.insert(
+            DownloadItemEntity(
+              url = videoUrl,
+              dirPath = directory.absolutePath,
+              fileName = reservation.fileName,
+              stagingPath = encodeHeaders(headers),
+              status = AppDownloadStatus.RUNNING.name,
+              source = meta.source,
+              title = meta.title,
+              posterUrl = meta.posterUrl,
+              sourceUrl = meta.sourceUrl,
+              isAudio = false,
+              timeQueued = ts,
+            ),
+          )
+
+        val videoBytes = AtomicLong(0L)
+        val audioBytes = AtomicLong(0L)
+        val videoTotal = AtomicLong(0L)
+        val audioTotal = AtomicLong(0L)
+        val lastUiMs = AtomicLong(0L)
+        val lastDbMs = AtomicLong(0L)
+        val startMs = System.currentTimeMillis()
+
+        fun emitProgress(force: Boolean = false) {
+          val now = System.currentTimeMillis()
+          if (!force && now - lastUiMs.get() < 350L) return
+          lastUiMs.set(now)
+          val done = videoBytes.get() + audioBytes.get()
+          val total = (videoTotal.get() + audioTotal.get()).coerceAtLeast(done)
+          val pct = if (total > 0L) ((done * 95L) / total).toInt().coerceIn(0, 95) else 0
+          val elapsedSec = ((now - startMs).coerceAtLeast(250L)) / 1000.0
+          val speed = (done / elapsedSec).toLong()
+          _activeSnapshot.value =
+            ActiveSnapshot(
+              id = rowId,
+              title = meta.title,
+              progress = pct,
+              downloadedBytes = done,
+              totalBytes = total,
+              speedBytesPerSec = speed,
+              resumable = false,
+              partsCount = 2,
+            )
+          if (force || now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
+            lastDbMs.set(now)
+            scope.launch {
+              updateRow { it.copy(totalBytes = total, progress = pct) }
+            }
+          }
+        }
+
+        // Download primary video + audio in parallel.
+        coroutineScope {
+          val vJob =
+            async {
+              downloadToTemp(videoUrl, tmpVideo) { delta, len ->
+                videoBytes.addAndGet(delta)
+                if (len > 0L) videoTotal.set(len)
+                emitProgress()
+              }
+            }
+          val aJob =
+            async {
+              downloadToTemp(audioUrl, tmpAudio) { delta, len ->
+                audioBytes.addAndGet(delta)
+                if (len > 0L) audioTotal.set(len)
+                emitProgress()
+              }
+            }
+          awaitAll(vJob, aJob)
+        }
+        emitProgress(force = true)
+
+        // Probe codecs and try muxing (falling back to alternate H.264 video URLs if VP9+AAC).
+        val aMime = probeFirstTrackMime(tmpAudio, "audio/") ?: error("No audio track in captured stream")
+        val videoCandidates = listOf(videoUrl) + alternateVideoUrls.filter { it != videoUrl }.distinct()
+        var muxedExt: String? = null
+        var lastMuxError: Throwable? = null
+
+        for ((idx, candidateVideoUrl) in videoCandidates.withIndex()) {
+          currentCoroutineContext().ensureActive()
+          if (isCancelled()) throw CancellationException("Cancelled by user")
+          if (idx > 0) {
+            tmpVideo.delete()
+            tmpVideo = File(tempDir, "video_${ts}_$idx.part")
+            downloadToTemp(candidateVideoUrl, tmpVideo) { delta, len ->
+              videoBytes.addAndGet(delta)
+              if (len > 0L) videoTotal.set(len)
+              emitProgress()
+            }
+          }
+          val vMime = probeFirstTrackMime(tmpVideo, "video/")
+          if (vMime == null) {
+            lastMuxError = IOException("No video track in captured stream")
+            continue
+          }
+          val isMp4Pair = isMp4CompatibleVideo(vMime) && aMime.contains("mp4a", ignoreCase = true)
+          val isWebmPair = isWebmCompatibleVideo(vMime) && (aMime.contains("opus", true) || aMime.contains("vorbis", true))
+
+          if (!isMp4Pair && !isWebmPair && idx < videoCandidates.lastIndex) {
+            Log.i(TAG, "Skipping incompatible codec pair $vMime + $aMime; trying next video candidate")
+            continue
+          }
+
+          val outputFormat =
+            if (isWebmPair) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+          val ext = if (isWebmPair) "webm" else "mp4"
+          tmpMuxed.delete()
+          tmpMuxed = File(tempDir, "muxed_${ts}_$idx.$ext")
+
+          val muxResult =
+            runCatching {
+              muxMediaPair(tmpVideo, tmpAudio, tmpMuxed, outputFormat)
+            }
+          if (muxResult.isSuccess && tmpMuxed.isFile && tmpMuxed.length() > 0L) {
+            muxedExt = ext
+            break
+          } else {
+            lastMuxError = muxResult.exceptionOrNull()
+            Log.w(TAG, "Mux failed for $vMime + $aMime: ${lastMuxError?.message}")
+          }
+        }
+
+        if (muxedExt == null) {
+          throw lastMuxError ?: IOException("Could not combine video and audio tracks")
+        }
+
+        val targetBase = reservation.fileName.substringBeforeLast('.')
+        val targetName = "$targetBase.$muxedExt"
+        if (!directory.exists()) directory.mkdirs()
+        var outFile = File(directory, targetName)
+        if (outFile.exists()) {
+          var counter = 1
+          while (outFile.exists()) {
+            outFile = File(directory, "$targetBase ($counter).$muxedExt")
+            counter++
+          }
+        }
+
+        tmpMuxed.copyTo(outFile, overwrite = false)
+        val finalSize = outFile.length()
+        updateRow {
+          it.copy(
+            fileName = outFile.name,
+            status = AppDownloadStatus.SUCCESS.name,
+            progress = 100,
+            totalBytes = finalSize,
+            failureReason = null,
+          )
+        }
+        notifyCompletedMedia(context, outFile)
+        mainHandler.post {
+          Toast.makeText(context, "Saved ${outFile.name} (Video + Audio)", Toast.LENGTH_SHORT).show()
+        }
+      } catch (e: CancellationException) {
+        updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+      } catch (e: Exception) {
+        Log.e(TAG, "Muxed download failed for $videoUrl", e)
+        val msg = e.message ?: "Could not combine video and audio"
+        updateRow { it.copy(status = AppDownloadStatus.FAILED.name, failureReason = msg) }
+        mainHandler.post {
+          Toast.makeText(context, "Download failed: $msg", Toast.LENGTH_LONG).show()
+        }
+      } finally {
+        _activeSnapshot.value = null
+        finalReserved?.let { res ->
+          withContext(NonCancellable) { outputReservations.release(res) }
+        }
+        runCatching { tmpVideo.delete() }
+        runCatching { tmpAudio.delete() }
+        runCatching { tmpMuxed.delete() }
+      }
+    }
+  }
+
+  private fun probeFirstTrackMime(
+    file: File,
+    mimePrefix: String,
+  ): String? {
+    val extractor = MediaExtractor()
+    return try {
+      extractor.setDataSource(file.absolutePath)
+      (0 until extractor.trackCount)
+        .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty() }
+        .firstOrNull { it.startsWith(mimePrefix, ignoreCase = true) }
+    } catch (_: Exception) {
+      null
+    } finally {
+      runCatching { extractor.release() }
+    }
+  }
+
+  private fun isMp4CompatibleVideo(mime: String): Boolean {
+    val lower = mime.lowercase()
+    return lower.contains("avc") ||
+      lower.contains("hevc") ||
+      lower.contains("mp4v") ||
+      lower.contains("av01") ||
+      lower.contains("3gpp")
+  }
+
+  private fun isWebmCompatibleVideo(mime: String): Boolean {
+    val lower = mime.lowercase()
+    return lower.contains("vp8") || lower.contains("vp9")
+  }
+
+  private fun muxMediaPair(
+    videoFile: File,
+    audioFile: File,
+    outFile: File,
+    outputFormat: Int,
+  ) {
+    val vExtractor = MediaExtractor()
+    val aExtractor = MediaExtractor()
+    val muxer = MediaMuxer(outFile.absolutePath, outputFormat)
+    try {
+      vExtractor.setDataSource(videoFile.absolutePath)
+      aExtractor.setDataSource(audioFile.absolutePath)
+
+      val vTrackSrc =
+        (0 until vExtractor.trackCount).firstOrNull {
+          vExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/", true)
+        } ?: error("No video track found")
+      val aTrackSrc =
+        (0 until aExtractor.trackCount).firstOrNull {
+          aExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/", true)
+        } ?: error("No audio track found")
+
+      vExtractor.selectTrack(vTrackSrc)
+      aExtractor.selectTrack(aTrackSrc)
+
+      val vFormat = vExtractor.getTrackFormat(vTrackSrc)
+      val aFormat = aExtractor.getTrackFormat(aTrackSrc)
+      val vTrackOut = muxer.addTrack(vFormat)
+      val aTrackOut = muxer.addTrack(aFormat)
+
+      muxer.start()
+      copyMediaTrack(vExtractor, muxer, vTrackOut, vFormat)
+      copyMediaTrack(aExtractor, muxer, aTrackOut, aFormat)
+      muxer.stop()
+    } finally {
+      runCatching { muxer.release() }
+      runCatching { vExtractor.release() }
+      runCatching { aExtractor.release() }
+    }
+  }
+
+  private fun copyMediaTrack(
+    extractor: MediaExtractor,
+    muxer: MediaMuxer,
+    trackIndex: Int,
+    format: MediaFormat,
+  ) {
+    val maxInput =
+      if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+        format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024)
+      } else {
+        1024 * 1024
+      }
+    val buffer = ByteBuffer.allocateDirect(maxInput)
+    val info = MediaCodec.BufferInfo()
+    while (true) {
+      buffer.clear()
+      val size = extractor.readSampleData(buffer, 0)
+      if (size < 0) break
+      info.offset = 0
+      info.size = size
+      info.presentationTimeUs = extractor.sampleTime.coerceAtLeast(0L)
+      info.flags = extractor.sampleFlags
+      muxer.writeSampleData(trackIndex, buffer, info)
+      extractor.advance()
     }
   }
 

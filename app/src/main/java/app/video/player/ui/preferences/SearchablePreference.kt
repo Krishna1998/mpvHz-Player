@@ -1437,17 +1437,25 @@ object SearchablePreferences {
       add(
         SearchablePreference(
           titleRes = R.string.pref_download_parts_title,
-          keywords = listOf("download", "parts", "1dm", "idm", "parallel", "segments", "speed", "threads", "range", "multi"),
-          category = "Advanced",
-          screen = AdvancedPreferencesScreen,
+          keywords = listOf("download", "parts", "1dm", "idm", "parallel", "segments", "speed", "threads", "range", "multi", "downloader", "streaming"),
+          category = "Downloader & Streaming",
+          screen = DownloaderPreferencesScreen,
         ),
       )
       add(
         SearchablePreference(
           titleRes = R.string.pref_social_extractor_api_title,
-          keywords = listOf("cobalt", "api", "extractor", "instagram", "pinterest", "facebook", "twitter", "x", "download", "social"),
-          category = "Advanced",
-          screen = AdvancedPreferencesScreen,
+          keywords = listOf("cobalt", "api", "extractor", "instagram", "pinterest", "facebook", "twitter", "x", "download", "social", "downloader", "streaming"),
+          category = "Downloader & Streaming",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.downloads_location,
+          keywords = listOf("download", "folder", "location", "path", "storage", "save", "downloader", "streaming"),
+          category = "Downloader & Streaming",
+          screen = DownloaderPreferencesScreen,
         ),
       )
       add(
