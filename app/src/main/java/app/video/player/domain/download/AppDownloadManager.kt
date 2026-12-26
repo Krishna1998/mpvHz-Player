@@ -590,6 +590,109 @@ class AppDownloadManager(
     }
   }
 
+  /**
+   * Runs a download through the optional companion Media Extractor Plugin APK (yt-dlp + FFmpeg)
+   * so the transfer appears in the Downloads list with live progress and merges into a universal
+   * `.mp4`. If the plugin fails, invokes [onFallback] on the main thread so callers can seamlessly
+   * fall back to the built-in resolver / WebView sniffer.
+   */
+  fun enqueuePluginDownload(
+    url: String,
+    directory: File,
+    title: String,
+    pluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient,
+    sourceUrl: String = url,
+    onFallback: (String) -> Unit = {},
+  ) {
+    scope.launch {
+      var rowId = 0L
+      val ts = System.currentTimeMillis()
+      val cleanTitle = title.ifBlank { "Video" }
+      val placeholderName = DownloadLocations.sanitizeName(cleanTitle).take(64).ifBlank { "video" } + ".mp4"
+
+      suspend fun updateRow(transform: (DownloadItemEntity) -> DownloadItemEntity) {
+        if (rowId <= 0L) return
+        runCatching {
+          dao.findById(rowId)?.let { cur -> dao.update(transform(cur)) }
+        }
+      }
+
+      try {
+        if (!directory.exists()) directory.mkdirs()
+        rowId =
+          dao.insert(
+            DownloadItemEntity(
+              url = url,
+              dirPath = directory.absolutePath,
+              fileName = placeholderName,
+              status = AppDownloadStatus.RUNNING.name,
+              source = DownloadSources.LINK,
+              title = cleanTitle,
+              sourceUrl = sourceUrl,
+              isAudio = false,
+              timeQueued = ts,
+            ),
+          )
+        val lastDbMs = AtomicLong(0L)
+        val result =
+          pluginClient.download(
+            url = url,
+            outputDir = directory,
+            fileName = placeholderName,
+            onProgress = { pct, _ ->
+              _activeSnapshot.value =
+                ActiveSnapshot(
+                  id = rowId,
+                  title = cleanTitle,
+                  progress = pct.coerceIn(0, 99),
+                  downloadedBytes = 0L,
+                  totalBytes = 0L,
+                  speedBytesPerSec = 0L,
+                  resumable = false,
+                  partsCount = 1,
+                )
+              val now = System.currentTimeMillis()
+              if (now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
+                lastDbMs.set(now)
+                scope.launch { updateRow { it.copy(progress = pct.coerceIn(0, 99)) } }
+              }
+            },
+          )
+        result.onSuccess { outFile ->
+          val finalSize = outFile.length()
+          updateRow {
+            it.copy(
+              fileName = outFile.name,
+              title = outFile.nameWithoutExtension.ifBlank { cleanTitle },
+              status = AppDownloadStatus.SUCCESS.name,
+              progress = 100,
+              totalBytes = finalSize,
+              failureReason = null,
+            )
+          }
+          notifyCompletedMedia(context, outFile)
+          mainHandler.post {
+            Toast.makeText(context, "Saved ${outFile.name} (Plugin MP4)", Toast.LENGTH_SHORT).show()
+          }
+        }.onFailure { err ->
+          val msg = err.message ?: "Plugin download failed"
+          Log.w(TAG, "Plugin download failed for $url: $msg")
+          runCatching { dao.delete(rowId) }
+          mainHandler.post { onFallback(msg) }
+        }
+      } catch (e: CancellationException) {
+        updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+      } catch (e: Exception) {
+        val msg = e.message ?: "Plugin download error"
+        Log.e(TAG, "Plugin download crashed for $url", e)
+        runCatching { dao.delete(rowId) }
+        mainHandler.post { onFallback(msg) }
+      } finally {
+        _activeSnapshot.value = null
+      }
+    }
+  }
+
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
   suspend fun drainQueue(onUpdate: (ActiveSnapshot) -> Unit) {
     try {

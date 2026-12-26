@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +39,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +64,7 @@ import app.video.player.ui.components.AppToast as Toast
 import app.video.player.ui.downloads.DownloadsScreen
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.preferences.components.AppPreference as Preference
+import app.video.player.ui.preferences.components.SwitchPreference
 import app.video.player.ui.utils.LocalBackStack
 import app.video.player.ui.utils.navigateTo
 import app.video.player.ui.utils.popSafely
@@ -83,11 +88,23 @@ object DownloaderPreferencesScreen : Screen {
     val downloadLocationPath by downloadPreferences.downloadLocationPath.collectAsState()
     val downloadPartsCount by downloadPreferences.downloadPartsCount.collectAsState()
     val socialExtractorApiUrl by downloadPreferences.socialExtractorApiUrl.collectAsState()
+    val pluginEnabled by downloadPreferences.mediaExtractorPluginEnabled.collectAsState()
     val pluginStatus by pluginClient.status.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var isUpdatingPlugin by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
       pluginClient.refreshStatus()
+    }
+    DisposableEffect(lifecycleOwner) {
+      val observer =
+        LifecycleEventObserver { _, event ->
+          if (event == Lifecycle.Event.ON_RESUME) {
+            scope.launch { pluginClient.refreshStatus() }
+          }
+        }
+      lifecycleOwner.lifecycle.addObserver(observer)
+      onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var showExtractorApiDialog by remember { mutableStateOf(false) }
@@ -356,7 +373,8 @@ object DownloaderPreferencesScreen : Screen {
                   when (val s = pluginStatus) {
                     is PluginStatus.Installed -> {
                       val ff = if (s.hasFfmpeg) " • FFmpeg" else ""
-                      "Plugin active (v${s.pluginVersion})" to
+                      val stateLabel = if (pluginEnabled) "Active" else "Paused"
+                      "$stateLabel (v${s.pluginVersion})" to
                         "yt-dlp: ${s.ytdlpVersion}$ff • Signature verified"
                     }
                     is PluginStatus.SignatureMismatch ->
@@ -364,7 +382,7 @@ object DownloaderPreferencesScreen : Screen {
                         "Plugin ${s.packageName} is signed with a different key and was blocked for security."
                     PluginStatus.NotInstalled ->
                       "Not installed (+0 MB main app)" to
-                        "Install the optional HorizonPlayer Media Plugin APK for yt-dlp + FFmpeg support (1000+ sites & universal MP4 merging)."
+                        "Install the optional HorizonPlayer Media Plugin APK for yt-dlp + FFmpeg (1000+ sites & universal MP4 merging)."
                   }
                 Preference(
                   title = { Text(statusTitle) },
@@ -384,10 +402,10 @@ object DownloaderPreferencesScreen : Screen {
                       Icons.RoundedFilled.Download,
                       contentDescription = null,
                       tint =
-                        when (pluginStatus) {
-                          is PluginStatus.Installed -> MaterialTheme.colorScheme.primary
-                          is PluginStatus.SignatureMismatch -> MaterialTheme.colorScheme.error
-                          PluginStatus.NotInstalled -> MaterialTheme.colorScheme.onSurfaceVariant
+                        when {
+                          pluginStatus is PluginStatus.Installed && pluginEnabled -> MaterialTheme.colorScheme.primary
+                          pluginStatus is PluginStatus.SignatureMismatch -> MaterialTheme.colorScheme.error
+                          else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                   },
@@ -395,12 +413,12 @@ object DownloaderPreferencesScreen : Screen {
                     when (pluginStatus) {
                       PluginStatus.NotInstalled -> {
                         runCatching {
-                          val intent =
+                          context.startActivity(
                             Intent(
                               Intent.ACTION_VIEW,
                               Uri.parse(MediaExtractorPluginContract.PLUGIN_RELEASES_URL),
-                            )
-                          context.startActivity(intent)
+                            ),
+                          )
                         }.onFailure {
                           Toast.makeText(context, "Could not open releases page", Toast.LENGTH_SHORT).show()
                         }
@@ -416,7 +434,61 @@ object DownloaderPreferencesScreen : Screen {
                 )
               }
 
+              if (pluginStatus is PluginStatus.NotInstalled) {
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Install Media Plugin") },
+                    summary = {
+                      Text(
+                        text = "Opens GitHub Releases to download & install the companion APK",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.FileDownload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(MediaExtractorPluginContract.PLUGIN_RELEASES_URL),
+                          ),
+                        )
+                      }.onFailure {
+                        Toast.makeText(context, "Could not open releases page", Toast.LENGTH_SHORT).show()
+                      }
+                    },
+                  )
+                }
+              }
+
               if (pluginStatus is PluginStatus.Installed) {
+                val installedPkg = (pluginStatus as PluginStatus.Installed).packageName
+                PreferenceDivider()
+                SwitchPreference(
+                  value = pluginEnabled,
+                  onValueChange = { enabled ->
+                    downloadPreferences.mediaExtractorPluginEnabled.set(enabled)
+                    Toast.makeText(
+                      context,
+                      if (enabled) "Media Plugin enabled" else "Media Plugin paused (using built-in resolver)",
+                      Toast.LENGTH_SHORT,
+                    ).show()
+                  },
+                  title = { Text("Use plugin for social downloads") },
+                  summary = {
+                    Text(
+                      text = "Disable anytime without uninstalling to fall back to the built-in lightweight resolver",
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
                 PreferenceDivider()
                 ExpressivePreferenceItem {
                   Preference(
@@ -444,6 +516,66 @@ object DownloaderPreferencesScreen : Screen {
                           Toast.makeText(context, err.message ?: "Update failed", Toast.LENGTH_LONG).show()
                         }
                         isUpdatingPlugin = false
+                      }
+                    },
+                  )
+                }
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Uninstall Media Plugin") },
+                    summary = {
+                      Text(
+                        text = "Removes $installedPkg and frees its storage completely",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    },
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(Intent.ACTION_DELETE, Uri.parse("package:$installedPkg")),
+                        )
+                      }.onFailure {
+                        Toast.makeText(context, "Could not launch uninstall prompt", Toast.LENGTH_SHORT).show()
+                      }
+                    },
+                  )
+                }
+              }
+
+              if (pluginStatus is PluginStatus.SignatureMismatch) {
+                val mismatchPkg = (pluginStatus as PluginStatus.SignatureMismatch).packageName
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Uninstall mismatched plugin") },
+                    summary = {
+                      Text(
+                        text = "Remove $mismatchPkg and install the matching signed plugin APK",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    },
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(Intent.ACTION_DELETE, Uri.parse("package:$mismatchPkg")),
+                        )
+                      }.onFailure {
+                        Toast.makeText(context, "Could not launch uninstall prompt", Toast.LENGTH_SHORT).show()
                       }
                     },
                   )

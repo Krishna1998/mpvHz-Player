@@ -28,4 +28,7 @@ class DownloadPreferences(
 
   /** Parallel HTTP Range segments for direct video downloads (1–32, similar to 1DM). */
   val downloadPartsCount = preferenceStore.getInt("download_parts_count", 8)
+
+  /** Whether to use the optional companion Media Extractor Plugin APK when installed & verified. */
+  val mediaExtractorPluginEnabled = preferenceStore.getBoolean("media_extractor_plugin_enabled", true)
 }

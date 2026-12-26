@@ -149,6 +149,7 @@ object NetworkStreamingScreen : Screen {
     val linkDownloadCoordinator = koinInject<app.video.player.domain.download.LinkDownloadCoordinator>()
     val appDownloadManager = koinInject<app.video.player.domain.download.AppDownloadManager>()
     val socialLinkResolver = koinInject<app.video.player.domain.download.SocialMediaLinkResolver>()
+    val pluginClient = koinInject<app.video.player.domain.plugin.MediaExtractorPluginClient>()
     val youTubeRepository = koinInject<app.video.player.data.youtube.YouTubeRepository>()
     val youTubeDownloadHelper = koinInject<app.video.player.data.youtube.YouTubeDownloadHelper>()
     val downloadsList by appDownloadManager.downloads.collectAsState()
@@ -400,28 +401,56 @@ object NetworkStreamingScreen : Screen {
 
             if (socialLinkResolver.isSocialLink(trimmedUrl)) {
               val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
-              showToast("Extracting $platform video...")
-              socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                appDownloadManager.enqueueVideo(
-                  url = social.streamUrl,
+              val installedPluginPkg = pluginClient.findInstalledPackage()
+              val usePlugin =
+                downloadPreferences.mediaExtractorPluginEnabled.get() &&
+                  installedPluginPkg != null &&
+                  pluginClient.isSignatureTrusted(installedPluginPkg)
+
+              suspend fun runBuiltInSocialDownload() {
+                showToast("Extracting $platform video...")
+                socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
+                  appDownloadManager.enqueueVideo(
+                    url = social.streamUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    fileName = social.suggestedFileName,
+                    meta =
+                      app.video.player.domain.download.DownloadMetadata(
+                        source = app.video.player.domain.download.DownloadSources.LINK,
+                        title = social.title,
+                        sourceUrl = trimmedUrl,
+                      ),
+                    headers = social.headers,
+                  )
+                  viewModel.recordSubmittedLink(trimmedUrl, social.title)
+                  showToast("Downloading ${social.title}")
+                  onSuccessClear()
+                }.onFailure {
+                  showToast("Opening $platform in browser — play video to download")
+                  webSnifferRefreshTarget = null
+                  webSnifferInitialUrl = trimmedUrl
+                  showWebSniffer = true
+                }
+              }
+
+              if (usePlugin) {
+                showToast("Downloading $platform via Media Plugin (yt-dlp + FFmpeg)...")
+                appDownloadManager.enqueuePluginDownload(
+                  url = trimmedUrl,
                   directory = appDownloadManager.locations.linksDir(),
-                  fileName = social.suggestedFileName,
-                  meta =
-                    app.video.player.domain.download.DownloadMetadata(
-                      source = app.video.player.domain.download.DownloadSources.LINK,
-                      title = social.title,
-                      sourceUrl = trimmedUrl,
-                    ),
-                  headers = social.headers,
+                  title = "$platform video",
+                  pluginClient = pluginClient,
+                  sourceUrl = trimmedUrl,
+                  onFallback = {
+                    showToast("Plugin fallback — trying built-in extractor")
+                    coroutineScope.launch { runBuiltInSocialDownload() }
+                  },
                 )
-                viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                showToast("Downloading ${social.title}")
+                viewModel.recordSubmittedLink(trimmedUrl, "$platform video")
                 onSuccessClear()
-              }.onFailure {
-                showToast("Opening $platform in browser — play video to download")
-                webSnifferRefreshTarget = null
-                webSnifferInitialUrl = trimmedUrl
-                showWebSniffer = true
+                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              } else {
+                runBuiltInSocialDownload()
               }
               return@launch
             }

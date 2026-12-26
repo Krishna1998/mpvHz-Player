@@ -92,7 +92,10 @@ class SocialMediaLinkResolver(
       }
 
       // 2. Try optional companion Media Extractor Plugin APK (yt-dlp + FFmpeg, signature-verified).
-      if (pluginClient != null && pluginClient.findInstalledPackage() != null) {
+      if (pluginClient != null &&
+        downloadPreferences.mediaExtractorPluginEnabled.get() &&
+        pluginClient.findInstalledPackage() != null
+      ) {
         val pluginResult = pluginClient.resolve(trimmed)
         if (pluginResult.isSuccess) {
           val media = pluginResult.getOrThrow()
