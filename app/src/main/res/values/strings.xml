@@ -3240,4 +3240,6 @@
   <string name="youtube_dismiss">Dismiss</string>
   <string name="youtube_no_subs_title">No YouTube subscriptions yet</string>
   <string name="youtube_no_subs_desc">Subscribe to channels from any video, or import NewPipe / LibreTube JSON or Google Takeout CSV.</string>
+  <string name="pref_download_parts_title">Number of download parts</string>
+  <string name="pref_social_extractor_api_title">Social video extractor API</string>
 </resources>

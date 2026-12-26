@@ -21,7 +21,8 @@ val DownloadModule =
   module {
     single { DownloadLocations(androidContext(), get()) }
     single { DownloadOutputReservations(get<app.video.player.database.HorizonPlayerDatabase>().downloadItemDao()) }
-    single { AppDownloadManager(androidContext(), get<app.video.player.database.HorizonPlayerDatabase>().downloadItemDao(), get(), get()) }
+    single { AppDownloadManager(androidContext(), get<app.video.player.database.HorizonPlayerDatabase>().downloadItemDao(), get(), get(), get()) }
     single { YtdlpDownloadEngine(androidContext(), get(), get()) }
     single { LinkDownloadCoordinator(get(), get()) }
+    single { app.video.player.domain.download.SocialMediaLinkResolver(get(), get()) }
   }

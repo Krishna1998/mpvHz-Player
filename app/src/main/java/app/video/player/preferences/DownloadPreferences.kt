@@ -22,4 +22,10 @@ class DownloadPreferences(
 
   /** Child directory under [downloadLocationTreeUri], blank when the picked tree itself is the target. */
   val downloadLocationChildName = preferenceStore.getString("download_location_child_name", "")
+
+  /** Optional Cobalt-compatible API base URL for social video extraction (empty = built-in resolver only). */
+  val socialExtractorApiUrl = preferenceStore.getString("social_extractor_api_url", "")
+
+  /** Parallel HTTP Range segments for direct video downloads (1–32, similar to 1DM). */
+  val downloadPartsCount = preferenceStore.getInt("download_parts_count", 8)
 }

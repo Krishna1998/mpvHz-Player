@@ -94,6 +94,11 @@ object AdvancedPreferencesScreen : Screen {
     val settingsManager = koinInject<SettingsManager>()
     val encryptedBackupManager = koinInject<app.video.player.preferences.EncryptedBackupManager>()
     val downloadLocations = koinInject<DownloadLocations>()
+    val downloadPreferences = koinInject<app.video.player.preferences.DownloadPreferences>()
+    val socialExtractorApiUrl by downloadPreferences.socialExtractorApiUrl.collectAsState()
+    val downloadPartsCount by downloadPreferences.downloadPartsCount.collectAsState()
+    var showExtractorApiDialog by remember { mutableStateOf(false) }
+    var extractorApiDraft by remember { mutableStateOf("") }
     val foldersPreferences = koinInject<FoldersPreferences>()
     val subtitlesPreferences = koinInject<SubtitlesPreferences>()
     val scope = rememberCoroutineScope()
@@ -589,6 +594,120 @@ object AdvancedPreferencesScreen : Screen {
                 )
                 }
               }
+
+              PreferenceDivider()
+              ExpressivePreferenceItem {
+                Column(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .settingsSearchTarget(R.string.pref_download_parts_title)
+                      .padding(horizontal = 16.dp, vertical = 12.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Text(
+                    text = "Number of parts: $downloadPartsCount",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "Parallel HTTP Range connections for faster downloads (like 1DM). Auto-falls back to 1 part if server does not support ranges.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  androidx.compose.material3.Slider(
+                    value = downloadPartsCount.toFloat(),
+                    onValueChange = { value ->
+                      downloadPreferences.downloadPartsCount.set(value.toInt().coerceIn(1, 32))
+                    },
+                    valueRange = 1f..32f,
+                    steps = 30,
+                  )
+                }
+              }
+
+              PreferenceDivider()
+              ExpressivePreferenceItem {
+                Preference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_social_extractor_api_title),
+                  title = { Text("Social video extractor API (Optional)") },
+                  summary = {
+                    Text(
+                      if (socialExtractorApiUrl.isNotBlank()) {
+                        socialExtractorApiUrl
+                      } else {
+                        "Optional Cobalt-compatible API URL for Instagram, Facebook, Pinterest, X & more (blank = built-in resolver)"
+                      },
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.Download,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
+                  onClick = {
+                    extractorApiDraft = socialExtractorApiUrl
+                    showExtractorApiDialog = true
+                  },
+                )
+              }
+            }
+          }
+
+          if (showExtractorApiDialog) {
+            item(key = "extractor_api_dialog_anchor") {
+              AlertDialog(
+                onDismissRequest = { showExtractorApiDialog = false },
+                title = { Text("Video extractor API") },
+                text = {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                      "Paste a Cobalt-compatible API endpoint URL (e.g. https://your-instance.example). Leave empty to use the built-in public link resolver.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                      value = extractorApiDraft,
+                      onValueChange = { extractorApiDraft = it },
+                      singleLine = true,
+                      placeholder = { Text("https://api.example.com") },
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
+                },
+                confirmButton = {
+                  TextButton(
+                    onClick = {
+                      downloadPreferences.socialExtractorApiUrl.set(extractorApiDraft.trim())
+                      showExtractorApiDialog = false
+                    },
+                  ) {
+                    Text("Save")
+                  }
+                },
+                dismissButton = {
+                  androidx.compose.foundation.layout.Row {
+                    if (socialExtractorApiUrl.isNotBlank()) {
+                      TextButton(
+                        onClick = {
+                          downloadPreferences.socialExtractorApiUrl.set("")
+                          extractorApiDraft = ""
+                          showExtractorApiDialog = false
+                        },
+                      ) {
+                        Text(stringResource(R.string.generic_clear))
+                      }
+                    }
+                    TextButton(onClick = { showExtractorApiDialog = false }) {
+                      Text(stringResource(R.string.generic_cancel))
+                    }
+                  }
+                },
+              )
             }
           }
 

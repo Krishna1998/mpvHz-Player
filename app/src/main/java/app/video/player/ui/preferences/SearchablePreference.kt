@@ -1436,6 +1436,22 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_download_parts_title,
+          keywords = listOf("download", "parts", "1dm", "idm", "parallel", "segments", "speed", "threads", "range", "multi"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_social_extractor_api_title,
+          keywords = listOf("cobalt", "api", "extractor", "instagram", "pinterest", "facebook", "twitter", "x", "download", "social"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_nav_bar_style_title,
           keywords = listOf("navigation bar", "style", "floating", "full", "liquid glass", "glow", "navbar", "docked"),
           category = "Appearance",
