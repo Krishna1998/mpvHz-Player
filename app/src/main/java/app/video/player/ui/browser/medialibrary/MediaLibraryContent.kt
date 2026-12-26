@@ -26,7 +26,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import app.video.player.ui.theme.AppMotion
-import app.video.player.ui.theme.ambientTabGlow
 import app.video.player.ui.browser.NavigationBarState
 import app.video.player.ui.browser.fab.FabPlacement
 import app.video.player.ui.browser.fab.FabScrollHelper
@@ -1155,7 +1154,7 @@ fun MediaLibraryContent(
       androidx.compose.runtime.CompositionLocalProvider(
         app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding provides topBarPadding,
       ) {
-      Box(modifier = Modifier.fillMaxSize().ambientTabGlow().then(topBarSourceModifier)) {
+      Box(modifier = Modifier.fillMaxSize().then(topBarSourceModifier)) {
         if ((effectiveSetupCompleted && hasStoragePermission) || canBrowseSelectedFolders) {
           Column(
             modifier =

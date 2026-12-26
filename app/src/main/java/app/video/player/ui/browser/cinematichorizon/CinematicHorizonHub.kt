@@ -922,32 +922,8 @@ private fun CinematicHorizonContent(
     )
   }
 
-  val videoGlowColor = MaterialTheme.colorScheme.primary
-  val musicGlowColor = Color(0xFFFFAE2B)
-
   Box(
-    modifier = modifier
-      .fillMaxWidth()
-      .background(
-        Brush.radialGradient(
-          colors = listOf(
-            videoGlowColor.copy(alpha = 0.17f),
-            Color.Transparent,
-          ),
-          center = Offset(220f, 120f),
-          radius = 780f,
-        ),
-      )
-      .background(
-        Brush.radialGradient(
-          colors = listOf(
-            musicGlowColor.copy(alpha = 0.14f),
-            Color.Transparent,
-          ),
-          center = Offset(1080f, 220f),
-          radius = 820f,
-        ),
-      ),
+    modifier = modifier.fillMaxWidth(),
   ) {
   Column(
     modifier = Modifier

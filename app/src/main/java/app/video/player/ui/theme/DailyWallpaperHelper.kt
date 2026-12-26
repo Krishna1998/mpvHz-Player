@@ -1,0 +1,112 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+package app.video.player.ui.theme
+
+import android.content.Context
+import android.util.Log
+import app.video.player.preferences.AppearancePreferences
+import app.video.player.preferences.DailyWallpaperSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.LocalDate
+
+object DailyWallpaperHelper {
+  private const val TAG = "DailyWallpaperHelper"
+  private const val BING_API_URL = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-IN"
+  private const val PICSUM_URL = "https://picsum.photos/1080/1920"
+  private const val CONNECT_TIMEOUT_MS = 12_000
+  private const val READ_TIMEOUT_MS = 20_000
+
+  suspend fun refreshIfNeeded(
+    context: Context,
+    preferences: AppearancePreferences,
+    force: Boolean = false,
+  ): Result<String?> = withContext(Dispatchers.IO) {
+    val source = preferences.dailyWallpaperSource.get()
+    if (source == DailyWallpaperSource.Off) return@withContext Result.success(null)
+
+    val today = LocalDate.now().toString()
+    val currentUri = preferences.customWallpaperUri.get()
+    val wallpaperDir = File(context.filesDir, "wallpapers").apply { mkdirs() }
+    val destFile = File(wallpaperDir, "daily_wallpaper.jpg")
+
+    if (!force && preferences.dailyWallpaperLastDate.get() == today && destFile.exists() && currentUri == destFile.absolutePath) {
+      return@withContext Result.success(destFile.absolutePath)
+    }
+
+    runCatching {
+      val (imageUrl, credit) = when (source) {
+        DailyWallpaperSource.BingDaily -> resolveBingImage()
+        DailyWallpaperSource.PicsumRandom -> PICSUM_URL to "Random photo (Picsum)"
+        DailyWallpaperSource.Off -> return@withContext Result.success(null)
+      }
+
+      val tmpFile = File(wallpaperDir, "daily_wallpaper.tmp")
+      downloadToFile(imageUrl, tmpFile)
+      if (tmpFile.length() < 1024L) {
+        tmpFile.delete()
+        error("Downloaded wallpaper was empty")
+      }
+      if (destFile.exists()) destFile.delete()
+      if (!tmpFile.renameTo(destFile)) {
+        tmpFile.copyTo(destFile, overwrite = true)
+        tmpFile.delete()
+      }
+
+      preferences.customWallpaperUri.set(destFile.absolutePath)
+      preferences.dailyWallpaperLastDate.set(today)
+      preferences.dailyWallpaperCredit.set(credit)
+      Log.d(TAG, "Updated daily wallpaper from $source: $credit")
+      destFile.absolutePath
+    }.onFailure { err ->
+      Log.w(TAG, "Failed to update daily wallpaper from $source", err)
+    }
+  }
+
+  private fun resolveBingImage(): Pair<String, String> {
+    val conn = (URL(BING_API_URL).openConnection() as HttpURLConnection).apply {
+      connectTimeout = CONNECT_TIMEOUT_MS
+      readTimeout = READ_TIMEOUT_MS
+      instanceFollowRedirects = true
+      setRequestProperty("User-Agent", "HorizonPlayer/1.0")
+    }
+    return try {
+      val body = conn.inputStream.bufferedReader().use { it.readText() }
+      val root = JSONObject(body)
+      val first = root.getJSONArray("images").getJSONObject(0)
+      val relativePath = first.getString("url")
+      val fullUrl = if (relativePath.startsWith("http")) relativePath else "https://www.bing.com$relativePath"
+      val credit = first.optString("title").ifBlank {
+        first.optString("copyright").substringBefore(" (").trim()
+      }.ifBlank { "Bing Daily Wallpaper" }
+      fullUrl to credit
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun downloadToFile(urlStr: String, target: File) {
+    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+      connectTimeout = CONNECT_TIMEOUT_MS
+      readTimeout = READ_TIMEOUT_MS
+      instanceFollowRedirects = true
+      setRequestProperty("User-Agent", "HorizonPlayer/1.0")
+    }
+    try {
+      conn.inputStream.use { input ->
+        FileOutputStream(target).use { output ->
+          input.copyTo(output, bufferSize = 16 * 1024)
+        }
+      }
+    } finally {
+      conn.disconnect()
+    }
+  }
+}

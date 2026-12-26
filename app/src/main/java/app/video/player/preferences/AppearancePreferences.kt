@@ -105,6 +105,9 @@ class AppearancePreferences(
   val showIndianFestivalWishes = preferenceStore.getBoolean("show_indian_festival_wishes", true)
   val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
   val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", true)
+  val dailyWallpaperSource = preferenceStore.getEnum("daily_wallpaper_source", DailyWallpaperSource.Off)
+  val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")
+  val dailyWallpaperCredit = preferenceStore.getString("daily_wallpaper_credit", "")
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
@@ -321,6 +324,12 @@ enum class SubCategoryBarStyle(
     R.string.pref_sub_category_style_tonal_title,
     R.string.pref_sub_category_style_tonal_summary,
   ),
+}
+
+enum class DailyWallpaperSource(@StringRes val titleRes: Int) {
+  Off(R.string.pref_daily_wallpaper_off),
+  BingDaily(R.string.pref_daily_wallpaper_bing),
+  PicsumRandom(R.string.pref_daily_wallpaper_picsum),
 }
 
 enum class SeekbarPlacement {

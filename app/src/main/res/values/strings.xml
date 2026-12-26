@@ -2725,6 +2725,17 @@
   <string name="pref_home_festival_wishes_summary">Show wishes for Diwali, Holi, Eid, Republic Day, Dussehra, and more</string>
   <string name="pref_swipe_between_main_tabs_title">Swipe between main tabs</string>
   <string name="pref_swipe_between_main_tabs_summary">Swipe left or right to switch between Home, Movies, Music, Stream, and YouTube</string>
+  <string name="pref_daily_wallpaper_title">Daily online wallpaper</string>
+  <string name="pref_daily_wallpaper_summary">Automatically fetch a fresh wallpaper once a day (cached offline)</string>
+  <string name="pref_daily_wallpaper_off">Off</string>
+  <string name="pref_daily_wallpaper_bing">Bing Daily</string>
+  <string name="pref_daily_wallpaper_picsum">Random</string>
+  <string name="pref_daily_wallpaper_refresh">Refresh now</string>
+  <string name="pref_auto_cache_clean_title">Auto-clean cache</string>
+  <string name="pref_auto_cache_clean_summary">Automatically clear stale image and thumbnail caches</string>
+  <string name="pref_auto_cache_clean_on_launch">On app launch</string>
+  <string name="pref_auto_cache_clean_weekly">Weekly</string>
+  <string name="pref_auto_cache_clean_off">Off (Manual only)</string>
   <string name="pref_hide_navigation_bar_labels_title">Hide navigation bar labels</string>
   <string name="pref_hide_navigation_bar_labels_summary">Show only icons in the navigation bar without text labels</string>
   <string name="pref_shrink_navigation_bar_on_scroll_title">Shrink navigation bar on scroll</string>

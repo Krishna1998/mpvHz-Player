@@ -106,7 +106,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.video.player.ui.theme.ambientTabGlow
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -970,7 +969,6 @@ fun MusicLibraryContent(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .ambientTabGlow()
           .padding(bodyPadding)
           .nestedScroll(subCatAutoHide.nestedScrollConnection),
       ) {

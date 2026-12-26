@@ -10,6 +10,7 @@
 package app.video.player.preferences
 
 import app.video.player.preferences.preference.PreferenceStore
+import app.video.player.preferences.preference.getEnum
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
@@ -64,6 +65,8 @@ class FoldersPreferences(
   // includeNoMediaFolders switch remains the global opt-in, including for SAF grants.
   val libraryScanMarkedFolders = preferenceStore.getBoolean("hidden_scan_library_markers", true)
   val libraryScanDotFolders = preferenceStore.getBoolean("hidden_scan_library_dot_folders", true)
+  val autoCacheCleanMode = preferenceStore.getEnum("auto_cache_clean_mode", AutoCacheCleanMode.OnLaunch)
+  val lastAutoCacheCleanEpochMs = preferenceStore.getLong("last_auto_cache_clean_epoch_ms", 0L)
   val treeScanMarkedFolders = preferenceStore.getBoolean("hidden_scan_tree_markers", true)
   val treeScanDotFolders = preferenceStore.getBoolean("hidden_scan_tree_dot_folders", true)
   val foldersScanMarkedFolders = preferenceStore.getBoolean("hidden_scan_folders_markers", true)
@@ -157,4 +160,10 @@ class FoldersPreferences(
     blacklistedFolders.set(emptySet())
     blacklistedAudioFolders.set(emptySet())
   }
+}
+
+enum class AutoCacheCleanMode(@androidx.annotation.StringRes val titleRes: Int) {
+  OnLaunch(app.video.player.R.string.pref_auto_cache_clean_on_launch),
+  Weekly(app.video.player.R.string.pref_auto_cache_clean_weekly),
+  Off(app.video.player.R.string.pref_auto_cache_clean_off),
 }

@@ -95,6 +95,9 @@ object WallpaperPreferencesScreen : Screen {
     val wallpaperBlur by preferences.customWallpaperBlur.collectAsState()
     val wallpaperAlpha by preferences.customWallpaperAlpha.collectAsState()
     val wallpaperScaleMode by preferences.customWallpaperScaleMode.collectAsState()
+    val dailyWallpaperSource by preferences.dailyWallpaperSource.collectAsState()
+    val dailyWallpaperCredit by preferences.dailyWallpaperCredit.collectAsState()
+    var isRefreshingDailyWallpaper by remember { mutableStateOf(false) }
 
     var showRestartDialog by remember { mutableStateOf(false) }
 
@@ -284,6 +287,112 @@ object WallpaperPreferencesScreen : Screen {
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+
+        // 1b. Daily Online Wallpaper (Free, no API key — Bing Daily & Random Picsum)
+        item {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = settingsFrostedCardColor(),
+            border = settingsFrostedCardBorder(),
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.pref_daily_wallpaper_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = if (dailyWallpaperSource != app.video.player.preferences.DailyWallpaperSource.Off && dailyWallpaperCredit.isNotBlank()) {
+                  dailyWallpaperCredit
+                } else {
+                  stringResource(R.string.pref_daily_wallpaper_summary)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                app.video.player.preferences.DailyWallpaperSource.entries.forEach { src ->
+                  val isSelected = dailyWallpaperSource == src
+                  Surface(
+                    onClick = {
+                      preferences.dailyWallpaperSource.set(src)
+                      if (src != app.video.player.preferences.DailyWallpaperSource.Off) {
+                        isRefreshingDailyWallpaper = true
+                        scope.launch {
+                          val res = app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(
+                            context = context,
+                            preferences = preferences,
+                            force = true,
+                          )
+                          isRefreshingDailyWallpaper = false
+                          if (res.isFailure) {
+                            android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                          }
+                        }
+                      }
+                    },
+                    shape = CircleShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp),
+                    ) {
+                      Text(
+                        text = stringResource(src.titleRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+              if (dailyWallpaperSource != app.video.player.preferences.DailyWallpaperSource.Off) {
+                androidx.compose.material3.OutlinedButton(
+                  enabled = !isRefreshingDailyWallpaper,
+                  onClick = {
+                    isRefreshingDailyWallpaper = true
+                    scope.launch {
+                      val res = app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(
+                        context = context,
+                        preferences = preferences,
+                        force = true,
+                      )
+                      isRefreshingDailyWallpaper = false
+                      if (res.isSuccess) {
+                        android.widget.Toast.makeText(context, "Wallpaper updated!", android.widget.Toast.LENGTH_SHORT).show()
+                      } else {
+                        android.widget.Toast.makeText(context, "Could not fetch wallpaper. Check internet.", android.widget.Toast.LENGTH_SHORT).show()
+                      }
+                    }
+                  },
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text(
+                    text = if (isRefreshingDailyWallpaper) "Updating..." else stringResource(R.string.pref_daily_wallpaper_refresh),
+                  )
                 }
               }
             }

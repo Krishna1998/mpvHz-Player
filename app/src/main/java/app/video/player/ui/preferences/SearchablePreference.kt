@@ -1411,6 +1411,22 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_daily_wallpaper_title,
+          keywords = listOf("wallpaper", "daily", "online", "bing", "picsum", "random", "auto", "refresh", "background"),
+          category = "Appearance",
+          screen = WallpaperPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_auto_cache_clean_title,
+          keywords = listOf("cache", "auto", "clean", "clear", "storage", "weekly", "launch", "manual", "cleanup"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_nav_bar_style_title,
           keywords = listOf("navigation bar", "style", "floating", "full", "liquid glass", "glow", "navbar", "docked"),
           category = "Appearance",

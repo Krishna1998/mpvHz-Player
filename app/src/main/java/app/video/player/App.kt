@@ -652,6 +652,24 @@ class App :
     applicationScope.launch(Dispatchers.IO) {
       try {
         delay(POST_START_MAINTENANCE_DELAY_MS)
+        val appearancePreferences: app.video.player.preferences.AppearancePreferences = getKoin().get()
+        if (appearancePreferences.dailyWallpaperSource.get() != app.video.player.preferences.DailyWallpaperSource.Off) {
+          app.video.player.ui.theme.DailyWallpaperHelper.refreshIfNeeded(this@App, appearancePreferences)
+        }
+        val foldersPreferences: app.video.player.preferences.FoldersPreferences = getKoin().get()
+        val cleanMode = foldersPreferences.autoCacheCleanMode.get()
+        val nowMs = System.currentTimeMillis()
+        val weekMs = 7L * 24L * 60L * 60L * 1000L
+        val shouldClean = when (cleanMode) {
+          app.video.player.preferences.AutoCacheCleanMode.Off -> false
+          app.video.player.preferences.AutoCacheCleanMode.OnLaunch -> true
+          app.video.player.preferences.AutoCacheCleanMode.Weekly ->
+            nowMs - foldersPreferences.lastAutoCacheCleanEpochMs.get() >= weekMs
+        }
+        if (!shouldClean) {
+          Log.d(TAG, "Auto cache cleanup skipped (mode=$cleanMode)")
+          return@launch
+        }
         app.video.player.domain.archive.ZipArchiveMedia.clearLegacyCache(
           this@App,
           PlaybackSession.state.value.currentItem?.originalUri,
@@ -661,6 +679,7 @@ class App :
         val thumbnailRepository: app.video.player.domain.thumbnail.ThumbnailRepository = getKoin().get()
         thumbnailRepository.trimDiskCacheIfNeeded()
         app.video.player.presentation.components.RemoteImageLoader.trimDiskCache(this@App)
+        foldersPreferences.lastAutoCacheCleanEpochMs.set(nowMs)
         Log.d(TAG, "Network image cache cleanup completed")
       } catch (cancellation: CancellationException) {
         imageCacheCleanupStarted.set(false)
