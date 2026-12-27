@@ -326,23 +326,23 @@ internal fun UnifiedMusicHomeContent(
               itemsIndexed(artists.take(24), key = { _, it -> it.id }) { _, artist ->
                 Column(
                   modifier = Modifier
-                    .width(78.dp)
+                    .width(94.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable { onArtistClick(artist) }
-                    .padding(vertical = 4.dp),
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                   ArtistAvatarImage(
                     artistName = artist.name,
-                    modifier = Modifier.size(70.dp),
+                    modifier = Modifier.size(72.dp),
                     iconSize = 30.dp,
                   )
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(
                     text = artist.name,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 14.sp),
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -374,13 +374,12 @@ internal fun UnifiedMusicHomeContent(
               itemsIndexed(albums.take(24), key = { _, it -> it.id }) { _, album ->
                 Column(
                   modifier = Modifier
-                    .width(118.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .width(120.dp)
                     .clickable { onAlbumClick(album) },
                 ) {
                   Box(
                     modifier = Modifier
-                      .size(118.dp)
+                      .size(120.dp)
                       .clip(RoundedCornerShape(12.dp))
                       .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
@@ -393,21 +392,23 @@ internal fun UnifiedMusicHomeContent(
                     )
                   }
                   Spacer(modifier = Modifier.height(6.dp))
-                  Text(
-                    text = album.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  Text(
-                    text = album.artist,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                    Text(
+                      text = album.title,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = album.artist,
+                      style = MaterialTheme.typography.labelSmall,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
               }
             }

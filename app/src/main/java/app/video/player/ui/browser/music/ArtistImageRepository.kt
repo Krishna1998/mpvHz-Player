@@ -24,6 +24,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 object ArtistImageRepository {
   private const val PREFS_NAME = "artist_image_url_cache"
+  private const val PREF_KEY_VERSION = "__cache_version__"
+  private const val CACHE_VERSION = 2
+  private const val DEEZER_EMPTY_HASH = "d41d8cd98f00b204e9800998ecf8427e"
   private const val FAILURE_RETRY_MS = 60_000L
   private const val MAX_DISK_ENTRIES = 600
   private const val WIKIPEDIA_USER_AGENT = "HorizonPlayer/1.0 (Android; Music Library)"
@@ -42,9 +45,13 @@ object ArtistImageRepository {
       if (diskLoaded) return
       val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       prefs = sp
+      // Clear stale v1 entries that may have stored Deezer's blank placeholder redirect URL
+      if (sp.getInt(PREF_KEY_VERSION, 1) < CACHE_VERSION) {
+        sp.edit().clear().putInt(PREF_KEY_VERSION, CACHE_VERSION).apply()
+      }
       synchronized(cache) {
         sp.all.forEach { (k, v) ->
-          if (v is String && v.isNotBlank()) {
+          if (k != PREF_KEY_VERSION && v is String && v.isNotBlank() && !v.contains(DEEZER_EMPTY_HASH)) {
             cache.put(k, v)
           }
         }
@@ -114,9 +121,11 @@ object ArtistImageRepository {
 
       var resolvedUrl: String? = null
       for (query in candidates) {
+        // Prefer JioSaavn first (real portraits for regional/Indian artists),
+        // then Deezer (skipping its blank empty-MD5 placeholder redirects), then Wikipedia.
         resolvedUrl =
-          fetchFromDeezer(client, query)
-            ?: fetchFromJioSaavn(client, query)
+          fetchFromJioSaavn(client, query)
+            ?: fetchFromDeezer(client, query)
             ?: fetchFromWikipedia(client, query)
         if (!resolvedUrl.isNullOrBlank()) break
       }
@@ -141,7 +150,7 @@ object ArtistImageRepository {
       val url = "https://api.deezer.com/search/artist?q=$encoded&limit=1"
       val request = Request.Builder().url(url).build()
 
-      client.newCall(request).awaitResponse().use { response ->
+      val candidateUrl = client.newCall(request).awaitResponse().use { response ->
         if (!response.isSuccessful) return@use null
         val data = JSONObject(response.body.string()).optJSONArray("data")
         data
@@ -153,8 +162,24 @@ object ArtistImageRepository {
               .ifBlank { item.optString("picture_big", "") }
               .ifBlank { item.optString("picture_xl", "") }
           }
-          ?.takeIf { it.isNotBlank() }
-      }
+          ?.takeIf { it.isNotBlank() && !it.contains(DEEZER_EMPTY_HASH) }
+      } ?: return@runCatching null
+
+      // Deezer serves blank grey silhouette avatars via 302 redirect to MD5("") hash.
+      // Verify the image URL does not redirect to that empty placeholder before accepting it.
+      val headClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+      val isRealPhoto = runCatching {
+        headClient.newCall(Request.Builder().url(candidateUrl).head().build()).awaitResponse().use { head ->
+          val location = head.header("Location").orEmpty()
+          if (head.code in 300..399 && location.contains(DEEZER_EMPTY_HASH)) {
+            false
+          } else {
+            head.isSuccessful || head.code in 300..399
+          }
+        }
+      }.getOrDefault(true)
+
+      if (isRealPhoto) candidateUrl else null
     }.getOrNull()
 
   private suspend fun fetchFromJioSaavn(client: OkHttpClient, query: String): String? =
