@@ -1546,6 +1546,7 @@ private fun BentoHorizonVideoCard(
   }
 
   val haptics = LocalHapticFeedback.current
+  val cardIsDark = rememberSurfaceIsDark()
   val cardWidth = (216f * scale.coerceIn(0.7f, 1.3f)).dp
   val thumbHeight = (122f * scale.coerceIn(0.7f, 1.3f)).dp
 
@@ -1564,9 +1565,12 @@ private fun BentoHorizonVideoCard(
       ),
     shape = RoundedCornerShape(18.dp),
     colors = CardDefaults.cardColors(
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+      containerColor = if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow,
     ),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+    border = BorderStroke(
+      1.dp,
+      if (cardIsDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       // 16:9 Thumbnail Area
@@ -1623,18 +1627,10 @@ private fun BentoHorizonVideoCard(
         }
       }
 
-      // Metadata Area
+      // Metadata Area (flat, no decorative gradient)
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                Color.Transparent,
-              ),
-            ),
-          )
           .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
@@ -1703,6 +1699,7 @@ private fun BentoHorizonAudioCard(
   val indicatorStyle by audioPreferences.musicPlayingIndicatorStyle.collectAsState()
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
   val isPlaybackActive = paused != true
+  val cardIsDark = rememberSurfaceIsDark()
   val cardWidth = (164f * scale.coerceIn(0.7f, 1.3f)).dp
   val thumbHeight = (186f * scale.coerceIn(0.7f, 1.3f)).dp
 
@@ -1722,17 +1719,19 @@ private fun BentoHorizonAudioCard(
     shape = RoundedCornerShape(18.dp),
     colors = CardDefaults.cardColors(
       containerColor = if (isCurrentlyInSession) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        if (cardIsDark) Color(0xFF151920) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
       } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow
       },
     ),
     border = BorderStroke(
       width = if (isCurrentlyInSession) 1.5.dp else 1.dp,
       color = if (isCurrentlyInSession) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+      } else if (cardIsDark) {
+        Color.White.copy(alpha = 0.10f)
       } else {
-        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
       },
     ),
   ) {
@@ -1812,18 +1811,10 @@ private fun BentoHorizonAudioCard(
         }
       }
 
-      // Metadata Area
+      // Metadata Area (flat, no decorative gradient)
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(
-                (if (isCurrentlyInSession) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary).copy(alpha = if (isCurrentlyInSession) 0.18f else 0.12f),
-                Color.Transparent,
-              ),
-            ),
-          )
           .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
@@ -2443,6 +2434,7 @@ private fun HeroSpotlightCard(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isLandscapeCard = cardHeight != null || isLandscape
 
+    val cardIsDark = rememberSurfaceIsDark()
     Card(
       modifier = Modifier
         .fillMaxWidth()
@@ -2452,15 +2444,11 @@ private fun HeroSpotlightCard(
         .then(gestureModifier),
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow,
       ),
       border = BorderStroke(
         width = 1.dp,
-        color = if (isAudio) {
-          MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
-        } else {
-          MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        },
+        color = if (cardIsDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
       ),
     ) {
       Box(
@@ -2471,7 +2459,7 @@ private fun HeroSpotlightCard(
             if (isLandscapeCard) {
               Modifier.clip(RoundedCornerShape(24.dp))
             } else {
-              Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+              Modifier.background(if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow)
             }
           ),
       ) {

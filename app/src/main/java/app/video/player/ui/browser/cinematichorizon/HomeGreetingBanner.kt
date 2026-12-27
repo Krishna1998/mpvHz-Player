@@ -220,21 +220,21 @@ fun HomeGreetingBanner(
     Row(
       modifier = modifier
         .fillMaxWidth()
-        .padding(horizontal = 4.dp, vertical = 2.dp),
+        .padding(horizontal = 4.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Box(
         modifier = Modifier
-          .size(30.dp)
+          .size(44.dp)
           .clip(CircleShape)
           .background(
-            if (wallpaperActive) Color.Black.copy(alpha = 0.38f)
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            if (wallpaperActive) Color.Black.copy(alpha = 0.42f)
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
           )
           .then(
             if (wallpaperActive) {
-              Modifier.border(BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)), CircleShape)
+              Modifier.border(BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)), CircleShape)
             } else {
               Modifier
             },
@@ -243,17 +243,22 @@ fun HomeGreetingBanner(
       ) {
         Text(
           text = emoji,
-          fontSize = 15.sp,
+          fontSize = 22.sp,
         )
       }
 
       Column(
         modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
           text = title,
-          style = MaterialTheme.typography.titleSmall.copy(shadow = textShadow),
+          style = MaterialTheme.typography.headlineSmall.copy(
+            fontSize = 24.sp,
+            lineHeight = 29.sp,
+            letterSpacing = (-0.3).sp,
+            shadow = textShadow,
+          ),
           fontWeight = FontWeight.ExtraBold,
           color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
@@ -263,8 +268,13 @@ fun HomeGreetingBanner(
         )
         Text(
           text = subtitle,
-          style = MaterialTheme.typography.bodySmall.copy(shadow = textShadow),
-          color = if (wallpaperActive) Color.White.copy(alpha = 0.80f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            shadow = textShadow,
+          ),
+          fontWeight = FontWeight.Medium,
+          color = if (wallpaperActive) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           softWrap = false,
           overflow = TextOverflow.Ellipsis,
