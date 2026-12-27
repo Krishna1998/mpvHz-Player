@@ -6,6 +6,8 @@ package app.video.player.ui.browser.networkstreaming
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Bundle
+import android.os.Message
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
@@ -14,19 +16,15 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import app.video.player.domain.download.MediaTrackKind
-import app.video.player.domain.download.MediaUrlClassifier
-import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONTokener
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,17 +41,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,10 +68,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,9 +82,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.video.player.domain.download.MediaTrackKind
+import app.video.player.domain.download.MediaUrlClassifier
+import app.video.player.preferences.DownloadPreferences
+import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONTokener
+import org.koin.compose.koinInject
 
 enum class SniffedTrackKind {
   PROGRESSIVE,
@@ -114,10 +133,41 @@ private data class RawSniffedAsset(
 )
 
 /**
- * Lightweight built-in Android WebView browser (+0 MB APK size) that lets the user open any
- * webpage directly, interact with it visibly (including logins/pages), and catch direct
- * `.mp4` / `.mkv` / `.webm` / `.m3u8` / `.mpd` stream URLs for streaming, downloading, or
- * refreshing an expired download address — just like 1DM's browser.
+ * Process-local lightweight browser session cache. Stores `WebView.saveState(Bundle)`, last page,
+ * title, captured streams, and blocked counter so minimizing/closing the browser preserves the
+ * exact page and back/forward history without keeping a leaked Activity or background WebView alive.
+ */
+private object SnifferBrowserSession {
+  var webViewState: Bundle? = null
+  var lastPageUrl: String = ""
+  var lastPageTitle: String = ""
+  var savedRawAssets: List<RawSniffedAsset> = emptyList()
+  var savedDetectedUrls: List<SniffedMediaUrl> = emptyList()
+  var blockedCount: Int = 0
+
+  fun clear() {
+    webViewState = null
+    lastPageUrl = ""
+    lastPageTitle = ""
+    savedRawAssets = emptyList()
+    savedDetectedUrls = emptyList()
+    blockedCount = 0
+  }
+}
+
+private val QUICK_BOOKMARKS =
+  listOf(
+    "DuckDuckGo" to "https://duckduckgo.com/",
+    "Instagram" to "https://www.instagram.com/",
+    "Facebook" to "https://www.facebook.com/",
+    "Pinterest" to "https://www.pinterest.com/",
+    "Reddit" to "https://www.reddit.com/",
+    "X" to "https://x.com/",
+  )
+
+/**
+ * Lightweight built-in Android WebView browser with persistent session restore, universal + custom
+ * ad/betting/popup blocking, desktop mode toggle, and automatic audio/video stream sniffing.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -128,23 +178,92 @@ fun InAppWebSnifferDialog(
   onStreamUrl: (SniffedMediaUrl) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
 ) {
-  val startUrl =
-    initialUrl.trim().let { raw ->
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+  val downloadPreferences = koinInject<DownloadPreferences>()
+  val okHttpClient = koinInject<OkHttpClient>()
+
+  val adBlockEnabled by downloadPreferences.browserAdBlockEnabled.collectAsState()
+  val popupBlockEnabled by downloadPreferences.browserPopupBlockEnabled.collectAsState()
+  val cosmeticBlockEnabled by downloadPreferences.browserCosmeticBlockEnabled.collectAsState()
+  val desktopMode by downloadPreferences.browserDesktopMode.collectAsState()
+  val customBlocklist by downloadPreferences.browserCustomBlocklist.collectAsState()
+  val allowlist by downloadPreferences.browserAllowlist.collectAsState()
+  val filterListUrl by downloadPreferences.browserFilterListUrl.collectAsState()
+
+  LaunchedEffect(Unit) {
+    BrowserAdBlocker.ensureRemoteCacheLoaded(context)
+  }
+  LaunchedEffect(customBlocklist, allowlist) {
+    BrowserAdBlocker.updateUserRules(customBlocklist, allowlist)
+  }
+
+  val explicitUrl =
+    remember(initialUrl) {
+      val trimmed = initialUrl.trim()
       when {
-        raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
-        raw.isBlank() -> "https://www.pinterest.com/"
-        else -> "https://$raw"
+        trimmed.isBlank() -> ""
+        trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
+        trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
+        else -> "https://duckduckgo.com/?q=${Uri.encode(trimmed)}"
+      }
+    }
+
+  val restoredUrl =
+    remember {
+      SnifferBrowserSession.lastPageUrl.takeIf { it.isNotBlank() }
+        ?: downloadPreferences.browserLastUrl.get().takeIf { it.startsWith("http", true) }
+        ?: ""
+    }
+
+  val startUrl =
+    remember {
+      when {
+        explicitUrl.isNotBlank() -> explicitUrl
+        restoredUrl.isNotBlank() -> restoredUrl
+        else -> "https://duckduckgo.com/"
       }
     }
 
   var addressBar by remember { mutableStateOf(startUrl) }
   var currentPageUrl by remember { mutableStateOf(startUrl) }
-  var pageTitle by remember { mutableStateOf("") }
+  var pageTitle by remember { mutableStateOf(SnifferBrowserSession.lastPageTitle) }
   var loadProgress by remember { mutableIntStateOf(0) }
+  var canGoBack by remember { mutableStateOf(false) }
+  var canGoForward by remember { mutableStateOf(false) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
-  val rawAssets = remember { mutableListOf<RawSniffedAsset>() }
-  val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>() }
-  val seenUrls = remember { HashSet<String>() }
+  var blockedCount by remember { mutableIntStateOf(SnifferBrowserSession.blockedCount) }
+  var showMenu by remember { mutableStateOf(false) }
+  var showAdBlockDialog by remember { mutableStateOf(false) }
+  var showBookmarksBar by remember { mutableStateOf(false) }
+  var showDetectedPanel by remember { mutableStateOf(true) }
+
+  val rawAssets = remember { SnifferBrowserSession.savedRawAssets.toMutableList() }
+  val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>().apply { addAll(SnifferBrowserSession.savedDetectedUrls) } }
+  var lastDetectedUrls by remember { mutableStateOf(SnifferBrowserSession.savedDetectedUrls) }
+  val seenUrls = remember { HashSet<String>().apply { rawAssets.forEach { add(it.url) } } }
+
+  val activeUserAgent = if (desktopMode) SNIFFER_DESKTOP_UA else SNIFFER_MOBILE_UA
+  val currentSiteAllowlisted = BrowserAdBlocker.isHostAllowlisted(currentPageUrl)
+  val isHttps = currentPageUrl.startsWith("https://", ignoreCase = true)
+
+  fun persistSession(view: WebView? = webViewRef) {
+    if (view != null) {
+      val bundle = Bundle()
+      runCatching { view.saveState(bundle) }
+      if (!bundle.isEmpty) {
+        SnifferBrowserSession.webViewState = bundle
+      }
+    }
+    SnifferBrowserSession.lastPageUrl = currentPageUrl
+    SnifferBrowserSession.lastPageTitle = pageTitle
+    SnifferBrowserSession.savedRawAssets = rawAssets.toList()
+    SnifferBrowserSession.savedDetectedUrls = detectedUrls.toList()
+    SnifferBrowserSession.blockedCount = blockedCount
+    if (currentPageUrl.startsWith("http", ignoreCase = true)) {
+      downloadPreferences.browserLastUrl.set(currentPageUrl)
+    }
+  }
 
   fun rebuildDetectedList() {
     val audioAssets = rawAssets.filter { it.kind == SniffedTrackKind.AUDIO_ONLY }
@@ -289,6 +408,10 @@ fun InAppWebSnifferDialog(
 
     detectedUrls.clear()
     detectedUrls.addAll(combined.take(12))
+    if (detectedUrls.isNotEmpty()) {
+      lastDetectedUrls = detectedUrls.toList()
+      showDetectedPanel = true
+    }
   }
 
   fun recordSniffed(
@@ -298,15 +421,13 @@ fun InAppWebSnifferDialog(
   ) {
     val raw = candidateUrl.trim()
     if (!MediaUrlClassifier.isMediaAssetUrl(raw)) return
-    // Strip CDN byte-range fragment params (e.g. bytestart/byteend/range) so mpv and the
-    // downloader receive the full media file with its container header instead of a chunk.
     val clean = MediaUrlClassifier.stripByteRangeParams(raw)
     synchronized(seenUrls) {
       if (!seenUrls.add(clean)) return
     }
     val headers =
       buildMap {
-        put("User-Agent", SNIFFER_USER_AGENT)
+        put("User-Agent", activeUserAgent)
         if (referer.startsWith("http", ignoreCase = true)) put("Referer", referer)
         if (!origin.isNullOrBlank() && origin.startsWith("http", ignoreCase = true)) put("Origin", origin)
         runCatching { CookieManager.getInstance().getCookie(clean) }
@@ -344,6 +465,12 @@ fun InAppWebSnifferDialog(
     rebuildDetectedList()
   }
 
+  fun clearDetectedMedia() {
+    rawAssets.clear()
+    detectedUrls.clear()
+    synchronized(seenUrls) { seenUrls.clear() }
+  }
+
   fun runUniversalPageScan(view: WebView?, page: String) {
     if (view == null) return
     view.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
@@ -361,6 +488,31 @@ fun InAppWebSnifferDialog(
     }
   }
 
+  fun navigate(raw: String) {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return
+    val url =
+      when {
+        trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
+        trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
+        else -> "https://duckduckgo.com/?q=${Uri.encode(trimmed)}"
+      }
+    addressBar = url
+    currentPageUrl = url
+    showBookmarksBar = false
+    webViewRef?.loadUrl(url)
+  }
+
+  fun updateNavFlags(view: WebView?) {
+    canGoBack = view?.canGoBack() == true
+    canGoForward = view?.canGoForward() == true
+  }
+
+  fun minimizeAndSave() {
+    persistSession(webViewRef)
+    onDismiss()
+  }
+
   LaunchedEffect(webViewRef, currentPageUrl) {
     while (true) {
       delay(2_500L)
@@ -372,21 +524,19 @@ fun InAppWebSnifferDialog(
     }
   }
 
-  fun navigate(raw: String) {
-    val trimmed = raw.trim()
-    if (trimmed.isBlank()) return
-    val url =
-      when {
-        trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
-        trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
-        else -> "https://duckduckgo.com/?q=${Uri.encode(trimmed)}"
-      }
-    addressBar = url
-    webViewRef?.loadUrl(url)
+  LaunchedEffect(desktopMode, webViewRef) {
+    val wv = webViewRef ?: return@LaunchedEffect
+    if (wv.settings.userAgentString != activeUserAgent) {
+      wv.settings.userAgentString = activeUserAgent
+      wv.settings.useWideViewPort = desktopMode
+      wv.settings.loadWithOverviewMode = desktopMode
+      wv.reload()
+    }
   }
 
   DisposableEffect(Unit) {
     onDispose {
+      persistSession(webViewRef)
       webViewRef?.apply {
         stopLoading()
         destroy()
@@ -396,7 +546,7 @@ fun InAppWebSnifferDialog(
   }
 
   Dialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { minimizeAndSave() },
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
     Surface(
@@ -404,7 +554,7 @@ fun InAppWebSnifferDialog(
       color = MaterialTheme.colorScheme.background,
     ) {
       Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        // Compact Browser Toolbar
+        // Sleek Lightweight Top Address Bar
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainer,
           tonalElevation = 2.dp,
@@ -412,7 +562,7 @@ fun InAppWebSnifferDialog(
           Column(modifier = Modifier.fillMaxWidth()) {
             if (!refreshTargetTitle.isNullOrBlank()) {
               Text(
-                text = "Refresh link: $refreshTargetTitle — play or tap download on the page",
+                text = "Refresh link: $refreshTargetTitle — play video to capture fresh address",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
@@ -424,40 +574,183 @@ fun InAppWebSnifferDialog(
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              AppTooltipIconButton(
-                tooltipTitle = "Close browser",
-                tooltipDescription = "Return to Online Streaming",
-                onClick = onDismiss,
+              // Ad-Block Shield Pill (shows live blocked counter)
+              Surface(
+                onClick = { showAdBlockDialog = true },
+                shape = CircleShape,
+                color =
+                  when {
+                    !adBlockEnabled || currentSiteAllowlisted -> MaterialTheme.colorScheme.surfaceVariant
+                    else -> Color(0xFF0E3A2A)
+                  },
+                border =
+                  BorderStroke(
+                    0.75.dp,
+                    if (!adBlockEnabled || currentSiteAllowlisted) {
+                      MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    } else {
+                      Color(0xFF34D399).copy(alpha = 0.55f)
+                    },
+                  ),
               ) {
-                Icon(Icons.RoundedFilled.Close, contentDescription = "Close", modifier = Modifier.size(20.dp))
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  Icon(
+                    Icons.RoundedFilled.Block,
+                    contentDescription = "Ad blocker settings",
+                    tint = if (!adBlockEnabled || currentSiteAllowlisted) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF34D399),
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Text(
+                    text = if (!adBlockEnabled || currentSiteAllowlisted) "OFF" else "$blockedCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (!adBlockEnabled || currentSiteAllowlisted) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF34D399),
+                  )
+                }
               }
+
+              // Compact Address Bar
               OutlinedTextField(
                 value = addressBar,
                 onValueChange = { addressBar = it },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
-                placeholder = { Text("Enter URL or search") },
+                textStyle = MaterialTheme.typography.bodySmall,
+                leadingIcon = {
+                  Icon(
+                    if (isHttps) Icons.RoundedFilled.Lock else Icons.RoundedFilled.LockOpen,
+                    contentDescription = null,
+                    tint = if (isHttps) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                  )
+                },
+                trailingIcon = {
+                  if (addressBar.isNotBlank()) {
+                    Icon(
+                      Icons.RoundedFilled.Close,
+                      contentDescription = "Clear URL",
+                      modifier =
+                        Modifier
+                          .size(16.dp)
+                          .clip(CircleShape)
+                          .clickable { addressBar = "" },
+                    )
+                  }
+                },
+                placeholder = { Text("Search or paste URL", style = MaterialTheme.typography.bodySmall) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { navigate(addressBar) }),
               )
-              AppTooltipIconButton(
-                tooltipTitle = "Back",
-                tooltipDescription = "Go back one page",
-                onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() },
-              ) {
-                Icon(Icons.RoundedFilled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
-              }
-              AppTooltipIconButton(
-                tooltipTitle = "Reload",
-                tooltipDescription = "Reload page",
-                onClick = { webViewRef?.reload() },
-              ) {
-                Icon(Icons.RoundedFilled.Refresh, contentDescription = "Reload", modifier = Modifier.size(20.dp))
+
+              // Overflow Menu
+              Box {
+                AppTooltipIconButton(
+                  tooltipTitle = "Browser menu",
+                  tooltipDescription = "Bookmarks, desktop mode, ad-block & reset",
+                  onClick = { showMenu = true },
+                ) {
+                  Icon(Icons.RoundedFilled.MoreVert, contentDescription = "Menu", modifier = Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                  DropdownMenuItem(
+                    text = { Text("Ad & betting blocker") },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Block, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      showAdBlockDialog = true
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text(if (currentSiteAllowlisted) "Enable ad-block on site" else "Pause ad-block on site") },
+                    onClick = {
+                      showMenu = false
+                      val updated = BrowserAdBlocker.toggleAllowlistHost(allowlist, currentPageUrl)
+                      downloadPreferences.browserAllowlist.set(updated)
+                      BrowserAdBlocker.updateUserRules(customBlocklist, updated)
+                      webViewRef?.reload()
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Quick bookmarks") },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Home, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      showBookmarksBar = !showBookmarksBar
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Desktop site") },
+                    trailingIcon = {
+                      if (desktopMode) Icon(Icons.RoundedFilled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    onClick = {
+                      showMenu = false
+                      downloadPreferences.browserDesktopMode.set(!desktopMode)
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Scan page for videos") },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      clearDetectedMedia()
+                      runUniversalPageScan(webViewRef, currentPageUrl)
+                      showDetectedPanel = true
+                    },
+                  )
+                  HorizontalDivider()
+                  DropdownMenuItem(
+                    text = { Text("New session (reset history)") },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      SnifferBrowserSession.clear()
+                      clearDetectedMedia()
+                      blockedCount = 0
+                      downloadPreferences.browserLastUrl.set("")
+                      webViewRef?.clearHistory()
+                      webViewRef?.clearCache(false)
+                      navigate("https://duckduckgo.com/")
+                    },
+                  )
+                }
               }
             }
+
+            // Optional Quick Bookmarks Strip
+            AnimatedVisibility(visible = showBookmarksBar) {
+              Row(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                QUICK_BOOKMARKS.forEach { (name, url) ->
+                  Surface(
+                    onClick = { navigate(url) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                  ) {
+                    Text(
+                      text = name,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Medium,
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                  }
+                }
+              }
+            }
+
             if (loadProgress in 1..99) {
               LinearProgressIndicator(
                 progress = { loadProgress / 100f },
@@ -476,9 +769,16 @@ fun InAppWebSnifferDialog(
                 settings.apply {
                   javaScriptEnabled = true
                   domStorageEnabled = true
+                  databaseEnabled = true
                   mediaPlaybackRequiresUserGesture = true
                   mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                  userAgentString = SNIFFER_USER_AGENT
+                  setSupportMultipleWindows(true)
+                  javaScriptCanOpenWindowsAutomatically = false
+                  useWideViewPort = desktopMode
+                  loadWithOverviewMode = desktopMode
+                  builtInZoomControls = true
+                  displayZoomControls = false
+                  userAgentString = activeUserAgent
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -489,21 +789,62 @@ fun InAppWebSnifferDialog(
                     }
 
                     override fun onReceivedTitle(view: WebView?, title: String?) {
-                      if (!title.isNullOrBlank()) pageTitle = title
+                      if (!title.isNullOrBlank()) {
+                        pageTitle = title
+                        SnifferBrowserSession.lastPageTitle = title
+                      }
+                    }
+
+                    override fun onCreateWindow(
+                      view: WebView?,
+                      isDialog: Boolean,
+                      isUserGesture: Boolean,
+                      resultMsg: Message?,
+                    ): Boolean {
+                      if (popupBlockEnabled) {
+                        blockedCount++
+                        return false
+                      }
+                      val hit = view?.hitTestResult
+                      val target = hit?.extra
+                      if (!target.isNullOrBlank() && target.startsWith("http", true)) {
+                        view.loadUrl(target)
+                      }
+                      return false
                     }
                   }
                 webViewClient =
                   object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                      view: WebView?,
+                      request: WebResourceRequest?,
+                    ): Boolean {
+                      val reqUrl = request?.url?.toString().orEmpty()
+                      if (reqUrl.isBlank()) return true
+                      if (BrowserAdBlocker.shouldBlockNavigation(reqUrl, currentPageUrl, popupBlockEnabled, adBlockEnabled)) {
+                        post { blockedCount++ }
+                        return true
+                      }
+                      return false
+                    }
+
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                       if (!url.isNullOrBlank()) {
                         currentPageUrl = url
                         addressBar = url
+                        SnifferBrowserSession.lastPageUrl = url
                       }
+                      updateNavFlags(view)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                       val page = url ?: currentPageUrl
-                      if (page.startsWith("http://", ignoreCase = true) || page.startsWith("https://", ignoreCase = true)) {
+                      updateNavFlags(view)
+                      persistSession(view)
+                      if (page.startsWith("http://", true) || page.startsWith("https://", true)) {
+                        if (adBlockEnabled && cosmeticBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(page)) {
+                          view?.evaluateJavascript(BrowserAdBlocker.COSMETIC_AD_HIDE_JS, null)
+                        }
                         runUniversalPageScan(view, page)
                       }
                     }
@@ -513,6 +854,10 @@ fun InAppWebSnifferDialog(
                       request: WebResourceRequest?,
                     ): WebResourceResponse? {
                       val reqUrl = request?.url?.toString().orEmpty()
+                      if (BrowserAdBlocker.shouldBlockRequest(reqUrl, currentPageUrl, adBlockEnabled)) {
+                        post { blockedCount++ }
+                        return BrowserAdBlocker.emptyBlockedResponse()
+                      }
                       if (MediaUrlClassifier.isMediaAssetUrl(reqUrl)) {
                         val reqHeaders = request?.requestHeaders
                         val ref =
@@ -532,7 +877,7 @@ fun InAppWebSnifferDialog(
                       val ref = currentPageUrl
                       val headers =
                         buildMap {
-                          put("User-Agent", SNIFFER_USER_AGENT)
+                          put("User-Agent", activeUserAgent)
                           if (ref.startsWith("http", true)) put("Referer", ref)
                           runCatching { CookieManager.getInstance().getCookie(cleanUrl) }
                             .getOrNull()
@@ -559,125 +904,242 @@ fun InAppWebSnifferDialog(
                           downloadTitle = pageTitle.take(40).ifBlank { "video" },
                           isManifest = meta.isManifest,
                         )
+                      persistSession(this)
                       onDownloadUrl(item)
                     }
                   },
                 )
                 webViewRef = this
-                loadUrl(startUrl)
+
+                // Restore previous page + history stack instantaneously when returning to the browser.
+                val savedState = SnifferBrowserSession.webViewState
+                val restored =
+                  if (savedState != null) {
+                    runCatching { restoreState(savedState) != null }.getOrDefault(false)
+                  } else {
+                    false
+                  }
+                if (restored) {
+                  val cur = this.url.orEmpty()
+                  if (explicitUrl.isNotBlank() && !explicitUrl.equals(cur, ignoreCase = true)) {
+                    loadUrl(explicitUrl)
+                  } else if (cur.isNotBlank()) {
+                    currentPageUrl = cur
+                    addressBar = cur
+                  }
+                  updateNavFlags(this)
+                } else {
+                  loadUrl(startUrl)
+                }
               }
             },
           )
 
-          // Caught Video Streams Bar
+          // Manual re-scan chip when no media is currently shown (or panel minimized)
           androidx.compose.animation.AnimatedVisibility(
-            visible = detectedUrls.isNotEmpty(),
+            visible = (detectedUrls.isEmpty() || !showDetectedPanel) && currentPageUrl.startsWith("http", ignoreCase = true),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+          ) {
+            Surface(
+              onClick = {
+                if (detectedUrls.isNotEmpty()) {
+                  showDetectedPanel = true
+                } else {
+                  clearDetectedMedia()
+                  runUniversalPageScan(webViewRef, currentPageUrl)
+                }
+              },
+              color = Color(0xFF10141A).copy(alpha = 0.90f),
+              border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f)),
+              shape = CircleShape,
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  if (detectedUrls.isNotEmpty()) Icons.RoundedFilled.VideoLibrary else Icons.RoundedFilled.Refresh,
+                  contentDescription = "Scan video",
+                  tint = if (detectedUrls.isNotEmpty()) Color(0xFF34D399) else Color.White,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = if (detectedUrls.isNotEmpty()) "Videos (${detectedUrls.size})" else "Scan video",
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color.White,
+                )
+              }
+            }
+          }
+
+          // Caught Video Streams Bar (crash-proof exit snapshot)
+          androidx.compose.animation.AnimatedVisibility(
+            visible = detectedUrls.isNotEmpty() && showDetectedPanel,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
           ) {
-            Surface(
-              color = Color(0xFF10141A).copy(alpha = 0.94f),
-              border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
-              shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            val displayUrls = if (detectedUrls.isNotEmpty()) detectedUrls.toList() else lastDetectedUrls
+            val top = displayUrls.firstOrNull()
+            if (top != null) {
+              Surface(
+                color = Color(0xFF10141A).copy(alpha = 0.94f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Text(
-                    text = "Detected videos (${detectedUrls.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                  )
-                  Text(
-                    text = "Clear",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier =
-                      Modifier
-                        .clickable {
-                          rawAssets.clear()
-                          detectedUrls.clear()
-                          synchronized(seenUrls) { seenUrls.clear() }
-                        }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                  )
-                }
-                val top = detectedUrls.first()
-                val statusHint =
-                  when {
-                    top.kind == SniffedTrackKind.PROGRESSIVE && top.isManifest ->
-                      "HLS/DASH stream ready (video + audio for Stream)" to Color(0xFF34D399)
-                    top.kind == SniffedTrackKind.PROGRESSIVE -> "Video + Audio ready (combined MP4)" to Color(0xFF34D399)
-                    top.kind == SniffedTrackKind.VIDEO_ONLY && top.pairedAudioUrl != null ->
-                      "Video + Audio paired — Stream & Download both have sound" to Color(0xFF34D399)
-                    top.kind == SniffedTrackKind.VIDEO_ONLY ->
-                      "Only video captured so far — play video 1s for audio" to Color(0xFFFBBF24)
-                    else -> "Only audio captured so far — play video to capture picture" to Color(0xFFFBBF24)
-                  }
-                Text(
-                  text = statusHint.first,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = statusHint.second,
-                  fontWeight = FontWeight.Medium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Button(
-                    onClick = { onDownloadUrl(top) },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f),
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    Icon(Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                      text = if (!refreshTargetTitle.isNullOrBlank()) "Use to refresh" else "Download",
+                      text = "Detected videos (${displayUrls.size})",
+                      style = MaterialTheme.typography.labelLarge,
                       fontWeight = FontWeight.Bold,
-                      maxLines = 1,
+                      color = Color.White,
                     )
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Row(
+                        modifier =
+                          Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                              clearDetectedMedia()
+                              runUniversalPageScan(webViewRef, currentPageUrl)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        Icon(
+                          Icons.RoundedFilled.Refresh,
+                          contentDescription = "Refresh detected videos",
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                          text = "Refresh",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.primary,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      }
+                      Text(
+                        text = "Hide",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier =
+                          Modifier
+                            .clip(CircleShape)
+                            .clickable { showDetectedPanel = false }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                      )
+                      Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier =
+                          Modifier
+                            .clip(CircleShape)
+                            .clickable { clearDetectedMedia() }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                      )
+                    }
                   }
-                  if (refreshTargetTitle.isNullOrBlank()) {
-                    FilledTonalButton(
-                      onClick = { onStreamUrl(top) },
+                  val statusHint =
+                    when {
+                      top.kind == SniffedTrackKind.PROGRESSIVE && top.isManifest ->
+                        "HLS/DASH stream ready (video + audio for Stream)" to Color(0xFF34D399)
+                      top.kind == SniffedTrackKind.PROGRESSIVE -> "Video + Audio ready (combined MP4)" to Color(0xFF34D399)
+                      top.kind == SniffedTrackKind.VIDEO_ONLY && top.pairedAudioUrl != null ->
+                        "Video + Audio paired — Stream & Download both have sound" to Color(0xFF34D399)
+                      top.kind == SniffedTrackKind.VIDEO_ONLY ->
+                        "Only video captured so far — play video 1s for audio" to Color(0xFFFBBF24)
+                      else -> "Only audio captured so far — play video to capture picture" to Color(0xFFFBBF24)
+                    }
+                  Text(
+                    text = statusHint.first,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusHint.second,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Button(
+                      onClick = {
+                        if (detectedUrls.isNotEmpty()) {
+                          persistSession(webViewRef)
+                          onDownloadUrl(top)
+                        }
+                      },
                       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                       shape = CircleShape,
                       modifier = Modifier.weight(1f),
                     ) {
-                      Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Icon(Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                       Spacer(Modifier.width(6.dp))
-                      Text("Stream", fontWeight = FontWeight.Bold, maxLines = 1)
+                      Text(
+                        text = if (!refreshTargetTitle.isNullOrBlank()) "Use to refresh" else "Download",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                      )
+                    }
+                    if (refreshTargetTitle.isNullOrBlank()) {
+                      FilledTonalButton(
+                        onClick = {
+                          if (detectedUrls.isNotEmpty()) {
+                            persistSession(webViewRef)
+                            onStreamUrl(top)
+                          }
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                      ) {
+                        Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stream", fontWeight = FontWeight.Bold, maxLines = 1)
+                      }
                     }
                   }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  items(detectedUrls, key = { it.url }) { item ->
-                    Surface(
-                      onClick = { onDownloadUrl(item) },
-                      shape = CircleShape,
-                      color = Color.White.copy(alpha = 0.12f),
-                      border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
-                    ) {
-                      Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                      )
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(displayUrls, key = { it.url }) { item ->
+                      Surface(
+                        onClick = {
+                          if (detectedUrls.isNotEmpty()) {
+                            persistSession(webViewRef)
+                            onDownloadUrl(item)
+                          }
+                        },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                      ) {
+                        Text(
+                          text = item.label,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = Color.White,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                      }
                     }
                   }
                 }
@@ -685,13 +1147,261 @@ fun InAppWebSnifferDialog(
             }
           }
         }
+
+        // Thumb-friendly Lightweight Bottom Browser Bar (Via / Bromite style)
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          tonalElevation = 2.dp,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceAround,
+          ) {
+            AppTooltipIconButton(
+              tooltipTitle = "Back",
+              tooltipDescription = "Go back",
+              onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() },
+            ) {
+              Icon(
+                Icons.RoundedFilled.KeyboardArrowLeft,
+                contentDescription = "Back",
+                tint = if (canGoBack) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                modifier = Modifier.size(24.dp),
+              )
+            }
+            AppTooltipIconButton(
+              tooltipTitle = "Forward",
+              tooltipDescription = "Go forward",
+              onClick = { if (webViewRef?.canGoForward() == true) webViewRef?.goForward() },
+            ) {
+              Icon(
+                Icons.RoundedFilled.KeyboardArrowRight,
+                contentDescription = "Forward",
+                tint = if (canGoForward) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                modifier = Modifier.size(24.dp),
+              )
+            }
+            AppTooltipIconButton(
+              tooltipTitle = if (loadProgress in 1..99) "Stop" else "Reload",
+              tooltipDescription = if (loadProgress in 1..99) "Stop loading" else "Reload page",
+              onClick = {
+                if (loadProgress in 1..99) {
+                  webViewRef?.stopLoading()
+                  loadProgress = 0
+                } else {
+                  webViewRef?.reload()
+                }
+              },
+            ) {
+              Icon(
+                if (loadProgress in 1..99) Icons.RoundedFilled.Close else Icons.RoundedFilled.Refresh,
+                contentDescription = "Reload",
+                modifier = Modifier.size(21.dp),
+              )
+            }
+            AppTooltipIconButton(
+              tooltipTitle = "Bookmarks",
+              tooltipDescription = "Quick shortcuts",
+              onClick = { showBookmarksBar = !showBookmarksBar },
+            ) {
+              Icon(
+                Icons.RoundedFilled.Home,
+                contentDescription = "Bookmarks",
+                tint = if (showBookmarksBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(21.dp),
+              )
+            }
+            AppTooltipIconButton(
+              tooltipTitle = "Minimize browser",
+              tooltipDescription = "Saves your page & history for next time",
+              onClick = { minimizeAndSave() },
+            ) {
+              Icon(
+                Icons.RoundedFilled.KeyboardArrowDown,
+                contentDescription = "Minimize",
+                modifier = Modifier.size(24.dp),
+              )
+            }
+          }
+        }
       }
     }
   }
+
+  if (showAdBlockDialog) {
+    var draftCustom by remember(customBlocklist) { mutableStateOf(customBlocklist) }
+    var draftFilterUrl by remember(filterListUrl) { mutableStateOf(filterListUrl) }
+    var isSyncing by remember { mutableStateOf(false) }
+    var syncStatus by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+      onDismissRequest = { showAdBlockDialog = false },
+      title = {
+        Text("Ad & Betting Blocker", fontWeight = FontWeight.Bold)
+      },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text =
+              "Blocked this session: $blockedCount  ·  Built-in: ${BrowserAdBlocker.builtInRuleCount()}  ·  " +
+                "Custom: ${BrowserAdBlocker.customRuleCount()}  ·  Remote list: ${BrowserAdBlocker.remoteRuleCount()}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Universal ad & betting shield", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+              Text("Blocks ads, trackers & betting domains", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+              checked = adBlockEnabled,
+              onCheckedChange = { downloadPreferences.browserAdBlockEnabled.set(it) },
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Block popups & redirects", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+              Text("Stops betting tabs & app hijacks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+              checked = popupBlockEnabled,
+              onCheckedChange = { downloadPreferences.browserPopupBlockEnabled.set(it) },
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Hide ad banners (CSS)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+              Text("Hides inline betting & popup banners", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+              checked = cosmeticBlockEnabled,
+              onCheckedChange = { downloadPreferences.browserCosmeticBlockEnabled.set(it) },
+            )
+          }
+          if (currentPageUrl.startsWith("http", true)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Pause on ${BrowserAdBlocker.extractHost(currentPageUrl).orEmpty().removePrefix("www.")}",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              Switch(
+                checked = currentSiteAllowlisted,
+                onCheckedChange = {
+                  val updated = BrowserAdBlocker.toggleAllowlistHost(allowlist, currentPageUrl)
+                  downloadPreferences.browserAllowlist.set(updated)
+                  BrowserAdBlocker.updateUserRules(draftCustom, updated)
+                },
+              )
+            }
+          }
+          HorizontalDivider()
+          OutlinedTextField(
+            value = draftCustom,
+            onValueChange = { draftCustom = it },
+            label = { Text("Custom blocked domains / keywords") },
+            placeholder = { Text("example-ads.com\nbetting-site.in\ncasino") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = draftFilterUrl,
+            onValueChange = { draftFilterUrl = it },
+            label = { Text("Optional filter list URL (hosts / EasyList)") },
+            placeholder = { Text("https://.../hosts.txt") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            FilledTonalButton(
+              enabled = !isSyncing && draftFilterUrl.isNotBlank(),
+              onClick = {
+                isSyncing = true
+                syncStatus = "Syncing..."
+                coroutineScope.launch {
+                  downloadPreferences.browserFilterListUrl.set(draftFilterUrl.trim())
+                  BrowserAdBlocker.syncRemoteFilterList(context, draftFilterUrl.trim(), okHttpClient)
+                    .onSuccess { count ->
+                      syncStatus = "Loaded $count domains!"
+                    }
+                    .onFailure { err ->
+                      syncStatus = "Failed: ${err.message ?: "error"}"
+                    }
+                  isSyncing = false
+                }
+              },
+            ) {
+              Text(if (isSyncing) "Syncing..." else "Sync list")
+            }
+            if (BrowserAdBlocker.remoteRuleCount() > 0) {
+              TextButton(
+                onClick = {
+                  BrowserAdBlocker.clearRemoteCache(context)
+                  syncStatus = "Remote list cleared"
+                },
+              ) {
+                Text("Clear list")
+              }
+            }
+          }
+          syncStatus?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            downloadPreferences.browserCustomBlocklist.set(draftCustom)
+            downloadPreferences.browserFilterListUrl.set(draftFilterUrl.trim())
+            BrowserAdBlocker.updateUserRules(draftCustom, allowlist)
+            showAdBlockDialog = false
+            Toast.makeText(context, "Ad-block rules saved", Toast.LENGTH_SHORT).show()
+            webViewRef?.reload()
+          },
+        ) {
+          Text("Save & Reload")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showAdBlockDialog = false }) { Text("Close") }
+      },
+    )
+  }
 }
 
-private const val SNIFFER_USER_AGENT =
+private const val SNIFFER_MOBILE_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+private const val SNIFFER_DESKTOP_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 private const val UNIVERSAL_MEDIA_SCAN_JS = """
 (function() {

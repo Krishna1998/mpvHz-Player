@@ -471,6 +471,13 @@ object NetworkStreamingScreen : Screen {
         }
     }
 
+    fun isPluginReady(): Boolean {
+      val installedPluginPkg = pluginClient.findInstalledPackage() ?: return false
+      return downloadPreferences.mediaExtractorPluginEnabled.get() &&
+        pluginClient.status.value !is app.video.player.domain.plugin.PluginStatus.Unresponsive &&
+        pluginClient.isSignatureTrusted(installedPluginPkg)
+    }
+
     fun downloadLink(url: String, onSuccessClear: () -> Unit = {}) {
       if (linkDownloadJob?.isActive == true || linkPlaybackJob?.isActive == true) return
       val trimmedUrl = url.trim()
@@ -487,140 +494,137 @@ object NetworkStreamingScreen : Screen {
               return@launch
             }
 
-            if (socialLinkResolver.isSocialLink(trimmedUrl)) {
-              val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
-              val installedPluginPkg = pluginClient.findInstalledPackage()
-              val pluginResponsive =
-                pluginClient.status.value !is app.video.player.domain.plugin.PluginStatus.Unresponsive
-              val usePlugin =
-                downloadPreferences.mediaExtractorPluginEnabled.get() &&
-                  installedPluginPkg != null &&
-                  pluginResponsive &&
-                  pluginClient.isSignatureTrusted(installedPluginPkg)
+            val label = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
 
-              suspend fun runBuiltInSocialDownload() {
-                showToast("Extracting $platform video...")
-                socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                  val meta =
-                    app.video.player.domain.download.DownloadMetadata(
-                      source = app.video.player.domain.download.DownloadSources.LINK,
-                      title = social.title,
-                      sourceUrl = trimmedUrl,
-                    )
-                  if (!social.audioUrl.isNullOrBlank()) {
-                    appDownloadManager.enqueueMuxedVideoAndAudio(
-                      videoUrl = social.streamUrl,
-                      audioUrl = social.audioUrl,
-                      directory = appDownloadManager.locations.linksDir(),
-                      fileName = social.suggestedFileName,
-                      meta = meta,
-                      headers = social.headers,
-                      alternateVideoUrls = social.alternateVideoUrls,
-                    )
-                    showToast("Downloading & mixing ${social.title} (video + audio)")
-                  } else {
-                    appDownloadManager.enqueueVideo(
-                      url = social.streamUrl,
-                      directory = appDownloadManager.locations.linksDir(),
-                      fileName = social.suggestedFileName,
-                      meta = meta,
-                      headers = social.headers,
-                    )
-                    showToast("Downloading ${social.title}")
-                  }
+            suspend fun enqueueResolved(
+              social: app.video.player.domain.download.ResolvedSocialMedia,
+              allowPluginForManifest: Boolean,
+            ): Boolean {
+              if (app.video.player.domain.download.MediaUrlClassifier.isManifestUrl(social.streamUrl)) {
+                if (allowPluginForManifest && isPluginReady()) {
+                  showToast("Downloading $label stream via Media Plugin (yt-dlp + FFmpeg)...")
+                  appDownloadManager.enqueuePluginDownload(
+                    url = trimmedUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    title = social.title.ifBlank { "$label video" },
+                    pluginClient = pluginClient,
+                    sourceUrl = trimmedUrl,
+                    onFallback = { reason ->
+                      android.util.Log.e("NetworkStreaming", "Plugin manifest fallback for $label: $reason")
+                      showToast("Opening $label in browser — play video to stream/download")
+                      webSnifferRefreshTarget = null
+                      webSnifferInitialUrl = trimmedUrl
+                      showWebSniffer = true
+                    },
+                  )
                   viewModel.recordSubmittedLink(trimmedUrl, social.title)
                   onSuccessClear()
-                }.onFailure {
-                  showToast("Opening $platform in browser — play video to download")
+                  coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                  return true
+                }
+                return false
+              }
+              val meta =
+                app.video.player.domain.download.DownloadMetadata(
+                  source = app.video.player.domain.download.DownloadSources.LINK,
+                  title = social.title,
+                  sourceUrl = trimmedUrl,
+                )
+              if (!social.audioUrl.isNullOrBlank()) {
+                appDownloadManager.enqueueMuxedVideoAndAudio(
+                  videoUrl = social.streamUrl,
+                  audioUrl = social.audioUrl,
+                  directory = appDownloadManager.locations.linksDir(),
+                  fileName = social.suggestedFileName,
+                  meta = meta,
+                  headers = social.headers,
+                  alternateVideoUrls = social.alternateVideoUrls,
+                )
+                showToast("Downloading & mixing ${social.title} (video + audio)")
+              } else {
+                appDownloadManager.enqueueVideo(
+                  url = social.streamUrl,
+                  directory = appDownloadManager.locations.linksDir(),
+                  fileName = social.suggestedFileName,
+                  meta = meta,
+                  headers = social.headers,
+                )
+                showToast("Downloading ${social.title}")
+              }
+              viewModel.recordSubmittedLink(trimmedUrl, social.title)
+              onSuccessClear()
+              return true
+            }
+
+            suspend fun runBuiltInDownload(allowManifestPluginRetry: Boolean = false) {
+              showToast("Extracting $label...")
+              socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
+                if (!enqueueResolved(social, allowPluginForManifest = allowManifestPluginRetry)) {
+                  showToast("HLS/DASH stream — install Media Plugin or open in browser to stream")
                   webSnifferRefreshTarget = null
                   webSnifferInitialUrl = trimmedUrl
                   showWebSniffer = true
                 }
+              }.onFailure {
+                showToast("Opening $label in browser — play video to download")
+                webSnifferRefreshTarget = null
+                webSnifferInitialUrl = trimmedUrl
+                showWebSniffer = true
               }
-
-              if (usePlugin) {
-                showToast("Downloading $platform via Media Plugin (yt-dlp + FFmpeg)...")
-                appDownloadManager.enqueuePluginDownload(
-                  url = trimmedUrl,
-                  directory = appDownloadManager.locations.linksDir(),
-                  title = "$platform video",
-                  pluginClient = pluginClient,
-                  sourceUrl = trimmedUrl,
-                  onFallback = { reason ->
-                    android.util.Log.e("NetworkStreaming", "Plugin fallback for $platform: $reason")
-                    showToast("Plugin failed ($reason) — trying built-in extractor")
-                    coroutineScope.launch { runBuiltInSocialDownload() }
-                  },
-                )
-                viewModel.recordSubmittedLink(trimmedUrl, "$platform video")
-                onSuccessClear()
-                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
-              } else {
-                runBuiltInSocialDownload()
-              }
-              return@launch
             }
 
-            val resolved = HttpUtils.resolveDirectStreamUrl(trimmedUrl)
-            val directUrl = resolved.streamUrl
-            val pathLower = runCatching { android.net.Uri.parse(directUrl).path?.lowercase().orEmpty() }.getOrDefault("")
-            val isManifest = pathLower.endsWith(".m3u8") || pathLower.endsWith(".mpd")
-            val hasDirectExt =
-              pathLower.endsWith(".mp4") || pathLower.endsWith(".mkv") || pathLower.endsWith(".webm") ||
-                pathLower.endsWith(".mov") || pathLower.endsWith(".avi") || pathLower.endsWith(".m4a") ||
-                pathLower.endsWith(".mp3") || pathLower.endsWith(".flac")
-            val looksDirect =
-              !isManifest && (resolved.isConfirmedDirect || hasDirectExt || directUrl != trimmedUrl)
-
-            if (looksDirect) {
-              val route =
-                linkDownloadCoordinator.enqueue(
-                  url = directUrl,
-                  title = resolved.title,
-                  forceDirect = resolved.isConfirmedDirect || directUrl != trimmedUrl,
-                  sourceUrl = trimmedUrl,
-                )
-              if (route == app.video.player.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED) {
-                showToast(context.getString(R.string.downloads_link_unsupported))
-              } else {
-                viewModel.recordSubmittedLink(trimmedUrl, resolved.title)
-                showToast(context.getString(R.string.downloads_started))
-                onSuccessClear()
-              }
-            } else {
-              socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                val meta =
-                  app.video.player.domain.download.DownloadMetadata(
-                    source = app.video.player.domain.download.DownloadSources.LINK,
-                    title = social.title,
+            // For non-social links, fast-path plain direct media files (.mp4/.mkv/.webm/etc.) straight
+            // to the multi-part HTTP downloader; send everything else through yt-dlp + FFmpeg universally.
+            if (!socialLinkResolver.isSocialLink(trimmedUrl)) {
+              val resolved = HttpUtils.resolveDirectStreamUrl(trimmedUrl)
+              val directUrl = resolved.streamUrl
+              val pathLower = runCatching { Uri.parse(directUrl).path?.lowercase().orEmpty() }.getOrDefault("")
+              val isManifest = app.video.player.domain.download.MediaUrlClassifier.isManifestUrl(directUrl)
+              val hasDirectExt =
+                pathLower.endsWith(".mp4") || pathLower.endsWith(".m4v") || pathLower.endsWith(".mkv") ||
+                  pathLower.endsWith(".webm") || pathLower.endsWith(".mov") || pathLower.endsWith(".avi") ||
+                  pathLower.endsWith(".m4a") || pathLower.endsWith(".aac") || pathLower.endsWith(".opus") ||
+                  pathLower.endsWith(".ogg") || pathLower.endsWith(".mp3") || pathLower.endsWith(".flac")
+              val looksDirect =
+                !isManifest && (resolved.isConfirmedDirect || hasDirectExt || directUrl != trimmedUrl)
+              if (looksDirect) {
+                val route =
+                  linkDownloadCoordinator.enqueue(
+                    url = directUrl,
+                    title = resolved.title,
+                    forceDirect = resolved.isConfirmedDirect || directUrl != trimmedUrl,
                     sourceUrl = trimmedUrl,
                   )
-                if (!social.audioUrl.isNullOrBlank()) {
-                  appDownloadManager.enqueueMuxedVideoAndAudio(
-                    videoUrl = social.streamUrl,
-                    audioUrl = social.audioUrl,
-                    directory = appDownloadManager.locations.linksDir(),
-                    fileName = social.suggestedFileName,
-                    meta = meta,
-                    headers = social.headers,
-                    alternateVideoUrls = social.alternateVideoUrls,
-                  )
-                  showToast("Downloading & mixing ${social.title} (video + audio)")
+                if (route == app.video.player.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED) {
+                  showToast(context.getString(R.string.downloads_link_unsupported))
                 } else {
-                  appDownloadManager.enqueueVideo(
-                    url = social.streamUrl,
-                    directory = appDownloadManager.locations.linksDir(),
-                    fileName = social.suggestedFileName,
-                    meta = meta,
-                    headers = social.headers,
-                  )
-                  showToast("Downloading ${social.title}")
+                  viewModel.recordSubmittedLink(trimmedUrl, resolved.title)
+                  showToast(context.getString(R.string.downloads_started))
+                  onSuccessClear()
                 }
-                viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                onSuccessClear()
-              }.onFailure { err ->
-                showToast(err.message ?: "Link is not a downloadable video")
+                return@launch
               }
+            }
+
+            if (isPluginReady()) {
+              showToast("Downloading $label via Media Plugin (yt-dlp + FFmpeg)...")
+              appDownloadManager.enqueuePluginDownload(
+                url = trimmedUrl,
+                directory = appDownloadManager.locations.linksDir(),
+                title = "$label video",
+                pluginClient = pluginClient,
+                sourceUrl = trimmedUrl,
+                onFallback = { reason ->
+                  android.util.Log.e("NetworkStreaming", "Plugin fallback for $label: $reason")
+                  showToast("Plugin failed ($reason) — trying built-in extractor")
+                  coroutineScope.launch { runBuiltInDownload(allowManifestPluginRetry = false) }
+                },
+              )
+              viewModel.recordSubmittedLink(trimmedUrl, "$label video")
+              onSuccessClear()
+              coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+            } else {
+              runBuiltInDownload(allowManifestPluginRetry = false)
             }
           } finally {
             linkDownloadJob = null
@@ -1063,7 +1067,24 @@ object NetworkStreamingScreen : Screen {
               showToast("Downloading video + audio — auto-mixing to MP4!")
               coroutineScope.launch { subPagerState.animateScrollToPage(1) }
             } else if (sniffed.isManifest) {
-              showToast("HLS/DASH playlist — tap Stream to play with audio, or pick an MP4 track")
+              if (isPluginReady()) {
+                val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
+                appDownloadManager.enqueuePluginDownload(
+                  url = sniffed.url,
+                  directory = appDownloadManager.locations.linksDir(),
+                  title = cleanTitle,
+                  pluginClient = pluginClient,
+                  sourceUrl = sniffed.pageUrl,
+                  onFallback = { reason ->
+                    android.util.Log.e("NetworkStreaming", "Plugin manifest download failed: $reason")
+                    showToast("HLS/DASH download failed — tap Stream to play with audio")
+                  },
+                )
+                showToast("Downloading HLS/DASH via Media Plugin (yt-dlp + FFmpeg)...")
+                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              } else {
+                showToast("HLS/DASH playlist — tap Stream to play with audio, or install Media Plugin")
+              }
             } else {
               val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
               appDownloadManager.enqueueVideo(

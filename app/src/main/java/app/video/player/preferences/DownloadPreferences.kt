@@ -31,4 +31,28 @@ class DownloadPreferences(
 
   /** Whether to use the optional companion Media Extractor Plugin APK when installed & verified. */
   val mediaExtractorPluginEnabled = preferenceStore.getBoolean("media_extractor_plugin_enabled", true)
+
+  /** Built-in browser: universal ad/tracker/betting blocker toggle. */
+  val browserAdBlockEnabled = preferenceStore.getBoolean("browser_adblock_enabled", true)
+
+  /** Built-in browser: block popup windows and spam redirects. */
+  val browserPopupBlockEnabled = preferenceStore.getBoolean("browser_popup_block_enabled", true)
+
+  /** Built-in browser: inject lightweight CSS to hide ad banners/overlays. */
+  val browserCosmeticBlockEnabled = preferenceStore.getBoolean("browser_cosmetic_block_enabled", true)
+
+  /** Built-in browser: desktop user-agent mode. */
+  val browserDesktopMode = preferenceStore.getBoolean("browser_desktop_mode", false)
+
+  /** Built-in browser: newline/comma-separated custom blocked domains or URL keywords. */
+  val browserCustomBlocklist = preferenceStore.getString("browser_custom_blocklist", "")
+
+  /** Built-in browser: newline/comma-separated allowlisted hosts where ad-blocking is paused. */
+  val browserAllowlist = preferenceStore.getString("browser_allowlist", "")
+
+  /** Built-in browser: optional remote hosts/EasyList filter list URL. */
+  val browserFilterListUrl = preferenceStore.getString("browser_filter_list_url", "")
+
+  /** Built-in browser: last visited URL for session restoration across app restarts. */
+  val browserLastUrl = preferenceStore.getString("browser_last_url", "")
 }

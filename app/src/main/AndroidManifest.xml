@@ -1559,6 +1559,37 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- External browser downloader & share-link target (shows up alongside 1DM+/ADM/Downloads). -->
+        <activity
+            android:name=".ui.browser.networkstreaming.ExternalDownloadActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="HorizonPlayer Downloader"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="*/*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/force-download" />
+                <data android:mimeType="application/download" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+                <data android:mimeType="application/dash+xml" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Keep text/config file-open separate from PlayerActivity's media intents. -->
         <activity
             android:name=".ui.editor.ExternalTextEditorActivity"

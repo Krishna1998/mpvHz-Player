@@ -44,6 +44,7 @@ object MediaExtractorPluginContract {
   const val KEY_HAS_FFMPEG = "has_ffmpeg"
   const val KEY_TITLE = "title"
   const val KEY_STREAM_URL = "stream_url"
+  const val KEY_AUDIO_URL = "audio_url"
   const val KEY_EXT = "ext"
   const val KEY_HEADERS_JSON = "headers_json"
   const val KEY_OUTPUT_PATH = "output_path"
@@ -77,4 +78,5 @@ data class PluginResolvedMedia(
   val title: String,
   val ext: String,
   val headers: Map<String, String> = emptyMap(),
+  val audioUrl: String? = null,
 )

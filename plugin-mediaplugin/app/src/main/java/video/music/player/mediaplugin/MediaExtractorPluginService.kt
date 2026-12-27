@@ -124,28 +124,60 @@ class MediaExtractorPluginService : Service() {
     val bundle = Bundle()
     runCatching {
       ensureInitialized()
-      val info = YoutubeDL.getInstance().getInfo(url)
+      val request =
+        YoutubeDLRequest(url).apply {
+          addOption("--no-playlist")
+          addOption("--socket-timeout", "15")
+          addOption("--retries", "3")
+          addOption("--extractor-retries", "2")
+          addOption("--geo-bypass")
+        }
+      val info = YoutubeDL.getInstance().getInfo(request)
       val formats = info.formats.orEmpty()
+      val httpFormats = formats.filter { !it.url.isNullOrBlank() && it.url!!.startsWith("http", ignoreCase = true) }
       val bestCombined =
-        formats
-          .filter { !it.url.isNullOrBlank() && it.vcodec != "none" && it.acodec != "none" }
-          .maxByOrNull { (it.height ?: 0) * 10 + if (it.ext == "mp4") 1 else 0 }
+        httpFormats
+          .filter { it.vcodec != null && it.vcodec != "none" && it.acodec != null && it.acodec != "none" }
+          .maxByOrNull { (it.height ?: 0) * 10 + if (it.ext == "mp4") 2 else 0 }
+      val bestImplicitCombined =
+        httpFormats
+          .filter { it.vcodec == null && it.acodec == null && (it.ext == "mp4" || it.ext == "m3u8" || it.ext == "mpd") }
+          .maxByOrNull { (it.height ?: 0) * 10 + if (it.ext == "mp4") 2 else 0 }
       val bestVideoOnly =
-        formats
-          .filter { !it.url.isNullOrBlank() && it.vcodec != "none" }
-          .maxByOrNull { it.height ?: 0 }
+        httpFormats
+          .filter { it.vcodec != null && it.vcodec != "none" && (it.acodec == null || it.acodec == "none") }
+          .maxByOrNull {
+            val isAvc = it.vcodec?.startsWith("avc", ignoreCase = true) == true || it.vcodec?.contains("h264", ignoreCase = true) == true
+            (it.height ?: 0) * 10 + (if (it.ext == "mp4") 3 else 0) + (if (isAvc) 2 else 0)
+          }
+      val bestAudioOnly =
+        httpFormats
+          .filter { it.vcodec == "none" && it.acodec != null && it.acodec != "none" }
+          .maxByOrNull {
+            val isM4a = it.ext == "m4a" || it.ext == "mp4" || it.acodec?.contains("mp4a", ignoreCase = true) == true
+            if (isM4a) 10 else 1
+          }
+      val chosenVideo = bestCombined ?: bestImplicitCombined ?: bestVideoOnly
       val bestUrl =
-        bestCombined?.url?.takeIf { it.startsWith("http", true) }
-          ?: info.url?.takeIf { it.startsWith("http", true) }
-          ?: bestVideoOnly?.url?.takeIf { it.startsWith("http", true) }
-          ?: formats.firstOrNull { !it.url.isNullOrBlank() }?.url
+        chosenVideo?.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+          ?: info.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+          ?: httpFormats.firstOrNull()?.url
           ?: error("No playable stream found")
+      val pairedAudioUrl =
+        if (bestCombined == null && bestImplicitCombined == null && bestVideoOnly != null) {
+          bestAudioOnly?.url?.takeIf { it.startsWith("http", ignoreCase = true) && it != bestUrl }
+        } else {
+          null
+        }
       val headersJson = JSONObject()
       info.httpHeaders?.forEach { (k, v) -> headersJson.put(k, v) }
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_STREAM_URL, bestUrl)
+      if (!pairedAudioUrl.isNullOrBlank()) {
+        bundle.putString(KEY_AUDIO_URL, pairedAudioUrl)
+      }
       bundle.putString(KEY_TITLE, info.title.orEmpty().ifBlank { "Video" })
-      bundle.putString(KEY_EXT, bestCombined?.ext ?: info.ext.orEmpty().ifBlank { "mp4" })
+      bundle.putString(KEY_EXT, chosenVideo?.ext ?: info.ext.orEmpty().ifBlank { "mp4" })
       bundle.putString(KEY_HEADERS_JSON, headersJson.toString())
     }.onFailure { err ->
       Log.e(TAG, "RESOLVE_URL failed for $url", err)
@@ -194,12 +226,19 @@ class MediaExtractorPluginService : Service() {
         YoutubeDLRequest(url).apply {
           addOption("-o", template)
           addOption("--no-mtime")
+          addOption("--no-playlist")
+          addOption("--socket-timeout", "15")
+          addOption("--retries", "3")
+          addOption("--fragment-retries", "3")
+          addOption("--extractor-retries", "2")
+          addOption("--concurrent-fragments", "4")
+          addOption("--geo-bypass")
           if (formatSelector.isNotBlank()) {
             addOption("-f", formatSelector)
           } else if (hasFfmpeg) {
             addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b")
           } else {
-            // Without FFmpeg, strictly pick a combined video+audio stream so Instagram never saves audio-only!
+            // Without FFmpeg, strictly pick a combined video+audio stream so split-track sites never save audio-only!
             addOption("-f", "b[ext=mp4]/b[vcodec!=none][acodec!=none]/best")
           }
           if (hasFfmpeg) {
@@ -324,6 +363,7 @@ class MediaExtractorPluginService : Service() {
     private const val KEY_HAS_FFMPEG = "has_ffmpeg"
     private const val KEY_TITLE = "title"
     private const val KEY_STREAM_URL = "stream_url"
+    private const val KEY_AUDIO_URL = "audio_url"
     private const val KEY_EXT = "ext"
     private const val KEY_HEADERS_JSON = "headers_json"
     private const val KEY_OUTPUT_PATH = "output_path"

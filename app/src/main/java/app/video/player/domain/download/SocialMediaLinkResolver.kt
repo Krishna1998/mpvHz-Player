@@ -102,19 +102,28 @@ class SocialMediaLinkResolver(
       // 2. Try optional companion Media Extractor Plugin APK (yt-dlp + FFmpeg, signature-verified).
       if (pluginClient != null &&
         downloadPreferences.mediaExtractorPluginEnabled.get() &&
+        pluginClient.status.value !is app.video.player.domain.plugin.PluginStatus.Unresponsive &&
         pluginClient.findInstalledPackage() != null
       ) {
         val pluginResult = pluginClient.resolve(trimmed)
         if (pluginResult.isSuccess) {
           val media = pluginResult.getOrThrow()
+          val extHint = media.ext.trim().lowercase().removePrefix(".")
+          val fileNameSource =
+            if (extHint.isNotBlank() && extHint != "m3u8" && extHint != "mpd") {
+              "file.$extHint"
+            } else {
+              media.streamUrl
+            }
           return@withContext Result.success(
             ResolvedSocialMedia(
               streamUrl = media.streamUrl,
               title = media.title,
               platform = platform,
               headers = media.headers,
-              suggestedFileName = buildSafeFileName(media.title, media.streamUrl),
+              suggestedFileName = buildSafeFileName(media.title, fileNameSource),
               viaApi = true,
+              audioUrl = media.audioUrl,
             ),
           )
         }

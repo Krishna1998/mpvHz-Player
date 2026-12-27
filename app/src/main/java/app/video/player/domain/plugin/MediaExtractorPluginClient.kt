@@ -157,6 +157,10 @@ class MediaExtractorPluginClient(
       if (!streamUrl.startsWith("http", ignoreCase = true)) {
         return@withContext Result.failure(IllegalStateException("Plugin returned no playable URL"))
       }
+      val audioUrl =
+        reply.getString(MediaExtractorPluginContract.KEY_AUDIO_URL)
+          ?.trim()
+          ?.takeIf { it.startsWith("http", ignoreCase = true) && it != streamUrl }
       val headers = parseHeadersJson(reply.getString(MediaExtractorPluginContract.KEY_HEADERS_JSON))
       Result.success(
         PluginResolvedMedia(
@@ -164,6 +168,7 @@ class MediaExtractorPluginClient(
           title = reply.getString(MediaExtractorPluginContract.KEY_TITLE).orEmpty().ifBlank { "Video" },
           ext = reply.getString(MediaExtractorPluginContract.KEY_EXT).orEmpty().ifBlank { "mp4" },
           headers = headers,
+          audioUrl = audioUrl,
         ),
       )
     }
