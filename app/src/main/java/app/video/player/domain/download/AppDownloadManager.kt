@@ -729,6 +729,7 @@ class AppDownloadManager(
     pluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient,
     sourceUrl: String = url,
     formatSelector: String? = null,
+    headers: Map<String, String> = emptyMap(),
     existingRowId: Long = 0L,
     keepRowOnFailure: Boolean = false,
     onFallback: (String) -> Unit = {},
@@ -739,7 +740,7 @@ class AppDownloadManager(
       val ts = System.currentTimeMillis()
       val cleanTitle = title.ifBlank { "Video" }
       val placeholderName = DownloadLocations.sanitizeName(cleanTitle).take(64).ifBlank { "video" } + ".mp4"
-      val marker = "$PLUGIN_MARKER_PREFIX${formatSelector?.takeIf { it.isNotBlank() } ?: "best"}"
+      val marker = "$PLUGIN_MARKER_PREFIX${formatSelector?.takeIf { it.isNotBlank() && !it.equals("best", true) } ?: "bv*+ba/b"}"
 
       suspend fun updateRow(transform: (DownloadItemEntity) -> DownloadItemEntity) {
         if (rowId <= 0L) return
@@ -794,12 +795,19 @@ class AppDownloadManager(
           ),
         )
         val lastDbMs = AtomicLong(0L)
+        val refererHeader =
+          headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
+            ?: sourceUrl.takeIf { it.startsWith("http", ignoreCase = true) }
+        val userAgentHeader =
+          headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
         val result =
           pluginClient.download(
             url = url,
             outputDir = directory,
             fileName = placeholderName,
-            formatSelector = formatSelector,
+            formatSelector = formatSelector?.takeIf { !it.equals("best", ignoreCase = true) } ?: "bv*+ba/b",
+            referer = refererHeader,
+            userAgent = userAgentHeader,
             onProgress = { pct, statusLine ->
               if (rowId in pausedIds || rowId in cancelledIds) return@download
               publishSnapshot(
@@ -1089,6 +1097,15 @@ class AppDownloadManager(
                 resumeFrom = 0
               }
               check(response.isSuccessful) { "HTTP ${response.code}" }
+              val respContentType = response.header("Content-Type").orEmpty().lowercase()
+              val extLower = entity.fileName.substringAfterLast('.', "").lowercase()
+              val expectsMedia = extLower in setOf("mp4", "m4v", "mkv", "webm", "avi", "mov", "ts", "m4a", "mp3", "aac", "opus", "flac", "wav")
+              if (expectsMedia &&
+                (respContentType.contains("mpegurl") || respContentType.contains("dash+xml") || respContentType.contains("text/html"))
+              ) {
+                partFile.delete()
+                throw IllegalStateException("Server returned a playlist/webpage ($respContentType) instead of video — try Refresh or Media Plugin")
+              }
               if (resumeFrom == 0L && response.header("Accept-Ranges")?.lowercase()?.contains("bytes") == false) {
                 _nonResumableIds.value = _nonResumableIds.value + id
               }
@@ -1154,6 +1171,20 @@ class AppDownloadManager(
 
               if (id in pausedIds) throw PausedDownloadException()
               if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
+              if (expectsMedia && partFile.isFile && partFile.length() in 1L..65_536L) {
+                val head =
+                  runCatching {
+                    partFile.inputStream().use { ins ->
+                      val buf = ByteArray(256)
+                      val n = ins.read(buf)
+                      if (n > 0) String(buf, 0, n, Charsets.UTF_8).trimStart().lowercase() else ""
+                    }
+                  }.getOrDefault("")
+                if (head.startsWith("#extm3u") || head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<?xml")) {
+                  partFile.delete()
+                  throw IllegalStateException("Downloaded file was a playlist/webpage instead of video — try Refresh or Media Plugin")
+                }
+              }
               publishedFile = DownloadOutputReservations.publish(partFile, finalFile)
               totalFromStream = totalBytes.takeIf { it > 0 } ?: publishedFile.length()
             }
@@ -1282,22 +1313,27 @@ class AppDownloadManager(
             ?.trim()
             ?.takeIf { it.startsWith("http", ignoreCase = true) }
             ?: (entity.sourceUrl ?: cleanUrl)
+        val sourceIsRealPage =
+          upgradedSourceUrl.startsWith("http", ignoreCase = true) && !isManifestUrl(upgradedSourceUrl)
+        val targetPluginUrl = if (sourceIsRealPage) upgradedSourceUrl else cleanUrl
         val client = lastPluginClient ?: lazyFallbackPluginClient
+        val fmt = pluginFormatSelector(entity)?.takeIf { !it.equals("best", true) } ?: "bv*+ba/b"
         dao.update(
           entity.copy(
-            url = cleanUrl,
+            url = targetPluginUrl,
             sourceUrl = upgradedSourceUrl,
-            stagingPath = "$PLUGIN_MARKER_PREFIX${pluginFormatSelector(entity) ?: "best"}",
+            stagingPath = "$PLUGIN_MARKER_PREFIX$fmt",
             failureReason = null,
           ),
         )
         enqueuePluginDownload(
-          url = cleanUrl,
+          url = targetPluginUrl,
           directory = File(entity.dirPath),
           title = entity.title.ifBlank { entity.fileName.substringBeforeLast('.') },
           pluginClient = client,
           sourceUrl = upgradedSourceUrl,
-          formatSelector = pluginFormatSelector(entity) ?: "best",
+          formatSelector = fmt,
+          headers = newHeaders,
           existingRowId = entity.id,
           keepRowOnFailure = true,
           onFallback = { reason ->
@@ -1671,13 +1707,16 @@ class AppDownloadManager(
       val entity = dao.findById(id) ?: return@launch
       if (isPluginEntity(entity) || isManifestUrl(entity.url)) {
         val client = lastPluginClient ?: lazyFallbackPluginClient
-        val fmt = pluginFormatSelector(entity)
+        val fmt = pluginFormatSelector(entity)?.takeIf { !it.equals("best", true) } ?: "bv*+ba/b"
+        val realPage =
+          entity.sourceUrl
+            ?.takeIf { it.startsWith("http", ignoreCase = true) && !isManifestUrl(it) }
         enqueuePluginDownload(
-          url = entity.url,
+          url = realPage ?: entity.url,
           directory = File(entity.dirPath),
           title = entity.title.ifBlank { entity.fileName.substringBeforeLast('.') },
           pluginClient = client,
-          sourceUrl = entity.sourceUrl ?: entity.url,
+          sourceUrl = realPage ?: entity.sourceUrl ?: entity.url,
           formatSelector = fmt,
           existingRowId = entity.id,
           keepRowOnFailure = true,

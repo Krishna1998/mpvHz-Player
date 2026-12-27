@@ -185,6 +185,9 @@ class MediaExtractorPluginService : Service() {
         }
       val headersJson = JSONObject()
       info.httpHeaders?.forEach { (k, v) -> headersJson.put(k, v) }
+      if (!headersJson.has("Referer") && !headersJson.has("referer") && url.startsWith("http", ignoreCase = true)) {
+        headersJson.put("Referer", url)
+      }
       val qualitiesArr = org.json.JSONArray()
       val seenQualityLabels = HashSet<String>()
       val bestAudioUrlForMux =
@@ -288,6 +291,8 @@ class MediaExtractorPluginService : Service() {
     val url = args.getString(KEY_URL).orEmpty().trim()
     val fileName = File(args.getString(KEY_FILE_NAME).orEmpty().trim()).name
     val formatSelector = args.getString(KEY_FORMAT_SELECTOR).orEmpty().trim()
+    val referer = args.getString(KEY_REFERER).orEmpty().trim()
+    val userAgent = args.getString(KEY_USER_AGENT).orEmpty().trim()
     val downloadsRoot = File(cacheDir, "downloads")
     val jobDir = File(downloadsRoot, safeReqId)
     val bundle = Bundle()
@@ -323,14 +328,20 @@ class MediaExtractorPluginService : Service() {
           if (cookiesFile != null) {
             addOption("--cookies", cookiesFile.absolutePath)
           }
-          if (formatSelector.isNotBlank()) {
-            addOption("-f", formatSelector)
-          } else if (hasFfmpeg) {
-            addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b")
-          } else {
-            // Without FFmpeg, strictly pick a combined video+audio stream so split-track sites never save audio-only!
-            addOption("-f", "b[ext=mp4]/b[vcodec!=none][acodec!=none]/best")
+          if (referer.startsWith("http", ignoreCase = true)) {
+            addOption("--referer", referer)
           }
+          if (userAgent.isNotBlank()) {
+            addOption("--user-agent", userAgent)
+          }
+          val effectiveFormat =
+            when {
+              formatSelector.equals("best", ignoreCase = true) || formatSelector.isBlank() ->
+                if (hasFfmpeg) "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b"
+                else "b[ext=mp4]/b[vcodec!=none][acodec!=none]/b"
+              else -> formatSelector
+            }
+          addOption("-f", effectiveFormat)
           if (hasFfmpeg) {
             addOption("--merge-output-format", "mp4")
           }
@@ -356,8 +367,16 @@ class MediaExtractorPluginService : Service() {
       bundle.putParcelable(KEY_OUTPUT_PFD, outputPfd)
     } catch (err: Throwable) {
       Log.e(TAG, "DOWNLOAD failed for $url", err)
+      val rawMsg = err.message ?: "Download failed"
+      val conciseError =
+        rawMsg
+          .lineSequence()
+          .map { it.trim() }
+          .firstOrNull { it.startsWith("ERROR:", ignoreCase = true) }
+          ?: rawMsg.lineSequence().map { it.trim() }.filter { !it.startsWith("WARNING:", ignoreCase = true) && it.isNotBlank() }.firstOrNull()
+          ?: rawMsg
       bundle.putBoolean(KEY_OK, false)
-      bundle.putString(KEY_ERROR, err.message ?: "Download failed")
+      bundle.putString(KEY_ERROR, conciseError)
     } finally {
       activeJobs.remove(reqId)
       runCatching { cookiesFile?.delete() }
@@ -448,6 +467,8 @@ class MediaExtractorPluginService : Service() {
     private const val KEY_OUTPUT_DIR = "output_dir"
     private const val KEY_FILE_NAME = "file_name"
     private const val KEY_FORMAT_SELECTOR = "format_selector"
+    private const val KEY_REFERER = "referer"
+    private const val KEY_USER_AGENT = "user_agent"
     private const val KEY_OK = "ok"
     private const val KEY_ERROR = "error"
     private const val KEY_PLUGIN_VERSION = "plugin_version"

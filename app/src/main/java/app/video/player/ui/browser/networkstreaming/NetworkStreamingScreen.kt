@@ -1128,20 +1128,32 @@ object NetworkStreamingScreen : Screen {
                       if (isDl) {
                         val fmtSel =
                           when {
-                            choice.isAudioOnly -> "bestaudio[ext=m4a]/bestaudio/best"
-                            choice.height > 0 -> "bv*[height<=${choice.height}][ext=mp4]+ba[ext=m4a]/bv*[height<=${choice.height}]+ba/b[height<=${choice.height}]/best"
-                            else -> "best"
+                            choice.isAudioOnly -> "bestaudio[ext=m4a]/bestaudio/b"
+                            choice.height > 0 -> "bv*[height<=${choice.height}][ext=mp4]+ba[ext=m4a]/bv*[height<=${choice.height}]+ba/b[height<=${choice.height}]/bv*+ba/b"
+                            else -> "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
                           }
-                        val targetUrl =
-                          if (choice.isHls) choice.streamUrl else src.ifBlank { choice.streamUrl }
+                        // Always pass the real video page URL (not raw CDN sub-playlist index-v1-a1.m3u8)
+                        // so yt-dlp uses its native site extractor and avoids HTTP 412 / generic fallback.
+                        val pageIsReal =
+                          src.startsWith("http", ignoreCase = true) &&
+                            !src.substringBefore('?').substringBefore('#').lowercase().let { it.endsWith(".m3u8") || it.endsWith(".mpd") }
+                        val targetUrl = if (pageIsReal) src else choice.streamUrl
+                        val effectiveHeaders =
+                          buildMap<String, String> {
+                            putAll(choice.headers)
+                            if (entries.none { it.key.equals("Referer", ignoreCase = true) } && pageIsReal) {
+                              put("Referer", src)
+                            }
+                          }
                         if (isPluginReady()) {
                           appDownloadManager.enqueuePluginDownload(
                             url = targetUrl,
                             directory = appDownloadManager.locations.linksDir(),
                             title = title,
                             pluginClient = pluginClient,
-                            sourceUrl = src,
-                            formatSelector = if (choice.isHls) "best" else fmtSel,
+                            sourceUrl = src.ifBlank { targetUrl },
+                            formatSelector = fmtSel,
+                            headers = effectiveHeaders,
                             keepRowOnFailure = true,
                             onFallback = { reason ->
                               android.util.Log.e("NetworkStreaming", "Plugin quality download failed: $reason")
@@ -1384,13 +1396,24 @@ object NetworkStreamingScreen : Screen {
             } else if (sniffed.isManifest) {
               if (isPluginReady()) {
                 val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
+                val pageIsReal =
+                  sniffed.pageUrl.startsWith("http", ignoreCase = true) &&
+                    !sniffed.pageUrl.substringBefore('?').substringBefore('#').lowercase().let { it.endsWith(".m3u8") || it.endsWith(".mpd") }
+                val targetUrl = if (pageIsReal) sniffed.pageUrl else sniffed.url
+                val fmtSel =
+                  if (sniffed.qualityScore > 0) {
+                    "bv*[height<=${sniffed.qualityScore}][ext=mp4]+ba[ext=m4a]/bv*[height<=${sniffed.qualityScore}]+ba/b[height<=${sniffed.qualityScore}]/bv*+ba/b"
+                  } else {
+                    "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+                  }
                 appDownloadManager.enqueuePluginDownload(
-                  url = sniffed.url,
+                  url = targetUrl,
                   directory = appDownloadManager.locations.linksDir(),
                   title = cleanTitle,
                   pluginClient = pluginClient,
-                  sourceUrl = sniffed.pageUrl,
-                  formatSelector = if (sniffed.qualityScore > 0) "best" else "bv*+ba/b",
+                  sourceUrl = sniffed.pageUrl.ifBlank { targetUrl },
+                  formatSelector = fmtSel,
+                  headers = sniffed.headers,
                   keepRowOnFailure = true,
                   onFallback = { reason ->
                     android.util.Log.e("NetworkStreaming", "Plugin manifest download failed: $reason")
