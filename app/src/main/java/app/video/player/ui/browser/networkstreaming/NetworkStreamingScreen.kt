@@ -742,6 +742,18 @@ object NetworkStreamingScreen : Screen {
 
     fun autoRefreshDownload(download: app.video.player.domain.download.AppDownload) {
       val src = download.entity.sourceUrl?.takeIf { it.isNotBlank() } ?: download.entity.url
+      val isPlugin = app.video.player.domain.download.AppDownloadManager.isPluginDownload(download.entity)
+      val isDirectMedia = app.video.player.domain.download.AppDownloadManager.isLikelyDirectMediaUrl(src)
+      val isManifest =
+        src.substringBefore('?').substringBefore('#').lowercase().let { it.endsWith(".m3u8") || it.endsWith(".mpd") }
+
+      // Never strip a plugin row's marker or feed a webpage URL directly into OkHttp.
+      if (isPlugin || isManifest) {
+        showToast("Refreshing via Media Plugin (yt-dlp)...")
+        appDownloadManager.retry(download.entity.id)
+        return
+      }
+
       showToast("Refreshing download link...")
       coroutineScope.launch {
         val ytId = if (HttpUtils.isYouTubeUrl(src)) extractYouTubeVideoId(src) else null
@@ -767,6 +779,26 @@ object NetworkStreamingScreen : Screen {
           return@launch
         }
         val resolved = HttpUtils.resolveDirectStreamUrl(src)
+        val resolvedIsMedia =
+          app.video.player.domain.download.AppDownloadManager.isLikelyDirectMediaUrl(resolved.streamUrl)
+        if (!isDirectMedia && !resolvedIsMedia) {
+          if (pluginClient.findInstalledPackage() != null) {
+            appDownloadManager.enqueuePluginDownload(
+              url = src,
+              directory = java.io.File(download.entity.dirPath),
+              title = download.entity.title.ifBlank { download.entity.fileName.substringBeforeLast('.') },
+              pluginClient = pluginClient,
+              sourceUrl = src,
+              existingRowId = download.entity.id,
+              keepRowOnFailure = true,
+              onFallback = { reason -> showToast("Refresh failed: $reason — tap Page") },
+            )
+            showToast("Refreshing via Media Plugin (yt-dlp)...")
+          } else {
+            showToast("Webpage URL needs browser — tap Page to re-grab link")
+          }
+          return@launch
+        }
         appDownloadManager.replaceUrlAndResume(download.entity.id, resolved.streamUrl)
         showToast("Retrying download...")
       }

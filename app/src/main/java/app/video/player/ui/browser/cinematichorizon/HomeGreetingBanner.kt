@@ -14,7 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,8 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,14 +41,8 @@ import androidx.compose.ui.unit.sp
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.background.FestivalDates
-import app.video.player.ui.icons.Icon
-import app.video.player.ui.icons.Icons
-import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
-import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
-import app.video.player.ui.liquidglass.rememberSurfaceIsDark
-import app.video.player.ui.liquidglass.styledBorderStroke
-import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.LocalAppWallpaperActive
 import org.koin.compose.koinInject
 import java.time.LocalDate
 import java.time.LocalTime
@@ -192,10 +185,8 @@ fun HomeGreetingBanner(
   modifier: Modifier = Modifier,
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
-  val showDaily by appearancePreferences.showDailyGreeting.collectAsState()
   val showFestival by appearancePreferences.showIndianFestivalWishes.collectAsState()
-  val dismissedKey by appearancePreferences.dismissedGreetingKey.collectAsState()
-  val borderScale = rememberSurfaceBorderScale()
+  val wallpaperActive = LocalAppWallpaperActive.current
   val reducedMotion = AppMotion.shouldReduceMotion()
 
   val today = remember { LocalDate.now() }
@@ -203,121 +194,82 @@ fun HomeGreetingBanner(
   val festivalWish = remember(today) { IndianFestivalCalendar.todayWish(today) }
 
   val activeFestival = if (showFestival) festivalWish else null
-  val activeDaily = if (showDaily) timeGreeting else null
 
-  val dismissKey =
-    when {
-      activeFestival != null -> "${today}:${activeFestival.id}"
-      activeDaily != null -> "${today}:daily"
-      else -> ""
-    }
-
-  val shouldShow = dismissKey.isNotEmpty() && dismissedKey != dismissKey
-
+  // Option C: permanent minimal borderless text greeting (never dismissed, no card box or gradient).
   AnimatedVisibility(
-    visible = shouldShow,
+    visible = true,
     enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220)) + expandVertically(tween(240)),
     exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(160)) + shrinkVertically(tween(200)),
   ) {
-    val accent = activeFestival?.accentColor ?: MaterialTheme.colorScheme.primary
-    val primary = MaterialTheme.colorScheme.primary
-    val emoji = activeFestival?.emoji ?: activeDaily?.emoji.orEmpty()
-    val title = activeFestival?.title ?: activeDaily?.title.orEmpty()
+    val emoji = activeFestival?.emoji ?: timeGreeting.emoji
+    val title = activeFestival?.title ?: timeGreeting.title
     val subtitle =
-      when {
-        activeFestival != null && activeDaily != null -> "${activeDaily.title} • ${activeFestival.subtitle}"
-        activeFestival != null -> activeFestival.subtitle
-        else -> activeDaily?.subtitle.orEmpty()
-      }
-    val shape = RoundedCornerShape(18.dp)
-    val bgBrush = remember(accent, primary) {
-      Brush.horizontalGradient(
-        colors = listOf(
-          accent.copy(alpha = 0.20f),
-          primary.copy(alpha = 0.12f),
-        ),
-      )
-    }
-
-    val interfaceStyle = rememberSurfaceInterfaceStyle()
-    val isDark = rememberSurfaceIsDark()
-    val bannerColor = interfaceStyle.styledSolidBackground(
-      isDark = isDark,
-      fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-    )
-    val bannerBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
-      ?: if (borderScale > 0f && interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive) {
-        BorderStroke(0.85.dp, accent.copy(alpha = 0.30f * borderScale))
+      if (activeFestival != null) "${timeGreeting.title} • ${activeFestival.subtitle}"
+      else timeGreeting.subtitle
+    val textShadow =
+      if (wallpaperActive) {
+        Shadow(
+          color = Color.Black.copy(alpha = 0.78f),
+          offset = Offset(0f, 1.5f),
+          blurRadius = 6f,
+        )
       } else {
         null
       }
-    Surface(
-      modifier = modifier,
-      shape = shape,
-      color = bannerColor,
-      border = bannerBorder,
+
+    Row(
+      modifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = 4.dp, vertical = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
+      Box(
         modifier = Modifier
-          .fillMaxWidth()
-          .background(bgBrush)
-          .padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+          .size(30.dp)
+          .clip(CircleShape)
+          .background(
+            if (wallpaperActive) Color.Black.copy(alpha = 0.38f)
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+          )
+          .then(
+            if (wallpaperActive) {
+              Modifier.border(BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)), CircleShape)
+            } else {
+              Modifier
+            },
+          ),
+        contentAlignment = Alignment.Center,
       ) {
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(accent.copy(alpha = 0.18f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = emoji,
-            fontSize = 18.sp,
-          )
-        }
+        Text(
+          text = emoji,
+          fontSize = 15.sp,
+        )
+      }
 
-        Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-          Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-          )
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-          )
-        }
-
-        Box(
-          modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
-            .clickable { appearancePreferences.dismissedGreetingKey.set(dismissKey) },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = "Hide greeting for today",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp),
-          )
-        }
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall.copy(shadow = textShadow),
+          fontWeight = FontWeight.ExtraBold,
+          color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall.copy(shadow = textShadow),
+          color = if (wallpaperActive) Color.White.copy(alpha = 0.80f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+        )
       }
     }
   }

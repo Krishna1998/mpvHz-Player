@@ -312,7 +312,7 @@ private fun HomeAudioSpectrumBars(
     val totalGap = gap * (count - 1)
     val barW = ((size.width - totalGap) / count).coerceAtLeast(2f)
     val corner = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
-    val brush = Brush.verticalGradient(colors = listOf(colorStart, colorEnd))
+    val brush = androidx.compose.ui.graphics.SolidColor(colorStart)
 
     for (i in 0 until count) {
       val norm = i.toFloat() / (count - 1).coerceAtLeast(1)
@@ -1250,13 +1250,7 @@ private fun HorizonRailSection(
             color = capsuleBg,
             border = BorderStroke(
               width = 1.dp,
-              brush = Brush.linearGradient(
-                colors = listOf(
-                  accentColor.copy(alpha = 0.82f),
-                  Color.White.copy(alpha = if (wallpaperActive) 0.40f else 0.35f),
-                  accentColor.copy(alpha = 0.32f),
-                ),
-              ),
+              color = Color.White.copy(alpha = if (wallpaperActive) 0.22f else 0.14f),
             ),
             shadowElevation = if (surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 0.dp else 4.dp,
           ) {
@@ -1991,13 +1985,7 @@ private fun HeroSpotlightBox(
       .background(MaterialTheme.colorScheme.surfaceContainerHighest)
       .border(
         1.dp,
-        Brush.linearGradient(
-          listOf(
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
-            Color.Transparent,
-          ),
-        ),
+        Color.White.copy(alpha = 0.14f),
         RoundedCornerShape(28.dp),
       ),
   ) {
@@ -2179,14 +2167,7 @@ private fun HeroSpotlightBox(
                     modifier = Modifier
                       .fillMaxWidth(progress)
                       .fillMaxHeight()
-                      .background(
-                        Brush.horizontalGradient(
-                          listOf(
-                            MaterialTheme.colorScheme.primary,
-                            Color(0xFF00E5FF),
-                          ),
-                        ),
-                      ),
+                      .background(MaterialTheme.colorScheme.primary),
                   )
                 }
                 Text(
@@ -2490,15 +2471,7 @@ private fun HeroSpotlightCard(
             if (isLandscapeCard) {
               Modifier.clip(RoundedCornerShape(24.dp))
             } else {
-              Modifier.background(
-                Brush.linearGradient(
-                  colors = listOf(
-                    (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.12f),
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                    MaterialTheme.colorScheme.surfaceContainerLowest,
-                  ),
-                ),
-              )
+              Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
             }
           ),
       ) {
@@ -2586,13 +2559,7 @@ private fun HeroSpotlightCard(
                 color = if (isLandscapeCard) Color.Black.copy(alpha = 0.50f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
                 border = BorderStroke(
                   width = 1.dp,
-                  brush = Brush.linearGradient(
-                    colors = listOf(
-                      (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.65f),
-                      Color.White.copy(alpha = 0.25f),
-                      (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
-                    ),
-                  ),
+                  color = (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.32f),
                 ),
                 shadowElevation = 2.dp,
               ) {
@@ -2984,13 +2951,7 @@ private fun LandscapeAudioPulsingConcept3(
             .clip(RoundedCornerShape(20.dp))
             .border(
               width = 1.dp,
-              brush = Brush.linearGradient(
-                listOf(
-                  Color.White.copy(alpha = 0.40f),
-                  Color.White.copy(alpha = 0.10f),
-                  Color.Transparent,
-                ),
-              ),
+              color = Color.White.copy(alpha = 0.18f),
               shape = RoundedCornerShape(20.dp),
             ),
         ) {
@@ -3118,13 +3079,7 @@ private fun LandscapeAudioPulsingConcept3(
             color = Color.Black.copy(alpha = 0.60f),
             border = BorderStroke(
               width = 1.dp,
-              brush = Brush.linearGradient(
-                colors = listOf(
-                  MaterialTheme.colorScheme.tertiary.copy(alpha = 0.80f),
-                  Color.White.copy(alpha = 0.35f),
-                  MaterialTheme.colorScheme.tertiary.copy(alpha = 0.20f),
-                ),
-              ),
+              color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f),
             ),
           ) {
             Row(
@@ -3310,14 +3265,7 @@ private fun LandscapeAudioPulsingConcept3(
                 .fillMaxWidth(currentProgress.coerceIn(0f, 1f))
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(999.dp))
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(
-                      MaterialTheme.colorScheme.tertiary,
-                      Color(0xFF00E5FF),
-                    ),
-                  ),
-                ),
+                .background(MaterialTheme.colorScheme.tertiary),
             )
           }
 
@@ -3442,10 +3390,10 @@ private fun VuChannelBar(
   modifier: Modifier = Modifier,
 ) {
   val barBrushNormal = remember(accentColor) {
-    Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor, accentColor))
+    androidx.compose.ui.graphics.SolidColor(accentColor)
   }
-  val barBrushPeak = remember(accentColor) {
-    Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.6f), accentColor, Color(0xFFFF5252)))
+  val barBrushPeak = remember {
+    androidx.compose.ui.graphics.SolidColor(Color(0xFFFF5252))
   }
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -3597,14 +3545,10 @@ fun OneUi9WaveformVisualizer(
         filledPath.lineTo(waveActiveWidth, baselineY)
         filledPath.close()
 
-        // 1. One UI 9 Frosted Glass Gradient Body Fill (curtain down to baseline)
+        // Flat translucent waveform body fill (no gradient)
         drawPath(
           path = filledPath,
-          brush = Brush.verticalGradient(
-            colors = listOf(fillTopColor, fillBottomColor),
-            startY = baselineY - lift,
-            endY = baselineY,
-          ),
+          color = fillTopColor.copy(alpha = (fillTopColor.alpha * 0.45f).coerceIn(0f, 1f)),
         )
       }
 
@@ -4067,14 +4011,7 @@ private fun BentoMediaThumbnail(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(
-            Brush.radialGradient(
-              colors = listOf(
-                (if (video.isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.3f),
-                MaterialTheme.colorScheme.surfaceContainerHighest,
-              ),
-            ),
-          ),
+          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
         Icon(

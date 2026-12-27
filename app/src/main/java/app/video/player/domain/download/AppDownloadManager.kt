@@ -1236,6 +1236,9 @@ class AppDownloadManager(
                 partFile.delete()
                 resumeFrom = 0
               }
+              if (response.code == 403) {
+                throw IllegalStateException("Link expired (HTTP 403) — tap Page to re-grab or use Media Plugin")
+              }
               check(response.isSuccessful) { "HTTP ${response.code}" }
               val respContentType = response.header("Content-Type").orEmpty().lowercase()
               val extLower = entity.fileName.substringAfterLast('.', "").lowercase()
@@ -1447,7 +1450,7 @@ class AppDownloadManager(
       if (existing != null) {
         writePartsMeta(partsMetaFile, cleanUrl, existing.first, existing.second)
       }
-      if (isManifestUrl(cleanUrl)) {
+      if (isManifestUrl(cleanUrl) || (isPluginEntity(entity) && !isLikelyDirectMediaUrl(cleanUrl))) {
         val upgradedSourceUrl =
           newSourceUrl
             ?.trim()
@@ -1947,8 +1950,19 @@ class AppDownloadManager(
     private const val MAX_AUTO_RETRIES = 3
     const val MAX_CONCURRENT_DOWNLOADS = 5
 
+    fun isPluginDownload(entity: DownloadItemEntity): Boolean = isPluginEntity(entity)
+
     private fun isPluginEntity(entity: DownloadItemEntity): Boolean =
       entity.stagingPath?.startsWith(PLUGIN_MARKER_PREFIX) == true
+
+    fun isLikelyDirectMediaUrl(rawUrl: String): Boolean {
+      val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+      val ext = clean.substringAfterLast('.', "")
+      return ext in setOf(
+        "mp4", "m4v", "mkv", "webm", "avi", "mov", "ts",
+        "m4a", "mp3", "aac", "opus", "flac", "wav", "ogg",
+      )
+    }
 
     private fun pluginFormatSelector(entity: DownloadItemEntity): String? =
       entity.stagingPath
