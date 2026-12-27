@@ -1732,8 +1732,29 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               player.setVolume(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat())
             }
           }
+          val bitPerfectFilePath =
+            if (playableUri.startsWith("fd://", ignoreCase = true) &&
+              itemAndPos.first.originalUri.startsWith("content://", ignoreCase = true)
+            ) {
+              itemAndPos.first.originalUri
+            } else {
+              playableUri
+            }
+          val unusedDetachedFd =
+            if (bitPerfectFilePath != playableUri && playableUri.startsWith("fd://", ignoreCase = true)) {
+              playableUri.removePrefix("fd://").trim().toIntOrNull()
+            } else {
+              null
+            }
+          val unusedFdClosed = java.util.concurrent.atomic.AtomicBoolean(false)
+          fun closeUnusedDetachedFd() {
+            val fdNum = unusedDetachedFd ?: return
+            if (unusedFdClosed.compareAndSet(false, true)) {
+              runCatching { android.os.ParcelFileDescriptor.adoptFd(fdNum).close() }
+            }
+          }
           player.play(
-            filePath = playableUri,
+            filePath = bitPerfectFilePath,
             startPaused = startPaused,
             startPositionMs = startPosMs,
             onMetadata = { meta ->
@@ -1806,6 +1827,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   true
                 }
               if (accepted) {
+                closeUnusedDetachedFd()
                 observerSnapshot().forEach { observer ->
                   runCatching {
                     observer.event(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED, MPVNode.BooleanNode(true))
@@ -1869,7 +1891,15 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 // Allow snd-usb-audio & AudioFlinger to finish binding the DAC after closeDevice()
                 // so the fallback libmpv AudioTrack is audible immediately instead of silent.
                 runCatching { Thread.sleep(220L) }
-                MPVLib.command("loadfile", playableUri, "replace", "-1", fallbackOptions)
+                val fallbackUri =
+                  if (unusedFdClosed.get() &&
+                    itemAndPos.first.originalUri.startsWith("content://", ignoreCase = true)
+                  ) {
+                    Uri.parse(itemAndPos.first.originalUri).openContentFd(ctx) ?: playableUri
+                  } else {
+                    playableUri
+                  }
+                MPVLib.command("loadfile", fallbackUri, "replace", "-1", fallbackOptions)
               }
             },
             onCompleted = {

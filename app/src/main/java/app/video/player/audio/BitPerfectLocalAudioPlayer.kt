@@ -102,7 +102,16 @@ class BitPerfectLocalAudioPlayer(
     onCompleted: () -> Unit = {},
   ) {
     BitPerfectFlightRecorder.init(context)
-    BitPerfectFlightRecorder.record("player:play path=${filePath.substringAfterLast('/').take(40)} paused=$startPaused posMs=$startPositionMs")
+    val scheme =
+      when {
+        filePath.startsWith("content://", ignoreCase = true) -> "content"
+        filePath.startsWith("fd://", ignoreCase = true) -> "fd"
+        filePath.startsWith("file://", ignoreCase = true) -> "file"
+        else -> "path"
+      }
+    BitPerfectFlightRecorder.record(
+      "player:play scheme=$scheme path=${filePath.substringAfterLast('/').take(40)} paused=$startPaused posMs=$startPositionMs",
+    )
     val previousJob = playbackJob ?: lastStoppedJob
     val previousKeepWarm = activeJobKeepWarm
     previousKeepWarm?.set(true)
@@ -167,6 +176,14 @@ class BitPerfectLocalAudioPlayer(
                 setDataSource(ctx, uri, null)
               }
             }
+          } else if (filePath.startsWith("fd://", ignoreCase = true)) {
+            val rawFd = filePath.removePrefix("fd://").trim().toIntOrNull()
+              ?: error("Invalid fd:// URI: $filePath")
+            // Duplicate the descriptor so closing pfd in finally never closes the caller's fd
+            // (libmpv fallback may still need to consume the original fd:// handle).
+            val dupPfd = android.os.ParcelFileDescriptor.fromFd(rawFd)
+            pfd = dupPfd
+            setDataSource(dupPfd.fileDescriptor)
           } else {
             val cleanPath = if (filePath.startsWith("file://", ignoreCase = true)) {
               Uri.parse(filePath).path ?: filePath.removePrefix("file://")

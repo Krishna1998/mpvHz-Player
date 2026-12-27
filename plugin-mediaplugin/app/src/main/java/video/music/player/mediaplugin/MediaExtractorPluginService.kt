@@ -293,6 +293,8 @@ class MediaExtractorPluginService : Service() {
     val formatSelector = args.getString(KEY_FORMAT_SELECTOR).orEmpty().trim()
     val referer = args.getString(KEY_REFERER).orEmpty().trim()
     val userAgent = args.getString(KEY_USER_AGENT).orEmpty().trim()
+    val concurrentFragments = args.getInt(KEY_CONCURRENT_FRAGMENTS, 4).coerceIn(1, 16)
+    val rateLimitKbps = args.getInt(KEY_RATE_LIMIT_KBPS, 0).coerceAtLeast(0)
     val downloadsRoot = File(cacheDir, "downloads")
     val jobDir = File(downloadsRoot, safeReqId)
     val bundle = Bundle()
@@ -323,7 +325,10 @@ class MediaExtractorPluginService : Service() {
           addOption("--retries", "3")
           addOption("--fragment-retries", "3")
           addOption("--extractor-retries", "2")
-          addOption("--concurrent-fragments", "4")
+          addOption("--concurrent-fragments", concurrentFragments.toString())
+          if (rateLimitKbps > 0) {
+            addOption("--limit-rate", "${rateLimitKbps}K")
+          }
           addOption("--geo-bypass")
           if (cookiesFile != null) {
             addOption("--cookies", cookiesFile.absolutePath)
@@ -469,6 +474,8 @@ class MediaExtractorPluginService : Service() {
     private const val KEY_FORMAT_SELECTOR = "format_selector"
     private const val KEY_REFERER = "referer"
     private const val KEY_USER_AGENT = "user_agent"
+    private const val KEY_CONCURRENT_FRAGMENTS = "concurrent_fragments"
+    private const val KEY_RATE_LIMIT_KBPS = "rate_limit_kbps"
     private const val KEY_OK = "ok"
     private const val KEY_ERROR = "error"
     private const val KEY_PLUGIN_VERSION = "plugin_version"

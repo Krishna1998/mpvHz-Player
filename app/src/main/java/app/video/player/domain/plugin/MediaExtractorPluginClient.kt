@@ -198,6 +198,8 @@ class MediaExtractorPluginClient(
     formatSelector: String? = null,
     referer: String? = null,
     userAgent: String? = null,
+    concurrentFragments: Int = 4,
+    rateLimitKbps: Int = 0,
     cookiesTxt: String? = BrowserCookiesHelper.buildNetscapeCookiesTxt(url),
     onProgress: (progress: Int, statusLine: String) -> Unit = { _, _ -> },
   ): Result<File> =
@@ -225,6 +227,8 @@ class MediaExtractorPluginClient(
             if (!formatSelector.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_FORMAT_SELECTOR, formatSelector)
             if (!referer.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_REFERER, referer)
             if (!userAgent.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_USER_AGENT, userAgent)
+            putInt(MediaExtractorPluginContract.KEY_CONCURRENT_FRAGMENTS, concurrentFragments.coerceIn(1, 16))
+            if (rateLimitKbps > 0) putInt(MediaExtractorPluginContract.KEY_RATE_LIMIT_KBPS, rateLimitKbps)
             if (!cookiesTxt.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_COOKIES_TXT, cookiesTxt)
           }
         val result =

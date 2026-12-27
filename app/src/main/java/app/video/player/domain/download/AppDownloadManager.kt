@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,6 +47,7 @@ import app.video.player.preferences.DownloadPreferences
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -121,6 +123,12 @@ class AppDownloadManager(
   private val activeCalls = ConcurrentHashMap<Long, okhttp3.Call>()
   private val queueWorkerJobs = ConcurrentHashMap<Long, Job>()
   private val inFlightIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val externalActiveCount = AtomicInteger(0)
+  private val externalManagedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val pendingMuxRegistrations = AtomicInteger(0)
+  private val runningSlotIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val _queueSlotVersion = MutableStateFlow(0L)
+  val queueSlotVersion: StateFlow<Long> = _queueSlotVersion.asStateFlow()
   private val retryAttempts = ConcurrentHashMap<Long, Int>()
   private val queueSignal = Channel<Unit>(Channel.CONFLATED)
   private val throttleLock = Any()
@@ -167,7 +175,42 @@ class AppDownloadManager(
 
   /** Wakes the concurrent queue dispatcher immediately (e.g. when a task is added or limit increases). */
   fun notifyQueueChanged() {
+    _queueSlotVersion.value = _queueSlotVersion.value + 1L
     queueSignal.trySend(Unit)
+  }
+
+  /** True while at least one plugin (`yt-dlp`) or muxed DASH download is actively running/waiting. */
+  fun hasExternalActiveDownloads(): Boolean = externalActiveCount.get() > 0
+
+  /**
+   * Acquires a shared concurrency slot respecting [DownloadPreferences.maxConcurrentDownloads]
+   * across HTTP, `yt-dlp` plugin, and muxed DASH downloads.
+   */
+  private suspend fun acquireDownloadSlot(id: Long) {
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      val maxConcurrent = downloadPreferences.maxConcurrentDownloads.get().coerceIn(1, MAX_CONCURRENT_DOWNLOADS)
+      val acquired =
+        synchronized(runningSlotIds) {
+          if (id in runningSlotIds || runningSlotIds.size < maxConcurrent) {
+            runningSlotIds.add(id)
+            true
+          } else {
+            false
+          }
+        }
+      if (acquired) {
+        _queueSlotVersion.value = _queueSlotVersion.value + 1L
+        return
+      }
+      val seen = _queueSlotVersion.value
+      _queueSlotVersion.first { it != seen }
+    }
+  }
+
+  private fun releaseDownloadSlot(id: Long) {
+    runningSlotIds.remove(id)
+    notifyQueueChanged()
   }
 
   /** Returns true when the active network has Wi-Fi transport (or unmetered fallback). */
@@ -362,27 +405,42 @@ class AppDownloadManager(
         }
       }
 
+      var muxCountedExternal = false
+      var muxSlotHeld = false
       try {
         val reservation = outputReservations.reserve(directory, fileName)
         finalReserved = reservation
+        pendingMuxRegistrations.incrementAndGet()
         rowId =
-          dao.insert(
-            DownloadItemEntity(
-              url = videoUrl,
-              dirPath = directory.absolutePath,
-              fileName = reservation.fileName,
-              stagingPath = encodeHeaders(headers),
-              status = AppDownloadStatus.RUNNING.name,
-              source = meta.source,
-              title = meta.title,
-              posterUrl = meta.posterUrl,
-              sourceUrl = meta.sourceUrl,
-              isAudio = false,
-              timeQueued = ts,
-            ),
-          )
+          try {
+            dao.insert(
+              DownloadItemEntity(
+                url = videoUrl,
+                dirPath = directory.absolutePath,
+                fileName = reservation.fileName,
+                stagingPath = encodeHeaders(headers),
+                status = AppDownloadStatus.QUEUED.name,
+                source = meta.source,
+                title = meta.title,
+                posterUrl = meta.posterUrl,
+                sourceUrl = meta.sourceUrl,
+                isAudio = false,
+                timeQueued = ts,
+              ),
+            ).also { externalManagedIds.add(it) }
+          } finally {
+            pendingMuxRegistrations.decrementAndGet()
+            notifyQueueChanged()
+          }
         coroutineContextJob()?.let { activeJobs[rowId] = it }
         _nonResumableIds.value = _nonResumableIds.value + rowId
+        externalActiveCount.incrementAndGet()
+        muxCountedExternal = true
+        DirectDownloadService.start(context)
+        notifyQueueChanged()
+        acquireDownloadSlot(rowId)
+        muxSlotHeld = true
+        updateRow { it.copy(status = AppDownloadStatus.RUNNING.name, failureReason = null) }
 
         val videoBytes = AtomicLong(0L)
         val audioBytes = AtomicLong(0L)
@@ -583,9 +641,15 @@ class AppDownloadManager(
         }
       } finally {
         if (rowId > 0L) {
+          externalManagedIds.remove(rowId)
           activeJobs.remove(rowId)
           activeCalls.remove(rowId)
           clearSnapshot(rowId)
+          if (muxSlotHeld) releaseDownloadSlot(rowId)
+        }
+        if (muxCountedExternal) {
+          externalActiveCount.decrementAndGet()
+          notifyQueueChanged()
         }
         finalReserved?.let { res ->
           withContext(NonCancellable) { outputReservations.release(res) }
@@ -750,6 +814,10 @@ class AppDownloadManager(
         }
       }
 
+      val configuredFragments = downloadPreferences.downloadPartsCount.get().coerceIn(1, 16)
+      val configuredSpeedLimitKbps = downloadPreferences.downloadSpeedLimitKbps.get().coerceAtLeast(0)
+      var countedExternal = false
+      var slotHeld = false
       try {
         if (!directory.exists()) directory.mkdirs()
         if (rowId <= 0L) {
@@ -760,7 +828,7 @@ class AppDownloadManager(
                 dirPath = directory.absolutePath,
                 fileName = placeholderName,
                 stagingPath = marker,
-                status = AppDownloadStatus.RUNNING.name,
+                status = AppDownloadStatus.QUEUED.name,
                 source = DownloadSources.LINK,
                 title = cleanTitle,
                 sourceUrl = sourceUrl,
@@ -774,7 +842,7 @@ class AppDownloadManager(
           updateRow {
             it.copy(
               stagingPath = marker,
-              status = AppDownloadStatus.RUNNING.name,
+              status = AppDownloadStatus.QUEUED.name,
               progress = 0,
               failureReason = null,
             )
@@ -782,6 +850,19 @@ class AppDownloadManager(
         }
         coroutineContextJob()?.let { activeJobs[rowId] = it }
         _nonResumableIds.value = _nonResumableIds.value + rowId
+        externalActiveCount.incrementAndGet()
+        countedExternal = true
+        DirectDownloadService.start(context)
+        notifyQueueChanged()
+
+        if (downloadPreferences.downloadWifiOnly.get() && !isWifiConnected()) {
+          updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = "Waiting for Wi-Fi") }
+          mainHandler.post {
+            Toast.makeText(context, "Wi-Fi only mode is ON — connect to Wi-Fi to start download", Toast.LENGTH_SHORT).show()
+          }
+          return@launch
+        }
+
         publishSnapshot(
           ActiveSnapshot(
             id = rowId,
@@ -791,7 +872,32 @@ class AppDownloadManager(
             totalBytes = 0L,
             speedBytesPerSec = 0L,
             resumable = false,
-            partsCount = 1,
+            partsCount = configuredFragments,
+            statusText = "Queued…",
+            etaText = "Waiting",
+          ),
+        )
+        acquireDownloadSlot(rowId)
+        slotHeld = true
+        if (rowId in pausedIds) {
+          updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          return@launch
+        }
+        if (rowId in cancelledIds) {
+          updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+          return@launch
+        }
+        updateRow { it.copy(status = AppDownloadStatus.RUNNING.name, failureReason = null) }
+        publishSnapshot(
+          ActiveSnapshot(
+            id = rowId,
+            title = cleanTitle,
+            progress = 0,
+            downloadedBytes = 0L,
+            totalBytes = 0L,
+            speedBytesPerSec = 0L,
+            resumable = false,
+            partsCount = configuredFragments,
             statusText = "Connecting…",
             etaText = "Starting",
           ),
@@ -810,6 +916,8 @@ class AppDownloadManager(
             formatSelector = formatSelector?.takeIf { !it.equals("best", ignoreCase = true) } ?: "bv*+ba/b",
             referer = refererHeader,
             userAgent = userAgentHeader,
+            concurrentFragments = configuredFragments,
+            rateLimitKbps = configuredSpeedLimitKbps,
             onProgress = { pct, statusLine ->
               if (rowId in pausedIds || rowId in cancelledIds) return@download
               val clampedPct = pct.coerceIn(0, 99)
@@ -823,7 +931,7 @@ class AppDownloadManager(
                   totalBytes = parsed.totalBytes,
                   speedBytesPerSec = parsed.speedBytesPerSec,
                   resumable = false,
-                  partsCount = 1,
+                  partsCount = configuredFragments,
                   statusText = parsed.statusText,
                   etaText = parsed.etaText,
                 ),
@@ -909,6 +1017,11 @@ class AppDownloadManager(
         if (rowId > 0L) {
           activeJobs.remove(rowId)
           clearSnapshot(rowId)
+          if (slotHeld) releaseDownloadSlot(rowId)
+        }
+        if (countedExternal) {
+          externalActiveCount.decrementAndGet()
+          notifyQueueChanged()
         }
       }
     }
@@ -927,16 +1040,22 @@ class AppDownloadManager(
         val wifiOnlyBlocked = downloadPreferences.downloadWifiOnly.get() && !isWifiConnected()
         val allRows = dao.getAll()
         val pending =
-          if (wifiOnlyBlocked) {
+          if (wifiOnlyBlocked || pendingMuxRegistrations.get() > 0) {
             emptyList()
           } else {
             allRows
-              .filter { it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) && it.id !in inFlightIds }
+              .filter {
+                it.status == AppDownloadStatus.QUEUED.name &&
+                  !isPluginEntity(it) &&
+                  it.id !in inFlightIds &&
+                  it.id !in externalManagedIds
+              }
               .sortedBy { it.timeQueued }
           }
 
         for (candidate in pending) {
-          if (queueWorkerJobs.size >= maxConcurrent) break
+          val usedSlots = synchronized(runningSlotIds) { runningSlotIds.size }
+          if (queueWorkerJobs.size >= maxConcurrent || usedSlots >= maxConcurrent) break
           if (isManifestUrl(candidate.url)) {
             // Never feed HLS/DASH playlists into plain HTTP byte-range downloading (causes HTTP 416).
             dao.update(
@@ -948,6 +1067,7 @@ class AppDownloadManager(
             continue
           }
           if (!inFlightIds.add(candidate.id)) continue
+          synchronized(runningSlotIds) { runningSlotIds.add(candidate.id) }
           val job =
             launch {
               try {
@@ -957,7 +1077,7 @@ class AppDownloadManager(
                 activeJobs.remove(candidate.id)
                 inFlightIds.remove(candidate.id)
                 clearSnapshot(candidate.id)
-                queueSignal.trySend(Unit)
+                releaseDownloadSlot(candidate.id)
               }
             }
           queueWorkerJobs[candidate.id] = job
@@ -972,9 +1092,17 @@ class AppDownloadManager(
           // Double-check DB before exiting so a task enqueued milliseconds ago isn't missed.
           val hasMore =
             dao.getAll().any {
-              it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) && it.id !in inFlightIds
+              it.status == AppDownloadStatus.QUEUED.name &&
+                !isPluginEntity(it) &&
+                it.id !in inFlightIds &&
+                it.id !in externalManagedIds
             }
           if (!hasMore) break
+          val usedSlots = synchronized(runningSlotIds) { runningSlotIds.size }
+          if (usedSlots >= maxConcurrent || pendingMuxRegistrations.get() > 0) {
+            // All slots are held by external (plugin / muxed) downloads; wait instead of spinning.
+            queueSignal.receive()
+          }
           continue
         }
         queueSignal.receive()

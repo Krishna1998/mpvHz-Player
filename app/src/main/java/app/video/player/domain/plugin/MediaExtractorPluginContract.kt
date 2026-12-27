@@ -39,6 +39,8 @@ object MediaExtractorPluginContract {
   const val KEY_FORMAT_SELECTOR = "format_selector"
   const val KEY_REFERER = "referer"
   const val KEY_USER_AGENT = "user_agent"
+  const val KEY_CONCURRENT_FRAGMENTS = "concurrent_fragments"
+  const val KEY_RATE_LIMIT_KBPS = "rate_limit_kbps"
 
   const val KEY_OK = "ok"
   const val KEY_ERROR = "error"

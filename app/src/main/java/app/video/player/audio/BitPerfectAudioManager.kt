@@ -334,7 +334,11 @@ class BitPerfectAudioManager(
       resetUsbCache()
       return false
     }
-    BitPerfectFlightRecorder.record("usb:stream_started rate=$sampleRateHz bits=$selectedWireBits alt=$selectedAlt hwVol=$hwVolumeActive")
+    BitPerfectFlightRecorder.record(
+      "usb:stream_started rate=$sampleRateHz bits=$selectedWireBits alt=$selectedAlt " +
+        "hwVol=$hwVolumeActive vol=${"%.2f".format(targetVolume)} res=${"%.3f".format(hwSoftwareResidualGain)} " +
+        "mode=$volumeModeLabel",
+    )
 
     val hwRangeDesc = usbAudio.hardwareVolumeRangeDb?.let { "[${"%.1f".format(it.first)}, ${"%.1f".format(it.second)}] dB" } ?: "none"
     Log.i(
