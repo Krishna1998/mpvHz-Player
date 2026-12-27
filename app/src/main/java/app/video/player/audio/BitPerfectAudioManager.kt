@@ -112,10 +112,11 @@ class BitPerfectAudioManager(
     }
   }
 
-  private var activeDirectTrack: DirectTrackStream? = null
+  private val lifecycleLock = Any()
+  @Volatile private var activeDirectTrack: DirectTrackStream? = null
   private var usbBitPerfectOutput: UsbBitPerfectOutput? = null
 
-  private var activeStream: InternalDirectStream? = null
+  @Volatile private var activeStream: InternalDirectStream? = null
 
   /**
    * Probes the current audio route for exclusive (MMAP/AAudio) bit-perfect support.
@@ -127,16 +128,21 @@ class BitPerfectAudioManager(
    * Opens a direct exclusive stream for the given PCM parameters.
    * Returns `true` if any bit-perfect backend opened and started successfully.
    */
+  init {
+    BitPerfectFlightRecorder.init(context)
+  }
+
   fun open(
     sampleRateHz: Int,
     channelCount: Int,
     encoding: Int,
-  ): Boolean {
+  ): Boolean = synchronized(lifecycleLock) {
+    BitPerfectFlightRecorder.record("open:enter rate=$sampleRateHz ch=$channelCount enc=$encoding")
     if (tryOpenUserspaceUsb(sampleRateHz, channelCount, encoding)) {
       return true
     }
 
-    close()
+    closeLocked()
 
     if (tryOpenDirectTrack(sampleRateHz, channelCount, encoding)) {
       return true
@@ -215,26 +221,27 @@ class BitPerfectAudioManager(
       }
     }
 
-    // Release the previous stream (and any non-USB backends), but keep the USB fd warm if it is
-    // the same device so format switches skip openDevice/claimInterface/sleep(100)/GET_RANGE.
+    // Format/rate/alt-setting changed: cleanly drain, destroy the native URB context, CLOSE the
+    // usbdevfs fd, and wait briefly for xHCI to release isochronous endpoints before reopening.
+    // Reusing a live claimed fd across SET_CUR/alt-setting changes can panic mobile kernels.
+    val hadOpenUsb = activeUsbStream != null || activeUsbDevice != null
     releaseNonUsbBackends()
-    if (sameDevice) {
-      activeUsbStream?.let { s ->
-        val closed = AtomicBoolean(false)
-        runCatching { s.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } } }
-        if (closed.get()) {
-          activeUsbDevice = null
-          usbDeviceId = -1
-        }
-      }
-      activeUsbStream = null
-      isUsingUserspaceUsb = false
-    } else {
-      closeUsbOnly()
+    if (hadOpenUsb) {
+      BitPerfectFlightRecorder.record("usb:reopen_close_old rate=$sampleRateHz bits=$targetBits sameDevice=$sameDevice")
+    }
+    closeUsbOnlyLocked(immediate = false)
+    if (hadOpenUsb) {
+      BitPerfectFlightRecorder.record("usb:reopen_settle_ms=$USB_REOPEN_SETTLE_MS")
+      runCatching { Thread.sleep(USB_REOPEN_SETTLE_MS) }
     }
 
     suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_000L
-    val info = usbAudio.openDevice(usbDev) ?: return false
+    BitPerfectFlightRecorder.record("usb:open_device_enter")
+    val info = usbAudio.openDevice(usbDev) ?: run {
+      BitPerfectFlightRecorder.record("usb:open_device_fail")
+      return false
+    }
+    BitPerfectFlightRecorder.record("usb:open_device_ok fd=${info.fd} iface=${info.interfaceId}")
     fun failAndClose(): Boolean {
       closeUsbOnly()
       return false
@@ -256,8 +263,11 @@ class BitPerfectAudioManager(
     val rateChanged = !(sameDevice && usbSampleRate == sampleRateHz)
     var rateSetOk = !rateChanged
     if (rateChanged) {
+      BitPerfectFlightRecorder.record("usb:set_alt_0_enter")
       runCatching { usbAudio.setAltSetting(0) }
+      BitPerfectFlightRecorder.record("usb:set_rate_enter rate=$sampleRateHz")
       rateSetOk = runCatching { usbAudio.setSampleRate(sampleRateHz) }.getOrDefault(false)
+      BitPerfectFlightRecorder.record("usb:set_rate_done rate=$sampleRateHz ok=$rateSetOk")
       if (rateSetOk) {
         runCatching { Thread.sleep(PLL_SETTLE_MS) }
       }
@@ -317,12 +327,14 @@ class BitPerfectAudioManager(
     syncHardwareVolumeIfActive(force = true)
 
     if (!stream.setSampleRate(sampleRateHz, info.clockSourceId) || !stream.start()) {
+      BitPerfectFlightRecorder.record("usb:stream_start_fail rate=$sampleRateHz")
       val closed = AtomicBoolean(false)
       stream.release { if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() } }
       if (closed.compareAndSet(false, true)) runCatching { usbAudio.closeDevice() }
       resetUsbCache()
       return false
     }
+    BitPerfectFlightRecorder.record("usb:stream_started rate=$sampleRateHz bits=$selectedWireBits alt=$selectedAlt hwVol=$hwVolumeActive")
 
     val hwRangeDesc = usbAudio.hardwareVolumeRangeDb?.let { "[${"%.1f".format(it.first)}, ${"%.1f".format(it.second)}] dB" } ?: "none"
     Log.i(
@@ -534,7 +546,7 @@ class BitPerfectAudioManager(
       else -> startGain + (targetGain - startGain) * (consumed.toFloat() / total.toFloat())
     }
 
-  fun flush() {
+  fun flush() = synchronized(lifecycleLock) {
     activeUsbStream?.flush()
     activeDirectTrack?.flush()
     activeStream?.flush()
@@ -545,14 +557,14 @@ class BitPerfectAudioManager(
    * when paused so browsers, YouTube, Telegram, and phone calls immediately get audio output
    * through the DAC. Suppresses transient [UsbDacMonitor] unplug/replug callbacks.
    */
-  fun releaseUsbForPause() {
+  fun releaseUsbForPause() = synchronized(lifecycleLock) {
     suppressDacEventsUntilMs = SystemClock.elapsedRealtime() + 2_500L
-    closeUsbOnly(immediate = true)
+    closeUsbOnlyLocked(immediate = true)
     activeDirectTrack?.pause()
     activeStream?.pause()
   }
 
-  fun pause() {
+  fun pause() = synchronized(lifecycleLock) {
     // Drain URBs so urbsInFlight returns to 0 and subsequent resume()/start() succeeds.
     activeUsbStream?.drain()
     pauseKeepAlive()
@@ -560,7 +572,7 @@ class BitPerfectAudioManager(
     activeStream?.pause()
   }
 
-  fun resume() {
+  fun resume() = synchronized(lifecycleLock) {
     activeUsbStream?.let { usbStream ->
       if (usbStream.start()) {
         ensureKeepAlivePlaying()
@@ -594,7 +606,7 @@ class BitPerfectAudioManager(
    * Drains in-flight URBs while keeping the USB device and stream open so the next track can
    * start almost instantly without re-opening `usbdevfs`.
    */
-  fun prepareForReuse() {
+  fun prepareForReuse() = synchronized(lifecycleLock) {
     activeUsbStream?.drain()
     releaseNonUsbBackends()
   }
@@ -698,11 +710,19 @@ class BitPerfectAudioManager(
     }
   }
 
-  private fun closeUsbOnly(immediate: Boolean = false) {
+  private fun closeUsbOnly(immediate: Boolean = false) = synchronized(lifecycleLock) {
+    closeUsbOnlyLocked(immediate)
+  }
+
+  private fun closeUsbOnlyLocked(immediate: Boolean = false) {
     isUsingUserspaceUsb = false
     releaseKeepAlive()
     val dev = activeUsbDevice
-    activeUsbStream?.let { usbStream ->
+    val usbStream = activeUsbStream
+    // Clear references FIRST so no concurrent caller can double-release/double-close the same fd.
+    resetUsbCache()
+    if (usbStream != null) {
+      BitPerfectFlightRecorder.record("usb:release_enter immediate=$immediate")
       val closed = AtomicBoolean(false)
       val onClosed = {
         if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
@@ -715,22 +735,29 @@ class BitPerfectAudioManager(
         }
       }
       if (closed.compareAndSet(false, true)) runCatching { dev?.closeDevice() }
-    } ?: run {
-      runCatching { dev?.closeDevice() }
+      BitPerfectFlightRecorder.record("usb:release_done immediate=$immediate")
+    } else if (dev != null) {
+      BitPerfectFlightRecorder.record("usb:close_device_only")
+      runCatching { dev.closeDevice() }
     }
-    resetUsbCache()
   }
 
   private fun releaseNonUsbBackends() {
-    activeDirectTrack?.release()
+    val track = activeDirectTrack
     activeDirectTrack = null
+    runCatching { track?.release() }
 
-    activeStream?.close()
+    val stream = activeStream
     activeStream = null
+    runCatching { stream?.close() }
   }
 
-  fun close() {
-    closeUsbOnly()
+  fun close() = synchronized(lifecycleLock) {
+    closeLocked()
+  }
+
+  private fun closeLocked() {
+    closeUsbOnlyLocked()
     releaseNonUsbBackends()
   }
 
@@ -866,6 +893,7 @@ class BitPerfectAudioManager(
 
   companion object {
     private const val TAG = "BitPerfectAudioManager"
+    private const val USB_REOPEN_SETTLE_MS = 45L
     private const val USB_BUFFER_MS = 100
     private const val PLL_SETTLE_MS = 10L
     private const val KEEP_ALIVE_SAMPLE_RATE = 48_000

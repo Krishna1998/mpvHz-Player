@@ -1895,7 +1895,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           // BEFORE mpv starts playing, eliminating underruns, EBUSY races, and silent handoffs.
           if (wasBitPerfectBeforeStop) {
             kotlinx.coroutines.runBlocking {
-              bitPerfectPlayer?.stopAndAwait(timeoutMs = 900L)
+              bitPerfectPlayer?.stopAndAwait(timeoutMs = 1_500L)
             }
           }
           MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)

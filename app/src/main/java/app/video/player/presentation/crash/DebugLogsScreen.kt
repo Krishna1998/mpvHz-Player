@@ -205,6 +205,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
       entries = liveEntries,
       includeDeviceInfo = includeDeviceInfo,
       maxBytes = logSizeMb.coerceIn(1, 10) * 1024 * 1024,
+      context = context,
     )
 
   fun togglePause() {
@@ -705,11 +706,25 @@ private fun buildDebugLogText(
   entries: List<DebugLogEntry>,
   includeDeviceInfo: Boolean,
   maxBytes: Int,
+  context: Context? = null,
 ): String {
-  if (entries.isEmpty()) return ""
+  val trace =
+    if (includeDeviceInfo) {
+      app.video.player.audio.BitPerfectFlightRecorder.readRecent(context).takeIf { it.isNotBlank() }
+    } else {
+      null
+    }
+  if (entries.isEmpty() && trace == null) return ""
   val prefix =
     if (includeDeviceInfo) {
-      "${CrashActivity.collectDeviceInfo()}\n\nLogcat:\n"
+      buildString {
+        append(CrashActivity.collectDeviceInfo())
+        if (trace != null) {
+          append("\n\n=== Bit-Perfect Flight Recorder (persistent across reboots) ===\n")
+          append(trace)
+        }
+        append("\n\nLogcat:\n")
+      }
     } else {
       ""
     }

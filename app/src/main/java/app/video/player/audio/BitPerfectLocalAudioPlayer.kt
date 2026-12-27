@@ -53,8 +53,8 @@ class BitPerfectLocalAudioPlayer(
   private var wakeLock: PowerManager.WakeLock? = null
   @Volatile private var playbackJob: Job? = null
   @Volatile private var lastStoppedJob: Job? = null
+  @Volatile private var activeJobKeepWarm: AtomicBoolean? = null
   private val isPaused = AtomicBoolean(false)
-  private val keepUsbWarm = AtomicBoolean(false)
   private val pendingSeekUs = AtomicLong(-1L)
 
   val isUsingUserspaceUsb: Boolean
@@ -101,8 +101,13 @@ class BitPerfectLocalAudioPlayer(
     onError: (Throwable) -> Unit = {},
     onCompleted: () -> Unit = {},
   ) {
+    BitPerfectFlightRecorder.init(context)
+    BitPerfectFlightRecorder.record("player:play path=${filePath.substringAfterLast('/').take(40)} paused=$startPaused posMs=$startPositionMs")
     val previousJob = playbackJob ?: lastStoppedJob
-    keepUsbWarm.set(true)
+    val previousKeepWarm = activeJobKeepWarm
+    previousKeepWarm?.set(true)
+    val jobKeepWarm = AtomicBoolean(false)
+    activeJobKeepWarm = jobKeepWarm
     playbackJob?.cancel()
     isPaused.set(startPaused)
     pendingSeekUs.set(if (startPositionMs > 0L) startPositionMs * 1000L else -1L)
@@ -110,7 +115,6 @@ class BitPerfectLocalAudioPlayer(
       // Wait for the previous stream to drain its URBs before starting the next track.
       previousJob?.join()
       if (!isActive) return@launch
-      keepUsbWarm.set(false)
       runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
 
       var extractor: MediaExtractor? = null
@@ -242,7 +246,7 @@ class BitPerfectLocalAudioPlayer(
         }
 
         fun syncPauseState() {
-          if (keepUsbWarm.get()) return
+          if (jobKeepWarm.get()) return
           val wantPaused = isPaused.get()
           if (!streamOpened && !streamReleasedForPause) return
           if (wantPaused && !streamPaused) {
@@ -404,6 +408,7 @@ class BitPerfectLocalAudioPlayer(
         }
       } catch (t: Throwable) {
         if (t !is CancellationException) {
+          BitPerfectFlightRecorder.record("player:error ${t.javaClass.simpleName}: ${t.message}")
           Log.w(TAG, "BitPerfectLocalAudioPlayer error: ${t.message}", t)
           onError(t)
         }
@@ -412,9 +417,11 @@ class BitPerfectLocalAudioPlayer(
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         runCatching { extractor?.release() }
-        if (keepUsbWarm.get()) {
+        if (jobKeepWarm.get()) {
+          BitPerfectFlightRecorder.record("player:finally_reuse")
           bitPerfectManager.prepareForReuse()
         } else {
+          BitPerfectFlightRecorder.record("player:finally_close")
           bitPerfectManager.close()
         }
       }
@@ -434,7 +441,8 @@ class BitPerfectLocalAudioPlayer(
   }
 
   fun prepareForNextTrack() {
-    keepUsbWarm.set(true)
+    BitPerfectFlightRecorder.record("player:prepare_for_next")
+    activeJobKeepWarm?.set(true)
     val job = playbackJob
     playbackJob = null
     if (job != null) {
@@ -444,7 +452,8 @@ class BitPerfectLocalAudioPlayer(
   }
 
   fun stop() {
-    keepUsbWarm.set(false)
+    BitPerfectFlightRecorder.record("player:stop")
+    activeJobKeepWarm?.set(false)
     isPaused.set(true)
     val job = playbackJob
     playbackJob = null

@@ -431,9 +431,20 @@ private fun DownloadQueueCard(
       ?: if (totalBytes > 0L) (totalBytes * progress) / 100L else 0L
   val speed = ytLive?.speedBytesPerSec ?: snapshot?.speedBytesPerSec ?: 0L
   val etaText =
-    if (status == AppDownloadStatus.RUNNING && speed > 0L && totalBytes > downloadedBytes) {
-      val sec = (totalBytes - downloadedBytes) / speed
-      if (sec >= 60) "${sec / 60}m ${sec % 60}s left" else "${sec}s left"
+    if (status == AppDownloadStatus.RUNNING) {
+      snapshot?.etaText?.takeIf { it.isNotBlank() }
+        ?: if (speed > 0L && totalBytes > downloadedBytes) {
+          val sec = (totalBytes - downloadedBytes) / speed
+          when {
+            sec >= 3600L -> "${sec / 3600L}h ${(sec % 3600L) / 60L}m left"
+            sec >= 60L -> "${sec / 60L}m ${sec % 60L}s left"
+            else -> "${sec}s left"
+          }
+        } else if (progress <= 0) {
+          "Starting"
+        } else {
+          ""
+        }
     } else ""
   val badge =
     remember(download.entity.sourceUrl, download.entity.url, download.entity.source, download.entity.fileName, download.entity.isAudio) {
@@ -484,13 +495,12 @@ private fun DownloadQueueCard(
             when (status) {
               AppDownloadStatus.RUNNING ->
                 buildList {
-                  if (speed > 0L) add("${formatBytes(speed)}/s")
                   if (totalBytes > 0L) add("${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}")
-                  if (etaText.isNotBlank()) add(etaText)
+                  if (speed > 0L) add("${formatBytes(speed)}/s")
                 }.joinToString(" • ").ifBlank {
-                  snapshot?.statusText?.takeIf { it.isNotBlank() } ?: "Downloading..."
+                  snapshot?.statusText?.takeIf { it.isNotBlank() } ?: "Connecting…"
                 }
-              AppDownloadStatus.QUEUED -> "Queued..."
+              AppDownloadStatus.QUEUED -> "Queued…"
               AppDownloadStatus.PAUSED -> "Paused • $progress%"
               AppDownloadStatus.SUCCESS -> if (totalBytes > 0L) "${formatBytes(totalBytes)} • Completed" else "Completed"
               AppDownloadStatus.FAILED -> download.entity.failureReason ?: "Download failed"
@@ -505,17 +515,30 @@ private fun DownloadQueueCard(
           )
         }
         if (status == AppDownloadStatus.RUNNING || status == AppDownloadStatus.PAUSED) {
-          Text(
-            text = "$progress%",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Column(horizontalAlignment = Alignment.End) {
+            Text(
+              text = "$progress%",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            if (status == AppDownloadStatus.RUNNING && etaText.isNotBlank()) {
+              Text(
+                text = etaText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF4ADE80),
+                maxLines = 1,
+              )
+            }
+          }
         }
       }
 
-      // Quality + Resume: Yes / No + Parts badges
-      if (status != AppDownloadStatus.SUCCESS || qualityBadge != null) {
+      // Quality + Resume badge row (hidden while RUNNING for ultra-compact layout; moved to action row)
+      if ((status != AppDownloadStatus.RUNNING && status != AppDownloadStatus.SUCCESS) ||
+        (status == AppDownloadStatus.SUCCESS && qualityBadge != null)
+      ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           if (!qualityBadge.isNullOrBlank()) {
             Surface(
@@ -532,7 +555,7 @@ private fun DownloadQueueCard(
               )
             }
           }
-          if (status != AppDownloadStatus.SUCCESS) {
+          if (status != AppDownloadStatus.SUCCESS && status != AppDownloadStatus.RUNNING) {
             val resumeColor = if (resumable) Color(0xFF10B981) else Color(0xFFF59E0B)
             Surface(
               shape = CircleShape,
@@ -547,21 +570,6 @@ private fun DownloadQueueCard(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
-            val activeParts = snapshot?.partsCount ?: 1
-            if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-              ) {
-                Text(
-                  text = "$activeParts parts",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-              }
-            }
           }
         }
       }
@@ -571,6 +579,8 @@ private fun DownloadQueueCard(
         LinearProgressIndicator(
           progress = { (progress / 100f).coerceIn(0f, 1f) },
           modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+          drawStopIndicator = {},
+          gapSize = 0.dp,
         )
         val segs = snapshot?.segmentProgress.orEmpty()
         if (segs.size > 1) {
@@ -601,30 +611,68 @@ private fun DownloadQueueCard(
       }
 
       // Actions row
+      if (status == AppDownloadStatus.RUNNING || status == AppDownloadStatus.QUEUED) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FilledTonalButton(
+            onClick = onPause,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            shape = CircleShape,
+          ) {
+            Icon(Icons.RoundedFilled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Pause", style = MaterialTheme.typography.labelMedium)
+          }
+          OutlinedButton(
+            onClick = onCancel,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            shape = CircleShape,
+          ) {
+            Text("Cancel", style = MaterialTheme.typography.labelMedium)
+          }
+          Spacer(Modifier.weight(1f))
+          val activeParts = snapshot?.partsCount ?: 1
+          if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+            ) {
+              Text(
+                text = "$activeParts parts",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          } else if (!resumable) {
+            val amber = Color(0xFFF5B942)
+            Surface(
+              shape = CircleShape,
+              color = amber.copy(alpha = 0.15f),
+              border = BorderStroke(0.5.dp, amber.copy(alpha = 0.4f)),
+            ) {
+              Text(
+                text = "No resume",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (wallpaperActive) Color.White else amber,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+              )
+            }
+          }
+        }
+      } else {
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         when (status) {
-          AppDownloadStatus.RUNNING, AppDownloadStatus.QUEUED -> {
-            FilledTonalButton(
-              onClick = onPause,
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              shape = CircleShape,
-            ) {
-              Icon(Icons.RoundedFilled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(4.dp))
-              Text("Pause", style = MaterialTheme.typography.labelMedium)
-            }
-            OutlinedButton(
-              onClick = onCancel,
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              shape = CircleShape,
-            ) {
-              Text("Cancel", style = MaterialTheme.typography.labelMedium)
-            }
-          }
+          AppDownloadStatus.RUNNING, AppDownloadStatus.QUEUED -> Unit
           AppDownloadStatus.PAUSED -> {
             Button(
               onClick = onResume,
@@ -721,6 +769,7 @@ private fun DownloadQueueCard(
             }
           }
         }
+      }
       }
     }
   }

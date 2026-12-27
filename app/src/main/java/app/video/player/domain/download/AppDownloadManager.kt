@@ -93,6 +93,7 @@ class AppDownloadManager(
     val partsCount: Int = 1,
     val segmentProgress: List<Float> = emptyList(),
     val statusText: String? = null,
+    val etaText: String? = null,
   )
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -791,7 +792,8 @@ class AppDownloadManager(
             speedBytesPerSec = 0L,
             resumable = false,
             partsCount = 1,
-            statusText = "Starting Media Plugin (yt-dlp)...",
+            statusText = "Connecting…",
+            etaText = "Starting",
           ),
         )
         val lastDbMs = AtomicLong(0L)
@@ -810,23 +812,33 @@ class AppDownloadManager(
             userAgent = userAgentHeader,
             onProgress = { pct, statusLine ->
               if (rowId in pausedIds || rowId in cancelledIds) return@download
+              val clampedPct = pct.coerceIn(0, 99)
+              val parsed = parseYtdlpProgressLine(statusLine, clampedPct)
               publishSnapshot(
                 ActiveSnapshot(
                   id = rowId,
                   title = cleanTitle,
-                  progress = pct.coerceIn(0, 99),
-                  downloadedBytes = 0L,
-                  totalBytes = 0L,
-                  speedBytesPerSec = 0L,
+                  progress = clampedPct,
+                  downloadedBytes = parsed.downloadedBytes,
+                  totalBytes = parsed.totalBytes,
+                  speedBytesPerSec = parsed.speedBytesPerSec,
                   resumable = false,
                   partsCount = 1,
-                  statusText = statusLine.trim().takeIf { it.isNotBlank() }?.take(64) ?: "Downloading via Media Plugin...",
+                  statusText = parsed.statusText,
+                  etaText = parsed.etaText,
                 ),
               )
               val now = System.currentTimeMillis()
               if (now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
                 lastDbMs.set(now)
-                scope.launch { updateRow { it.copy(progress = pct.coerceIn(0, 99)) } }
+                scope.launch {
+                  updateRow { cur ->
+                    cur.copy(
+                      progress = clampedPct,
+                      totalBytes = if (parsed.totalBytes > 0L) parsed.totalBytes else cur.totalBytes,
+                    )
+                  }
+                }
               }
             },
           )
@@ -1819,6 +1831,93 @@ class AppDownloadManager(
     private fun isManifestUrl(rawUrl: String): Boolean {
       val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
       return clean.endsWith(".m3u8") || clean.endsWith(".mpd")
+    }
+
+    private data class ParsedYtdlpProgress(
+      val downloadedBytes: Long = 0L,
+      val totalBytes: Long = 0L,
+      val speedBytesPerSec: Long = 0L,
+      val statusText: String? = null,
+      val etaText: String? = null,
+    )
+
+    private val YTDLP_SIZE_RE =
+      Regex("""\bof\s+~?\s*([\d.]+)\s*(Ki?B|Mi?B|Gi?B|B)\b""", RegexOption.IGNORE_CASE)
+    private val YTDLP_SPEED_RE =
+      Regex("""\bat\s+~?\s*([\d.]+)\s*(Ki?B|Mi?B|Gi?B|B)/s\b""", RegexOption.IGNORE_CASE)
+    private val YTDLP_ETA_RE =
+      Regex("""\bETA\s+([\d:]+)\b""", RegexOption.IGNORE_CASE)
+
+    private fun parseUnitBytes(value: Double, unit: String): Long =
+      when (unit.lowercase()) {
+        "gib", "gb" -> (value * 1024.0 * 1024.0 * 1024.0).toLong()
+        "mib", "mb" -> (value * 1024.0 * 1024.0).toLong()
+        "kib", "kb" -> (value * 1024.0).toLong()
+        else -> value.toLong()
+      }
+
+    private fun formatEtaCompact(raw: String): String {
+      val parts = raw.split(':').mapNotNull { it.toLongOrNull() }
+      val totalSec =
+        when (parts.size) {
+          3 -> parts[0] * 3600L + parts[1] * 60L + parts[2]
+          2 -> parts[0] * 60L + parts[1]
+          1 -> parts[0]
+          else -> return ""
+        }
+      return when {
+        totalSec >= 3600L -> "${totalSec / 3600L}h ${(totalSec % 3600L) / 60L}m left"
+        totalSec >= 60L -> "${totalSec / 60L}m ${totalSec % 60L}s left"
+        totalSec > 0L -> "${totalSec}s left"
+        else -> "Almost done"
+      }
+    }
+
+    private fun parseYtdlpProgressLine(rawLine: String, pct: Int): ParsedYtdlpProgress {
+      val line = rawLine.trim()
+      val lower = line.lowercase()
+      return when {
+        lower.startsWith("[merger]") || lower.startsWith("[ffmpeg]") || lower.startsWith("[fixup") ->
+          ParsedYtdlpProgress(statusText = "Merging video + audio…", etaText = "Finalizing")
+        lower.startsWith("[extractaudio]") ->
+          ParsedYtdlpProgress(statusText = "Extracting audio…", etaText = "Finalizing")
+        lower.startsWith("[download]") -> {
+          val totalBytes =
+            YTDLP_SIZE_RE.find(line)?.let { m ->
+              val v = m.groupValues[1].toDoubleOrNull() ?: 0.0
+              parseUnitBytes(v, m.groupValues[2])
+            } ?: 0L
+          val speedBytes =
+            YTDLP_SPEED_RE.find(line)?.let { m ->
+              val v = m.groupValues[1].toDoubleOrNull() ?: 0.0
+              parseUnitBytes(v, m.groupValues[2])
+            } ?: 0L
+          val downloadedBytes = if (totalBytes > 0L) (totalBytes * pct) / 100L else 0L
+          val etaText =
+            YTDLP_ETA_RE.find(line)?.groupValues?.getOrNull(1)?.let(::formatEtaCompact)
+              ?.takeIf { it.isNotBlank() }
+              ?: if (speedBytes > 0L && totalBytes > downloadedBytes) {
+                val sec = (totalBytes - downloadedBytes) / speedBytes
+                if (sec >= 60L) "${sec / 60L}m ${sec % 60L}s left" else "${sec}s left"
+              } else if (pct <= 0) "Starting" else ""
+          ParsedYtdlpProgress(
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+            speedBytesPerSec = speedBytes,
+            statusText = if (totalBytes == 0L && speedBytes == 0L) "Connecting…" else null,
+            etaText = etaText.takeIf { it.isNotBlank() },
+          )
+        }
+        line.isBlank() || lower.startsWith("[generic]") || lower.startsWith("[info]") ->
+          ParsedYtdlpProgress(statusText = "Connecting…", etaText = "Starting")
+        else -> {
+          val cleaned = line.replace(Regex("""^\[[^\]]+]\s*"""), "").replace(Regex("""\s+"""), " ").trim()
+          ParsedYtdlpProgress(
+            statusText = cleaned.takeIf { it.isNotBlank() }?.take(48) ?: "Connecting…",
+            etaText = if (pct >= 98) "Finalizing" else if (pct <= 0) "Starting" else null,
+          )
+        }
+      }
     }
 
     val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "txt")
