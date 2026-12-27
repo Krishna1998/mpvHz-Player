@@ -66,7 +66,16 @@ object MediaUrlClassifier {
     Regex("""(?:mp4a|heaac|aac|opus|vorbis|flac|mp3)""", RegexOption.IGNORE_CASE)
 
   private val RESOLUTION_REGEX =
-    Regex("""(?:^|[_\-./=])(\d{3,4})p(?:$|[_\-./&?])""", RegexOption.IGNORE_CASE)
+    Regex("""(?:^|[_\-./=])(\d{3,4})p(?=$|[_\-./&?k])""", RegexOption.IGNORE_CASE)
+
+  private val DIMENSIONS_RESOLUTION_REGEX =
+    Regex("""(?:^|[_\-./=])(\d{3,4})x(\d{3,4})(?=$|[_\-./&?])""", RegexOption.IGNORE_CASE)
+
+  private val PARAM_RESOLUTION_REGEX =
+    Regex("""(?:quality|res|resolution|height|q)=(\d{3,4})(?:&|$)""", RegexOption.IGNORE_CASE)
+
+  private val BARE_RESOLUTION_REGEX =
+    Regex("""(?:^|[_\-/])(2160|1440|1080|720|540|480|360|240)(?:[_\-./]|$)""")
 
   private val DASH_RESOLUTION_REGEX =
     Regex("""dash[_\-](2160|1440|1080|720|540|480|360|240|144)(?:\D|$)""", RegexOption.IGNORE_CASE)
@@ -270,12 +279,24 @@ object MediaUrlClassifier {
         tagLower.contains("progressive") ||
         (!codecText.contains("vp9") && !codecText.contains("vp09") && !codecText.contains("av1") && !codecText.contains("av01") && !codecText.contains("vp8"))
 
+    val dimensionHeight =
+      DIMENSIONS_RESOLUTION_REGEX.find(pathAndQuery)?.let { m ->
+        val w = m.groupValues[1].toIntOrNull() ?: 0
+        val h = m.groupValues[2].toIntOrNull() ?: 0
+        minOf(w, h).takeIf { it in 144..2160 }
+      }
     val qualityScore =
-      RESOLUTION_REGEX.find(pathAndQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()
+      RESOLUTION_REGEX.find(pathAndQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 144..4320 }
+        ?: PARAM_RESOLUTION_REGEX.find(decodedQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 144..4320 }
         ?: DASH_RESOLUTION_REGEX.find(pathLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
         ?: DOT_RESOLUTION_REGEX.find(pathLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        ?: RESOLUTION_REGEX.find(tagLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: BARE_RESOLUTION_REGEX.find(pathLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: dimensionHeight
+        ?: RESOLUTION_REGEX.find(tagLower)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 144..4320 }
         ?: when {
+          pathAndQuery.contains("2160") || pathLower.contains("_4k") || tagLower.contains("4k") || tagLower.contains("uhd") -> 2160
+          pathAndQuery.contains("1440") || pathLower.contains("_2k") || tagLower.contains("2k") -> 1440
+          tagLower.contains("fhd") || pathLower.contains("_fhd") -> 1080
           tagLower.contains("hd") || pathLower.contains("_hd.") -> 720
           tagLower.contains("sd") || pathLower.contains("_sd.") -> 480
           else -> 0

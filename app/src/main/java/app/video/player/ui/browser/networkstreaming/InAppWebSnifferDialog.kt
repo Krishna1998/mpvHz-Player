@@ -237,6 +237,9 @@ fun InAppWebSnifferDialog(
   var showAdBlockDialog by remember { mutableStateOf(false) }
   var showBookmarksBar by remember { mutableStateOf(false) }
   var showDetectedPanel by remember { mutableStateOf(true) }
+  var selectedMediaUrl by remember { mutableStateOf<String?>(null) }
+  var pendingDownloadItem by remember { mutableStateOf<SniffedMediaUrl?>(null) }
+  var pendingFileName by remember { mutableStateOf("") }
 
   val rawAssets = remember { SnifferBrowserSession.savedRawAssets.toMutableList() }
   val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>().apply { addAll(SnifferBrowserSession.savedDetectedUrls) } }
@@ -287,28 +290,49 @@ fun InAppWebSnifferDialog(
       return null
     }
 
+    fun cleanSiteTitle(raw: String): String =
+      raw
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .replace(Regex("""\s*[-|–—]\s*(?:YouTube|Instagram|Facebook|Reddit|Pinterest|X|Twitter|Pornhub(?:\.com|\.org)?|XVideos(?:\.com)?|XHamster(?:\.com)?|Vimeo|Dailymotion|TikTok)\s*$""", RegexOption.IGNORE_CASE), "")
+        .trim()
+
+    fun isJunkTitle(text: String): Boolean {
+      val t = text.trim().lowercase()
+      if (t.isBlank()) return true
+      return Regex("""^(?:\d{3,4}p|4k|2k|hd|sd|video|audio|download|stream|index|master|playlist)$""").matches(t)
+    }
+
     fun buildCleanTitle(asset: RawSniffedAsset): String {
+      val cleaned = cleanSiteTitle(asset.pageTitle).ifBlank { cleanSiteTitle(pageTitle) }
       val base =
-        asset.pageTitle
-          .replace(Regex("""\s+"""), " ")
-          .trim()
-          .take(40)
-          .ifBlank { Uri.parse(asset.url).host.orEmpty().removePrefix("www.") }
-      val res = asset.resolutionLabel?.let { "_$it" }.orEmpty()
-      return "${base}$res".ifBlank { "video" }
+        if (!isJunkTitle(cleaned)) {
+          cleaned.take(64)
+        } else {
+          val host = Uri.parse(asset.url).host.orEmpty().removePrefix("www.").substringBefore('.')
+          if (host.isNotBlank()) "${host}_video" else "video"
+        }
+      val res = asset.resolutionLabel.orEmpty()
+      return if (res.isNotBlank() && !base.contains(res, ignoreCase = true)) {
+        "${base}_$res"
+      } else {
+        base
+      }
     }
 
     val directProgressive =
       progressiveAssets.filterNot { it.isManifest }.sortedWith(
-        compareByDescending<RawSniffedAsset> { it.isH264 }.thenByDescending { it.qualityScore },
+        compareByDescending<RawSniffedAsset> { it.qualityScore }
+          .thenByDescending { it.isH264 },
       )
-    val manifestProgressive = progressiveAssets.filter { it.isManifest }
+    val manifestProgressive =
+      progressiveAssets.filter { it.isManifest }.sortedByDescending { it.qualityScore }
 
     val sortedVideos =
       videoOnlyAssets.sortedWith(
         compareByDescending<RawSniffedAsset> { findBestAudio(it) != null }
-          .thenByDescending { it.isH264 }
-          .thenByDescending { it.qualityScore },
+          .thenByDescending { it.qualityScore }
+          .thenByDescending { it.isH264 },
       )
     val pairedVideos = sortedVideos.filter { findBestAudio(it) != null }
     val unpairedVideos = sortedVideos.filter { findBestAudio(it) == null }
@@ -407,9 +431,12 @@ fun InAppWebSnifferDialog(
     }
 
     detectedUrls.clear()
-    detectedUrls.addAll(combined.take(12))
+    detectedUrls.addAll(combined.take(16))
     if (detectedUrls.isNotEmpty()) {
       lastDetectedUrls = detectedUrls.toList()
+      if (selectedMediaUrl == null || detectedUrls.none { it.url == selectedMediaUrl }) {
+        selectedMediaUrl = detectedUrls.first().url
+      }
       showDetectedPanel = true
     }
   }
@@ -468,6 +495,7 @@ fun InAppWebSnifferDialog(
   fun clearDetectedMedia() {
     rawAssets.clear()
     detectedUrls.clear()
+    selectedMediaUrl = null
     synchronized(seenUrls) { seenUrls.clear() }
   }
 
@@ -477,7 +505,23 @@ fun InAppWebSnifferDialog(
       if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
       runCatching {
         val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
-        val arr = JSONArray(decoded)
+        val obj = org.json.JSONObject(decoded)
+        val bestTitle = obj.optString("title").trim()
+        if (bestTitle.isNotBlank()) {
+          view.post {
+            if (pageTitle.isBlank() || bestTitle.length > pageTitle.length) {
+              pageTitle = bestTitle
+              SnifferBrowserSession.lastPageTitle = bestTitle
+              for (idx in rawAssets.indices) {
+                if (rawAssets[idx].pageTitle.isBlank() || rawAssets[idx].pageTitle.length < bestTitle.length) {
+                  rawAssets[idx] = rawAssets[idx].copy(pageTitle = bestTitle)
+                }
+              }
+              if (rawAssets.isNotEmpty()) rebuildDetectedList()
+            }
+          }
+        }
+        val arr = obj.optJSONArray("urls") ?: JSONArray()
         for (i in 0 until arr.length()) {
           val found = arr.optString(i)
           if (found.startsWith("http", ignoreCase = true)) {
@@ -984,7 +1028,9 @@ fun InAppWebSnifferDialog(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
           ) {
             val displayUrls = if (detectedUrls.isNotEmpty()) detectedUrls.toList() else lastDetectedUrls
-            val top = displayUrls.firstOrNull()
+            val top =
+              displayUrls.firstOrNull { it.url == selectedMediaUrl }
+                ?: displayUrls.firstOrNull()
             if (top != null) {
               Surface(
                 color = Color(0xFF10141A).copy(alpha = 0.94f),
@@ -1069,11 +1115,11 @@ fun InAppWebSnifferDialog(
                       else -> "Only audio captured so far — play video to capture picture" to Color(0xFFFBBF24)
                     }
                   Text(
-                    text = statusHint.first,
+                    text = "${top.label}  ·  ${statusHint.first}",
                     style = MaterialTheme.typography.labelSmall,
                     color = statusHint.second,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                   )
                   Row(
@@ -1084,8 +1130,13 @@ fun InAppWebSnifferDialog(
                     Button(
                       onClick = {
                         if (detectedUrls.isNotEmpty()) {
-                          persistSession(webViewRef)
-                          onDownloadUrl(top)
+                          if (!refreshTargetTitle.isNullOrBlank()) {
+                            persistSession(webViewRef)
+                            onDownloadUrl(top)
+                          } else {
+                            pendingDownloadItem = top
+                            pendingFileName = top.downloadTitle
+                          }
                         }
                       },
                       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -1120,20 +1171,21 @@ fun InAppWebSnifferDialog(
                   }
                   LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(displayUrls, key = { it.url }) { item ->
+                      val isSelected = item.url == top.url
                       Surface(
-                        onClick = {
-                          if (detectedUrls.isNotEmpty()) {
-                            persistSession(webViewRef)
-                            onDownloadUrl(item)
-                          }
-                        },
+                        onClick = { selectedMediaUrl = item.url },
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.12f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
+                        border =
+                          BorderStroke(
+                            if (isSelected) 1.dp else 0.5.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f),
+                          ),
                       ) {
                         Text(
                           text = item.label,
                           style = MaterialTheme.typography.labelSmall,
+                          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                           color = Color.White,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
@@ -1227,6 +1279,119 @@ fun InAppWebSnifferDialog(
         }
       }
     }
+  }
+
+  pendingDownloadItem?.let { initialPicked ->
+    var picked by remember(initialPicked.url) { mutableStateOf(initialPicked) }
+    val allChoices = if (detectedUrls.isNotEmpty()) detectedUrls.toList() else lastDetectedUrls
+    AlertDialog(
+      onDismissRequest = { pendingDownloadItem = null },
+      title = { Text("Download video", fontWeight = FontWeight.Bold) },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedTextField(
+            value = pendingFileName,
+            onValueChange = { pendingFileName = it },
+            label = { Text("File name") },
+            singleLine = true,
+            trailingIcon = {
+              if (pendingFileName.isNotBlank()) {
+                Icon(
+                  Icons.RoundedFilled.Close,
+                  contentDescription = "Clear name",
+                  modifier =
+                    Modifier
+                      .size(16.dp)
+                      .clip(CircleShape)
+                      .clickable { pendingFileName = "" },
+                )
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+          )
+          if (allChoices.size > 1) {
+            Text(
+              text = "Choose quality / stream",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              allChoices.forEach { option ->
+                val isSelected = option.url == picked.url
+                Surface(
+                  onClick = {
+                    val oldDefault = picked.downloadTitle
+                    picked = option
+                    selectedMediaUrl = option.url
+                    if (pendingFileName.isBlank() || pendingFileName == oldDefault) {
+                      pendingFileName = option.downloadTitle
+                    }
+                  },
+                  shape = RoundedCornerShape(10.dp),
+                  color =
+                    if (isSelected) {
+                      MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    } else {
+                      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    },
+                  border =
+                    BorderStroke(
+                      if (isSelected) 1.dp else 0.5.dp,
+                      if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                    ),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = option.label,
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    if (isSelected) {
+                      Icon(
+                        Icons.RoundedFilled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val finalTitle = pendingFileName.trim().ifBlank { picked.downloadTitle }
+            val chosen = picked.copy(downloadTitle = finalTitle)
+            pendingDownloadItem = null
+            persistSession(webViewRef)
+            onDownloadUrl(chosen)
+          },
+        ) {
+          Text("Download")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDownloadItem = null }) {
+          Text("Cancel")
+        }
+      },
+    )
   }
 
   if (showAdBlockDialog) {
@@ -1435,6 +1600,14 @@ private const val UNIVERSAL_MEDIA_SCAN_JS = """
       seen[u] = true;
       out.push(u);
     }
+    var html = document.documentElement ? document.documentElement.innerHTML : '';
+    var patterns = [
+      /"(?:videoUrl|video_url|browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src(?:_no_ratelimit)?|sd_src(?:_no_ratelimit)?|fallback_url|hls_url|dash_url|manifest_url|audio_url|contentUrl|mediaUrl|file)"\s*:\s*"(https?:[^"]+)"/gi
+    ];
+    for (var p = 0; p < patterns.length; p++) {
+      var m;
+      while ((m = patterns[p].exec(html)) !== null) { push(m[1]); }
+    }
     var mediaEls = document.querySelectorAll('video, audio, source');
     for (var i = 0; i < mediaEls.length; i++) {
       push(mediaEls[i].currentSrc || mediaEls[i].src);
@@ -1445,21 +1618,17 @@ private const val UNIVERSAL_MEDIA_SCAN_JS = """
     }
     if (window.performance && typeof performance.getEntriesByType === 'function') {
       var entries = performance.getEntriesByType('resource');
-      for (var k = Math.max(0, entries.length - 120); k < entries.length; k++) {
+      for (var k = Math.max(0, entries.length - 160); k < entries.length; k++) {
         push(entries[k].name);
       }
     }
-    var html = document.documentElement ? document.documentElement.innerHTML : '';
-    var patterns = [
-      /"(?:video_url|browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src(?:_no_ratelimit)?|sd_src(?:_no_ratelimit)?|fallback_url|hls_url|dash_url|manifest_url|audio_url|contentUrl)"\s*:\s*"(https?:[^"]+)"/gi
-    ];
-    for (var p = 0; p < patterns.length; p++) {
-      var m;
-      while ((m = patterns[p].exec(html)) !== null) { push(m[1]); }
-    }
-    return JSON.stringify(out.slice(0, 24));
+    var ogTitle = (document.querySelector('meta[property="og:title"]') || {}).content || '';
+    var h1El = document.querySelector('h1');
+    var h1Text = h1El ? (h1El.innerText || h1El.textContent || '') : '';
+    var bestTitle = (ogTitle || h1Text || document.title || '').replace(/\s+/g, ' ').trim();
+    return JSON.stringify({ title: bestTitle.slice(0, 120), urls: out.slice(0, 48) });
   } catch (e) {
-    return '[]';
+    return JSON.stringify({ title: '', urls: [] });
   }
 })();
 """

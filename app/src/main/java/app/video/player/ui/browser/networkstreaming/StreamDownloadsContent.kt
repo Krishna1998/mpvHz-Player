@@ -10,6 +10,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -588,7 +590,11 @@ private fun DownloadQueueCard(
       }
 
       // Actions row
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         when (status) {
           AppDownloadStatus.RUNNING, AppDownloadStatus.QUEUED -> {
             FilledTonalButton(
@@ -658,6 +664,13 @@ private fun DownloadQueueCard(
               Icon(Icons.RoundedFilled.Language, contentDescription = null, modifier = Modifier.size(15.dp))
               Spacer(Modifier.width(4.dp))
               Text("Page", style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(
+              onClick = onDelete,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              shape = CircleShape,
+            ) {
+              Icon(Icons.RoundedFilled.Delete, contentDescription = "Remove failed download", modifier = Modifier.size(15.dp))
             }
           }
           AppDownloadStatus.SUCCESS -> {
