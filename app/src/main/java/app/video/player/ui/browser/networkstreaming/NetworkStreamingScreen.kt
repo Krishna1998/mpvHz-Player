@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -1110,11 +1111,15 @@ object NetworkStreamingScreen : Screen {
                   overflow = TextOverflow.Ellipsis,
                 )
               }
+              val uniqueChoices =
+                remember(streamPickerChoices) {
+                  streamPickerChoices.distinctBy { "${it.isAudioOnly}|${it.height}|${it.streamUrl}" }
+                }
               LazyColumn(
                 modifier = Modifier.fillMaxWidth().height(260.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                items(streamPickerChoices, key = { "${it.label}_${it.streamUrl}" }) { choice ->
+                itemsIndexed(uniqueChoices, key = { index, it -> "${index}_${it.label}_${it.streamUrl}" }) { _, choice ->
                   Surface(
                     onClick = {
                       val src = streamPickerSourceUrl
