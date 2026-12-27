@@ -29,6 +29,18 @@ class DownloadPreferences(
   /** Parallel HTTP Range segments for direct video downloads (1–32, similar to 1DM). */
   val downloadPartsCount = preferenceStore.getInt("download_parts_count", 8)
 
+  /** Max simultaneous active downloads (1–5, IDM/1DM-style multi-task queue). */
+  val maxConcurrentDownloads = preferenceStore.getInt("max_concurrent_downloads", 2)
+
+  /** Shared bandwidth cap in KB/s (0 = Unlimited). */
+  val downloadSpeedLimitKbps = preferenceStore.getInt("download_speed_limit_kbps", 0)
+
+  /** Hold queued direct downloads when not connected to Wi-Fi. */
+  val downloadWifiOnly = preferenceStore.getBoolean("download_wifi_only", false)
+
+  /** Automatically retry transient network drops/timeouts (up to 3 times with backoff). */
+  val downloadAutoRetry = preferenceStore.getBoolean("download_auto_retry", true)
+
   /** Whether to use the optional companion Media Extractor Plugin APK when installed & verified. */
   val mediaExtractorPluginEnabled = preferenceStore.getBoolean("media_extractor_plugin_enabled", true)
 

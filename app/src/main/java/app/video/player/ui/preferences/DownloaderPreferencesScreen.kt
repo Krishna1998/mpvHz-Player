@@ -75,6 +75,16 @@ import org.koin.compose.koinInject
 import java.util.Locale
 
 private val DOWNLOAD_PART_PRESETS = listOf(1, 4, 8, 16, 32)
+private val CONCURRENT_DOWNLOAD_PRESETS = listOf(1, 2, 3, 4, 5)
+private val SPEED_LIMIT_PRESETS =
+  listOf(
+    0 to "Off",
+    512 to "512 KB/s",
+    1024 to "1 MB/s",
+    2048 to "2 MB/s",
+    5120 to "5 MB/s",
+    10240 to "10 MB/s",
+  )
 
 private fun formatDownloadBytes(bytes: Long): String {
   if (bytes <= 0L) return "0 B"
@@ -124,6 +134,10 @@ object DownloaderPreferencesScreen : Screen {
 
     val downloadLocationPath by downloadPreferences.downloadLocationPath.collectAsState()
     val downloadPartsCount by downloadPreferences.downloadPartsCount.collectAsState()
+    val maxConcurrentDownloads by downloadPreferences.maxConcurrentDownloads.collectAsState()
+    val downloadSpeedLimitKbps by downloadPreferences.downloadSpeedLimitKbps.collectAsState()
+    val downloadWifiOnly by downloadPreferences.downloadWifiOnly.collectAsState()
+    val downloadAutoRetry by downloadPreferences.downloadAutoRetry.collectAsState()
     val socialExtractorApiUrl by downloadPreferences.socialExtractorApiUrl.collectAsState()
     val pluginEnabled by downloadPreferences.mediaExtractorPluginEnabled.collectAsState()
     val pluginStatus by pluginClient.status.collectAsState()
@@ -285,6 +299,62 @@ object DownloaderPreferencesScreen : Screen {
                   modifier =
                     Modifier
                       .fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 14.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = "Simultaneous downloads",
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = "$maxConcurrentDownloads",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  Text(
+                    text = "Run multiple queued downloads at the same time (IDM/1DM style). When one finishes, the next queued task starts automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Slider(
+                    value = maxConcurrentDownloads.toFloat(),
+                    onValueChange = { value ->
+                      val next = value.toInt().coerceIn(1, 5)
+                      downloadPreferences.maxConcurrentDownloads.set(next)
+                      downloadManager.notifyQueueChanged()
+                    },
+                    valueRange = 1f..5f,
+                    steps = 3,
+                  )
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CONCURRENT_DOWNLOAD_PRESETS) { preset ->
+                      FilterChip(
+                        selected = maxConcurrentDownloads == preset,
+                        onClick = {
+                          downloadPreferences.maxConcurrentDownloads.set(preset)
+                          downloadManager.notifyQueueChanged()
+                        },
+                        label = { Text("$preset") },
+                      )
+                    }
+                  }
+                }
+              }
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+                Column(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
                       .settingsSearchTarget(R.string.pref_download_parts_title)
                       .padding(horizontal = 16.dp, vertical = 14.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -329,6 +399,85 @@ object DownloaderPreferencesScreen : Screen {
                   }
                 }
               }
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+                Column(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 14.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = "Speed limit",
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text =
+                        SPEED_LIMIT_PRESETS.firstOrNull { it.first == downloadSpeedLimitKbps }?.second
+                          ?: "${downloadSpeedLimitKbps} KB/s",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  Text(
+                    text = "Limit total download bandwidth so browsing and streaming stay smooth.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SPEED_LIMIT_PRESETS, key = { it.first }) { (kbps, label) ->
+                      FilterChip(
+                        selected = downloadSpeedLimitKbps == kbps,
+                        onClick = { downloadPreferences.downloadSpeedLimitKbps.set(kbps) },
+                        label = { Text(label) },
+                      )
+                    }
+                  }
+                }
+              }
+
+              PreferenceDivider()
+
+              SwitchPreference(
+                value = downloadWifiOnly,
+                onValueChange = { enabled ->
+                  downloadPreferences.downloadWifiOnly.set(enabled)
+                  if (!enabled) {
+                    downloadManager.notifyQueueChanged()
+                    app.video.player.domain.download.DirectDownloadService.start(context)
+                  }
+                },
+                title = { Text("Wi-Fi only downloads") },
+                summary = {
+                  Text(
+                    text = "Pause queued direct downloads on mobile data and resume when back on Wi-Fi",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              SwitchPreference(
+                value = downloadAutoRetry,
+                onValueChange = { enabled -> downloadPreferences.downloadAutoRetry.set(enabled) },
+                title = { Text("Auto-retry on network drops") },
+                summary = {
+                  Text(
+                    text = "Automatically retry temporary timeouts or disconnects up to 3 times",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
             }
           }
 

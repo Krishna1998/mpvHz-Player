@@ -133,7 +133,7 @@ object DownloadsScreen : Screen {
 
     val downloads by downloadManager.downloads.collectAsState()
     val ytdlpJobs by ytdlpEngine.jobs.collectAsState()
-    val activeSnapshot by downloadManager.activeSnapshot.collectAsState()
+    val activeSnapshots by downloadManager.activeSnapshots.collectAsState()
 
     // Progress notifications need POST_NOTIFICATIONS on Android 13+.
     val notificationPermissionLauncher =
@@ -268,7 +268,7 @@ object DownloadsScreen : Screen {
             ActiveDownloadRow(
               download = download,
               shape = rememberConnectedShape(index + activeYtdlp.size, count, ConnectedLayout.Vertical),
-              speedBytesPerSec = activeSnapshot?.takeIf { it.id == download.id }?.speedBytesPerSec ?: 0L,
+              speedBytesPerSec = activeSnapshots[download.id]?.speedBytesPerSec ?: 0L,
               onRetry = { downloadManager.retry(download.id) },
               onCancel = { downloadManager.remove(download, deleteFile = true) },
             )

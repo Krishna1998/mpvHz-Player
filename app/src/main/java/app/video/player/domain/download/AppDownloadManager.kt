@@ -14,6 +14,8 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -48,7 +50,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
 import okhttp3.Request
@@ -114,6 +118,13 @@ class AppDownloadManager(
   private val pausedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val activeJobs = ConcurrentHashMap<Long, Job>()
   private val activeCalls = ConcurrentHashMap<Long, okhttp3.Call>()
+  private val queueWorkerJobs = ConcurrentHashMap<Long, Job>()
+  private val inFlightIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val retryAttempts = ConcurrentHashMap<Long, Int>()
+  private val queueSignal = Channel<Unit>(Channel.CONFLATED)
+  private val throttleLock = Any()
+  private var throttleWindowStartMs = 0L
+  private var throttleWindowBytes = 0L
   @Volatile private var lastPluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient? = null
   private val lazyFallbackPluginClient by lazy { app.video.player.domain.plugin.MediaExtractorPluginClient(context) }
   private val _nonResumableIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -123,10 +134,86 @@ class AppDownloadManager(
 
   private class PausedDownloadException : Exception("Download paused")
 
+  private val _activeSnapshots = MutableStateFlow<Map<Long, ActiveSnapshot>>(emptyMap())
+
+  /** Live snapshots for all simultaneously active downloads (IDM/1DM-style). */
+  val activeSnapshots: StateFlow<Map<Long, ActiveSnapshot>> = _activeSnapshots.asStateFlow()
+
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
 
-  /** Snapshot of the currently transferring item (speed for the Downloads screen). */
+  /** Snapshot of the most recently updated transferring item (backwards compatibility). */
   val activeSnapshot: StateFlow<ActiveSnapshot?> = _activeSnapshot.asStateFlow()
+
+  private val snapshotLock = Any()
+
+  private fun publishSnapshot(snapshot: ActiveSnapshot) {
+    synchronized(snapshotLock) {
+      val next = _activeSnapshots.value.toMutableMap()
+      next[snapshot.id] = snapshot
+      _activeSnapshots.value = next
+      _activeSnapshot.value = snapshot
+    }
+  }
+
+  private fun clearSnapshot(id: Long) {
+    synchronized(snapshotLock) {
+      val next = _activeSnapshots.value.toMutableMap()
+      next.remove(id)
+      _activeSnapshots.value = next
+      _activeSnapshot.value = next.values.firstOrNull()
+    }
+  }
+
+  /** Wakes the concurrent queue dispatcher immediately (e.g. when a task is added or limit increases). */
+  fun notifyQueueChanged() {
+    queueSignal.trySend(Unit)
+  }
+
+  /** Returns true when the active network has Wi-Fi transport (or unmetered fallback). */
+  fun isWifiConnected(): Boolean =
+    runCatching {
+      val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return@runCatching true
+      val active = cm.activeNetwork ?: return@runCatching false
+      val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(true)
+
+  /** Shared IDM-style bandwidth limiter across all active direct downloads (0 = unlimited). */
+  private suspend fun applySpeedLimit(bytesRead: Int) {
+    val limitKbps = downloadPreferences.downloadSpeedLimitKbps.get()
+    if (limitKbps <= 0 || bytesRead <= 0) return
+    val maxBytesPerSec = limitKbps * 1024L
+    val sleepMs =
+      synchronized(throttleLock) {
+        val now = System.currentTimeMillis()
+        if (now - throttleWindowStartMs >= 1_000L) {
+          throttleWindowStartMs = now
+          throttleWindowBytes = 0L
+        }
+        throttleWindowBytes += bytesRead.toLong()
+        val expectedMs = (throttleWindowBytes * 1_000L) / maxBytesPerSec
+        val elapsedMs = now - throttleWindowStartMs
+        (expectedMs - elapsedMs).coerceIn(0L, 1_000L)
+      }
+    if (sleepMs > 0L) delay(sleepMs)
+  }
+
+  private fun isTransientNetworkError(error: Throwable): Boolean {
+    if (error is java.nio.file.FileAlreadyExistsException) return false
+    val msg = error.message.orEmpty()
+    if (msg.contains("No space", true) || msg.contains("ENOSPC", true)) return false
+    if (error is java.net.SocketTimeoutException ||
+      error is java.net.ConnectException ||
+      error is java.net.UnknownHostException ||
+      error is javax.net.ssl.SSLException ||
+      error is IOException
+    ) {
+      return true
+    }
+    return Regex("""\bHTTP\s+(429|500|502|503|504)\b""").containsMatchIn(msg)
+  }
 
   /** All registry rows, newest first. */
   val downloads: StateFlow<List<AppDownload>> =
@@ -145,6 +232,7 @@ class AppDownloadManager(
       if (unfinished.isNotEmpty()) {
         unfinished.forEach { dao.update(it.copy(status = AppDownloadStatus.QUEUED.name)) }
         DirectDownloadService.start(context)
+        notifyQueueChanged()
       }
     }
   }
@@ -188,6 +276,7 @@ class AppDownloadManager(
           withContext(NonCancellable) { outputReservations.release(reservation) }
         }
         DirectDownloadService.start(context)
+        notifyQueueChanged()
       }.onFailure { error ->
         if (error is CancellationException) throw error
         Log.e(TAG, "Failed to enqueue download for $url", error)
@@ -311,7 +400,7 @@ class AppDownloadManager(
           val pct = if (total > 0L) ((done * 95L) / total).toInt().coerceIn(0, 95) else 0
           val elapsedSec = ((now - startMs).coerceAtLeast(250L)) / 1000.0
           val speed = (done / elapsedSec).toLong()
-          _activeSnapshot.value =
+          publishSnapshot(
             ActiveSnapshot(
               id = rowId,
               title = meta.title,
@@ -321,7 +410,8 @@ class AppDownloadManager(
               speedBytesPerSec = speed,
               resumable = false,
               partsCount = 2,
-            )
+            ),
+          )
           if (force || now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
             lastDbMs.set(now)
             scope.launch {
@@ -494,8 +584,8 @@ class AppDownloadManager(
         if (rowId > 0L) {
           activeJobs.remove(rowId)
           activeCalls.remove(rowId)
+          clearSnapshot(rowId)
         }
-        _activeSnapshot.value = null
         finalReserved?.let { res ->
           withContext(NonCancellable) { outputReservations.release(res) }
         }
@@ -690,7 +780,7 @@ class AppDownloadManager(
         }
         coroutineContextJob()?.let { activeJobs[rowId] = it }
         _nonResumableIds.value = _nonResumableIds.value + rowId
-        _activeSnapshot.value =
+        publishSnapshot(
           ActiveSnapshot(
             id = rowId,
             title = cleanTitle,
@@ -701,7 +791,8 @@ class AppDownloadManager(
             resumable = false,
             partsCount = 1,
             statusText = "Starting Media Plugin (yt-dlp)...",
-          )
+          ),
+        )
         val lastDbMs = AtomicLong(0L)
         val result =
           pluginClient.download(
@@ -711,7 +802,7 @@ class AppDownloadManager(
             formatSelector = formatSelector,
             onProgress = { pct, statusLine ->
               if (rowId in pausedIds || rowId in cancelledIds) return@download
-              _activeSnapshot.value =
+              publishSnapshot(
                 ActiveSnapshot(
                   id = rowId,
                   title = cleanTitle,
@@ -722,7 +813,8 @@ class AppDownloadManager(
                   resumable = false,
                   partsCount = 1,
                   statusText = statusLine.trim().takeIf { it.isNotBlank() }?.take(64) ?: "Downloading via Media Plugin...",
-                )
+                ),
+              )
               val now = System.currentTimeMillis()
               if (now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
                 lastDbMs.set(now)
@@ -794,43 +886,92 @@ class AppDownloadManager(
           mainHandler.post { onFallback(msg) }
         }
       } finally {
-        if (rowId > 0L) activeJobs.remove(rowId)
-        _activeSnapshot.value = null
+        if (rowId > 0L) {
+          activeJobs.remove(rowId)
+          clearSnapshot(rowId)
+        }
       }
     }
   }
 
-  /** Runs queued rows sequentially until the queue drains. Called from the service. */
-  suspend fun drainQueue(onUpdate: (ActiveSnapshot) -> Unit) {
+  /**
+   * Runs up to [DownloadPreferences.maxConcurrentDownloads] queued transfers simultaneously
+   * (IDM/1DM-style). As soon as one task finishes, paused, or fails, the next queued item starts
+   * automatically. Called from [DirectDownloadService].
+   */
+  suspend fun drainQueue(onUpdate: (ActiveSnapshot) -> Unit) = coroutineScope {
     try {
       while (true) {
         currentCoroutineContext().ensureActive()
-        val next =
-          dao.getAll()
-            .filter { it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) }
-            .minByOrNull { it.timeQueued } ?: break
-        if (isManifestUrl(next.url)) {
-          // Never feed HLS/DASH playlists into plain HTTP byte-range downloading (causes HTTP 416).
-          dao.update(
-            next.copy(
-              status = AppDownloadStatus.FAILED.name,
-              failureReason = "HLS/DASH playlist requires Media Plugin or Browser Refresh",
-            ),
-          )
+        val maxConcurrent = downloadPreferences.maxConcurrentDownloads.get().coerceIn(1, MAX_CONCURRENT_DOWNLOADS)
+        val wifiOnlyBlocked = downloadPreferences.downloadWifiOnly.get() && !isWifiConnected()
+        val allRows = dao.getAll()
+        val pending =
+          if (wifiOnlyBlocked) {
+            emptyList()
+          } else {
+            allRows
+              .filter { it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) && it.id !in inFlightIds }
+              .sortedBy { it.timeQueued }
+          }
+
+        for (candidate in pending) {
+          if (queueWorkerJobs.size >= maxConcurrent) break
+          if (isManifestUrl(candidate.url)) {
+            // Never feed HLS/DASH playlists into plain HTTP byte-range downloading (causes HTTP 416).
+            dao.update(
+              candidate.copy(
+                status = AppDownloadStatus.FAILED.name,
+                failureReason = "HLS/DASH playlist requires Media Plugin or Browser Refresh",
+              ),
+            )
+            continue
+          }
+          if (!inFlightIds.add(candidate.id)) continue
+          val job =
+            launch {
+              try {
+                runDownload(candidate, onUpdate)
+              } finally {
+                queueWorkerJobs.remove(candidate.id)
+                activeJobs.remove(candidate.id)
+                inFlightIds.remove(candidate.id)
+                clearSnapshot(candidate.id)
+                queueSignal.trySend(Unit)
+              }
+            }
+          queueWorkerJobs[candidate.id] = job
+          activeJobs[candidate.id] = job
+        }
+
+        if (queueWorkerJobs.isEmpty()) {
+          if (wifiOnlyBlocked) {
+            // Keep service alive lightly? Better: pause cleanly and let user resume on Wi-Fi or toggle off.
+            break
+          }
+          // Double-check DB before exiting so a task enqueued milliseconds ago isn't missed.
+          val hasMore =
+            dao.getAll().any {
+              it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) && it.id !in inFlightIds
+            }
+          if (!hasMore) break
           continue
         }
-        runDownload(next, onUpdate)
+        queueSignal.receive()
       }
     } finally {
-      _activeSnapshot.value = null
+      queueWorkerJobs.values.toList().forEach { it.cancel() }
+      queueWorkerJobs.clear()
+      inFlightIds.clear()
     }
   }
 
   fun queuedCount(): Int = downloads.value.count { it.status == AppDownloadStatus.QUEUED }
 
-  /** Cancels whatever transfer the service is currently running. */
+  /** Cancels all active transfers (used by notification Cancel action). */
   fun cancelActive() {
-    _activeSnapshot.value?.let { cancel(it.id) }
+    val ids = (_activeSnapshots.value.keys + queueWorkerJobs.keys + activeJobs.keys).distinct()
+    ids.forEach { cancel(it) }
   }
 
   private suspend fun runDownload(
@@ -977,6 +1118,7 @@ class AppDownloadManager(
                     output.write(buffer, 0, read)
                     downloaded += read
                     windowBytes += read
+                    applySpeedLimit(read)
 
                     val now = System.currentTimeMillis()
                     if (now - windowStart >= PROGRESS_INTERVAL_MS) {
@@ -997,7 +1139,7 @@ class AppDownloadManager(
                           partsCount = 1,
                           segmentProgress = listOf(progress / 100f),
                         )
-                      _activeSnapshot.value = snapshot
+                      publishSnapshot(snapshot)
                       onUpdate(snapshot)
                       if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
                         lastDbWrite = now
@@ -1037,11 +1179,13 @@ class AppDownloadManager(
             ),
           )
         }
+        retryAttempts.remove(id)
         notifyCompletedMedia(context, savedFile)
       }.onFailure { error ->
         if (error is CancellationException) throw error
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
+            retryAttempts.remove(id)
             runCatching { partFile.delete() }
             runCatching { File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX).delete() }
             _nonResumableIds.value = _nonResumableIds.value - id
@@ -1058,7 +1202,40 @@ class AppDownloadManager(
               dao.update(cur.copy(status = AppDownloadStatus.PAUSED.name, progress = pct, failureReason = null))
             }
           }
+          downloadPreferences.downloadAutoRetry.get() &&
+            isTransientNetworkError(error) &&
+            (retryAttempts[id] ?: 0) < MAX_AUTO_RETRIES -> {
+            val attempt = (retryAttempts[id] ?: 0) + 1
+            retryAttempts[id] = attempt
+            val backoffMs = when (attempt) {
+              1 -> 2_000L
+              2 -> 5_000L
+              else -> 10_000L
+            }
+            Log.w(TAG, "Transient download error for item $id (retry $attempt/$MAX_AUTO_RETRIES in ${backoffMs}ms): ${error.message}")
+            publishSnapshot(
+              ActiveSnapshot(
+                id = id,
+                title = entity.title.ifBlank { entity.fileName },
+                progress = entity.progress,
+                downloadedBytes = 0L,
+                totalBytes = entity.totalBytes,
+                speedBytesPerSec = 0L,
+                resumable = id !in _nonResumableIds.value,
+                partsCount = 1,
+                statusText = "Network drop — retrying ($attempt/$MAX_AUTO_RETRIES)...",
+              ),
+            )
+            delay(backoffMs)
+            if (id !in pausedIds && id !in cancelledIds) {
+              dao.findById(id)?.let { cur ->
+                dao.update(cur.copy(status = AppDownloadStatus.QUEUED.name, failureReason = null))
+              }
+              notifyQueueChanged()
+            }
+          }
           else -> {
+            retryAttempts.remove(id)
             Log.e(TAG, "Download failed for ${entity.url}", error)
             // Keep the .part file so retry resumes from where it stopped.
             dao.findById(id)?.let {
@@ -1285,6 +1462,7 @@ class AppDownloadManager(
                       remaining -= read
                       val curTotal = totalDownloaded.addAndGet(read.toLong())
                       windowBytes.addAndGet(read.toLong())
+                      applySpeedLimit(read)
 
                       val now = System.currentTimeMillis()
                       val startMs = windowStart.get()
@@ -1304,7 +1482,7 @@ class AppDownloadManager(
                             partsCount = segments.size,
                             segmentProgress = segments.map { it.fraction },
                           )
-                        _activeSnapshot.value = snapshot
+                        publishSnapshot(snapshot)
                         onUpdate(snapshot)
                         val prevDb = lastDbWrite.get()
                         if (now - prevDb >= DB_WRITE_INTERVAL_MS && lastDbWrite.compareAndSet(prevDb, now)) {
@@ -1470,9 +1648,25 @@ class AppDownloadManager(
     retry(id)
   }
 
+  /** Pauses every active/queued download while keeping partial progress intact (IDM-style). */
+  fun pauseAll() {
+    val targets =
+      downloads.value.filter {
+        it.status == AppDownloadStatus.RUNNING || it.status == AppDownloadStatus.QUEUED
+      }
+    targets.forEach { pause(it.entity.id) }
+  }
+
+  /** Resumes every paused download (respecting the simultaneous downloads limit). */
+  fun resumeAll() {
+    val targets = downloads.value.filter { it.status == AppDownloadStatus.PAUSED }
+    targets.forEach { resume(it.entity.id) }
+  }
+
   fun retry(id: Long) {
     pausedIds.remove(id)
     cancelledIds.remove(id)
+    retryAttempts.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
       if (isPluginEntity(entity) || isManifestUrl(entity.url)) {
@@ -1571,6 +1765,8 @@ class AppDownloadManager(
     private const val PLUGIN_MARKER_PREFIX = "__horizon_plugin__|"
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
+    private const val MAX_AUTO_RETRIES = 3
+    const val MAX_CONCURRENT_DOWNLOADS = 5
 
     private fun isPluginEntity(entity: DownloadItemEntity): Boolean =
       entity.stagingPath?.startsWith(PLUGIN_MARKER_PREFIX) == true

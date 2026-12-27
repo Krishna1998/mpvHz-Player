@@ -58,6 +58,8 @@ class DirectDownloadService : Service() {
           downloadManager.drainQueue { snapshot -> notify(buildNotification(snapshot)) }
           stopSelf()
         }
+    } else {
+      downloadManager.notifyQueueChanged()
     }
     return START_NOT_STICKY
   }
@@ -92,11 +94,25 @@ class DirectDownloadService : Service() {
   }
 
   private fun buildNotification(snapshot: AppDownloadManager.ActiveSnapshot?): android.app.Notification {
+    val activeMap = downloadManager.activeSnapshots.value
+    val activeCount = activeMap.size
     val queued = downloadManager.queuedCount()
-    val title = snapshot?.title ?: getString(R.string.downloads_notification_channel)
+    val totalSpeed = activeMap.values.sumOf { it.speedBytesPerSec }
+    val title =
+      if (activeCount > 1) {
+        "Downloading $activeCount files"
+      } else {
+        snapshot?.title ?: getString(R.string.downloads_notification_channel)
+      }
     val progress = snapshot?.progress ?: 0
     val text =
-      if (snapshot != null) {
+      if (activeCount > 1 && snapshot != null) {
+        buildString {
+          if (totalSpeed > 0) append("${formatBytes(totalSpeed)}/s  •  ")
+          append("${snapshot.title} $progress%")
+          if (queued > 0) append("  (+$queued queued)")
+        }
+      } else if (snapshot != null) {
         buildString {
           append("$progress%")
           if (snapshot.totalBytes > 0) {

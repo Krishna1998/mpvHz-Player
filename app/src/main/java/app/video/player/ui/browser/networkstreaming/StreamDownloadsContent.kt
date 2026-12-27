@@ -57,6 +57,8 @@ import androidx.core.content.FileProvider
 import app.video.player.domain.download.AppDownload
 import app.video.player.domain.download.AppDownloadManager
 import app.video.player.domain.download.AppDownloadStatus
+import app.video.player.preferences.DownloadPreferences
+import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
@@ -86,9 +88,11 @@ internal fun StreamDownloadsContent(
 ) {
   val context = LocalContext.current
   val downloadManager = koinInject<AppDownloadManager>()
+  val downloadPreferences = koinInject<DownloadPreferences>()
   val youTubeDownloadHelper = koinInject<app.video.player.data.youtube.YouTubeDownloadHelper>()
   val downloads by downloadManager.downloads.collectAsState()
-  val activeSnapshot by downloadManager.activeSnapshot.collectAsState()
+  val activeSnapshots by downloadManager.activeSnapshots.collectAsState()
+  val wifiOnly by downloadPreferences.downloadWifiOnly.collectAsState()
   val ytLiveProgress by youTubeDownloadHelper.liveProgress.collectAsState()
   val nonResumableIds by downloadManager.nonResumableIds.collectAsState()
   val topClearance = LocalBrowserTopBarContentPadding.current
@@ -124,15 +128,104 @@ internal fun StreamDownloadsContent(
       ),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Status Filters
+    // Status Filters + slim IDM live controls (only shown when active/paused tasks exist)
     item(key = "dl_filters") {
-      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(StreamDownloadFilter.entries, key = { it.name }) { chip ->
-          FilterChip(
-            selected = filter == chip,
-            onClick = { filter = chip },
-            label = { Text(chip.label) },
-          )
+      val hasRunningOrQueued =
+        downloads.any { it.status == AppDownloadStatus.RUNNING || it.status == AppDownloadStatus.QUEUED }
+      val hasQueued = downloads.any { it.status == AppDownloadStatus.QUEUED }
+      val hasPaused = downloads.any { it.status == AppDownloadStatus.PAUSED }
+      val totalSpeedBytes = activeSnapshots.values.sumOf { it.speedBytesPerSec }
+      val waitingWifi = wifiOnly && hasQueued && !downloadManager.isWifiConnected()
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(StreamDownloadFilter.entries, key = { it.name }) { chip ->
+            FilterChip(
+              selected = filter == chip,
+              onClick = { filter = chip },
+              label = { Text(chip.label) },
+            )
+          }
+        }
+        if (hasRunningOrQueued || hasPaused) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (totalSpeedBytes > 0L) {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+              ) {
+                Text(
+                  text = "↓ ${formatBytes(totalSpeedBytes)}/s",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+              }
+            }
+            if (waitingWifi) {
+              Surface(
+                shape = CircleShape,
+                color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                border = BorderStroke(0.75.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+              ) {
+                Text(
+                  text = "Waiting for Wi-Fi",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFFF59E0B),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+              }
+            }
+            if (hasRunningOrQueued) {
+              Surface(
+                onClick = { downloadManager.pauseAll() },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.RoundedFilled.Pause, contentDescription = null, modifier = Modifier.size(13.dp))
+                  Text("Pause all", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+            if (hasPaused) {
+              Surface(
+                onClick = { downloadManager.resumeAll() },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    Icons.RoundedFilled.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text(
+                    "Resume all",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                  )
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -173,7 +266,7 @@ internal fun StreamDownloadsContent(
     } else {
       items(filtered, key = { it.entity.id }) { download ->
         val isYtManaged = youTubeDownloadHelper.handlesDownload(download.entity.id)
-        val snap = activeSnapshot?.takeIf { it.id == download.entity.id }
+        val snap = activeSnapshots[download.entity.id]
         val ytSnap = ytLiveProgress[download.entity.id]
         val nonResumable = !isYtManaged && (download.entity.id in nonResumableIds || (snap != null && !snap.resumable))
         val qualityBadge =
