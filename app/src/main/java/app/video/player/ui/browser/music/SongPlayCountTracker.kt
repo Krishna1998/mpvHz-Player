@@ -20,17 +20,19 @@ import org.koin.java.KoinJavaComponent.inject
 data class SongPlayStat(
   val playCount: Int = 0,
   val lastPlayedTimestamp: Long = 0L,
+  val lastEarlySkipTimestamp: Long = 0L,
 )
 
 /**
- * Tracks listening statistics (play count and last played timestamp) for songs.
- * Powers the "Jump Back In" hero carousel to dynamically surface most listened songs,
- * while seamlessly falling back to default library order if no songs have been listened to yet.
+ * Tracks listening statistics (play count, last played timestamp, and early skip timestamp)
+ * for songs. Powers the Smart Hybrid 12-spine Now Deck and smart playlists purely on-device.
  */
 object SongPlayCountTracker {
   private const val PREFS_NAME = "audio_song_play_counts"
   private const val KEY_PREFIX_COUNT = "count_"
   private const val KEY_PREFIX_TIME = "time_"
+  private const val KEY_PREFIX_SKIP = "skip_"
+  private const val EARLY_SKIP_COOLDOWN_MS = 24L * 60L * 60L * 1000L
 
   private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   @Volatile private var isInitialized = false
@@ -54,10 +56,19 @@ object SongPlayCountTracker {
     val map = mutableMapOf<String, SongPlayStat>()
 
     prefs.all.forEach { (key, value) ->
-      if (key.startsWith(KEY_PREFIX_COUNT) && value is Int) {
-        val path = key.removePrefix(KEY_PREFIX_COUNT)
-        val time = prefs.getLong(KEY_PREFIX_TIME + path, 0L)
-        map[path] = SongPlayStat(playCount = value, lastPlayedTimestamp = time)
+      when {
+        key.startsWith(KEY_PREFIX_COUNT) && value is Int -> {
+          val path = key.removePrefix(KEY_PREFIX_COUNT)
+          val time = prefs.getLong(KEY_PREFIX_TIME + path, 0L)
+          val skip = prefs.getLong(KEY_PREFIX_SKIP + path, 0L)
+          map[path] = SongPlayStat(playCount = value, lastPlayedTimestamp = time, lastEarlySkipTimestamp = skip)
+        }
+        key.startsWith(KEY_PREFIX_SKIP) && value is Long -> {
+          val path = key.removePrefix(KEY_PREFIX_SKIP)
+          if (path !in map) {
+            map[path] = SongPlayStat(lastEarlySkipTimestamp = value)
+          }
+        }
       }
     }
 
@@ -96,12 +107,142 @@ object SongPlayCountTracker {
       prefs.edit()
         .putInt(KEY_PREFIX_COUNT + filePath, newCount)
         .putLong(KEY_PREFIX_TIME + filePath, now)
+        .remove(KEY_PREFIX_SKIP + filePath)
         .apply()
 
       val currentMap = _stats.value.toMutableMap()
-      currentMap[filePath] = SongPlayStat(playCount = newCount, lastPlayedTimestamp = now)
+      currentMap[filePath] = SongPlayStat(playCount = newCount, lastPlayedTimestamp = now, lastEarlySkipTimestamp = 0L)
       _stats.value = currentMap
     }
+  }
+
+  /**
+   * Marks a song as early-skipped (e.g. skipped within 15s) so the Smart Hybrid Deck
+   * temporarily rotates it out for 24 hours.
+   */
+  fun recordEarlySkip(context: Context, filePath: String?) {
+    if (filePath.isNullOrBlank()) return
+    val now = System.currentTimeMillis()
+    val appContext = context.applicationContext
+    scope.launch {
+      val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      prefs.edit().putLong(KEY_PREFIX_SKIP + filePath, now).apply()
+
+      val currentMap = _stats.value.toMutableMap()
+      val existing = currentMap[filePath] ?: SongPlayStat()
+      currentMap[filePath] = existing.copy(lastEarlySkipTimestamp = now)
+      _stats.value = currentMap
+    }
+  }
+
+  /**
+   * Builds the Smart Hybrid 12-Spine Now Deck (purely on-device, deterministic daily rotation):
+   * - 1 Currently Playing track (if active and present in library)
+   * - 4 Most Played / Most Completed (excluding early-skipped tracks from the last 24h)
+   * - 3 Newly Added tracks
+   * - 2 Favorites tracks
+   * - 2 Forgotten Gems (unplayed or oldest listened tracks)
+   * Automatically deduplicates and backfills remaining slots up to [limit].
+   */
+  fun getSmartDeckSongs(
+    allSongs: List<MusicSong>,
+    favoritePaths: Set<String>,
+    currentPlayingUriOrPath: String?,
+    limit: Int = 12,
+    statsSnapshot: Map<String, SongPlayStat> = _stats.value,
+    nowMs: Long = System.currentTimeMillis(),
+  ): List<MusicSong> {
+    if (allSongs.isEmpty() || limit <= 0) return emptyList()
+
+    val result = ArrayList<MusicSong>(limit.coerceAtMost(allSongs.size))
+    val usedPaths = HashSet<String>(limit * 2)
+
+    fun isRecentlySkipped(song: MusicSong): Boolean {
+      val skipAt = statsSnapshot[song.path]?.lastEarlySkipTimestamp ?: 0L
+      return skipAt > 0L && (nowMs - skipAt) < EARLY_SKIP_COOLDOWN_MS
+    }
+
+    fun tryAdd(song: MusicSong): Boolean {
+      if (result.size >= limit) return false
+      if (!usedPaths.add(song.path)) return false
+      result.add(song)
+      return true
+    }
+
+    // 1. Currently playing track always takes the front slot
+    if (!currentPlayingUriOrPath.isNullOrBlank()) {
+      allSongs.firstOrNull {
+        it.path == currentPlayingUriOrPath || it.uri.toString() == currentPlayingUriOrPath
+      }?.let { tryAdd(it) }
+    }
+
+    val eligible = allSongs.filterNot(::isRecentlySkipped).ifEmpty { allSongs }
+
+    // 2. Top 4 Most Played / Recently Completed
+    eligible
+      .filter { (statsSnapshot[it.path]?.playCount ?: 0) > 0 }
+      .sortedWith(
+        compareByDescending<MusicSong> { statsSnapshot[it.path]?.playCount ?: 0 }
+          .thenByDescending { statsSnapshot[it.path]?.lastPlayedTimestamp ?: 0L }
+      )
+      .let { list ->
+        var added = 0
+        for (song in list) {
+          if (added >= 4 || result.size >= limit) break
+          if (tryAdd(song)) added++
+        }
+      }
+
+    // 3. Top 3 Newly Added
+    eligible
+      .sortedByDescending { it.dateAdded }
+      .let { list ->
+        var added = 0
+        for (song in list) {
+          if (added >= 3 || result.size >= limit) break
+          if (tryAdd(song)) added++
+        }
+      }
+
+    // 4. Up to 2 Favorites
+    if (favoritePaths.isNotEmpty()) {
+      eligible
+        .filter { it.path in favoritePaths }
+        .sortedByDescending { it.dateAdded }
+        .let { list ->
+          var added = 0
+          for (song in list) {
+            if (added >= 2 || result.size >= limit) break
+            if (tryAdd(song)) added++
+          }
+        }
+    }
+
+    // 5. Up to 2 Forgotten Gems (unplayed or oldest played, stable daily rotation)
+    val daySeed = nowMs / (24L * 60L * 60L * 1000L)
+    eligible
+      .filter { it.path !in usedPaths }
+      .sortedBy { statsSnapshot[it.path]?.lastPlayedTimestamp ?: 0L }
+      .let { candidates ->
+        val pool = candidates.take(24).shuffled(java.util.Random(daySeed))
+        var added = 0
+        for (song in pool) {
+          if (added >= 2 || result.size >= limit) break
+          if (tryAdd(song)) added++
+        }
+      }
+
+    // 6. Backfill remaining slots cleanly
+    for (song in eligible) {
+      if (result.size >= limit) break
+      tryAdd(song)
+    }
+    for (song in allSongs) {
+      if (result.size >= limit) break
+      tryAdd(song)
+    }
+
+    return result
   }
 
   /**

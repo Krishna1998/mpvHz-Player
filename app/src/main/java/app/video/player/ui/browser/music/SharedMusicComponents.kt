@@ -872,7 +872,7 @@ fun LocalAlbumArtImage(
   }
 }
 
-private fun MusicSong.toVideo(): Video {
+internal fun MusicSong.toVideo(): Video {
   return Video(
     id = id,
     title = title,

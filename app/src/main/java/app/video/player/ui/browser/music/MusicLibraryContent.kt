@@ -206,31 +206,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.koin.compose.koinInject
 
-private fun MusicSong.toVideo(): Video {
-  return Video(
-    id = id,
-    title = title,
-    displayName = title,
-    path = path,
-    uri = uri,
-    duration = durationMs,
-    durationFormatted = DateUtils.formatElapsedTime(durationMs / 1000),
-    size = size,
-    sizeFormatted = "",
-    dateModified = dateModified,
-    dateAdded = dateAdded,
-    mimeType = "audio/*",
-    bucketId = "",
-    bucketDisplayName = "",
-    width = 0,
-    height = 0,
-    fps = 0f,
-    resolution = "",
-    isAudio = true,
-    artist = artist,
-  )
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MusicLibraryContent(
@@ -358,6 +333,16 @@ fun MusicLibraryContent(
   var showDeletePlaylistDialog by remember { mutableStateOf<PlaylistEntity?>(null) }
   var showDeleteSelectedDialog by remember { mutableStateOf(false) }
   var selectedSongForDelete by remember { mutableStateOf<MusicSong?>(null) }
+  var activeInlineSection by rememberSaveable { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(activeInlineSection) {
+    when (activeInlineSection) {
+      "favorites" -> musicViewModel.setTab(MusicTab.FAVORITES)
+      "playlists" -> musicViewModel.setTab(MusicTab.PLAYLISTS)
+      "folders" -> musicViewModel.setTab(MusicTab.FOLDERS)
+      else -> musicViewModel.setTab(MusicTab.SONGS)
+    }
+  }
 
   val songSelectionManager = rememberSelectionManager(
     items = songs,
@@ -447,36 +432,14 @@ fun MusicLibraryContent(
   val isFabExpanded = remember { mutableStateOf(false) }
   val navigationBarHeight = LocalNavigationBarHeight.current
 
-  val initialPageIndex = remember(selectedTab, visibleTabs) {
-    visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
-  }
-  val pagerState = rememberPagerState(initialPage = initialPageIndex) { visibleTabs.size }
   val subCatAutoHide = app.video.player.ui.browser.components.rememberSubCategoryAutoHideState()
-  LaunchedEffect(pagerState.currentPage) {
-    subCatAutoHide.show()
-  }
-  val navigateTab = rememberTabNavigation(pagerState)
 
   val permissionState = PermissionUtils.handleStoragePermission(
     audioOnly = true,
     onPermissionGranted = { musicViewModel.scanLibrary(context) },
   )
 
-  LaunchedEffect(pagerState, visibleTabs) {
-    if (visibleTabs.isEmpty()) return@LaunchedEffect
-    // Restore by tab identity before publishing page indices after tabs are hidden/reordered.
-    pagerState.scrollToPage(visibleTabs.indexOf(selectedTab).coerceAtLeast(0))
-    snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
-      .collect { (page, scrolling) ->
-        if (!scrolling) visibleTabs.getOrNull(page)?.let(musicViewModel::setTab)
-      }
-  }
-
   LaunchedEffect(selectedTab) {
-    val targetIndex = visibleTabs.indexOf(selectedTab)
-    if (targetIndex >= 0) {
-      navigateTab(targetIndex)
-    }
     songSelectionManager.clear()
     albumSelectionManager.clear()
     artistSelectionManager.clear()
@@ -494,7 +457,7 @@ fun MusicLibraryContent(
   val favoritesListState = rememberLazyListState()
   val favoritesGridState = rememberLazyGridState()
 
-  val activeTab = visibleTabs.getOrNull(pagerState.currentPage) ?: MusicTab.SONGS
+  val activeTab = selectedTab
   val activeListState = when (activeTab) {
     MusicTab.SONGS -> songsListState
     MusicTab.ALBUMS -> albumsListState
@@ -522,17 +485,9 @@ fun MusicLibraryContent(
     )
   }
 
-  LaunchedEffect(pagerState) {
-    snapshotFlow { pagerState.isScrollInProgress }
-      .distinctUntilChanged()
-      .filter { it }
-      .collect {
-        if (isFabExpanded.value) isFabExpanded.value = false
-      }
-  }
-
-  LaunchedEffect(pagerState.currentPage) {
+  LaunchedEffect(activeInlineSection) {
     if (isFabExpanded.value) isFabExpanded.value = false
+    if (isPlaylistsFabExpanded) isPlaylistsFabExpanded = false
   }
 
   app.video.player.ui.browser.NavigationBarSelectionEffect(
@@ -540,7 +495,9 @@ fun MusicLibraryContent(
     onlyVideos = false,
   )
 
-  BackHandler(enabled = isSearchActive || activeSelectionManager.isInSelectionMode || (isFabExpanded.value && !quickPlayFabDirect)) {
+  BackHandler(
+    enabled = isSearchActive || activeSelectionManager.isInSelectionMode || activeInlineSection != null || (isFabExpanded.value && !quickPlayFabDirect),
+  ) {
     when {
       isFabExpanded.value && !quickPlayFabDirect -> isFabExpanded.value = false
       isSearchActive -> {
@@ -549,6 +506,7 @@ fun MusicLibraryContent(
         NavigationBarState.clearMusicSearchTrigger()
       }
       activeSelectionManager.isInSelectionMode -> activeSelectionManager.clear()
+      activeInlineSection != null -> activeInlineSection = null
     }
   }
 
@@ -695,38 +653,8 @@ fun MusicLibraryContent(
               isSingleSelection = activeSelectionManager.isSingleSelection,
               onInfoClick = if (selectedTab == MusicTab.SONGS || selectedTab == MusicTab.FAVORITES) showSongSelectionInfo else null,
               titleTrailing = null,
-              subCategoryVisible = subCatAutoHide.visible,
-              subCategoryContent = if (!activeSelectionManager.isInSelectionMode && visibleTabs.size > 1) {
-                {
-                  LazyRow(
-                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    items(visibleTabs.size, key = { visibleTabs[it].name }, contentType = { "music_tab_chip" }) { index ->
-                      val tab = visibleTabs[index]
-                      val isSelected = pagerState.currentPage == index
-                      val tabIcon = when (tab) {
-                        MusicTab.SONGS -> Icons.RoundedFilled.Audiotrack
-                        MusicTab.ALBUMS -> Icons.RoundedFilled.VideoLibrary
-                        MusicTab.ARTISTS -> Icons.RoundedFilled.Person
-                        MusicTab.PLAYLISTS -> Icons.RoundedFilled.QueueMusic
-                        MusicTab.FOLDERS -> Icons.RoundedFilled.Folder
-                        MusicTab.FAVORITES -> Icons.RoundedFilled.Favorite
-                      }
-                      app.video.player.ui.browser.components.SubCategoryTabChip(
-                        label = stringResource(tab.titleRes),
-                        icon = tabIcon,
-                        selected = isSelected,
-                        onClick = {
-                          if (selectedTab != tab) navigationHaptics.selection(true)
-                          musicViewModel.setTab(tab)
-                        },
-                      )
-                    }
-                  }
-                }
-              } else null,
+              subCategoryVisible = false,
+              subCategoryContent = null,
             )
           }
         }
@@ -757,7 +685,7 @@ fun MusicLibraryContent(
       }
     },
     floatingActionButton = {
-      val currentTab = visibleTabs.getOrNull(pagerState.currentPage) ?: MusicTab.SONGS
+      val currentTab = selectedTab
       val isPlaylistsTab = currentTab == MusicTab.PLAYLISTS
       val isFoldersTab = currentTab == MusicTab.FOLDERS
       val isFavoritesTab = currentTab == MusicTab.FAVORITES
@@ -990,145 +918,156 @@ fun MusicLibraryContent(
             CircularProgressIndicator()
           }
         } else {
-          NavigationPager(
-            state = pagerState,
-            key = { page -> visibleTabs[page].name },
-            modifier = Modifier.fillMaxSize(),
-            beyondViewportPageCount = 1,
-            allowNestedSwipes = true,
-          ) { page ->
-            val activeTab = visibleTabs.getOrNull(page) ?: MusicTab.SONGS
-            when (activeTab) {
-              MusicTab.SONGS -> SongsTabContent(
-                songs = songs,
-                viewMode = viewMode,
-                recentlyPlayedFilePath = recentlyPlayedFilePath,
-                isPlaybackActive = isPlaybackActive,
-                coverArtSizeDp = coverArtSizeDp,
-                gridCoverArtSizeDp = gridCoverArtSizeDp,
-                onSongClick = { song ->
-                  if (songSelectionManager.isInSelectionMode) {
-                    songSelectionManager.toggleFromUser(song)
-                  } else {
-                    musicViewModel.playSong(context, song, songs)
-                  }
-                },
-                onSongLongClick = { song ->
-                  songSelectionManager.toggle(song)
-                },
-                selectionManager = songSelectionManager,
-                listState = songsListState,
-                gridState = songsGridState,
-                favoritePaths = favoriteSongPaths,
-                onToggleFavorite = { musicViewModel.toggleFavorite(it) },
-                onSongsChanged = { musicViewModel.scanLibrary(context) },
-                onShuffleAll = { musicViewModel.playAllSongs(context, songs, shuffle = true) },
-                onPlayAll = { musicViewModel.playAllSongs(context, songs, shuffle = false) },
-                showHeroCarousel = searchQuery.isBlank() && !songSelectionManager.isInSelectionMode,
-              )
+          when (activeInlineSection) {
+            "favorites" -> {
+              Column(modifier = Modifier.fillMaxSize()) {
+                InlineMusicBackStrip(
+                  title = "Favorites (${favoriteSongs.size})",
+                  onBackClick = { activeInlineSection = null },
+                )
+                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
+                  SongsTabContent(
+                    songs = favoriteSongs,
+                    viewMode = viewMode,
+                    recentlyPlayedFilePath = recentlyPlayedFilePath,
+                    isPlaybackActive = isPlaybackActive,
+                    coverArtSizeDp = coverArtSizeDp,
+                    gridCoverArtSizeDp = gridCoverArtSizeDp,
+                    onSongClick = { song ->
+                      if (favoriteSelectionManager.isInSelectionMode) {
+                        favoriteSelectionManager.toggleFromUser(song)
+                      } else {
+                        musicViewModel.playSong(context, song, favoriteSongs)
+                      }
+                    },
+                    onSongLongClick = { song -> favoriteSelectionManager.toggle(song) },
+                    selectionManager = favoriteSelectionManager,
+                    listState = favoritesListState,
+                    gridState = favoritesGridState,
+                    favoritePaths = favoriteSongPaths,
+                    onToggleFavorite = { musicViewModel.toggleFavorite(it) },
+                    emptyText = "No favorite songs found",
+                    onSongsChanged = { musicViewModel.scanLibrary(context) },
+                    onShuffleAll = { musicViewModel.playAllSongs(context, favoriteSongs, shuffle = true) },
+                    onPlayAll = { musicViewModel.playAllSongs(context, favoriteSongs, shuffle = false) },
+                    showHeroCarousel = false,
+                  )
+                }
+              }
+            }
 
-              MusicTab.FAVORITES -> SongsTabContent(
-                songs = favoriteSongs,
-                viewMode = viewMode,
-                recentlyPlayedFilePath = recentlyPlayedFilePath,
-                isPlaybackActive = isPlaybackActive,
-                coverArtSizeDp = coverArtSizeDp,
-                gridCoverArtSizeDp = gridCoverArtSizeDp,
-                onSongClick = { song ->
-                  if (favoriteSelectionManager.isInSelectionMode) {
-                    favoriteSelectionManager.toggleFromUser(song)
-                  } else {
-                    musicViewModel.playSong(context, song, favoriteSongs)
-                  }
-                },
-                onSongLongClick = { song ->
-                  favoriteSelectionManager.toggle(song)
-                },
-                selectionManager = favoriteSelectionManager,
-                listState = favoritesListState,
-                gridState = favoritesGridState,
-                favoritePaths = favoriteSongPaths,
-                onToggleFavorite = { musicViewModel.toggleFavorite(it) },
-                emptyText = "No favorite songs found",
-                onSongsChanged = { musicViewModel.scanLibrary(context) },
-                onShuffleAll = { musicViewModel.playAllSongs(context, favoriteSongs, shuffle = true) },
-                onPlayAll = { musicViewModel.playAllSongs(context, favoriteSongs, shuffle = false) },
-                showHeroCarousel = false,
-              )
+            "playlists" -> {
+              Column(modifier = Modifier.fillMaxSize()) {
+                InlineMusicBackStrip(
+                  title = "Playlists",
+                  onBackClick = { activeInlineSection = null },
+                )
+                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
+                  PlaylistsTabContent(
+                    playlists = playlists,
+                    songs = songs,
+                    viewMode = viewMode,
+                    coverArtSizeDp = coverArtSizeDp.dp,
+                    gridCoverArtSizeDp = gridCoverArtSizeDp,
+                    onSmartPlaylistClick = { selectedSmartPlaylist = it },
+                    onPlaylistClick = { playlist ->
+                      if (playlistSelectionManager.isInSelectionMode) {
+                        playlistSelectionManager.toggleFromUser(playlist)
+                      } else {
+                        backStack.navigateTo(PlaylistDetailScreen(playlistId = playlist.id))
+                      }
+                    },
+                    onPlaylistLongClick = { playlist -> playlistSelectionManager.toggle(playlist) },
+                    selectionManager = playlistSelectionManager,
+                    listState = playlistsListState,
+                    gridState = playlistsGridState,
+                  )
+                }
+              }
+            }
 
-              MusicTab.ALBUMS -> AlbumsTabContent(
-                albums = albums,
-                viewMode = viewMode,
-                coverArtSizeDp = coverArtSizeDp,
-                gridCoverArtSizeDp = gridCoverArtSizeDp,
-                onAlbumClick = { album ->
-                  if (albumSelectionManager.isInSelectionMode) {
-                    albumSelectionManager.toggleFromUser(album)
-                  } else {
-                    musicViewModel.selectAlbum(album)
-                  }
-                },
-                onAlbumLongClick = { album ->
-                  albumSelectionManager.toggle(album)
-                },
-                selectionManager = albumSelectionManager,
-                listState = albumsListState,
-                gridState = albumsGridState,
-              )
+            "folders" -> {
+              Column(modifier = Modifier.fillMaxSize()) {
+                InlineMusicBackStrip(
+                  title = "Folders",
+                  onBackClick = { activeInlineSection = null },
+                )
+                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
+                  FolderListScreen.MediaStoreFolderListContent(
+                    audioOnly = true,
+                    embedded = true,
+                    searchQuery = searchQuery,
+                  )
+                }
+              }
+            }
 
-              MusicTab.ARTISTS -> ArtistsTabContent(
-                artists = artists,
-                viewMode = viewMode,
-                coverArtSizeDp = coverArtSizeDp,
-                gridCoverArtSizeDp = gridCoverArtSizeDp,
-                onArtistClick = { artist ->
-                  if (artistSelectionManager.isInSelectionMode) {
-                    artistSelectionManager.toggleFromUser(artist)
-                  } else {
-                    musicViewModel.selectArtist(artist)
-                  }
-                },
-                onArtistLongClick = { artist ->
-                  artistSelectionManager.toggle(artist)
-                },
-                selectionManager = artistSelectionManager,
-                listState = artistsListState,
-                gridState = artistsGridState,
-              )
-
-              MusicTab.PLAYLISTS -> PlaylistsTabContent(
-                playlists = playlists,
-                songs = songs,
-                viewMode = viewMode,
-                coverArtSizeDp = coverArtSizeDp.dp,
-                gridCoverArtSizeDp = gridCoverArtSizeDp,
-                onSmartPlaylistClick = { selectedSmartPlaylist = it },
-                onPlaylistClick = { playlist ->
-                  if (playlistSelectionManager.isInSelectionMode) {
-                    playlistSelectionManager.toggleFromUser(playlist)
-                  } else {
-                    backStack.navigateTo(PlaylistDetailScreen(playlistId = playlist.id))
-                  }
-                },
-                onPlaylistLongClick = { playlist ->
-                  playlistSelectionManager.toggle(playlist)
-                },
-                selectionManager = playlistSelectionManager,
-                listState = playlistsListState,
-                gridState = playlistsGridState,
-              )
-
-                // Reuse the exact same folder-browsing screen Home uses for videos,
-                // just scoped to audio (audioOnly = true).
-                MusicTab.FOLDERS -> FolderListScreen.MediaStoreFolderListContent(
-                  audioOnly = true,
-                  embedded = true,
-                  searchQuery = searchQuery,
+            else -> {
+              if (searchQuery.isNotBlank() || songSelectionManager.isInSelectionMode || viewMode == MusicViewMode.GRID) {
+                SongsTabContent(
+                  songs = songs,
+                  viewMode = viewMode,
+                  recentlyPlayedFilePath = recentlyPlayedFilePath,
+                  isPlaybackActive = isPlaybackActive,
+                  coverArtSizeDp = coverArtSizeDp,
+                  gridCoverArtSizeDp = gridCoverArtSizeDp,
+                  onSongClick = { song ->
+                    if (songSelectionManager.isInSelectionMode) {
+                      songSelectionManager.toggleFromUser(song)
+                    } else {
+                      musicViewModel.playSong(context, song, songs)
+                    }
+                  },
+                  onSongLongClick = { song -> songSelectionManager.toggle(song) },
+                  selectionManager = songSelectionManager,
+                  listState = songsListState,
+                  gridState = songsGridState,
+                  favoritePaths = favoriteSongPaths,
+                  onToggleFavorite = { musicViewModel.toggleFavorite(it) },
+                  onSongsChanged = { musicViewModel.scanLibrary(context) },
+                  onShuffleAll = { musicViewModel.playAllSongs(context, songs, shuffle = true) },
+                  onPlayAll = { musicViewModel.playAllSongs(context, songs, shuffle = false) },
+                  showHeroCarousel = false,
+                )
+              } else {
+                UnifiedMusicHomeContent(
+                  songs = songs,
+                  albums = albums,
+                  artists = artists,
+                  playlists = playlists,
+                  favoritePaths = favoriteSongPaths,
+                  recentlyPlayedFilePath = recentlyPlayedFilePath,
+                  isPlaybackActive = isPlaybackActive,
+                  coverArtSizeDp = coverArtSizeDp,
+                  selectionManager = songSelectionManager,
+                  listState = songsListState,
+                  onSongClick = { song ->
+                    if (songSelectionManager.isInSelectionMode) {
+                      songSelectionManager.toggleFromUser(song)
+                    } else {
+                      musicViewModel.playSong(context, song, songs)
+                    }
+                  },
+                  onSongLongClick = { song -> songSelectionManager.toggle(song) },
+                  onToggleFavorite = { musicViewModel.toggleFavorite(it) },
+                  onSongsChanged = { musicViewModel.scanLibrary(context) },
+                  onShuffleAll = { musicViewModel.playAllSongs(context, songs, shuffle = true) },
+                  onPlayAll = { musicViewModel.playAllSongs(context, songs, shuffle = false) },
+                  onOpenFavorites = { activeInlineSection = "favorites" },
+                  onOpenPlaylists = { activeInlineSection = "playlists" },
+                  onOpenFolders = { activeInlineSection = "folders" },
+                  onOpenFolderPath = { activeInlineSection = "folders" },
+                  onAlbumClick = { album -> musicViewModel.selectAlbum(album) },
+                  onArtistClick = { artist -> musicViewModel.selectArtist(artist) },
+                  onPlaylistClick = { playlist -> backStack.navigateTo(PlaylistDetailScreen(playlistId = playlist.id)) },
+                  onSmartPlaylistClick = { kind -> selectedSmartPlaylist = kind },
+                  onCreatePlaylist = { showCreatePlaylistDialog = true },
                 )
               }
             }
           }
         }
+          }
         }
       }
 
@@ -1668,7 +1607,7 @@ fun MusicLibraryContent(
 }
 
 @Composable
-private fun ArtistAvatarImage(
+internal fun ArtistAvatarImage(
   artistName: String,
   modifier: Modifier = Modifier,
   iconSize: Dp? = null,
@@ -2301,7 +2240,7 @@ private fun SongGridCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongListItem(
+internal fun SongListItem(
   song: MusicSong,
   isSelected: Boolean = false,
   selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
@@ -3656,7 +3595,7 @@ private fun CreatePlaylistDialog(
 }
 
 @Composable
-private fun EmptyMusicState(text: String) {
+internal fun EmptyMusicState(text: String) {
   Box(
     modifier = Modifier
       .fillMaxSize()
