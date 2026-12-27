@@ -792,11 +792,6 @@ private fun MiniPlayerContent(
   val progressColor = MaterialTheme.colorScheme.primary
   val playIconTint = MaterialTheme.colorScheme.onPrimary
   val ringTrackColor = orbitFg.copy(alpha = 0.14f)
-  val playCornerRadius by animateDpAsState(
-    targetValue = if (isPlaying) 18.dp else 10.dp,
-    animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f),
-    label = "orbitPlayCorner",
-  )
 
   val sendTransportAction: (String) -> Unit = { action ->
     context.startService(
@@ -939,15 +934,11 @@ private fun MiniPlayerContent(
         }
       }
 
-      // Unified Futuristic Control Pod: Prev · Morphing Play/Pause · Next
+      // Separate, breathable circular playback buttons: Prev · Play/Pause · Next
       Row(
-        modifier = Modifier
-          .clip(CircleShape)
-          .background(orbitPodBg)
-          .border(1.dp, orbitLine, CircleShape)
-          .padding(3.dp),
+        modifier = Modifier.padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         val prevLabel = stringResource(R.string.pref_gesture_media_previous)
         AppTooltipIconButton(
@@ -957,7 +948,10 @@ private fun MiniPlayerContent(
             actionHaptics.tick()
             sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
           },
-          modifier = Modifier.size(30.dp),
+          modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(orbitPodBg),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
@@ -968,7 +962,6 @@ private fun MiniPlayerContent(
         }
 
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-        val morphShape = RoundedCornerShape(playCornerRadius)
         AppTooltipIconButton(
           tooltipTitle = audioPlayLabel,
           tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
@@ -977,15 +970,15 @@ private fun MiniPlayerContent(
             sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
           },
           modifier = Modifier
-            .size(36.dp)
-            .clip(morphShape)
+            .size(38.dp)
+            .clip(CircleShape)
             .background(progressColor),
         ) {
           AnimatedIcon(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
             contentDescription = audioPlayLabel,
             tint = playIconTint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(21.dp),
             reduceMotion = reduceMotion,
           )
         }
@@ -998,7 +991,10 @@ private fun MiniPlayerContent(
             actionHaptics.tick()
             sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
           },
-          modifier = Modifier.size(30.dp),
+          modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(orbitPodBg),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,

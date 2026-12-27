@@ -4,6 +4,8 @@
 
 package app.video.player.ui.browser.music
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.LruCache
 import app.video.player.network.awaitResponse
@@ -21,11 +23,41 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 object ArtistImageRepository {
+  private const val PREFS_NAME = "artist_image_url_cache"
   private const val FAILURE_RETRY_MS = 60_000L
-  private val cache = LruCache<String, String>(300)
+  private const val MAX_DISK_ENTRIES = 600
+  private const val WIKIPEDIA_USER_AGENT = "HorizonPlayer/1.0 (Android; Music Library)"
+
+  private val cache = LruCache<String, String>(400)
   private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val inFlight = ConcurrentHashMap<String, Deferred<String?>>()
   private val failedAt = ConcurrentHashMap<String, Long>()
+
+  @Volatile private var prefs: SharedPreferences? = null
+  @Volatile private var diskLoaded = false
+
+  fun init(context: Context) {
+    if (diskLoaded) return
+    synchronized(this) {
+      if (diskLoaded) return
+      val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      prefs = sp
+      synchronized(cache) {
+        sp.all.forEach { (k, v) ->
+          if (v is String && v.isNotBlank()) {
+            cache.put(k, v)
+          }
+        }
+      }
+      diskLoaded = true
+    }
+  }
+
+  fun getCachedUrl(artistName: String): String? {
+    if (artistName.isBlank() || artistName.equals("Unknown Artist", ignoreCase = true)) return null
+    val key = artistName.trim().lowercase()
+    return synchronized(cache) { cache.get(key) }
+  }
 
   suspend fun getArtistImageUrl(client: OkHttpClient, artistName: String): String? {
     if (artistName.isBlank() || artistName.equals("Unknown Artist", ignoreCase = true)) return null
@@ -52,6 +84,15 @@ object ArtistImageRepository {
     return operation.await()
   }
 
+  private fun saveToCache(key: String, imageUrl: String) {
+    synchronized(cache) { cache.put(key, imageUrl) }
+    failedAt.remove(key)
+    val sp = prefs ?: return
+    if (sp.all.size < MAX_DISK_ENTRIES) {
+      sp.edit().putString(key, imageUrl).apply()
+    }
+  }
+
   private suspend fun fetchArtistImageUrl(
     client: OkHttpClient,
     artistName: String,
@@ -73,36 +114,18 @@ object ArtistImageRepository {
 
       var resolvedUrl: String? = null
       for (query in candidates) {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://api.deezer.com/search/artist?q=$encoded&limit=1"
-        val request = Request.Builder().url(url).build()
-
-        val found = client.newCall(request).awaitResponse().use { response ->
-          if (!response.isSuccessful) return@use null
-          val data = JSONObject(response.body.string()).optJSONArray("data")
-          data
-            ?.takeIf { it.length() > 0 }
-            ?.getJSONObject(0)
-            ?.let { item ->
-              item
-                .optString("picture_medium", "")
-                .ifBlank { item.optString("picture_big", "") }
-                .ifBlank { item.optString("picture_xl", "") }
-            }
-            ?.takeIf { it.isNotBlank() }
-        }
-        if (!found.isNullOrBlank()) {
-          resolvedUrl = found
-          break
-        }
+        resolvedUrl =
+          fetchFromDeezer(client, query)
+            ?: fetchFromJioSaavn(client, query)
+            ?: fetchFromWikipedia(client, query)
+        if (!resolvedUrl.isNullOrBlank()) break
       }
 
       if (resolvedUrl.isNullOrBlank()) {
         failedAt[key] = SystemClock.elapsedRealtime()
         null
       } else {
-        synchronized(cache) { cache.put(key, resolvedUrl) }
-        failedAt.remove(key)
+        saveToCache(key, resolvedUrl)
         resolvedUrl
       }
     } catch (cancellation: CancellationException) {
@@ -111,4 +134,83 @@ object ArtistImageRepository {
       failedAt[key] = SystemClock.elapsedRealtime()
       null
     }
+
+  private suspend fun fetchFromDeezer(client: OkHttpClient, query: String): String? =
+    runCatching {
+      val encoded = URLEncoder.encode(query, "UTF-8")
+      val url = "https://api.deezer.com/search/artist?q=$encoded&limit=1"
+      val request = Request.Builder().url(url).build()
+
+      client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@use null
+        val data = JSONObject(response.body.string()).optJSONArray("data")
+        data
+          ?.takeIf { it.length() > 0 }
+          ?.getJSONObject(0)
+          ?.let { item ->
+            item
+              .optString("picture_medium", "")
+              .ifBlank { item.optString("picture_big", "") }
+              .ifBlank { item.optString("picture_xl", "") }
+          }
+          ?.takeIf { it.isNotBlank() }
+      }
+    }.getOrNull()
+
+  private suspend fun fetchFromJioSaavn(client: OkHttpClient, query: String): String? =
+    runCatching {
+      val encoded = URLEncoder.encode(query, "UTF-8")
+      val url = "https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q=$encoded&n=3&_format=json&_marker=0&api_version=4"
+      val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        .build()
+
+      client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@use null
+        val root = JSONObject(response.body.string())
+        val results = root.optJSONArray("results") ?: return@use null
+        for (i in 0 until results.length()) {
+          val obj = results.optJSONObject(i) ?: continue
+          val rawImg = obj.optString("image", "").trim()
+          if (rawImg.isBlank() || rawImg.contains("artist-default", ignoreCase = true) || rawImg.contains("default-", ignoreCase = true)) {
+            continue
+          }
+          return@use rawImg
+            .replace("50x50", "500x500")
+            .replace("150x150", "500x500")
+            .replace("http://", "https://")
+        }
+        null
+      }
+    }.getOrNull()
+
+  private suspend fun fetchFromWikipedia(client: OkHttpClient, query: String): String? =
+    runCatching {
+      val slug = URLEncoder.encode(query.trim().replace(' ', '_'), "UTF-8")
+      val url = "https://en.wikipedia.org/api/rest_v1/page/summary/$slug"
+      val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", WIKIPEDIA_USER_AGENT)
+        .build()
+
+      client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@use null
+        val root = JSONObject(response.body.string())
+        val description = root.optString("description", "").lowercase()
+        val extract = root.optString("extract", "").lowercase()
+        // Only accept entries that look like musicians/singers/bands/composers
+        val isMusicEntity =
+          description.contains("singer") || description.contains("musician") ||
+            description.contains("rapper") || description.contains("composer") ||
+            description.contains("band") || description.contains("artist") ||
+            description.contains("producer") || description.contains("dj") ||
+            extract.contains("singer") || extract.contains("musician") ||
+            extract.contains("rapper") || extract.contains("composer")
+        if (!isMusicEntity) return@use null
+        root.optJSONObject("thumbnail")
+          ?.optString("source", "")
+          ?.takeIf { it.isNotBlank() }
+      }
+    }.getOrNull()
 }

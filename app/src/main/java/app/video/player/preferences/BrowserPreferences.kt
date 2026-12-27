@@ -90,7 +90,7 @@ class BrowserPreferences(
     BrowserPageViewPreferences(preferenceStore, "playlist_item", thumbnailsByDefault = !television)
 
   // Music view mode and sorting preferences
-  val musicViewMode = preferenceStore.getEnum("music_view_mode", MusicViewMode.GRID)
+  val musicViewMode = preferenceStore.getEnum("music_view_mode", MusicViewMode.LIST)
   val musicSortField = preferenceStore.getEnum("music_sort_field", MusicSortField.TITLE)
   val musicSortOrder = preferenceStore.getEnum("music_sort_order", MusicSortOrder.ASCENDING)
 

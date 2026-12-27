@@ -152,8 +152,9 @@ internal fun UnifiedMusicHomeContent(
       else -> recentlyPlayedFilePath != null && path == recentlyPlayedFilePath
     }
 
-  // Keep Now Deck order stable across track changes so the playing song stays where it is
-  val smartDeckSongs = remember(songs, favoritePaths, playStats) {
+  // Freeze deck order for this library snapshot so tapping/playing never teleports or hides spines
+  val libraryKey = remember(songs) { songs.map { it.path } }
+  val smartDeckSongs = remember(libraryKey, favoritePaths) {
     SongPlayCountTracker.getSmartDeckSongs(
       allSongs = songs,
       favoritePaths = favoritePaths,
@@ -549,25 +550,31 @@ private fun SwipeablePosterSpineDeck(
   onTogglePlaySong: (MusicSong) -> Unit,
 ) {
   val shelfState = rememberLazyListState()
-  var selectedPath by remember { mutableStateOf<String?>(null) }
+  var selectedPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
   val activeSongIndex = remember(deckSongs, selectedPath, playingUri, recentlyPlayedFilePath, isPlaybackActive) {
-    val playingIdx = if (isPlaybackActive) {
+    val selectedIdx = selectedPath?.let { path ->
+      deckSongs.indexOfFirst { it.path == path }.takeIf { it >= 0 }
+    }
+    if (selectedIdx != null) {
+      selectedIdx
+    } else if (isPlaybackActive) {
       deckSongs.indexOfFirst {
         (playingUri != null && (it.uri.toString() == playingUri || it.path == playingUri)) ||
           (playingUri == null && recentlyPlayedFilePath != null && it.path == recentlyPlayedFilePath)
-      }
-    } else -1
-    when {
-      playingIdx >= 0 -> playingIdx
-      selectedPath != null -> deckSongs.indexOfFirst { it.path == selectedPath }.takeIf { it >= 0 } ?: 0
-      else -> 0
+      }.takeIf { it >= 0 } ?: 0
+    } else {
+      0
     }
   }
 
   LaunchedEffect(activeSongIndex) {
     if (activeSongIndex in deckSongs.indices) {
-      shelfState.animateScrollToItem((activeSongIndex - 1).coerceAtLeast(0))
+      val visible = shelfState.layoutInfo.visibleItemsInfo
+      val alreadyVisible = visible.any { it.index == activeSongIndex }
+      if (!alreadyVisible) {
+        shelfState.animateScrollToItem((activeSongIndex - 1).coerceAtLeast(0))
+      }
     }
   }
 
@@ -645,8 +652,8 @@ private fun SwipeablePosterSpineDeck(
               if (isActive) {
                 onTogglePlaySong(song)
               } else {
+                // Expand spine smoothly right where tapped; tap again or press the play button to play
                 selectedPath = song.path
-                onSongClick(song)
               }
             },
           shape = RoundedCornerShape(16.dp),

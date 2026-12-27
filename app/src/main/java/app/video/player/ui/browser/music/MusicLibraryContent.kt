@@ -1612,18 +1612,52 @@ internal fun ArtistAvatarImage(
   modifier: Modifier = Modifier,
   iconSize: Dp? = null,
 ) {
+  val context = LocalContext.current
   val client = koinInject<OkHttpClient>()
-  var imageUrl by remember(artistName) { mutableStateOf<String?>(null) }
+  LaunchedEffect(context) { ArtistImageRepository.init(context) }
+
+  var imageUrl by remember(artistName) { mutableStateOf(ArtistImageRepository.getCachedUrl(artistName)) }
 
   LaunchedEffect(artistName) {
-    imageUrl = ArtistImageRepository.getArtistImageUrl(client, artistName)
+    ArtistImageRepository.init(context)
+    if (imageUrl.isNullOrBlank()) {
+      imageUrl = ArtistImageRepository.getCachedUrl(artistName)
+        ?: ArtistImageRepository.getArtistImageUrl(client, artistName)
+    }
+  }
+
+  val monogram = remember(artistName) {
+    val clean = artistName
+      .split(Regex("""\s*(?:,|&|/|\bfeat\.?\b|\bft\.?\b)\s*""", RegexOption.IGNORE_CASE), limit = 2)
+      .firstOrNull()
+      ?.trim()
+      .orEmpty()
+    val parts = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
+    when {
+      parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+      clean.length >= 2 -> clean.take(2).uppercase()
+      clean.isNotEmpty() -> clean.take(1).uppercase()
+      else -> ""
+    }
+  }
+
+  val fallbackBg = remember(artistName) {
+    val palette = listOf(
+      Color(0xFF1F4E5F),
+      Color(0xFF4B3869),
+      Color(0xFF6B3F2E),
+      Color(0xFF285943),
+      Color(0xFF6E2F49),
+      Color(0xFF2E4057),
+    )
+    palette[(artistName.lowercase().hashCode() and 0x7FFFFFFF) % palette.size]
   }
 
   val url = imageUrl
   BoxWithConstraints(
     modifier = modifier
       .clip(CircleShape)
-      .background(MaterialTheme.colorScheme.primaryContainer),
+      .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg),
     contentAlignment = Alignment.Center
   ) {
     if (!url.isNullOrBlank()) {
@@ -1634,12 +1668,24 @@ internal fun ArtistAvatarImage(
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
       )
+    } else if (monogram.isNotBlank()) {
+      val fontSizeSp = (maxWidth.value * 0.34f).coerceIn(13f, 28f)
+      Text(
+        text = monogram,
+        style = MaterialTheme.typography.titleMedium.copy(
+          fontSize = androidx.compose.ui.unit.TextUnit(fontSizeSp, androidx.compose.ui.unit.TextUnitType.Sp),
+          fontWeight = FontWeight.ExtraBold,
+          letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp),
+        ),
+        color = Color.White.copy(alpha = 0.92f),
+        maxLines = 1,
+      )
     } else {
       val dynamicIconSize = iconSize ?: (maxWidth * 0.55f)
       Icon(
         imageVector = Icons.RoundedFilled.Person,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        tint = Color.White.copy(alpha = 0.9f),
         modifier = Modifier.size(dynamicIconSize)
       )
     }
