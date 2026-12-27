@@ -1500,43 +1500,6 @@ internal fun YouTubeWatchSheet(
         }
       }
 
-      if (chapters.isNotEmpty()) {
-        item(key = "watch_chapters", contentType = "watch_chapters") {
-          val readyQuality =
-            remember(resolvedStream, config.preferredQualityHeight) {
-              resolvedStream
-                ?.takeIf { it.video.videoId == selected.videoId }
-                ?.qualities
-                ?.let(resolveAutoQualityOption)
-            }
-          YouTubeChaptersCard(
-            chapters = chapters,
-            fallbackThumbnailUrl = selected.thumbnailUrl,
-            canJumpDirectly = readyQuality != null && onPlayChapter != null,
-            onChapterClick = { chapter ->
-              val opt = readyQuality
-              val handler = onPlayChapter
-              if (opt != null && handler != null) {
-                handler(resolvedStream?.video ?: selected, opt, (chapter.startMs / 1000L).coerceAtLeast(0L))
-              }
-            },
-          )
-        }
-      }
-
-      if (commentsContinuationToken != null || comments.isNotEmpty() || isLoadingComments || commentsError != null) {
-        item(key = "watch_comments", contentType = "watch_comments") {
-          YouTubeCommentsCard(
-            videoId = selected.videoId,
-            comments = comments,
-            hasMore = commentsContinuationToken != null,
-            isLoading = isLoadingComments,
-            error = commentsError,
-            onLoadComments = onLoadComments,
-          )
-        }
-      }
-
       item(key = "watch_stream_stage", contentType = "watch_stream_stage") {
         AnimatedContent(
           targetState = Triple(isResolvingStream, resolveError, resolvedStream),

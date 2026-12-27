@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.background.FestivalDates
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import org.koin.compose.koinInject
@@ -187,6 +188,7 @@ fun HomeGreetingBanner(
   val appearancePreferences = koinInject<AppearancePreferences>()
   val showFestival by appearancePreferences.showIndianFestivalWishes.collectAsState()
   val wallpaperActive = LocalAppWallpaperActive.current
+  val isDark = rememberSurfaceIsDark()
   val reducedMotion = AppMotion.shouldReduceMotion()
 
   val today = remember { LocalDate.now() }
@@ -206,15 +208,23 @@ fun HomeGreetingBanner(
     val subtitle =
       if (activeFestival != null) "${timeGreeting.title} • ${activeFestival.subtitle}"
       else timeGreeting.subtitle
+    val useLightInk = wallpaperActive && isDark
+    val useDarkInk = wallpaperActive && !isDark
     val textShadow =
-      if (wallpaperActive) {
-        Shadow(
-          color = Color.Black.copy(alpha = 0.78f),
-          offset = Offset(0f, 1.5f),
-          blurRadius = 6f,
-        )
-      } else {
-        null
+      when {
+        useLightInk ->
+          Shadow(
+            color = Color.Black.copy(alpha = 0.78f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f,
+          )
+        useDarkInk ->
+          Shadow(
+            color = Color.White.copy(alpha = 0.72f),
+            offset = Offset(0f, 1f),
+            blurRadius = 4f,
+          )
+        else -> null
       }
 
     Row(
@@ -229,12 +239,18 @@ fun HomeGreetingBanner(
           .size(44.dp)
           .clip(CircleShape)
           .background(
-            if (wallpaperActive) Color.Black.copy(alpha = 0.42f)
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+            when {
+              useLightInk -> Color.Black.copy(alpha = 0.42f)
+              useDarkInk -> Color.White.copy(alpha = 0.56f)
+              else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+            },
           )
           .then(
             if (wallpaperActive) {
-              Modifier.border(BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)), CircleShape)
+              Modifier.border(
+                BorderStroke(0.8.dp, if (useLightInk) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)),
+                CircleShape,
+              )
             } else {
               Modifier
             },
@@ -260,7 +276,11 @@ fun HomeGreetingBanner(
             shadow = textShadow,
           ),
           fontWeight = FontWeight.ExtraBold,
-          color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
+          color = when {
+            useLightInk -> Color.White
+            useDarkInk -> Color(0xFF111318)
+            else -> MaterialTheme.colorScheme.onSurface
+          },
           maxLines = 1,
           softWrap = false,
           overflow = TextOverflow.Ellipsis,
@@ -274,7 +294,11 @@ fun HomeGreetingBanner(
             shadow = textShadow,
           ),
           fontWeight = FontWeight.Medium,
-          color = if (wallpaperActive) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          color = when {
+            useLightInk -> Color.White.copy(alpha = 0.85f)
+            useDarkInk -> Color(0xFF111318).copy(alpha = 0.78f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+          },
           maxLines = 1,
           softWrap = false,
           overflow = TextOverflow.Ellipsis,

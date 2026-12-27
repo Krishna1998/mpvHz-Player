@@ -196,27 +196,38 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
           }
         }
 
-        // 2. Darkening Scrim Overlay (respects transparency / alpha setting)
-        val overlayDim = (1f - wallpaperAlpha.coerceIn(0.1f, 1f)).coerceIn(0f, 0.92f)
+        // 2. Theme-aware readability scrim overlay (dark scrim in Dark Mode, soft white frosted scrim in Light Mode)
+        val rawDim = (1f - wallpaperAlpha.coerceIn(0.1f, 1f)).coerceIn(0f, 0.92f)
+        val overlayDim = if (surfaceIsDark) rawDim else rawDim.coerceAtLeast(0.42f)
         if (overlayDim > 0f) {
+          val scrimBase = if (surfaceIsDark) Color.Black else Color.White
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .background(Color.Black.copy(alpha = overlayDim)),
+              .background(scrimBase.copy(alpha = overlayDim)),
           )
         }
       }
     }
 
     val baseColorScheme = MaterialTheme.colorScheme
-    val wallpaperColorScheme = remember(baseColorScheme, isWallpaperActive) {
-      if (isWallpaperActive) {
+    val wallpaperColorScheme = remember(baseColorScheme, isWallpaperActive, surfaceIsDark) {
+      if (isWallpaperActive && surfaceIsDark) {
         baseColorScheme.copy(
           onSurface = Color.White,
           onSurfaceVariant = Color.White.copy(alpha = 0.82f),
           onBackground = Color.White,
           outline = Color.White.copy(alpha = 0.65f),
           outlineVariant = Color.White.copy(alpha = 0.40f),
+        )
+      } else if (isWallpaperActive) {
+        val ink = Color(0xFF111318)
+        baseColorScheme.copy(
+          onSurface = ink,
+          onSurfaceVariant = ink.copy(alpha = 0.78f),
+          onBackground = ink,
+          outline = ink.copy(alpha = 0.35f),
+          outlineVariant = ink.copy(alpha = 0.22f),
         )
       } else {
         baseColorScheme
@@ -226,11 +237,17 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(
       LocalAppWallpaperActive provides isWallpaperActive,
       LocalAppBackgroundBackdrop provides backgroundBackdrop,
-      LocalLightTextOnWallpaper provides isWallpaperActive,
+      LocalLightTextOnWallpaper provides (isWallpaperActive && surfaceIsDark),
       LocalSurfaceInterfaceStyle provides surfaceInterfaceStyle,
       LocalSurfaceBorderScale provides surfaceBorderStyle.alphaScale,
       LocalSurfaceIsDark provides surfaceIsDark,
-      androidx.compose.material3.LocalContentColor provides (if (isWallpaperActive) Color.White else baseColorScheme.onSurface),
+      androidx.compose.material3.LocalContentColor provides (
+        if (isWallpaperActive) {
+          if (surfaceIsDark) Color.White else Color(0xFF111318)
+        } else {
+          baseColorScheme.onSurface
+        }
+      ),
     ) {
       MaterialTheme(colorScheme = wallpaperColorScheme) {
         Box(modifier = Modifier.fillMaxSize()) {

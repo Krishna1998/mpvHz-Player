@@ -345,16 +345,10 @@ fun HorizonPlayerTheme(
   val emphasizedTypography = remember(typography) { emphasizedTypography(typography) }
 
   val useDarkTheme =
-    if (isWallpaperActive) {
-      // Atmospheric wallpapers and presets feature deep gradients and media backdrops.
-      // Force dark typography and icon contrast so titles and controls remain crisp and readable.
-      true
-    } else {
-      when (darkMode) {
-        DarkMode.Dark -> true
-        DarkMode.Light -> false
-        DarkMode.System -> darkTheme
-      }
+    when (darkMode) {
+      DarkMode.Dark -> true
+      DarkMode.Light -> false
+      DarkMode.System -> darkTheme
     }
   val customThemeDefinition =
     CustomThemeDefinition
