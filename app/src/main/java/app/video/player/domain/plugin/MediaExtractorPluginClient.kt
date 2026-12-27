@@ -22,11 +22,18 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -198,7 +205,14 @@ class MediaExtractorPluginClient(
         return@withContext Result.failure(SecurityException("Plugin signature does not match HorizonPlayer"))
       }
       val requestId = UUID.randomUUID().toString()
-      activeProgressCallbacks[requestId] = onProgress
+      val lastActivityMs = AtomicLong(System.currentTimeMillis())
+      val lastPct = AtomicInteger(0)
+      val stallReason = AtomicReference<String?>(null)
+      activeProgressCallbacks[requestId] = { pct, statusLine ->
+        lastActivityMs.set(System.currentTimeMillis())
+        if (pct > lastPct.get()) lastPct.set(pct)
+        onProgress(pct, statusLine)
+      }
       try {
         val args =
           Bundle().apply {
@@ -210,17 +224,52 @@ class MediaExtractorPluginClient(
             if (!cookiesTxt.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_COOKIES_TXT, cookiesTxt)
           }
         val result =
-          sendRequest(
-            pluginPackage = pkg,
-            what = MediaExtractorPluginContract.MSG_DOWNLOAD,
-            args = args,
-            timeoutMs = 15 * 60_000L,
-            requestId = requestId,
-          )
+          coroutineScope {
+            val ipcDeferred =
+              async {
+                sendRequest(
+                  pluginPackage = pkg,
+                  what = MediaExtractorPluginContract.MSG_DOWNLOAD,
+                  args = args,
+                  timeoutMs = 15 * 60_000L,
+                  requestId = requestId,
+                )
+              }
+            val watchdogJob =
+              launch {
+                while (ipcDeferred.isActive) {
+                  delay(5_000L)
+                  val idleMs = System.currentTimeMillis() - lastActivityMs.get()
+                  val pct = lastPct.get()
+                  if (pct <= 0 && idleMs > 90_000L) {
+                    stallReason.set("Plugin stalled at 0% (no response from site). Try Refresh or Page.")
+                    ipcDeferred.cancel()
+                    break
+                  }
+                  if (pct > 0 && idleMs > 120_000L) {
+                    stallReason.set("Plugin download stalled (no progress for 2 min). Try Refresh or Page.")
+                    ipcDeferred.cancel()
+                    break
+                  }
+                }
+              }
+            try {
+              ipcDeferred.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+              val reason = stallReason.get()
+              if (reason != null) {
+                IpcResult(null, reason)
+              } else {
+                throw e
+              }
+            } finally {
+              watchdogJob.cancel()
+            }
+          }
         val reply =
           result.bundle
             ?: return@withContext Result.failure(
-              IllegalStateException(result.errorReason ?: "Plugin download timed out"),
+              IllegalStateException(stallReason.get() ?: result.errorReason ?: "Plugin download timed out"),
             )
         if (!reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
           return@withContext Result.failure(

@@ -88,6 +88,7 @@ class AppDownloadManager(
     val resumable: Boolean = true,
     val partsCount: Int = 1,
     val segmentProgress: List<Float> = emptyList(),
+    val statusText: String? = null,
   )
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -113,6 +114,8 @@ class AppDownloadManager(
   private val pausedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val activeJobs = ConcurrentHashMap<Long, Job>()
   private val activeCalls = ConcurrentHashMap<Long, okhttp3.Call>()
+  @Volatile private var lastPluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient? = null
+  private val lazyFallbackPluginClient by lazy { app.video.player.domain.plugin.MediaExtractorPluginClient(context) }
   private val _nonResumableIds = MutableStateFlow<Set<Long>>(emptySet())
   val nonResumableIds: StateFlow<Set<Long>> = _nonResumableIds.asStateFlow()
 
@@ -636,13 +639,17 @@ class AppDownloadManager(
     pluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient,
     sourceUrl: String = url,
     formatSelector: String? = null,
+    existingRowId: Long = 0L,
+    keepRowOnFailure: Boolean = false,
     onFallback: (String) -> Unit = {},
   ) {
+    lastPluginClient = pluginClient
     scope.launch {
-      var rowId = 0L
+      var rowId = existingRowId
       val ts = System.currentTimeMillis()
       val cleanTitle = title.ifBlank { "Video" }
       val placeholderName = DownloadLocations.sanitizeName(cleanTitle).take(64).ifBlank { "video" } + ".mp4"
+      val marker = "$PLUGIN_MARKER_PREFIX${formatSelector?.takeIf { it.isNotBlank() } ?: "best"}"
 
       suspend fun updateRow(transform: (DownloadItemEntity) -> DownloadItemEntity) {
         if (rowId <= 0L) return
@@ -653,22 +660,48 @@ class AppDownloadManager(
 
       try {
         if (!directory.exists()) directory.mkdirs()
-        rowId =
-          dao.insert(
-            DownloadItemEntity(
-              url = url,
-              dirPath = directory.absolutePath,
-              fileName = placeholderName,
+        if (rowId <= 0L) {
+          rowId =
+            dao.insert(
+              DownloadItemEntity(
+                url = url,
+                dirPath = directory.absolutePath,
+                fileName = placeholderName,
+                stagingPath = marker,
+                status = AppDownloadStatus.RUNNING.name,
+                source = DownloadSources.LINK,
+                title = cleanTitle,
+                sourceUrl = sourceUrl,
+                isAudio = false,
+                timeQueued = ts,
+              ),
+            )
+        } else {
+          pausedIds.remove(rowId)
+          cancelledIds.remove(rowId)
+          updateRow {
+            it.copy(
+              stagingPath = marker,
               status = AppDownloadStatus.RUNNING.name,
-              source = DownloadSources.LINK,
-              title = cleanTitle,
-              sourceUrl = sourceUrl,
-              isAudio = false,
-              timeQueued = ts,
-            ),
-          )
+              progress = 0,
+              failureReason = null,
+            )
+          }
+        }
         coroutineContextJob()?.let { activeJobs[rowId] = it }
         _nonResumableIds.value = _nonResumableIds.value + rowId
+        _activeSnapshot.value =
+          ActiveSnapshot(
+            id = rowId,
+            title = cleanTitle,
+            progress = 0,
+            downloadedBytes = 0L,
+            totalBytes = 0L,
+            speedBytesPerSec = 0L,
+            resumable = false,
+            partsCount = 1,
+            statusText = "Starting Media Plugin (yt-dlp)...",
+          )
         val lastDbMs = AtomicLong(0L)
         val result =
           pluginClient.download(
@@ -676,7 +709,7 @@ class AppDownloadManager(
             outputDir = directory,
             fileName = placeholderName,
             formatSelector = formatSelector,
-            onProgress = { pct, _ ->
+            onProgress = { pct, statusLine ->
               if (rowId in pausedIds || rowId in cancelledIds) return@download
               _activeSnapshot.value =
                 ActiveSnapshot(
@@ -688,6 +721,7 @@ class AppDownloadManager(
                   speedBytesPerSec = 0L,
                   resumable = false,
                   partsCount = 1,
+                  statusText = statusLine.trim().takeIf { it.isNotBlank() }?.take(64) ?: "Downloading via Media Plugin...",
                 )
               val now = System.currentTimeMillis()
               if (now - lastDbMs.get() >= DB_WRITE_INTERVAL_MS) {
@@ -728,7 +762,11 @@ class AppDownloadManager(
           } else {
             val msg = err.message ?: "Plugin download failed"
             Log.w(TAG, "Plugin download failed for $url: $msg")
-            runCatching { dao.delete(rowId) }
+            if (keepRowOnFailure) {
+              updateRow { it.copy(status = AppDownloadStatus.FAILED.name, failureReason = msg) }
+            } else {
+              runCatching { dao.delete(rowId) }
+            }
             mainHandler.post { onFallback(msg) }
           }
         }
@@ -748,7 +786,11 @@ class AppDownloadManager(
         } else {
           val msg = e.message ?: "Plugin download error"
           Log.e(TAG, "Plugin download crashed for $url", e)
-          runCatching { dao.delete(rowId) }
+          if (keepRowOnFailure) {
+            updateRow { it.copy(status = AppDownloadStatus.FAILED.name, failureReason = msg) }
+          } else {
+            runCatching { dao.delete(rowId) }
+          }
           mainHandler.post { onFallback(msg) }
         }
       } finally {
@@ -765,8 +807,18 @@ class AppDownloadManager(
         currentCoroutineContext().ensureActive()
         val next =
           dao.getAll()
-            .filter { it.status == AppDownloadStatus.QUEUED.name }
+            .filter { it.status == AppDownloadStatus.QUEUED.name && !isPluginEntity(it) }
             .minByOrNull { it.timeQueued } ?: break
+        if (isManifestUrl(next.url)) {
+          // Never feed HLS/DASH playlists into plain HTTP byte-range downloading (causes HTTP 416).
+          dao.update(
+            next.copy(
+              status = AppDownloadStatus.FAILED.name,
+              failureReason = "HLS/DASH playlist requires Media Plugin or Browser Refresh",
+            ),
+          )
+          continue
+        }
         runDownload(next, onUpdate)
       }
     } finally {
@@ -866,98 +918,117 @@ class AppDownloadManager(
         }
 
         // 3. Fallback single-stream download (small files or servers without Range support).
-        val requestBuilder = Request.Builder().url(entity.url).get()
-        headers.forEach { (key, value) -> requestBuilder.header(key, value) }
-        if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
+        // Retry once cleanly from byte 0 if a server rejects a stale Range offset with HTTP 416.
+        var publishedFile: File = finalFile
+        var totalFromStream = 0L
+        var retriedWithoutRange = false
+        while (true) {
+          val requestBuilder = Request.Builder().url(entity.url).get()
+          headers.forEach { (key, value) -> requestBuilder.header(key, value) }
+          if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
 
-        val call = httpClient.newCall(requestBuilder.build())
-        activeCalls[id] = call
-        try {
-          call.awaitResponse().use { response ->
-          if (resumeFrom > 0 && response.code != 206) {
-            // Server ignored the range; mark non-resumable and restart cleanly.
-            _nonResumableIds.value = _nonResumableIds.value + id
-            partFile.delete()
-            resumeFrom = 0
-          }
-          check(response.isSuccessful) { "HTTP ${response.code}" }
-          if (resumeFrom == 0L && response.header("Accept-Ranges")?.lowercase()?.contains("bytes") == false) {
-            _nonResumableIds.value = _nonResumableIds.value + id
-          }
-          if (resumeFrom > 0) {
-            val rangeStart = response.header("Content-Range")
-              ?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
-            check(rangeStart == resumeFrom) { "Server returned an incorrect download resume range" }
-          }
-          val body = response.body
-          val totalBytes =
-            body.contentLength().takeIf { it > 0 }?.plus(resumeFrom) ?: 0L
+          val call = httpClient.newCall(requestBuilder.build())
+          activeCalls[id] = call
+          var shouldRetryFresh = false
+          try {
+            call.awaitResponse().use { response ->
+              if (resumeFrom > 0 && response.code == 416 && !retriedWithoutRange) {
+                Log.w(TAG, "HTTP 416 for item $id; clearing stale partial file and restarting cleanly")
+                _nonResumableIds.value = _nonResumableIds.value + id
+                partFile.delete()
+                resumeFrom = 0L
+                retriedWithoutRange = true
+                shouldRetryFresh = true
+                return@use
+              }
+              if (resumeFrom > 0 && response.code != 206) {
+                // Server ignored the range; mark non-resumable and restart cleanly.
+                _nonResumableIds.value = _nonResumableIds.value + id
+                partFile.delete()
+                resumeFrom = 0
+              }
+              check(response.isSuccessful) { "HTTP ${response.code}" }
+              if (resumeFrom == 0L && response.header("Accept-Ranges")?.lowercase()?.contains("bytes") == false) {
+                _nonResumableIds.value = _nonResumableIds.value + id
+              }
+              if (resumeFrom > 0) {
+                val rangeStart = response.header("Content-Range")
+                  ?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
+                check(rangeStart == resumeFrom) { "Server returned an incorrect download resume range" }
+              }
+              val body = response.body
+              val totalBytes =
+                body.contentLength().takeIf { it > 0 }?.plus(resumeFrom) ?: 0L
 
-          var downloaded = resumeFrom
-          var windowBytes = 0L
-          var windowStart = System.currentTimeMillis()
-          var lastDbWrite = 0L
+              var downloaded = resumeFrom
+              var windowBytes = 0L
+              var windowStart = System.currentTimeMillis()
+              var lastDbWrite = 0L
 
-          body.byteStream().use { input ->
-            FileOutputStream(partFile, resumeFrom > 0).use { output ->
-              val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-              while (true) {
-                currentCoroutineContext().ensureActive()
-                if (id in cancelledIds) throw CancelledDownloadException()
-                if (id in pausedIds) throw PausedDownloadException()
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                downloaded += read
-                windowBytes += read
+              body.byteStream().use { input ->
+                FileOutputStream(partFile, resumeFrom > 0).use { output ->
+                  val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                  while (true) {
+                    currentCoroutineContext().ensureActive()
+                    if (id in cancelledIds) throw CancelledDownloadException()
+                    if (id in pausedIds) throw PausedDownloadException()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                    downloaded += read
+                    windowBytes += read
 
-                val now = System.currentTimeMillis()
-                if (now - windowStart >= PROGRESS_INTERVAL_MS) {
-                  val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
-                  windowBytes = 0
-                  windowStart = now
-                  val progress =
-                    if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                  val snapshot =
-                    ActiveSnapshot(
-                      id = id,
-                      title = entity.title.ifBlank { entity.fileName },
-                      progress = progress,
-                      downloadedBytes = downloaded,
-                      totalBytes = totalBytes,
-                      speedBytesPerSec = speed,
-                      resumable = id !in _nonResumableIds.value,
-                      partsCount = 1,
-                      segmentProgress = listOf(progress / 100f),
-                    )
-                  _activeSnapshot.value = snapshot
-                  onUpdate(snapshot)
-                  if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
-                    lastDbWrite = now
-                    dao.findById(id)?.let {
-                      dao.update(it.copy(progress = progress, totalBytes = totalBytes))
+                    val now = System.currentTimeMillis()
+                    if (now - windowStart >= PROGRESS_INTERVAL_MS) {
+                      val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
+                      windowBytes = 0
+                      windowStart = now
+                      val progress =
+                        if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
+                      val snapshot =
+                        ActiveSnapshot(
+                          id = id,
+                          title = entity.title.ifBlank { entity.fileName },
+                          progress = progress,
+                          downloadedBytes = downloaded,
+                          totalBytes = totalBytes,
+                          speedBytesPerSec = speed,
+                          resumable = id !in _nonResumableIds.value,
+                          partsCount = 1,
+                          segmentProgress = listOf(progress / 100f),
+                        )
+                      _activeSnapshot.value = snapshot
+                      onUpdate(snapshot)
+                      if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
+                        lastDbWrite = now
+                        dao.findById(id)?.let {
+                          dao.update(it.copy(progress = progress, totalBytes = totalBytes))
+                        }
+                      }
                     }
                   }
                 }
               }
-            }
-          }
 
-          if (id in pausedIds) throw PausedDownloadException()
-          if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
-          DownloadOutputReservations.publish(partFile, finalFile)
-          totalBytes.takeIf { it > 0 } ?: finalFile.length()
+              if (id in pausedIds) throw PausedDownloadException()
+              if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
+              publishedFile = DownloadOutputReservations.publish(partFile, finalFile)
+              totalFromStream = totalBytes.takeIf { it > 0 } ?: publishedFile.length()
+            }
+          } finally {
+            activeCalls.remove(id, call)
+          }
+          if (!shouldRetryFresh) break
         }
-        } finally {
-          activeCalls.remove(id, call)
-        }
+        publishedFile to totalFromStream
       }
 
     result
-      .onSuccess { total ->
+      .onSuccess { (savedFile, total) ->
         dao.findById(id)?.let {
           dao.update(
             it.copy(
+              fileName = savedFile.name,
               status = AppDownloadStatus.SUCCESS.name,
               progress = 100,
               totalBytes = total,
@@ -966,7 +1037,7 @@ class AppDownloadManager(
             ),
           )
         }
-        notifyCompletedMedia(context, finalFile)
+        notifyCompletedMedia(context, savedFile)
       }.onFailure { error ->
         if (error is CancellationException) throw error
         when {
@@ -1013,6 +1084,7 @@ class AppDownloadManager(
     id: Long,
     newUrl: String,
     newHeaders: Map<String, String> = emptyMap(),
+    newSourceUrl: String? = null,
   ) {
     val cleanUrl = newUrl.trim()
     if (cleanUrl.isBlank()) return
@@ -1027,10 +1099,46 @@ class AppDownloadManager(
       if (existing != null) {
         writePartsMeta(partsMetaFile, cleanUrl, existing.first, existing.second)
       }
+      if (isManifestUrl(cleanUrl)) {
+        val upgradedSourceUrl =
+          newSourceUrl
+            ?.trim()
+            ?.takeIf { it.startsWith("http", ignoreCase = true) }
+            ?: (entity.sourceUrl ?: cleanUrl)
+        val client = lastPluginClient ?: lazyFallbackPluginClient
+        dao.update(
+          entity.copy(
+            url = cleanUrl,
+            sourceUrl = upgradedSourceUrl,
+            stagingPath = "$PLUGIN_MARKER_PREFIX${pluginFormatSelector(entity) ?: "best"}",
+            failureReason = null,
+          ),
+        )
+        enqueuePluginDownload(
+          url = cleanUrl,
+          directory = File(entity.dirPath),
+          title = entity.title.ifBlank { entity.fileName.substringBeforeLast('.') },
+          pluginClient = client,
+          sourceUrl = upgradedSourceUrl,
+          formatSelector = pluginFormatSelector(entity) ?: "best",
+          existingRowId = entity.id,
+          keepRowOnFailure = true,
+          onFallback = { reason ->
+            Toast.makeText(context, "Download failed: $reason", Toast.LENGTH_LONG).show()
+          },
+        )
+        return@launch
+      }
       val mergedHeaders = decodeHeaders(entity.stagingPath) + newHeaders
+      val upgradedSourceUrl =
+        newSourceUrl
+          ?.trim()
+          ?.takeIf { it.startsWith("http", ignoreCase = true) }
+          ?: entity.sourceUrl
       dao.update(
         entity.copy(
           url = cleanUrl,
+          sourceUrl = upgradedSourceUrl,
           stagingPath = encodeHeaders(mergedHeaders),
           status = AppDownloadStatus.QUEUED.name,
           failureReason = null,
@@ -1130,7 +1238,7 @@ class AppDownloadManager(
     totalBytes: Long,
     segments: List<DownloadSegment>,
     onUpdate: (ActiveSnapshot) -> Unit,
-  ): Long {
+  ): Pair<File, Long> {
     val totalDownloaded = AtomicLong(segments.sumOf { it.written })
     val windowBytes = AtomicLong(0L)
     val windowStart = AtomicLong(System.currentTimeMillis())
@@ -1237,8 +1345,8 @@ class AppDownloadManager(
     check(finalWritten == totalBytes) { "Incomplete multi-part download ($finalWritten/$totalBytes bytes)" }
     runCatching { partsMetaFile.delete() }
     _nonResumableIds.value = _nonResumableIds.value - id
-    DownloadOutputReservations.publish(partFile, finalFile)
-    return totalBytes
+    val publishedFile = DownloadOutputReservations.publish(partFile, finalFile)
+    return publishedFile to totalBytes
   }
 
   /**
@@ -1367,6 +1475,24 @@ class AppDownloadManager(
     cancelledIds.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
+      if (isPluginEntity(entity) || isManifestUrl(entity.url)) {
+        val client = lastPluginClient ?: lazyFallbackPluginClient
+        val fmt = pluginFormatSelector(entity)
+        enqueuePluginDownload(
+          url = entity.url,
+          directory = File(entity.dirPath),
+          title = entity.title.ifBlank { entity.fileName.substringBeforeLast('.') },
+          pluginClient = client,
+          sourceUrl = entity.sourceUrl ?: entity.url,
+          formatSelector = fmt,
+          existingRowId = entity.id,
+          keepRowOnFailure = true,
+          onFallback = { reason ->
+            Toast.makeText(context, "Retry failed: $reason", Toast.LENGTH_LONG).show()
+          },
+        )
+        return@launch
+      }
       if (id in _nonResumableIds.value) {
         runCatching { partialFile(entity).delete() }
         runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
@@ -1442,8 +1568,23 @@ class AppDownloadManager(
       }
     }
     private const val PART_SUFFIX = ".part"
+    private const val PLUGIN_MARKER_PREFIX = "__horizon_plugin__|"
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
+
+    private fun isPluginEntity(entity: DownloadItemEntity): Boolean =
+      entity.stagingPath?.startsWith(PLUGIN_MARKER_PREFIX) == true
+
+    private fun pluginFormatSelector(entity: DownloadItemEntity): String? =
+      entity.stagingPath
+        ?.takeIf { it.startsWith(PLUGIN_MARKER_PREFIX) }
+        ?.removePrefix(PLUGIN_MARKER_PREFIX)
+        ?.takeIf { it.isNotBlank() }
+
+    private fun isManifestUrl(rawUrl: String): Boolean {
+      val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+      return clean.endsWith(".m3u8") || clean.endsWith(".mpd")
+    }
 
     val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "txt")
 
@@ -1457,13 +1598,14 @@ class AppDownloadManager(
     fun encodeHeaders(headers: Map<String, String>): String? =
       headers.takeIf { it.isNotEmpty() }?.entries?.joinToString("\n") { "${it.key}: ${it.value}" }
 
-    fun decodeHeaders(encoded: String?): Map<String, String> =
-      encoded
-        ?.lineSequence()
-        ?.mapNotNull { line ->
+    fun decodeHeaders(encoded: String?): Map<String, String> {
+      if (encoded.isNullOrBlank() || encoded.startsWith(PLUGIN_MARKER_PREFIX)) return emptyMap()
+      return encoded
+        .lineSequence()
+        .mapNotNull { line ->
           val separator = line.indexOf(": ")
           if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 2)
-        }?.toMap()
-        .orEmpty()
+        }.toMap()
+    }
   }
 }

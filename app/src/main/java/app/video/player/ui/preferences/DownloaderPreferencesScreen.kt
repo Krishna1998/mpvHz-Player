@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.domain.download.AppDownloadManager
+import app.video.player.domain.download.AppDownloadStatus
 import app.video.player.domain.download.DownloadLocations
 import app.video.player.domain.plugin.MediaExtractorPluginClient
 import app.video.player.domain.plugin.MediaExtractorPluginContract
@@ -70,8 +72,22 @@ import app.video.player.ui.utils.navigateTo
 import app.video.player.ui.utils.popSafely
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import java.util.Locale
 
 private val DOWNLOAD_PART_PRESETS = listOf(1, 4, 8, 16, 32)
+
+private fun formatDownloadBytes(bytes: Long): String {
+  if (bytes <= 0L) return "0 B"
+  val kb = bytes / 1024.0
+  val mb = kb / 1024.0
+  val gb = mb / 1024.0
+  return when {
+    gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
+    mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+    kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
+    else -> "$bytes B"
+  }
+}
 
 @Serializable
 object DownloaderPreferencesScreen : Screen {
@@ -82,8 +98,29 @@ object DownloaderPreferencesScreen : Screen {
     val backStack = LocalBackStack.current
     val downloadPreferences = koinInject<DownloadPreferences>()
     val downloadLocations = koinInject<DownloadLocations>()
+    val downloadManager = koinInject<AppDownloadManager>()
     val pluginClient = koinInject<MediaExtractorPluginClient>()
     val scope = rememberCoroutineScope()
+
+    val downloads by downloadManager.downloads.collectAsState()
+    val activeDownloadsCount =
+      remember(downloads) {
+        downloads.count {
+          it.status == AppDownloadStatus.RUNNING ||
+            it.status == AppDownloadStatus.QUEUED ||
+            it.status == AppDownloadStatus.PAUSED
+        }
+      }
+    val savedDownloadsBytes =
+      remember(downloads) {
+        downloads.filter { it.status == AppDownloadStatus.SUCCESS }.sumOf { it.entity.totalBytes }
+      }
+    val clearableDownloads =
+      remember(downloads) {
+        downloads.filter {
+          it.status == AppDownloadStatus.SUCCESS || it.status == AppDownloadStatus.CANCELLED
+        }
+      }
 
     val downloadLocationPath by downloadPreferences.downloadLocationPath.collectAsState()
     val downloadPartsCount by downloadPreferences.downloadPartsCount.collectAsState()
@@ -673,10 +710,10 @@ object DownloaderPreferencesScreen : Screen {
             PreferenceCard {
               ExpressivePreferenceItem {
                 Preference(
-                  title = { Text(stringResource(R.string.downloads_title)) },
+                  title = { Text("$activeDownloadsCount active • ${formatDownloadBytes(savedDownloadsBytes)} saved") },
                   summary = {
                     Text(
-                      text = "Open active queue, completed files, pause/resume & retry controls",
+                      text = "Parallel downloader: $downloadPartsCount parts — open active queue, completed files & controls",
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
@@ -689,6 +726,32 @@ object DownloaderPreferencesScreen : Screen {
                   },
                   onClick = { backStack.navigateTo(DownloadsScreen) },
                 )
+              }
+
+              if (clearableDownloads.isNotEmpty()) {
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Clear done (${clearableDownloads.size})") },
+                    summary = {
+                      Text(
+                        text = "Removes completed and cancelled items from the list without deleting files from storage",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Clear,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      clearableDownloads.forEach { downloadManager.remove(it, deleteFile = false) }
+                      Toast.makeText(context, "Cleared ${clearableDownloads.size} item(s)", Toast.LENGTH_SHORT).show()
+                    },
+                  )
+                }
               }
             }
           }

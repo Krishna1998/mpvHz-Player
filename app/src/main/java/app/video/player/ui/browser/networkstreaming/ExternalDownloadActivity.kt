@@ -215,9 +215,13 @@ class ExternalDownloadActivity : Activity() {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val DIRECT_DOWNLOAD_EXTENSIONS =
       setOf(
-        ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".3gp",
-        ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".flac", ".wav",
-        ".zip", ".rar", ".7z", ".apk", ".pdf", ".iso",
+        ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".3gp", ".ts", ".m2ts",
+        ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".oga", ".flac", ".wav", ".amr",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz",
+        ".apk", ".xapk", ".apkm",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".json", ".xml", ".epub",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".heic",
+        ".iso", ".bin",
       )
   }
 }

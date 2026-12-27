@@ -77,6 +77,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -168,6 +169,7 @@ object NetworkStreamingScreen : Screen {
         }
       }
     val subPagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val subCatAutoHide = app.video.player.ui.browser.components.rememberSubCategoryAutoHideState()
     val connections by viewModel.connections.collectAsState()
     val folderBookmarks by bookmarkPreferences.bookmarks.collectAsState()
     val connectionStatuses by viewModel.connectionStatuses.collectAsState()
@@ -784,6 +786,9 @@ object NetworkStreamingScreen : Screen {
     LaunchedEffect(isSearching) {
       if (isSearching) focusRequester.requestFocus()
     }
+    LaunchedEffect(subPagerState.currentPage, isSearching) {
+      subCatAutoHide.show()
+    }
 
     val filteredConnections =
       remember(connections, searchQuery) {
@@ -925,6 +930,7 @@ object NetworkStreamingScreen : Screen {
                     )
                   }
                 },
+                subCategoryVisible = subCatAutoHide.visible,
                 subCategoryContent = {
                   Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -992,7 +998,8 @@ object NetworkStreamingScreen : Screen {
           Modifier
             .fillMaxSize()
             .then(topBarSourceModifier)
-            .padding(padding.withoutTop()),
+            .padding(padding.withoutTop())
+            .nestedScroll(subCatAutoHide.nestedScrollConnection),
       ) {
         app.video.player.ui.utils.NavigationPager(
           state = subPagerState,
@@ -1060,7 +1067,6 @@ object NetworkStreamingScreen : Screen {
             )
           } else {
             StreamDownloadsContent(
-              onOpenPartsDialog = { showPartsDialog = true },
               onAutoRefreshLink = ::autoRefreshDownload,
               onOpenPageToRefresh = { download ->
                 webSnifferRefreshTarget = download
@@ -1136,6 +1142,7 @@ object NetworkStreamingScreen : Screen {
                             pluginClient = pluginClient,
                             sourceUrl = src,
                             formatSelector = if (choice.isHls) "best" else fmtSel,
+                            keepRowOnFailure = true,
                             onFallback = { reason ->
                               android.util.Log.e("NetworkStreaming", "Plugin quality download failed: $reason")
                               showToast("Download failed ($reason)")
@@ -1348,7 +1355,12 @@ object NetworkStreamingScreen : Screen {
           onDownloadUrl = { sniffed ->
             showWebSniffer = false
             if (target != null) {
-              appDownloadManager.replaceUrlAndResume(target.entity.id, sniffed.url, sniffed.headers)
+              appDownloadManager.replaceUrlAndResume(
+                id = target.entity.id,
+                newUrl = sniffed.url,
+                newHeaders = sniffed.headers,
+                newSourceUrl = sniffed.pageUrl,
+              )
               showToast("Fresh link captured — resuming!")
               webSnifferRefreshTarget = null
             } else if (!sniffed.pairedAudioUrl.isNullOrBlank()) {
@@ -1379,6 +1391,7 @@ object NetworkStreamingScreen : Screen {
                   pluginClient = pluginClient,
                   sourceUrl = sniffed.pageUrl,
                   formatSelector = if (sniffed.qualityScore > 0) "best" else "bv*+ba/b",
+                  keepRowOnFailure = true,
                   onFallback = { reason ->
                     android.util.Log.e("NetworkStreaming", "Plugin manifest download failed: $reason")
                     showToast("HLS/DASH download failed — tap Stream to play with audio")

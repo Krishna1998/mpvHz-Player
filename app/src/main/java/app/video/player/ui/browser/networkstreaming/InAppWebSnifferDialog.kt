@@ -152,6 +152,7 @@ private object SnifferBrowserSession {
   var lastPageTitle: String = ""
   var savedRawAssets: List<RawSniffedAsset> = emptyList()
   var savedDetectedUrls: List<SniffedMediaUrl> = emptyList()
+  var savedExpandedMasters: Set<String> = emptySet()
   var blockedCount: Int = 0
 
   fun clear() {
@@ -160,8 +161,39 @@ private object SnifferBrowserSession {
     lastPageTitle = ""
     savedRawAssets = emptyList()
     savedDetectedUrls = emptyList()
+    savedExpandedMasters = emptySet()
     blockedCount = 0
   }
+}
+
+private val TRACKING_QUERY_PARAMS =
+  setOf("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "igshid", "ref")
+
+private val GENERIC_MEDIA_PATHS =
+  setOf("/videoplayback", "/watch", "/stream", "/media", "/index", "/manifest")
+
+private fun canonicalPageKey(pageUrl: String): String {
+  val parsed = runCatching { Uri.parse(pageUrl.trim()) }.getOrNull() ?: return pageUrl.trim().lowercase()
+  val host = parsed.host?.lowercase()?.removePrefix("www.").orEmpty()
+  val path = parsed.path.orEmpty().trimEnd('/').lowercase()
+  val keptParams =
+    parsed.queryParameterNames
+      .filter { it.lowercase() !in TRACKING_QUERY_PARAMS }
+      .sorted()
+      .mapNotNull { key -> parsed.getQueryParameter(key)?.let { "${key.lowercase()}=$it" } }
+  return if (keptParams.isEmpty()) "$host$path" else "$host$path?${keptParams.joinToString("&")}"
+}
+
+private fun canonicalMediaKey(rawUrl: String): String {
+  val parsed = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return rawUrl.trim().lowercase()
+  val host = parsed.host?.lowercase().orEmpty()
+  val path = parsed.path.orEmpty().trimEnd('/').lowercase()
+  val isGeneric = GENERIC_MEDIA_PATHS.any { path == it || path.endsWith(it) }
+  if (!isGeneric) return "$host$path"
+  val idParams =
+    listOf("id", "itag", "v", "viewkey", "docid")
+      .mapNotNull { key -> parsed.getQueryParameter(key)?.let { "$key=$it" } }
+  return if (idParams.isEmpty()) "$host$path" else "$host$path?${idParams.joinToString("&")}"
 }
 
 private val QUICK_BOOKMARKS =
@@ -286,7 +318,7 @@ fun InAppWebSnifferDialog(
   val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>().apply { addAll(SnifferBrowserSession.savedDetectedUrls) } }
   var lastDetectedUrls by remember { mutableStateOf(SnifferBrowserSession.savedDetectedUrls) }
   val seenUrls = remember { HashSet<String>().apply { rawAssets.forEach { add(it.url) } } }
-  val expandedMasters = remember { HashSet<String>() }
+  val expandedMasters = remember { HashSet<String>(SnifferBrowserSession.savedExpandedMasters) }
   val probingMasters = remember { HashSet<String>() }
 
   val activeUserAgent = if (desktopMode) SNIFFER_DESKTOP_UA else SNIFFER_MOBILE_UA
@@ -305,6 +337,7 @@ fun InAppWebSnifferDialog(
     SnifferBrowserSession.lastPageTitle = pageTitle
     SnifferBrowserSession.savedRawAssets = rawAssets.toList()
     SnifferBrowserSession.savedDetectedUrls = detectedUrls.toList()
+    SnifferBrowserSession.savedExpandedMasters = expandedMasters.toSet()
     SnifferBrowserSession.blockedCount = blockedCount
     if (currentPageUrl.startsWith("http", ignoreCase = true)) {
       downloadPreferences.browserLastUrl.set(currentPageUrl)
@@ -461,20 +494,69 @@ fun InAppWebSnifferDialog(
     }
 
     // Sort ALL playable V+A entries strictly by real resolution descending (1080p HLS beats 240p preview MP4!),
-    // preferring direct MP4 over HLS when both have the exact same resolution.
+    // preferring direct MP4 over HLS, H.264 over other codecs, and newest token on exact ties.
+    // Then strictly deduplicate so only ONE entry per resolution (e.g. a single 1080p link) appears per video.
+    val recencyByUrl = HashMap<String, Int>(rawAssets.size)
+    rawAssets.forEachIndexed { index, asset -> recencyByUrl[asset.url] = index }
+
+    fun scopeKeyFor(item: SniffedMediaUrl): String =
+      when {
+        !item.assetId.isNullOrBlank() -> "aid:${item.assetId}"
+        item.pageUrl.startsWith("http", ignoreCase = true) -> "page:${canonicalPageKey(item.pageUrl)}"
+        else -> "host:${runCatching { Uri.parse(item.url).host?.lowercase() }.getOrNull().orEmpty()}"
+      }
+
+    val seenPlayableKeys = HashSet<String>()
+    val seenPlayableResolutions = HashSet<String>()
     val combined = ArrayList<SniffedMediaUrl>()
-    combined +=
-      playableItems.sortedWith(
+    playableItems
+      .sortedWith(
         compareByDescending<SniffedMediaUrl> { it.qualityScore }
           .thenBy { it.isManifest }
-          .thenByDescending { it.isH264 },
-      )
+          .thenByDescending { it.isH264 }
+          .thenByDescending { recencyByUrl[it.url] ?: -1 },
+      ).forEach { item ->
+        val scope = scopeKeyFor(item)
+        val key =
+          if (item.qualityScore > 0) {
+            "$scope|playable|q:${item.qualityScore}"
+          } else {
+            "$scope|playable|u:${canonicalMediaKey(item.url)}"
+          }
+        if (seenPlayableKeys.add(key)) {
+          if (item.qualityScore > 0) {
+            seenPlayableResolutions.add("$scope|q:${item.qualityScore}")
+          }
+          combined += item
+        }
+      }
 
-    unpairedVideos.forEach { appendVideoOnly(it, combined) }
+    val rawUnpaired = ArrayList<SniffedMediaUrl>()
+    unpairedVideos.forEach { appendVideoOnly(it, rawUnpaired) }
+    val seenVideoKeys = HashSet<String>()
+    rawUnpaired
+      .sortedWith(
+        compareByDescending<SniffedMediaUrl> { it.qualityScore }
+          .thenByDescending { it.isH264 }
+          .thenByDescending { recencyByUrl[it.url] ?: -1 },
+      ).forEach { item ->
+        val scope = scopeKeyFor(item)
+        if (item.qualityScore > 0 && "$scope|q:${item.qualityScore}" in seenPlayableResolutions) return@forEach
+        val key =
+          if (item.qualityScore > 0) {
+            "$scope|video|q:${item.qualityScore}"
+          } else {
+            "$scope|video|u:${canonicalMediaKey(item.url)}"
+          }
+        if (seenVideoKeys.add(key)) {
+          combined += item
+        }
+      }
 
+    val seenAudioKeys = HashSet<String>()
     audioAssets.asReversed().forEach { asset ->
       val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
-      combined +=
+      val candidate =
         SniffedMediaUrl(
           url = asset.url,
           label = "Audio Only · $base",
@@ -482,24 +564,41 @@ fun InAppWebSnifferDialog(
           headers = asset.headers,
           kind = SniffedTrackKind.AUDIO_ONLY,
           assetId = asset.assetId,
+          qualityScore = asset.qualityScore,
           downloadTitle = buildCleanTitle(asset) + "_audio",
         )
+      val scope = scopeKeyFor(candidate)
+      val key =
+        if (asset.qualityScore > 0) {
+          "$scope|audio|q:${asset.qualityScore}"
+        } else {
+          "$scope|audio|u:${canonicalMediaKey(asset.url)}"
+        }
+      if (seenAudioKeys.add(key)) {
+        combined += candidate
+      }
     }
 
     detectedUrls.clear()
     detectedUrls.addAll(combined.take(16))
+    SnifferBrowserSession.savedRawAssets = rawAssets.toList()
+    SnifferBrowserSession.savedDetectedUrls = detectedUrls.toList()
+    SnifferBrowserSession.savedExpandedMasters = expandedMasters.toSet()
     if (detectedUrls.isNotEmpty()) {
       lastDetectedUrls = detectedUrls.toList()
       if (selectedMediaUrl == null || detectedUrls.none { it.url == selectedMediaUrl }) {
         selectedMediaUrl = detectedUrls.first().url
       }
       showDetectedPanel = true
+    } else {
+      lastDetectedUrls = emptyList()
     }
   }
 
   fun recordSniffed(
     candidateUrl: String,
-    referer: String,
+    pageUrl: String,
+    httpReferer: String? = null,
     origin: String? = null,
   ) {
     val raw = candidateUrl.trim()
@@ -508,10 +607,13 @@ fun InAppWebSnifferDialog(
     synchronized(seenUrls) {
       if (!seenUrls.add(clean)) return
     }
+    val effectiveReferer =
+      httpReferer?.takeIf { it.startsWith("http", ignoreCase = true) }
+        ?: pageUrl.takeIf { it.startsWith("http", ignoreCase = true) }
     val headers =
       buildMap {
         put("User-Agent", activeUserAgent)
-        if (referer.startsWith("http", ignoreCase = true)) put("Referer", referer)
+        if (!effectiveReferer.isNullOrBlank()) put("Referer", effectiveReferer)
         if (!origin.isNullOrBlank() && origin.startsWith("http", ignoreCase = true)) put("Origin", origin)
         runCatching { CookieManager.getInstance().getCookie(clean) }
           .getOrNull()
@@ -525,10 +627,16 @@ fun InAppWebSnifferDialog(
         MediaTrackKind.VIDEO_ONLY -> SniffedTrackKind.VIDEO_ONLY
         MediaTrackKind.AUDIO_ONLY -> SniffedTrackKind.AUDIO_ONLY
       }
+    val canonicalKey = canonicalMediaKey(clean)
+    val existingCanonicalIdx = rawAssets.indexOfFirst { canonicalMediaKey(it.url) == canonicalKey && it.kind == kind && it.qualityScore == meta.qualityScore }
+    if (existingCanonicalIdx >= 0) {
+      val old = rawAssets.removeAt(existingCanonicalIdx)
+      synchronized(seenUrls) { seenUrls.remove(old.url) }
+    }
     rawAssets.add(
       RawSniffedAsset(
         url = clean,
-        pageUrl = referer,
+        pageUrl = pageUrl,
         headers = headers,
         pageTitle = pageTitle,
         kind = kind,
@@ -548,7 +656,7 @@ fun InAppWebSnifferDialog(
     rebuildDetectedList()
 
     // Expand HLS master playlists (.m3u8) into real 1080p/720p/480p/360p/240p options asynchronously!
-    if (meta.isManifest && clean.contains(".m3u8", ignoreCase = true) && synchronized(probingMasters) { probingMasters.add(clean) }) {
+    if (meta.isManifest && clean.contains(".m3u8", ignoreCase = true) && clean !in expandedMasters && synchronized(probingMasters) { probingMasters.add(clean) }) {
       val capturedTitle = pageTitle
       coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         val variants =
@@ -569,7 +677,7 @@ fun InAppWebSnifferDialog(
                 rawAssets.add(
                   RawSniffedAsset(
                     url = v.url,
-                    pageUrl = referer,
+                    pageUrl = pageUrl,
                     headers = headers,
                     pageTitle = capturedTitle.ifBlank { pageTitle },
                     kind = SniffedTrackKind.PROGRESSIVE,
@@ -594,9 +702,13 @@ fun InAppWebSnifferDialog(
   fun clearDetectedMedia() {
     rawAssets.clear()
     detectedUrls.clear()
+    lastDetectedUrls = emptyList()
     expandedMasters.clear()
     probingMasters.clear()
     selectedMediaUrl = null
+    SnifferBrowserSession.savedRawAssets = emptyList()
+    SnifferBrowserSession.savedDetectedUrls = emptyList()
+    SnifferBrowserSession.savedExpandedMasters = emptySet()
     synchronized(seenUrls) { seenUrls.clear() }
   }
 
@@ -659,6 +771,13 @@ fun InAppWebSnifferDialog(
     keyboardController?.hide()
     persistSession(webViewRef)
     onDismiss()
+  }
+
+  // Immediately collapse any restored duplicates when the browser reopens.
+  LaunchedEffect(Unit) {
+    if (rawAssets.isNotEmpty()) {
+      rebuildDetectedList()
+    }
   }
 
   // Run one delayed follow-up scan after page change instead of polling the full DOM endlessly.
@@ -1068,12 +1187,19 @@ fun InAppWebSnifferDialog(
                       }
                       if (MediaUrlClassifier.isMediaAssetUrl(reqUrl)) {
                         val reqHeaders = request?.requestHeaders
-                        val ref =
+                        val headerRef =
                           reqHeaders?.entries?.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
-                            ?: pageNow
                         val origin =
                           reqHeaders?.entries?.firstOrNull { it.key.equals("Origin", ignoreCase = true) }?.value
-                        post { recordSniffed(reqUrl, ref, origin) }
+                        // Always keep the full active page URL (path + query params) as pageUrl so
+                        // "Page" refresh opens the exact video page instead of a strict-origin homepage.
+                        val bestPageUrl =
+                          when {
+                            pageNow.startsWith("http", ignoreCase = true) -> pageNow
+                            !headerRef.isNullOrBlank() && headerRef.startsWith("http", ignoreCase = true) -> headerRef
+                            else -> ""
+                          }
+                        post { recordSniffed(reqUrl, bestPageUrl, headerRef, origin) }
                       }
                       return super.shouldInterceptRequest(view, request)
                     }
@@ -1082,7 +1208,7 @@ fun InAppWebSnifferDialog(
                   DownloadListener { url, _, _, _, _ ->
                     if (url.startsWith("http", ignoreCase = true)) {
                       val cleanUrl = MediaUrlClassifier.stripByteRangeParams(url)
-                      val ref = currentPageUrl
+                      val ref = activePageUrlRef.get().orEmpty().ifBlank { currentPageUrl }
                       val headers =
                         buildMap {
                           put("User-Agent", activeUserAgent)
@@ -1130,13 +1256,19 @@ fun InAppWebSnifferDialog(
                 val restoredUrl = this.url.orEmpty()
                 if (restored && restoredUrl.startsWith("http", ignoreCase = true)) {
                   if (explicitUrl.isNotBlank() && !explicitUrl.equals(restoredUrl, ignoreCase = true)) {
+                    activePageUrlRef.set(explicitUrl)
+                    currentPageUrl = explicitUrl
+                    addressBar = explicitUrl
+                    SnifferBrowserSession.lastPageUrl = explicitUrl
                     loadUrl(explicitUrl)
                   } else {
+                    activePageUrlRef.set(restoredUrl)
                     currentPageUrl = restoredUrl
                     addressBar = restoredUrl
                   }
                   updateNavFlags(this)
                 } else {
+                  activePageUrlRef.set(startUrl)
                   loadUrl(startUrl)
                 }
               }

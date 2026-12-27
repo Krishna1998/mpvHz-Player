@@ -57,8 +57,6 @@ import androidx.core.content.FileProvider
 import app.video.player.domain.download.AppDownload
 import app.video.player.domain.download.AppDownloadManager
 import app.video.player.domain.download.AppDownloadStatus
-import app.video.player.preferences.DownloadPreferences
-import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
@@ -81,7 +79,6 @@ private enum class StreamDownloadFilter(val label: String) {
 
 @Composable
 internal fun StreamDownloadsContent(
-  onOpenPartsDialog: () -> Unit,
   onAutoRefreshLink: (AppDownload) -> Unit,
   onOpenPageToRefresh: (AppDownload) -> Unit,
   onManualReplaceLink: (AppDownload, String) -> Unit,
@@ -90,12 +87,10 @@ internal fun StreamDownloadsContent(
   val context = LocalContext.current
   val downloadManager = koinInject<AppDownloadManager>()
   val youTubeDownloadHelper = koinInject<app.video.player.data.youtube.YouTubeDownloadHelper>()
-  val downloadPreferences = koinInject<DownloadPreferences>()
   val downloads by downloadManager.downloads.collectAsState()
   val activeSnapshot by downloadManager.activeSnapshot.collectAsState()
   val ytLiveProgress by youTubeDownloadHelper.liveProgress.collectAsState()
   val nonResumableIds by downloadManager.nonResumableIds.collectAsState()
-  val partsCount by downloadPreferences.downloadPartsCount.collectAsState()
   val topClearance = LocalBrowserTopBarContentPadding.current
   val cardPalette = rememberUnifiedMediaCardPalette()
   val wallpaperActive = LocalAppWallpaperActive.current
@@ -104,14 +99,6 @@ internal fun StreamDownloadsContent(
   var replaceTarget by remember { mutableStateOf<AppDownload?>(null) }
   var replaceUrlDraft by remember { mutableStateOf("") }
 
-  val activeCount =
-    remember(downloads) {
-      downloads.count { it.status == AppDownloadStatus.RUNNING || it.status == AppDownloadStatus.QUEUED || it.status == AppDownloadStatus.PAUSED }
-    }
-  val savedBytes =
-    remember(downloads) {
-      downloads.filter { it.status == AppDownloadStatus.SUCCESS }.sumOf { it.entity.totalBytes }
-    }
   val filtered =
     remember(downloads, filter) {
       when (filter) {
@@ -137,73 +124,6 @@ internal fun StreamDownloadsContent(
       ),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Summary Pill + Clear Done
-    item(key = "dl_summary") {
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = cardPalette.containerColor,
-        border = cardPalette.border,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "$activeCount active • ${formatBytes(savedBytes)} saved",
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.Bold,
-              color = cardPalette.titleColor,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = "Parallel downloader: $partsCount parts",
-              style = MaterialTheme.typography.labelSmall,
-              color = cardPalette.subtitleColor,
-            )
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-              onClick = onOpenPartsDialog,
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-              border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-            ) {
-              Text(
-                text = "Parts: $partsCount",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-              )
-            }
-            if (downloads.any { it.status == AppDownloadStatus.SUCCESS || it.status == AppDownloadStatus.CANCELLED }) {
-              Surface(
-                onClick = {
-                  downloads
-                    .filter { it.status == AppDownloadStatus.SUCCESS || it.status == AppDownloadStatus.CANCELLED }
-                    .forEach { downloadManager.remove(it, deleteFile = false) }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-              ) {
-                Text(
-                  text = "Clear done",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.SemiBold,
-                  color = cardPalette.titleColor,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-
     // Status Filters
     item(key = "dl_filters") {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,21 +226,28 @@ internal fun StreamDownloadsContent(
           },
           onOpenPage = { onOpenPageToRefresh(download) },
           onPlay = {
-            val contentUri = download.entity.stagingPath?.takeIf { it.startsWith("content://") }
-            val source =
-              when {
-                download.file.isFile -> download.file.absolutePath
-                contentUri != null -> contentUri
-                else -> null
+            val isMedia = isPlayableMediaFile(download.entity.fileName, download.entity.isAudio)
+            if (isMedia) {
+              val contentUri = download.entity.stagingPath?.takeIf { it.startsWith("content://") }
+              val source =
+                when {
+                  download.file.isFile -> download.file.absolutePath
+                  contentUri != null -> contentUri
+                  else -> null
+                }
+              if (source != null) {
+                MediaUtils.playFile(
+                  source = source,
+                  context = context,
+                  launchSource = "stream_downloads",
+                  title = download.entity.title.ifBlank { download.entity.fileName },
+                  isAudio = download.entity.isAudio,
+                )
+              } else {
+                AppToast.makeText(context, "Downloaded file not found", AppToast.LENGTH_SHORT).show()
               }
-            if (source != null) {
-              MediaUtils.playFile(
-                source = source,
-                context = context,
-                launchSource = "stream_downloads",
-                title = download.entity.title.ifBlank { download.entity.fileName },
-                isAudio = download.entity.isAudio,
-              )
+            } else {
+              openDownloadedFileExternally(context, download)
             }
           },
           onShare = { shareDownloadedFile(context, download) },
@@ -415,9 +342,19 @@ private fun DownloadQueueCard(
       val sec = (totalBytes - downloadedBytes) / speed
       if (sec >= 60) "${sec / 60}m ${sec % 60}s left" else "${sec}s left"
     } else ""
-  val badge = remember(download.entity.sourceUrl, download.entity.url, download.entity.source) {
-    platformBadge(download.entity.sourceUrl ?: download.entity.url, download.entity.source)
-  }
+  val badge =
+    remember(download.entity.sourceUrl, download.entity.url, download.entity.source, download.entity.fileName, download.entity.isAudio) {
+      platformBadge(
+        url = download.entity.sourceUrl ?: download.entity.url,
+        source = download.entity.source,
+        fileName = download.entity.fileName,
+        isAudio = download.entity.isAudio,
+      )
+    }
+  val isPlayableMedia =
+    remember(download.entity.fileName, download.entity.isAudio) {
+      isPlayableMediaFile(download.entity.fileName, download.entity.isAudio)
+    }
 
   Surface(
     shape = RoundedCornerShape(16.dp),
@@ -457,7 +394,9 @@ private fun DownloadQueueCard(
                   if (speed > 0L) add("${formatBytes(speed)}/s")
                   if (totalBytes > 0L) add("${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}")
                   if (etaText.isNotBlank()) add(etaText)
-                }.joinToString(" • ").ifBlank { "Downloading..." }
+                }.joinToString(" • ").ifBlank {
+                  snapshot?.statusText?.takeIf { it.isNotBlank() } ?: "Downloading..."
+                }
               AppDownloadStatus.QUEUED -> "Queued..."
               AppDownloadStatus.PAUSED -> "Paused • $progress%"
               AppDownloadStatus.SUCCESS -> if (totalBytes > 0L) "${formatBytes(totalBytes)} • Completed" else "Completed"
@@ -659,9 +598,17 @@ private fun DownloadQueueCard(
               shape = CircleShape,
               colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
-              Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+              Icon(
+                if (isPlayableMedia) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.FileOpen,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
               Spacer(Modifier.width(4.dp))
-              Text("Play", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+              Text(
+                if (isPlayableMedia) "Play" else "Open",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+              )
             }
             FilledTonalButton(
               onClick = onShare,
@@ -686,17 +633,174 @@ private fun DownloadQueueCard(
   }
 }
 
-private fun platformBadge(url: String, source: String): Pair<String, Color> {
-  val lower = url.lowercase()
+private val PLAYABLE_VIDEO_EXTS =
+  setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "flv", "wmv", "3gp", "ts", "m2ts", "mts", "mpg", "mpeg", "ogv", "rmvb")
+
+private val PLAYABLE_AUDIO_EXTS =
+  setOf("mp3", "m4a", "aac", "opus", "ogg", "oga", "flac", "wav", "wma", "mka", "amr")
+
+private fun fileExtensionOf(fileName: String): String =
+  fileName.substringAfterLast('.', "").lowercase(Locale.US)
+
+private fun isPlayableMediaFile(fileName: String, isAudio: Boolean): Boolean {
+  val ext = fileExtensionOf(fileName)
+  if (ext in PLAYABLE_VIDEO_EXTS || ext in PLAYABLE_AUDIO_EXTS) return true
+  if (ext.isBlank()) return isAudio
+  return false
+}
+
+private fun resolveMimeTypeForFile(fileName: String, isAudio: Boolean): String {
+  val ext = fileExtensionOf(fileName)
+  return when (ext) {
+    "zip" -> "application/zip"
+    "rar" -> "application/vnd.rar"
+    "7z" -> "application/x-7z-compressed"
+    "tar" -> "application/x-tar"
+    "gz", "tgz" -> "application/gzip"
+    "apk", "xapk", "apkm" -> "application/vnd.android.package-archive"
+    "pdf" -> "application/pdf"
+    "doc" -> "application/msword"
+    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    "xls" -> "application/vnd.ms-excel"
+    "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    "ppt" -> "application/vnd.ms-powerpoint"
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    "txt", "log", "md" -> "text/plain"
+    "csv" -> "text/csv"
+    "json" -> "application/json"
+    "xml" -> "application/xml"
+    "html", "htm" -> "text/html"
+    "epub" -> "application/epub+zip"
+    "jpg", "jpeg" -> "image/jpeg"
+    "png" -> "image/png"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "svg" -> "image/svg+xml"
+    "heic" -> "image/heic"
+    "iso" -> "application/x-iso9660-image"
+    "mkv" -> "video/x-matroska"
+    "webm" -> "video/webm"
+    "opus" -> "audio/opus"
+    "m4a" -> "audio/mp4"
+    "flac" -> "audio/flac"
+    else ->
+      MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        ?: when {
+          ext in PLAYABLE_VIDEO_EXTS -> "video/*"
+          ext in PLAYABLE_AUDIO_EXTS || isAudio -> "audio/*"
+          else -> "*/*"
+        }
+  }
+}
+
+private fun resolveFileUri(
+  context: android.content.Context,
+  download: AppDownload,
+): Uri? {
+  val contentUriFallback =
+    download.entity.stagingPath
+      ?.takeIf { it.startsWith("content://") }
+      ?.let { runCatching { Uri.parse(it) }.getOrNull() }
   return when {
-    lower.contains("youtu") || source.equals("youtube", true) -> "YT" to Color(0xFFDC2626)
-    lower.contains("instagram") || lower.contains("instagr.am") -> "IG" to Color(0xFFC026D3)
-    lower.contains("pinterest") || lower.contains("pin.it") -> "PIN" to Color(0xFFE11D48)
-    lower.contains("facebook") || lower.contains("fb.watch") -> "FB" to Color(0xFF2563EB)
-    lower.contains("tiktok") -> "TT" to Color(0xFF0F172A)
-    lower.contains("twitter") || lower.contains("x.com") -> "X" to Color(0xFF18181B)
-    lower.contains("reddit") || lower.contains("v.redd.it") -> "RD" to Color(0xFFEA580C)
-    else -> "MP4" to Color(0xFF0284C7)
+    download.file.isFile ->
+      runCatching {
+        FileProvider.getUriForFile(context, "${context.packageName}.provider", download.file)
+      }.getOrElse { err ->
+        AppToast.makeText(context, err.message ?: "Unable to access file", AppToast.LENGTH_SHORT).show()
+        null
+      }
+    contentUriFallback != null -> contentUriFallback
+    else -> {
+      AppToast.makeText(context, "Downloaded file not found", AppToast.LENGTH_SHORT).show()
+      null
+    }
+  }
+}
+
+private fun openDownloadedFileExternally(
+  context: android.content.Context,
+  download: AppDownload,
+) {
+  val uri = resolveFileUri(context, download) ?: return
+  val fileName = download.entity.fileName.ifBlank { download.file.name }
+  val mimeType = resolveMimeTypeForFile(fileName, download.entity.isAudio)
+
+  val viewIntent =
+    Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, mimeType)
+      clipData = ClipData.newRawUri(download.entity.title.ifBlank { fileName }, uri)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      if (context !is android.app.Activity) {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    }
+
+  val opened =
+    runCatching {
+      val chooser =
+        Intent.createChooser(viewIntent, "Open with").apply {
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          if (context !is android.app.Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        }
+      context.startActivity(chooser)
+      true
+    }.getOrDefault(false)
+
+  if (!opened) {
+    // Fallback to wildcard MIME so file managers / archive apps can still pick it up.
+    runCatching {
+      val fallback =
+        Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "*/*")
+          clipData = ClipData.newRawUri(download.entity.title.ifBlank { fileName }, uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      val chooser =
+        Intent.createChooser(fallback, "Open with").apply {
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          if (context !is android.app.Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        }
+      context.startActivity(chooser)
+    }.onFailure {
+      AppToast.makeText(context, "No app installed to open $fileName — try Share", AppToast.LENGTH_LONG).show()
+    }
+  }
+}
+
+private fun platformBadge(
+  url: String,
+  source: String,
+  fileName: String = "",
+  isAudio: Boolean = false,
+): Pair<String, Color> {
+  val lower = url.lowercase()
+  when {
+    lower.contains("youtu") || source.equals("youtube", true) -> return "YT" to Color(0xFFDC2626)
+    lower.contains("instagram") || lower.contains("instagr.am") -> return "IG" to Color(0xFFC026D3)
+    lower.contains("pinterest") || lower.contains("pin.it") -> return "PIN" to Color(0xFFE11D48)
+    lower.contains("facebook") || lower.contains("fb.watch") -> return "FB" to Color(0xFF2563EB)
+    lower.contains("tiktok") -> return "TT" to Color(0xFF0F172A)
+    lower.contains("twitter") || lower.contains("x.com") -> return "X" to Color(0xFF18181B)
+    lower.contains("reddit") || lower.contains("v.redd.it") -> return "RD" to Color(0xFFEA580C)
+  }
+  val ext = fileExtensionOf(fileName)
+  return when (ext) {
+    "zip", "rar", "7z", "tar", "gz", "tgz" -> ext.uppercase(Locale.US) to Color(0xFFD97706)
+    "apk", "xapk", "apkm" -> "APK" to Color(0xFF059669)
+    "pdf" -> "PDF" to Color(0xFFDC2626)
+    "doc", "docx", "txt", "log", "md", "csv", "epub", "json", "xml", "html", "htm" ->
+      ext.uppercase(Locale.US).take(4) to Color(0xFF4F46E5)
+    "xls", "xlsx" -> "XLS" to Color(0xFF16A34A)
+    "ppt", "pptx" -> "PPT" to Color(0xFFEA580C)
+    "jpg", "jpeg", "png", "webp", "gif", "svg", "heic" -> "IMG" to Color(0xFF0D9488)
+    "iso", "bin" -> ext.uppercase(Locale.US) to Color(0xFF475569)
+    in PLAYABLE_AUDIO_EXTS -> ext.uppercase(Locale.US).take(4) to Color(0xFF7C3AED)
+    in PLAYABLE_VIDEO_EXTS -> ext.uppercase(Locale.US).take(4) to Color(0xFF0284C7)
+    else -> if (isAudio) "AUD" to Color(0xFF7C3AED) else "FILE" to Color(0xFF475569)
   }
 }
 
@@ -704,44 +808,24 @@ private fun shareDownloadedFile(
   context: android.content.Context,
   download: AppDownload,
 ) {
-  val contentUriFallback =
-    download.entity.stagingPath
-      ?.takeIf { it.startsWith("content://") }
-      ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-  val shareUri =
-    when {
-      download.file.isFile ->
-        runCatching {
-          FileProvider.getUriForFile(context, "${context.packageName}.provider", download.file)
-        }.getOrElse { err ->
-          AppToast.makeText(context, err.message ?: "Unable to share file", AppToast.LENGTH_SHORT).show()
-          return
-        }
-      contentUriFallback != null -> contentUriFallback
-      else -> {
-        AppToast.makeText(context, "Downloaded file not found", AppToast.LENGTH_SHORT).show()
-        return
-      }
-    }
-
-  val extension =
-    download.entity.fileName
-      .substringAfterLast('.', "")
-      .ifBlank { download.file.extension }
-      .lowercase(Locale.US)
-  val mimeType =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
-      ?: if (download.entity.isAudio) "audio/*" else "video/*"
+  val shareUri = resolveFileUri(context, download) ?: return
+  val fileName = download.entity.fileName.ifBlank { download.file.name }
+  val mimeType = resolveMimeTypeForFile(fileName, download.entity.isAudio)
 
   runCatching {
     val sendIntent =
       Intent(Intent.ACTION_SEND).apply {
         type = mimeType
         putExtra(Intent.EXTRA_STREAM, shareUri)
-        clipData = ClipData.newRawUri(download.entity.title.ifBlank { download.entity.fileName }, shareUri)
+        clipData = ClipData.newRawUri(download.entity.title.ifBlank { fileName }, shareUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-    val chooserTitle = if (download.entity.isAudio) "Share audio" else "Share video"
+    val chooserTitle =
+      when {
+        isPlayableMediaFile(fileName, download.entity.isAudio) && download.entity.isAudio -> "Share audio"
+        isPlayableMediaFile(fileName, download.entity.isAudio) -> "Share video"
+        else -> "Share file"
+      }
     val chooser =
       Intent.createChooser(sendIntent, chooserTitle).apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -53,8 +53,29 @@ class DownloadOutputReservations(private val dao: DownloadItemDao) {
   companion object {
     internal fun publish(source: File, destination: File): File {
       check(source.isFile && source.length() > 0L) { "Download produced no output" }
-      Files.move(source.toPath(), destination.toPath())
-      return destination
+      val parent = destination.parentFile
+      if (parent != null && !parent.exists()) parent.mkdirs()
+      var target = destination
+      if (target.exists() && target.canonicalPath != source.canonicalPath) {
+        val base = destination.nameWithoutExtension.ifBlank { "download" }
+        val ext = destination.extension
+        var counter = 1
+        while (target.exists()) {
+          val nextName = if (ext.isBlank()) "$base ($counter)" else "$base ($counter).$ext"
+          target = File(parent ?: destination.parentFile ?: File("."), nextName)
+          counter++
+        }
+      }
+      if (target.exists() && target.canonicalPath == source.canonicalPath) {
+        return target
+      }
+      runCatching {
+        Files.move(source.toPath(), target.toPath())
+      }.recoverCatching {
+        source.copyTo(target, overwrite = false)
+        source.delete()
+      }.getOrThrow()
+      return target
     }
   }
 }
