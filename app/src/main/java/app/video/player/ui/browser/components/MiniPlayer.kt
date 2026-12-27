@@ -30,6 +30,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -37,6 +38,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -69,6 +71,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -133,6 +136,8 @@ import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.AnimatedIcon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.player.DeclaredPlaybackMediaKind
 import app.video.player.ui.player.LocalInAppMusicSheet
 import app.video.player.ui.player.MediaPlaybackService
@@ -765,42 +770,101 @@ private fun MiniPlayerContent(
     return
   }
 
-  LiquidGlassSurface(
-    modifier = Modifier
-      .clip(miniPlayerShape)
-      .then(gestureCardModifier),
-    shape = miniPlayerShape,
-    style = LiquidGlassStyle.MiniPlayer,
-    glassColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f),
-    fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-    connectionProgress = NavigationBarState.dockProgress,
-  ) {
-    val progressColor = MaterialTheme.colorScheme.primary
+  // E1 · Orbit Arc Capsule: ultra-lightweight flat surface (zero real-time blur or heavy shadow)
+  // with GPU drawBehind orbital progress arc and unified Prev / morphing Play-Pause / Next pod.
+  val orbitShape = RoundedCornerShape(29.dp)
+  val isDarkSurface = rememberSurfaceIsDark()
+  val isWallpaperActive = LocalAppWallpaperActive.current
+  val orbitBg =
+    when {
+      isWallpaperActive && isDarkSurface -> Color(0xFF0C0F16).copy(alpha = 0.88f)
+      isWallpaperActive && !isDarkSurface -> Color.White.copy(alpha = 0.90f)
+      isDarkSurface -> Color(0xFF0F1116)
+      else -> Color.White
+    }
+  val orbitLine =
+    if (isDarkSurface) Color.White.copy(alpha = if (isWallpaperActive) 0.16f else 0.12f)
+    else Color(0xFF111318).copy(alpha = if (isWallpaperActive) 0.14f else 0.12f)
+  val orbitFg = if (isDarkSurface) Color(0xFFF5F7FA) else Color(0xFF111318)
+  val orbitPodBg =
+    if (isDarkSurface) Color.White.copy(alpha = 0.07f)
+    else Color(0xFF111318).copy(alpha = 0.06f)
+  val progressColor = MaterialTheme.colorScheme.primary
+  val playIconTint = MaterialTheme.colorScheme.onPrimary
+  val ringTrackColor = orbitFg.copy(alpha = 0.14f)
+  val playCornerRadius by animateDpAsState(
+    targetValue = if (isPlaying) 18.dp else 10.dp,
+    animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f),
+    label = "orbitPlayCorner",
+  )
 
-    run {
-      // Option C: Compact Audio Mini Player Bar (~50dp) with Progress-Ring Play Button
-      val ringTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-      val ringFillBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
-      Row(
+  val sendTransportAction: (String) -> Unit = { action ->
+    context.startService(
+      Intent(context, MediaPlaybackService::class.java).setAction(action),
+    )
+  }
+
+  Surface(
+    modifier = Modifier
+      .clip(orbitShape)
+      .then(gestureCardModifier),
+    shape = orbitShape,
+    color = orbitBg,
+    border = BorderStroke(1.dp, orbitLine),
+    shadowElevation = 0.dp,
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(58.dp)
+        .padding(start = 7.dp, end = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      // Orbit Arc Artwork (44dp progress ring wrapping 34dp circular cover art; zero recomposition per tick)
+      Box(
         modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 66.dp)
-          .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          .size(44.dp)
+          .drawBehind {
+            val strokePx = 2.5.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            drawArc(
+              color = ringTrackColor,
+              startAngle = 0f,
+              sweepAngle = 360f,
+              useCenter = false,
+              topLeft = Offset(inset, inset),
+              size = arcSize,
+              style = Stroke(width = strokePx),
+            )
+            val fraction = progressFraction().coerceIn(0f, 1f)
+            if (fraction > 0f) {
+              drawArc(
+                color = progressColor,
+                startAngle = -90f,
+                sweepAngle = 360f * fraction,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+              )
+            }
+          },
+        contentAlignment = Alignment.Center,
       ) {
-        // Music Cover Art (44dp)
         Box(
           modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(orbitPodBg),
           contentAlignment = Alignment.Center,
         ) {
           val artworkImageBitmap = remember(coverArt) { coverArt?.asImageBitmap() }
           val animatedDrawable = rememberMotionArtworkDrawable(artwork?.motionArtwork)
           Crossfade(
             targetState = Triple(currentItem?.stableId ?: currentItem?.originalUri ?: "", animatedDrawable != null, artworkImageBitmap),
-            animationSpec = tween(if (reduceMotion) 0 else 280),
+            animationSpec = tween(if (reduceMotion) 0 else 220),
             label = "miniAudioArtworkCrossfade",
           ) { (_, hasMotion, imgBitmap) ->
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -821,220 +885,127 @@ private fun MiniPlayerContent(
                 Icon(
                   imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
                   contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(20.dp),
+                  tint = progressColor,
+                  modifier = Modifier.size(16.dp),
                 )
               }
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Title & Artist/Status
-        Column(
-          modifier = Modifier.weight(1f).then(tvOpenPlayer),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          MiniTrackTitleText(
-            trackKey = currentItem?.stableId ?: currentItem?.originalUri ?: audiobook?.book?.id ?: title,
-            title = title,
-            reduceMotion = reduceMotion,
-          )
-          val artistName = currentItem?.artist?.takeIf { it.isNotBlank() }
-          val stateLabel = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            if (!isAudioOnlyItem) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Videocam,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(13.dp),
-              )
-            }
-            if (isLoopASet || isLoopBSet) {
-              val loopDescription = stringResource(R.string.btn_label_ab_loop)
-              AbLoopIcon(
-                modifier = Modifier.size(18.dp).semantics { contentDescription = loopDescription },
-                tint = MaterialTheme.colorScheme.primary,
-                isASet = isLoopASet,
-                isBSet = isLoopBSet,
-              )
-            }
-            MiniPlayerStatusText(
-              audiobookAuthor = audiobook?.book?.author?.takeIf { it.isNotBlank() },
-              audiobookDurationMs = audiobook?.durationMs,
-              isAudioOnlyItem = isAudioOnlyItem,
-              artistName = artistName,
-              stateLabel = stateLabel,
-              totalPosSec = { totalPosSec() },
-              modifier = Modifier.weight(1f),
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.width(6.dp))
-
-        // Compact Controls: Play/Pause with Circular Progress Ring + Next + Close (plus stylish glass pill & Prev on tablet)
-        val isTablet = LocalConfiguration.current.screenWidthDp >= 600
-        val pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
-        val pillBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-        val sendTransportAction: (String) -> Unit = { action ->
-          context.startService(
-            Intent(context, MediaPlaybackService::class.java).setAction(action),
-          )
-        }
-        val playPauseButton: @Composable () -> Unit = {
-          val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-          val buttonSize = if (isTablet) 48.dp else 46.dp
-          val ringSize = if (isTablet) 44.dp else 42.dp
-          val centerBg =
-            if (isTablet) progressColor.copy(alpha = if (isPlaying) 0.20f else 0.12f)
-            else ringFillBg
-          AppTooltipIconButton(
-            tooltipTitle = audioPlayLabel,
-            tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
-            onClick = {
-              actionHaptics.selection(true)
-              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
-            },
-            modifier = Modifier.size(buttonSize),
-          ) {
-            Box(
-              modifier = Modifier
-                .size(ringSize)
-                .clip(CircleShape)
-                .background(centerBg)
-                .drawBehind {
-                  val strokePx = (if (isTablet) 2.8.dp else 2.6.dp).toPx()
-                  val inset = strokePx / 2f
-                  val arcSize = Size(size.width - strokePx, size.height - strokePx)
-                  drawArc(
-                    color = ringTrackColor,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx),
-                  )
-                  val fraction = progressFraction()
-                  if (fraction > 0f) {
-                    drawArc(
-                      color = progressColor,
-                      startAngle = -90f,
-                      sweepAngle = 360f * fraction,
-                      useCenter = false,
-                      topLeft = Offset(inset, inset),
-                      size = arcSize,
-                      style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                  }
-                },
-              contentAlignment = Alignment.Center,
-            ) {
-              AnimatedIcon(
-                imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-                contentDescription = audioPlayLabel,
-                tint = progressColor,
-                modifier = Modifier.size(if (isTablet) 24.dp else 23.dp),
-                reduceMotion = reduceMotion,
-              )
-            }
-          }
-        }
-        val nextButton: @Composable () -> Unit = {
-          val nextLabel = stringResource(R.string.pref_gesture_media_next)
-          AppTooltipIconButton(
-            tooltipTitle = nextLabel,
-            tooltipDescription = "Skip to next item in queue",
-            onClick = {
-              actionHaptics.tick()
-              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
-            },
-            modifier = Modifier.size(42.dp),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.SkipNext,
-              contentDescription = nextLabel,
-              tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(if (isTablet) 25.dp else 24.dp),
-            )
-          }
-        }
-        val closeButton: @Composable () -> Unit = {
-          val audioCloseLabel = stringResource(R.string.ui_close)
-          AppTooltipIconButton(
-            tooltipTitle = audioCloseLabel,
-            tooltipDescription = "Dismiss mini player and stop playback",
-            onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-            modifier =
-              Modifier
-                .size(if (isTablet) 38.dp else 36.dp)
-                .then(
-                  if (isTablet) {
-                    Modifier
-                      .clip(CircleShape)
-                      .background(pillContainerColor)
-                      .border(1.dp, pillBorderColor, CircleShape)
-                  } else {
-                    Modifier
-                  },
-                ),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Close,
-              contentDescription = audioCloseLabel,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        }
-
+      // Title & Artist / Live Status
+      Column(
+        modifier = Modifier.weight(1f).then(tvOpenPlayer),
+        verticalArrangement = Arrangement.Center,
+      ) {
+        MiniTrackTitleText(
+          trackKey = currentItem?.stableId ?: currentItem?.originalUri ?: audiobook?.book?.id ?: title,
+          title = title,
+          reduceMotion = reduceMotion,
+        )
+        val artistName = currentItem?.artist?.takeIf { it.isNotBlank() }
+        val stateLabel = stringResource(if (isPlaying) R.string.notification_playing else R.string.downloads_paused)
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(if (isTablet) 8.dp else 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          if (isTablet) {
-            Row(
-              modifier =
-                Modifier
-                  .clip(CircleShape)
-                  .background(pillContainerColor)
-                  .border(1.dp, pillBorderColor, CircleShape)
-                  .padding(horizontal = 6.dp, vertical = 2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              val prevLabel = stringResource(R.string.pref_gesture_media_previous)
-              AppTooltipIconButton(
-                tooltipTitle = prevLabel,
-                tooltipDescription = "Skip to previous item in queue",
-                onClick = {
-                  actionHaptics.tick()
-                  sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
-                },
-                modifier = Modifier.size(42.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.SkipPrevious,
-                  contentDescription = prevLabel,
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(25.dp),
-                )
-              }
-              playPauseButton()
-              nextButton()
-            }
-            closeButton()
-          } else {
-            playPauseButton()
-            nextButton()
-            closeButton()
+          if (!isAudioOnlyItem) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Videocam,
+              contentDescription = null,
+              tint = progressColor,
+              modifier = Modifier.size(12.dp),
+            )
           }
+          if (isLoopASet || isLoopBSet) {
+            val loopDescription = stringResource(R.string.btn_label_ab_loop)
+            AbLoopIcon(
+              modifier = Modifier.size(16.dp).semantics { contentDescription = loopDescription },
+              tint = progressColor,
+              isASet = isLoopASet,
+              isBSet = isLoopBSet,
+            )
+          }
+          MiniPlayerStatusText(
+            audiobookAuthor = audiobook?.book?.author?.takeIf { it.isNotBlank() },
+            audiobookDurationMs = audiobook?.durationMs,
+            isAudioOnlyItem = isAudioOnlyItem,
+            artistName = artistName,
+            stateLabel = stateLabel,
+            totalPosSec = { totalPosSec() },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+
+      // Unified Futuristic Control Pod: Prev · Morphing Play/Pause · Next
+      Row(
+        modifier = Modifier
+          .clip(CircleShape)
+          .background(orbitPodBg)
+          .border(1.dp, orbitLine, CircleShape)
+          .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        val prevLabel = stringResource(R.string.pref_gesture_media_previous)
+        AppTooltipIconButton(
+          tooltipTitle = prevLabel,
+          tooltipDescription = "Skip to previous item in queue",
+          onClick = {
+            actionHaptics.tick()
+            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
+          },
+          modifier = Modifier.size(30.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.SkipPrevious,
+            contentDescription = prevLabel,
+            tint = orbitFg,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+
+        val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+        val morphShape = RoundedCornerShape(playCornerRadius)
+        AppTooltipIconButton(
+          tooltipTitle = audioPlayLabel,
+          tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
+          onClick = {
+            actionHaptics.selection(true)
+            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
+          },
+          modifier = Modifier
+            .size(36.dp)
+            .clip(morphShape)
+            .background(progressColor),
+        ) {
+          AnimatedIcon(
+            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+            contentDescription = audioPlayLabel,
+            tint = playIconTint,
+            modifier = Modifier.size(20.dp),
+            reduceMotion = reduceMotion,
+          )
+        }
+
+        val nextLabel = stringResource(R.string.pref_gesture_media_next)
+        AppTooltipIconButton(
+          tooltipTitle = nextLabel,
+          tooltipDescription = "Skip to next item in queue",
+          onClick = {
+            actionHaptics.tick()
+            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
+          },
+          modifier = Modifier.size(30.dp),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.SkipNext,
+            contentDescription = nextLabel,
+            tint = orbitFg,
+            modifier = Modifier.size(18.dp),
+          )
         }
       }
     }
