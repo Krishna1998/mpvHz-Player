@@ -2303,7 +2303,7 @@ internal fun SongListItem(
   SharedMusicTrackListItem(
     title = song.title,
     modifier = modifier,
-    subtitle = "${song.artist} • ${song.album}",
+    subtitle = song.artist,
     albumArtUri = song.albumArtUri,
     audioSong = song,
     durationSeconds = song.durationMs / 1000,

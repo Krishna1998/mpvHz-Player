@@ -812,7 +812,7 @@ private fun MiniPlayerContent(
       modifier = Modifier
         .fillMaxWidth()
         .height(58.dp)
-        .padding(start = 7.dp, end = 6.dp),
+        .padding(start = 7.dp, end = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -934,71 +934,70 @@ private fun MiniPlayerContent(
         }
       }
 
-      // Separate, breathable circular playback buttons: Prev · Play/Pause · Next
+      // Separate, breathable circular playback buttons (explicit Box size avoids 48dp touch-target inflation)
       Row(
-        modifier = Modifier.padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         val prevLabel = stringResource(R.string.pref_gesture_media_previous)
-        AppTooltipIconButton(
-          tooltipTitle = prevLabel,
-          tooltipDescription = "Skip to previous item in queue",
-          onClick = {
-            actionHaptics.tick()
-            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
-          },
+        Box(
           modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(orbitPodBg),
+            .background(orbitFg.copy(alpha = 0.08f))
+            .clickable {
+              actionHaptics.tick()
+              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
+            }
+            .semantics { contentDescription = prevLabel },
+          contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
-            contentDescription = prevLabel,
+            contentDescription = null,
             tint = orbitFg,
             modifier = Modifier.size(18.dp),
           )
         }
 
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-        AppTooltipIconButton(
-          tooltipTitle = audioPlayLabel,
-          tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
-          onClick = {
-            actionHaptics.selection(true)
-            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
-          },
+        Box(
           modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(progressColor),
+            .background(progressColor)
+            .clickable {
+              actionHaptics.selection(true)
+              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
+            }
+            .semantics { contentDescription = audioPlayLabel },
+          contentAlignment = Alignment.Center,
         ) {
           AnimatedIcon(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-            contentDescription = audioPlayLabel,
+            contentDescription = null,
             tint = playIconTint,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(20.dp),
             reduceMotion = reduceMotion,
           )
         }
 
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
-        AppTooltipIconButton(
-          tooltipTitle = nextLabel,
-          tooltipDescription = "Skip to next item in queue",
-          onClick = {
-            actionHaptics.tick()
-            sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
-          },
+        Box(
           modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(orbitPodBg),
+            .background(orbitFg.copy(alpha = 0.08f))
+            .clickable {
+              actionHaptics.tick()
+              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
+            }
+            .semantics { contentDescription = nextLabel },
+          contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
-            contentDescription = nextLabel,
+            contentDescription = null,
             tint = orbitFg,
             modifier = Modifier.size(18.dp),
           )
