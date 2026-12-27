@@ -1866,6 +1866,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   } else {
                     loadOptions
                   }
+                // Allow snd-usb-audio & AudioFlinger to finish binding the DAC after closeDevice()
+                // so the fallback libmpv AudioTrack is audible immediately instead of silent.
+                runCatching { Thread.sleep(220L) }
                 MPVLib.command("loadfile", playableUri, "replace", "-1", fallbackOptions)
               }
             },
@@ -1897,6 +1900,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             kotlinx.coroutines.runBlocking {
               bitPerfectPlayer?.stopAndAwait(timeoutMs = 1_500L)
             }
+            runCatching { Thread.sleep(220L) }
           }
           MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
         }

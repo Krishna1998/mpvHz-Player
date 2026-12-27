@@ -918,6 +918,15 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
     fun closeDevice() {
         cachedDeviceInfo = null
+        // Safely unmute the USB DAC Feature Unit if it was left muted before handing back to
+        // snd-usb-audio (never forces 0 dB full volume, avoiding sudden blasts on sensitive IEMs).
+        val mutedConn = connection
+        val mutedHw = hardwareVolume
+        val wasMuted = lastHwMuted == true
+        if (mutedConn != null && mutedHw != null && wasMuted && mutedHw.muteChannels.isNotEmpty()) {
+            val wIndex = (mutedHw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
+            runCatching { writeFeatureControl(mutedConn, wIndex, 0x01, mutedHw.muteChannels, byteArrayOf(0)) }
+        }
         synchronized(volumeLock) {
             hardwareVolume = null
             lastHwVolumeRaw = Int.MIN_VALUE

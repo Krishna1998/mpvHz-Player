@@ -118,12 +118,55 @@ class BitPerfectLocalAudioPlayer(
       runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
 
       var extractor: MediaExtractor? = null
+      var pfd: android.os.ParcelFileDescriptor? = null
       var codec: MediaCodec? = null
+      var pendingError: Throwable? = null
       try {
         extractor = MediaExtractor().apply {
           if (filePath.startsWith("content://", ignoreCase = true)) {
             val ctx = context ?: error("Context required for content:// URI playback")
-            setDataSource(ctx, Uri.parse(filePath), null)
+            val uri = Uri.parse(filePath)
+            val openedFd =
+              runCatching { ctx.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+            if (openedFd != null) {
+              pfd = openedFd
+              val fdOk =
+                runCatching {
+                  setDataSource(openedFd.fileDescriptor)
+                  true
+                }.getOrDefault(false)
+              if (!fdOk) {
+                runCatching { openedFd.close() }
+                pfd = null
+                val realPath =
+                  runCatching {
+                    ctx.contentResolver
+                      .query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)
+                      ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+                      }
+                  }.getOrNull()
+                if (realPath != null && java.io.File(realPath).isFile) {
+                  setDataSource(realPath)
+                } else {
+                  setDataSource(ctx, uri, null)
+                }
+              }
+            } else {
+              val realPath =
+                runCatching {
+                  ctx.contentResolver
+                    .query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)
+                    ?.use { cursor ->
+                      if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+                    }
+                }.getOrNull()
+              if (realPath != null && java.io.File(realPath).isFile) {
+                setDataSource(realPath)
+              } else {
+                setDataSource(ctx, uri, null)
+              }
+            }
           } else {
             val cleanPath = if (filePath.startsWith("file://", ignoreCase = true)) {
               Uri.parse(filePath).path ?: filePath.removePrefix("file://")
@@ -410,13 +453,14 @@ class BitPerfectLocalAudioPlayer(
         if (t !is CancellationException) {
           BitPerfectFlightRecorder.record("player:error ${t.javaClass.simpleName}: ${t.message}")
           Log.w(TAG, "BitPerfectLocalAudioPlayer error: ${t.message}", t)
-          onError(t)
+          pendingError = t
         }
       } finally {
         updateWakeLock(false)
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         runCatching { extractor?.release() }
+        runCatching { pfd?.close() }
         if (jobKeepWarm.get()) {
           BitPerfectFlightRecorder.record("player:finally_reuse")
           bitPerfectManager.prepareForReuse()
@@ -424,6 +468,11 @@ class BitPerfectLocalAudioPlayer(
           BitPerfectFlightRecorder.record("player:finally_close")
           bitPerfectManager.close()
         }
+      }
+      // Invoke onError strictly AFTER the USB DAC has been fully released back to snd-usb-audio
+      // so libmpv fallback never races closeDevice() or outputs into a still-claimed/unsettled DAC.
+      pendingError?.let { err ->
+        onError(err)
       }
     }
   }

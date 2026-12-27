@@ -636,6 +636,19 @@ class BitPerfectAudioManager(
         return
       }
       releaseKeepAlive()
+      // Pin the silent keep-alive AudioTrack strictly to the built-in speaker so Android
+      // AudioFlinger NEVER routes it into the detached USB DAC (which triggers Qualcomm's
+      // snd_usb_audio_qmi prepare_qmi_response NULL+0x15d0 kernel panic / full phone reboot).
+      val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      val speaker =
+        am
+          ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+          ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+      if (speaker == null) {
+        BitPerfectFlightRecorder.record("keepalive:skipped_no_speaker")
+        Log.w(TAG, "Skipping keep-alive AudioTrack: no built-in speaker output found")
+        return
+      }
       val byteCount = KEEP_ALIVE_FRAMES * 2
       val track = AudioTrack.Builder()
         .setAudioAttributes(
@@ -656,6 +669,13 @@ class BitPerfectAudioManager(
         .build()
       if (track.state == AudioTrack.STATE_UNINITIALIZED) {
         Log.w(TAG, "Keep-alive AudioTrack failed to initialize (STATE_UNINITIALIZED)")
+        track.release()
+        return
+      }
+      val pinned = track.setPreferredDevice(speaker)
+      if (!pinned) {
+        BitPerfectFlightRecorder.record("keepalive:skipped_pin_failed")
+        Log.w(TAG, "Skipping keep-alive AudioTrack: failed to pin to built-in speaker")
         track.release()
         return
       }
@@ -680,6 +700,7 @@ class BitPerfectAudioManager(
       track.setVolume(0.01f)
       track.play()
       keepAliveTrack = track
+      BitPerfectFlightRecorder.record("keepalive:started_speaker session=${track.audioSessionId} id=${speaker.id}")
       Log.i(
         TAG,
         "Keep-alive AudioTrack STARTED: session=${track.audioSessionId} " +
@@ -893,7 +914,7 @@ class BitPerfectAudioManager(
 
   companion object {
     private const val TAG = "BitPerfectAudioManager"
-    private const val USB_REOPEN_SETTLE_MS = 45L
+    private const val USB_REOPEN_SETTLE_MS = 120L
     private const val USB_BUFFER_MS = 100
     private const val PLL_SETTLE_MS = 10L
     private const val KEEP_ALIVE_SAMPLE_RATE = 48_000
