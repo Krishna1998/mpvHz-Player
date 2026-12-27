@@ -402,33 +402,68 @@ object NetworkStreamingScreen : Screen {
               } else {
                 null
               }
-            viewModel.recordSubmittedLink(playableSource, resolvedTitle)
             if (extractedPlaylist != null) {
+              viewModel.recordSubmittedLink(playableSource, resolvedTitle)
               YtdlpManager.playPlaylist(context, extractedPlaylist, "network_stream")
-            } else {
-              val streamHeaders =
-                if (playableSource != trimmedUrl &&
-                  (playableSource.startsWith("http://", ignoreCase = true) ||
-                    playableSource.startsWith("https://", ignoreCase = true))
-                ) {
-                  buildMap<String, String> {
-                    put(
-                      "User-Agent",
-                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                    )
-                    if (trimmedUrl.startsWith("http", ignoreCase = true)) put("Referer", trimmedUrl)
-                  }
-                } else {
-                  null
-                }
-              MediaUtils.playFile(
-                playableSource,
-                context,
-                "network_stream",
-                title = resolvedTitle,
-                headers = streamHeaders,
-              )
+              onSuccessClear()
+              return@launch
             }
+
+            val pathLower = runCatching { Uri.parse(playableSource).path?.lowercase().orEmpty() }.getOrDefault("")
+            val isManifest = pathLower.endsWith(".m3u8") || pathLower.endsWith(".mpd")
+            val hasDirectExt =
+              pathLower.endsWith(".mp4") || pathLower.endsWith(".m4v") || pathLower.endsWith(".mkv") ||
+                pathLower.endsWith(".webm") || pathLower.endsWith(".mov") || pathLower.endsWith(".avi") ||
+                pathLower.endsWith(".m4a") || pathLower.endsWith(".aac") || pathLower.endsWith(".opus") ||
+                pathLower.endsWith(".ogg") || pathLower.endsWith(".mp3") || pathLower.endsWith(".flac")
+            val looksDirect =
+              isManifest || resolved.isConfirmedDirect || hasDirectExt || playableSource != trimmedUrl
+
+            if (!looksDirect && (trimmedUrl.startsWith("http://", ignoreCase = true) || trimmedUrl.startsWith("https://", ignoreCase = true))) {
+              // Fall back to the universal resolver (Cobalt API / yt-dlp plugin / OpenGraph+DASH)
+              // so HTML video pages never get handed directly to mpv as "unrecognized file format".
+              socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
+                viewModel.recordSubmittedLink(trimmedUrl, social.title)
+                playStreamWithOptionalAudio(
+                  videoUrl = social.streamUrl,
+                  audioUrl = social.audioUrl,
+                  title = social.title,
+                  headers = social.headers.takeIf { it.isNotEmpty() },
+                  launchSource = "network_stream",
+                )
+                onSuccessClear()
+              }.onFailure {
+                showToast("Opening in browser — play video to stream")
+                webSnifferRefreshTarget = null
+                webSnifferInitialUrl = trimmedUrl
+                showWebSniffer = true
+              }
+              return@launch
+            }
+
+            viewModel.recordSubmittedLink(playableSource, resolvedTitle)
+            val streamHeaders =
+              if (playableSource != trimmedUrl &&
+                (playableSource.startsWith("http://", ignoreCase = true) ||
+                  playableSource.startsWith("https://", ignoreCase = true))
+              ) {
+                buildMap<String, String> {
+                  put(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                  )
+                  if (trimmedUrl.startsWith("http", ignoreCase = true)) put("Referer", trimmedUrl)
+                }
+              } else {
+                null
+              }
+            MediaUtils.playFile(
+              playableSource,
+              context,
+              "network_stream",
+              title = resolvedTitle,
+              headers = streamHeaders,
+            )
             onSuccessClear()
           } finally {
             linkPlaybackJob = null
@@ -554,20 +589,34 @@ object NetworkStreamingScreen : Screen {
               }
             } else {
               socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                appDownloadManager.enqueueVideo(
-                  url = social.streamUrl,
-                  directory = appDownloadManager.locations.linksDir(),
-                  fileName = social.suggestedFileName,
-                  meta =
-                    app.video.player.domain.download.DownloadMetadata(
-                      source = app.video.player.domain.download.DownloadSources.LINK,
-                      title = social.title,
-                      sourceUrl = trimmedUrl,
-                    ),
-                  headers = social.headers,
-                )
+                val meta =
+                  app.video.player.domain.download.DownloadMetadata(
+                    source = app.video.player.domain.download.DownloadSources.LINK,
+                    title = social.title,
+                    sourceUrl = trimmedUrl,
+                  )
+                if (!social.audioUrl.isNullOrBlank()) {
+                  appDownloadManager.enqueueMuxedVideoAndAudio(
+                    videoUrl = social.streamUrl,
+                    audioUrl = social.audioUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    fileName = social.suggestedFileName,
+                    meta = meta,
+                    headers = social.headers,
+                    alternateVideoUrls = social.alternateVideoUrls,
+                  )
+                  showToast("Downloading & mixing ${social.title} (video + audio)")
+                } else {
+                  appDownloadManager.enqueueVideo(
+                    url = social.streamUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    fileName = social.suggestedFileName,
+                    meta = meta,
+                    headers = social.headers,
+                  )
+                  showToast("Downloading ${social.title}")
+                }
                 viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                showToast("Downloading ${social.title}")
                 onSuccessClear()
               }.onFailure { err ->
                 showToast(err.message ?: "Link is not a downloadable video")

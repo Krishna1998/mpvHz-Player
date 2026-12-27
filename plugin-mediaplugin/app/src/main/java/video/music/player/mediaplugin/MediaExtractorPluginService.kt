@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import java.security.MessageDigest
@@ -154,23 +155,40 @@ class MediaExtractorPluginService : Service() {
     sendReply(replyTo, MSG_RESOLVE_RESULT, bundle)
   }
 
+  private fun cleanupStaleDownloads(root: File) {
+    val cutoffMs = System.currentTimeMillis() - 30 * 60_000L
+    root.listFiles()?.forEach { entry ->
+      if (entry.lastModified() < cutoffMs) {
+        runCatching { entry.deleteRecursively() }
+      }
+    }
+  }
+
   private fun handleDownload(args: Bundle, replyTo: Messenger) {
     val reqId = args.getString(KEY_REQUEST_ID).orEmpty().ifBlank { System.currentTimeMillis().toString() }
+    val safeReqId = reqId.replace(Regex("""[^A-Za-z0-9_-]"""), "_").take(64).ifBlank { "job" }
     val url = args.getString(KEY_URL).orEmpty().trim()
-    val outputDir = File(args.getString(KEY_OUTPUT_DIR).orEmpty())
-    val fileName = args.getString(KEY_FILE_NAME).orEmpty().trim()
+    val fileName = File(args.getString(KEY_FILE_NAME).orEmpty().trim()).name
     val formatSelector = args.getString(KEY_FORMAT_SELECTOR).orEmpty().trim()
+    val downloadsRoot = File(cacheDir, "downloads")
+    val jobDir = File(downloadsRoot, safeReqId)
     val bundle = Bundle()
+    var outputPfd: ParcelFileDescriptor? = null
     activeJobs[reqId] = true
 
-    runCatching {
+    try {
       ensureInitialized()
-      if (!outputDir.exists()) outputDir.mkdirs()
+      if (!downloadsRoot.exists()) downloadsRoot.mkdirs()
+      cleanupStaleDownloads(downloadsRoot)
+      // Always download inside the plugin's own private sandbox cache to avoid Android 10–16
+      // Scoped Storage EPERM errors when writing to the host app's shared storage folders.
+      if (jobDir.exists()) jobDir.deleteRecursively()
+      jobDir.mkdirs()
       val template =
         if (fileName.isNotBlank()) {
-          File(outputDir, "${fileName.substringBeforeLast('.')}.%(ext)s").absolutePath
+          File(jobDir, "${fileName.substringBeforeLast('.')}.%(ext)s").absolutePath
         } else {
-          File(outputDir, "%(title).72s.%(ext)s").absolutePath
+          File(jobDir, "%(title).72s.%(ext)s").absolutePath
         }
       val request =
         YoutubeDLRequest(url).apply {
@@ -198,19 +216,25 @@ class MediaExtractorPluginService : Service() {
         sendReply(replyTo, MSG_DOWNLOAD_PROGRESS, progBundle)
       }
       val latestFile =
-        outputDir.listFiles()
+        jobDir.listFiles()
           ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".tmp") }
           ?.maxByOrNull { it.lastModified() }
           ?: error("Output file not found")
+      outputPfd = ParcelFileDescriptor.open(latestFile, ParcelFileDescriptor.MODE_READ_ONLY)
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_OUTPUT_PATH, latestFile.absolutePath)
-    }.onFailure { err ->
+      bundle.putString(KEY_FILE_NAME, latestFile.name)
+      bundle.putParcelable(KEY_OUTPUT_PFD, outputPfd)
+    } catch (err: Throwable) {
       Log.e(TAG, "DOWNLOAD failed for $url", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Download failed")
+    } finally {
+      activeJobs.remove(reqId)
+      sendReply(replyTo, MSG_DOWNLOAD_DONE, bundle)
+      runCatching { outputPfd?.close() }
+      runCatching { jobDir.deleteRecursively() }
     }
-    activeJobs.remove(reqId)
-    sendReply(replyTo, MSG_DOWNLOAD_DONE, bundle)
   }
 
   private fun handleUpdate(replyTo: Messenger) {
@@ -303,6 +327,7 @@ class MediaExtractorPluginService : Service() {
     private const val KEY_EXT = "ext"
     private const val KEY_HEADERS_JSON = "headers_json"
     private const val KEY_OUTPUT_PATH = "output_path"
+    private const val KEY_OUTPUT_PFD = "output_pfd"
     private const val KEY_PROGRESS = "progress"
     private const val KEY_STATUS_LINE = "status_line"
   }

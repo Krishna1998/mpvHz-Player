@@ -47,6 +47,7 @@ object MediaExtractorPluginContract {
   const val KEY_EXT = "ext"
   const val KEY_HEADERS_JSON = "headers_json"
   const val KEY_OUTPUT_PATH = "output_path"
+  const val KEY_OUTPUT_PFD = "output_pfd"
   const val KEY_PROGRESS = "progress"
   const val KEY_STATUS_LINE = "status_line"
 }

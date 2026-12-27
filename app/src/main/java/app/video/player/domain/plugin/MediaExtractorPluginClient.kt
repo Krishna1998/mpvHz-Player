@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 import java.security.MessageDigest
@@ -208,6 +209,41 @@ class MediaExtractorPluginClient(
             IllegalStateException(reply.getString(MediaExtractorPluginContract.KEY_ERROR) ?: "Plugin download failed"),
           )
         }
+        val pfd =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            reply.getParcelable(MediaExtractorPluginContract.KEY_OUTPUT_PFD, ParcelFileDescriptor::class.java)
+          } else {
+            @Suppress("DEPRECATION")
+            reply.getParcelable(MediaExtractorPluginContract.KEY_OUTPUT_PFD)
+          }
+        if (pfd != null) {
+          val rawName =
+            reply.getString(MediaExtractorPluginContract.KEY_FILE_NAME)
+              ?.takeIf { it.isNotBlank() }
+              ?: fileName?.takeIf { it.isNotBlank() }
+              ?: "video.mp4"
+          val safeName = File(rawName).name.ifBlank { "video.mp4" }
+          if (!outputDir.exists()) outputDir.mkdirs()
+          val destFile = resolveUniqueFile(outputDir, safeName)
+          val tempFile = File(outputDir, ".${destFile.name}.${System.currentTimeMillis()}.tmp")
+          return@withContext runCatching {
+            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+              tempFile.outputStream().use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+              }
+            }
+            if (tempFile.length() <= 0L) {
+              error("Plugin returned empty output file")
+            }
+            if (!tempFile.renameTo(destFile)) {
+              tempFile.copyTo(destFile, overwrite = true)
+              tempFile.delete()
+            }
+            destFile
+          }.onFailure {
+            runCatching { tempFile.delete() }
+          }
+        }
         val path = reply.getString(MediaExtractorPluginContract.KEY_OUTPUT_PATH).orEmpty()
         val file = File(path)
         if (!file.isFile) {
@@ -243,6 +279,19 @@ class MediaExtractorPluginClient(
       refreshStatus()
       Result.success(version)
     }
+
+  private fun resolveUniqueFile(dir: File, name: String): File {
+    val candidate = File(dir, name)
+    if (!candidate.exists()) return candidate
+    val dot = name.lastIndexOf('.')
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val ext = if (dot > 0) name.substring(dot) else ""
+    for (i in 1..999) {
+      val next = File(dir, "${base}_$i$ext")
+      if (!next.exists()) return next
+    }
+    return File(dir, "${base}_${System.currentTimeMillis()}$ext")
+  }
 
   private fun parseHeadersJson(raw: String?): Map<String, String> {
     if (raw.isNullOrBlank()) return emptyMap()
