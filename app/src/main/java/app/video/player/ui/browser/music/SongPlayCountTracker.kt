@@ -169,16 +169,9 @@ object SongPlayCountTracker {
       return true
     }
 
-    // 1. Currently playing track always takes the front slot
-    if (!currentPlayingUriOrPath.isNullOrBlank()) {
-      allSongs.firstOrNull {
-        it.path == currentPlayingUriOrPath || it.uri.toString() == currentPlayingUriOrPath
-      }?.let { tryAdd(it) }
-    }
-
     val eligible = allSongs.filterNot(::isRecentlySkipped).ifEmpty { allSongs }
 
-    // 2. Top 4 Most Played / Recently Completed
+    // 1. Top 4 Most Played / Recently Completed (stable — never jumps playing song to index 0)
     eligible
       .filter { (statsSnapshot[it.path]?.playCount ?: 0) > 0 }
       .sortedWith(

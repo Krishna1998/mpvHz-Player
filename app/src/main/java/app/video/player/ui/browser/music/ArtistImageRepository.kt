@@ -58,17 +58,28 @@ object ArtistImageRepository {
     key: String,
   ): String? =
     try {
-      val encoded = URLEncoder.encode(artistName.trim(), "UTF-8")
-      val url = "https://api.deezer.com/search/artist?q=$encoded&limit=1"
-      val request = Request.Builder().url(url).build()
-
-      client.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) {
-          failedAt[key] = SystemClock.elapsedRealtime()
-          return null
+      val trimmed = artistName.trim()
+      val primaryArtist = trimmed
+        .split(Regex("""\s*(?:,|&|/|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*""", RegexOption.IGNORE_CASE), limit = 2)
+        .firstOrNull()
+        ?.trim()
+        .orEmpty()
+      val candidates = buildList {
+        add(trimmed)
+        if (primaryArtist.isNotBlank() && !primaryArtist.equals(trimmed, ignoreCase = true)) {
+          add(primaryArtist)
         }
-        val data = JSONObject(response.body.string()).optJSONArray("data")
-        val imageUrl =
+      }
+
+      var resolvedUrl: String? = null
+      for (query in candidates) {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = "https://api.deezer.com/search/artist?q=$encoded&limit=1"
+        val request = Request.Builder().url(url).build()
+
+        val found = client.newCall(request).awaitResponse().use { response ->
+          if (!response.isSuccessful) return@use null
+          val data = JSONObject(response.body.string()).optJSONArray("data")
           data
             ?.takeIf { it.length() > 0 }
             ?.getJSONObject(0)
@@ -77,15 +88,22 @@ object ArtistImageRepository {
                 .optString("picture_medium", "")
                 .ifBlank { item.optString("picture_big", "") }
                 .ifBlank { item.optString("picture_xl", "") }
-            }.orEmpty()
-        if (imageUrl.isBlank()) {
-          failedAt[key] = SystemClock.elapsedRealtime()
-          null
-        } else {
-          synchronized(cache) { cache.put(key, imageUrl) }
-          failedAt.remove(key)
-          imageUrl
+            }
+            ?.takeIf { it.isNotBlank() }
         }
+        if (!found.isNullOrBlank()) {
+          resolvedUrl = found
+          break
+        }
+      }
+
+      if (resolvedUrl.isNullOrBlank()) {
+        failedAt[key] = SystemClock.elapsedRealtime()
+        null
+      } else {
+        synchronized(cache) { cache.put(key, resolvedUrl) }
+        failedAt.remove(key)
+        resolvedUrl
       }
     } catch (cancellation: CancellationException) {
       throw cancellation

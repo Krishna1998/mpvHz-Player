@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -151,11 +152,12 @@ internal fun UnifiedMusicHomeContent(
       else -> recentlyPlayedFilePath != null && path == recentlyPlayedFilePath
     }
 
-  val smartDeckSongs = remember(songs, favoritePaths, playingUri, playStats) {
+  // Keep Now Deck order stable across track changes so the playing song stays where it is
+  val smartDeckSongs = remember(songs, favoritePaths, playStats) {
     SongPlayCountTracker.getSmartDeckSongs(
       allSongs = songs,
       favoritePaths = favoritePaths,
-      currentPlayingUriOrPath = playingUri ?: recentlyPlayedFilePath,
+      currentPlayingUriOrPath = null,
       limit = 12,
       statsSnapshot = playStats,
     )
@@ -175,34 +177,8 @@ internal fun UnifiedMusicHomeContent(
     Triple(flac, opus, m4a)
   }
 
-  val folderSummaries = remember(songs) {
-    songs
-      .groupBy { File(it.path).parent ?: "" }
-      .filterKeys { it.isNotBlank() }
-      .map { (path, list) ->
-        AudioFolderSummary(
-          path = path,
-          name = File(path).name.ifBlank { path },
-          count = list.size,
-        )
-      }
-      .sortedByDescending { it.count }
-      .take(12)
-  }
-
-  val albumArtByArtist = remember(songs) {
-    val map = HashMap<String, MusicSong>()
-    for (s in songs) {
-      val key = s.artist.lowercase().trim()
-      if (key !in map) map[key] = s
-    }
-    map
-  }
-
-  val smartCounts = remember(songs, playStats) {
-    SmartPlaylistKind.entries.associateWith { kind ->
-      resolveSmartPlaylistSongs(kind, songs, playStats).size
-    }
+  val folderCount = remember(songs) {
+    songs.mapNotNull { File(it.path).parent?.takeIf(String::isNotBlank) }.distinct().size
   }
 
   val swipeVideos by produceState(initialValue = emptyList<Video>(), songs) {
@@ -235,13 +211,11 @@ internal fun UnifiedMusicHomeContent(
   }
 
   // Compute song section header offset so scrollbar glyphs map accurately to All Songs rows
-  val preSongsItemCount = remember(smartDeckSongs.isNotEmpty(), artists.isNotEmpty(), albums.isNotEmpty(), folderSummaries.isNotEmpty()) {
+  val preSongsItemCount = remember(smartDeckSongs.isNotEmpty(), artists.isNotEmpty(), albums.isNotEmpty()) {
     var count = 2 // quick_grid + songs_header
     if (smartDeckSongs.isNotEmpty()) count += 1
     if (artists.isNotEmpty()) count += 1
     if (albums.isNotEmpty()) count += 1
-    count += 1 // playlists rail (always includes smart playlists + New)
-    if (folderSummaries.isNotEmpty()) count += 1
     count
   }
 
@@ -317,7 +291,7 @@ internal fun UnifiedMusicHomeContent(
           ) {
             QuickLibraryTile(
               title = "Folders",
-              subtitle = "${folderSummaries.size} dirs",
+              subtitle = "$folderCount dirs",
               icon = Icons.RoundedFilled.Folder,
               iconTint = MaterialTheme.colorScheme.tertiary,
               iconBg = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
@@ -349,7 +323,6 @@ internal fun UnifiedMusicHomeContent(
               contentPadding = PaddingValues(horizontal = 2.dp),
             ) {
               itemsIndexed(artists.take(24), key = { _, it -> it.id }) { _, artist ->
-                val sampleSong = albumArtByArtist[artist.name.lowercase().trim()]
                 Column(
                   modifier = Modifier
                     .width(78.dp)
@@ -358,24 +331,11 @@ internal fun UnifiedMusicHomeContent(
                     .padding(vertical = 4.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                  Box(
-                    modifier = Modifier
-                      .size(70.dp)
-                      .clip(CircleShape)
-                      .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    if (sampleSong != null) {
-                      LocalAlbumArtImage(
-                        uri = sampleSong.albumArtUri,
-                        audioSong = sampleSong,
-                        contentDescription = artist.name,
-                        modifier = Modifier.fillMaxSize(),
-                      )
-                    } else {
-                      ArtistAvatarImage(artistName = artist.name, modifier = Modifier.fillMaxSize(), iconSize = 30.dp)
-                    }
-                  }
+                  ArtistAvatarImage(
+                    artistName = artist.name,
+                    modifier = Modifier.size(70.dp),
+                    iconSize = 30.dp,
+                  )
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(
                     text = artist.name,
@@ -454,209 +414,7 @@ internal fun UnifiedMusicHomeContent(
         }
       }
 
-      // 5. Playlists Horizontal Rail (Smart + User + New)
-      item(key = "playlists_rail", contentType = "playlists_rail") {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-          SectionTitleRow(
-            title = "Playlists",
-            trailing = "Manage ›",
-            onTrailingClick = onOpenPlaylists,
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-          LazyRow(
-            modifier = Modifier.fillMaxWidth().nestedScroll(horizontalEdgeTrap),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-          ) {
-            itemsIndexed(SmartPlaylistKind.entries, key = { _, k -> "smart_${k.name}" }) { _, kind ->
-              val count = smartCounts[kind] ?: 0
-              Surface(
-                modifier = Modifier
-                  .width(164.dp)
-                  .height(62.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .clickable { onSmartPlaylistClick(kind) },
-                shape = RoundedCornerShape(14.dp),
-                color = cardPalette.containerColor,
-                border = cardPalette.border,
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(40.dp)
-                      .clip(RoundedCornerShape(10.dp))
-                      .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.QueueMusic,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  }
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = kind.title,
-                      style = MaterialTheme.typography.labelLarge,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      color = cardPalette.titleColor,
-                    )
-                    Text(
-                      text = "$count songs",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = cardPalette.subtitleColor,
-                      maxLines = 1,
-                    )
-                  }
-                }
-              }
-            }
-            itemsIndexed(playlists, key = { _, p -> "pl_${p.id}" }) { _, playlist ->
-              Surface(
-                modifier = Modifier
-                  .width(156.dp)
-                  .height(62.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .clickable { onPlaylistClick(playlist) },
-                shape = RoundedCornerShape(14.dp),
-                color = cardPalette.containerColor,
-                border = cardPalette.border,
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(40.dp)
-                      .clip(RoundedCornerShape(10.dp))
-                      .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.PlaylistPlay,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.secondary,
-                      modifier = Modifier.size(22.dp),
-                    )
-                  }
-                  Text(
-                    text = playlist.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = cardPalette.titleColor,
-                    modifier = Modifier.weight(1f),
-                  )
-                }
-              }
-            }
-            item(key = "create_playlist_chip") {
-              Surface(
-                modifier = Modifier
-                  .height(62.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .clickable { onCreatePlaylist() },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                border = if (borderScale > 0f) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f * borderScale)) else null,
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 16.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Add,
-                    contentDescription = "New Playlist",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                  )
-                  Text(
-                    text = "New",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 6. Folders Compact Horizontal Strip
-      if (folderSummaries.isNotEmpty()) {
-        item(key = "folders_strip", contentType = "folders_strip") {
-          Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            SectionTitleRow(
-              title = "Folders",
-              trailing = "Browse ›",
-              onTrailingClick = onOpenFolders,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-              modifier = Modifier.fillMaxWidth().nestedScroll(horizontalEdgeTrap),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              contentPadding = PaddingValues(horizontal = 2.dp),
-            ) {
-              itemsIndexed(folderSummaries, key = { _, f -> f.path }) { _, folder ->
-                Surface(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onOpenFolderPath() },
-                  shape = RoundedCornerShape(12.dp),
-                  color = cardPalette.containerColor,
-                  border = cardPalette.border,
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Folder,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                      text = folder.name,
-                      style = MaterialTheme.typography.labelLarge,
-                      fontWeight = FontWeight.SemiBold,
-                      color = cardPalette.titleColor,
-                      maxLines = 1,
-                    )
-                    Surface(
-                      shape = CircleShape,
-                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    ) {
-                      Text(
-                        text = "${folder.count}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 7. All Songs Header + Spotify-grade Toolbar
+      // All Songs Header + Spotify-grade Toolbar
       item(key = "all_songs_header", contentType = "songs_header") {
         Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
           Row(
@@ -991,20 +749,36 @@ private fun SwipeablePosterSpineDeck(
               Box(
                 modifier = Modifier
                   .fillMaxSize()
-                  .padding(vertical = 10.dp, horizontal = 2.dp),
-                contentAlignment = Alignment.BottomCenter,
+                  .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
               ) {
                 Text(
                   text = song.title,
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                   fontWeight = FontWeight.Bold,
-                  color = Color.White.copy(alpha = 0.92f),
+                  color = Color.White.copy(alpha = 0.94f),
                   maxLines = 1,
                   softWrap = false,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier
-                    .rotate(-90f)
-                    .width(120.dp),
+                    .layout { measurable, constraints ->
+                      val rotatedMaxWidth = 136.dp.roundToPx()
+                      val placeable = measurable.measure(
+                        constraints.copy(
+                          minWidth = 0,
+                          maxWidth = rotatedMaxWidth,
+                          minHeight = 0,
+                          maxHeight = constraints.maxWidth.coerceAtLeast(1),
+                        ),
+                      )
+                      layout(placeable.height, placeable.width) {
+                        placeable.place(
+                          x = (placeable.height - placeable.width) / 2,
+                          y = (placeable.width - placeable.height) / 2,
+                        )
+                      }
+                    }
+                    .rotate(-90f),
                 )
               }
             }
