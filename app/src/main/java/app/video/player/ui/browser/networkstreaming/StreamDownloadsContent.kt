@@ -101,7 +101,6 @@ internal fun StreamDownloadsContent(
   val wallpaperActive = LocalAppWallpaperActive.current
 
   var filter by remember { mutableStateOf(StreamDownloadFilter.ALL) }
-  var pauseConfirmTarget by remember { mutableStateOf<AppDownload?>(null) }
   var replaceTarget by remember { mutableStateOf<AppDownload?>(null) }
   var replaceUrlDraft by remember { mutableStateOf("") }
 
@@ -275,10 +274,15 @@ internal fun StreamDownloadsContent(
           onPause = {
             if (isYtManaged) {
               youTubeDownloadHelper.pause(download.entity.id)
-            } else if (nonResumable) {
-              pauseConfirmTarget = download
             } else {
               downloadManager.pause(download.entity.id)
+              if (nonResumable) {
+                AppToast.makeText(
+                  context,
+                  "Paused (non-resumable link — Resume restarts from 0%)",
+                  AppToast.LENGTH_SHORT,
+                ).show()
+              }
             }
           },
           onResume = {
@@ -329,31 +333,6 @@ internal fun StreamDownloadsContent(
         )
       }
     }
-  }
-
-  pauseConfirmTarget?.let { target ->
-    AppAlertDialog(
-      onDismissRequest = { pauseConfirmTarget = null },
-      title = { Text("Non-resumable link") },
-      text = {
-        Text("This server does not support HTTP Range resume. Pausing/stopping will require restarting from 0%. Continue?")
-      },
-      confirmButton = {
-        AppDialogTextButton(
-          onClick = {
-            downloadManager.pause(target.entity.id)
-            pauseConfirmTarget = null
-          },
-        ) {
-          Text("Pause anyway")
-        }
-      },
-      dismissButton = {
-        AppDialogTextButton(onClick = { pauseConfirmTarget = null }) {
-          Text("Keep running")
-        }
-      },
-    )
   }
 
   replaceTarget?.let { target ->

@@ -42,8 +42,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import app.video.player.preferences.DownloadPreferences
 import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -109,6 +111,8 @@ class AppDownloadManager(
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val pausedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+  private val activeJobs = ConcurrentHashMap<Long, Job>()
+  private val activeCalls = ConcurrentHashMap<Long, okhttp3.Call>()
   private val _nonResumableIds = MutableStateFlow<Set<Long>>(emptySet())
   val nonResumableIds: StateFlow<Set<Long>> = _nonResumableIds.asStateFlow()
 
@@ -237,24 +241,31 @@ class AppDownloadManager(
       ) {
         val reqBuilder = Request.Builder().url(url).get()
         headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-        httpClient.newCall(reqBuilder.build()).awaitResponse().use { resp ->
-          if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-          val body = resp.body
-          val contentLen = body.contentLength().coerceAtLeast(0L)
-          target.parentFile?.mkdirs()
-          body.byteStream().use { input ->
-            FileOutputStream(target).use { output ->
-              val buf = ByteArray(64 * 1024)
-              while (true) {
-                currentCoroutineContext().ensureActive()
-                if (isCancelled()) throw CancellationException("Cancelled by user")
-                val n = input.read(buf)
-                if (n < 0) break
-                output.write(buf, 0, n)
-                onBytes(n.toLong(), contentLen)
+        val call = httpClient.newCall(reqBuilder.build())
+        if (rowId > 0L) activeCalls[rowId] = call
+        try {
+          call.awaitResponse().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body
+            val contentLen = body.contentLength().coerceAtLeast(0L)
+            target.parentFile?.mkdirs()
+            body.byteStream().use { input ->
+              FileOutputStream(target).use { output ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                  currentCoroutineContext().ensureActive()
+                  if (rowId in pausedIds) throw PausedDownloadException()
+                  if (isCancelled()) throw CancellationException("Cancelled by user")
+                  val n = input.read(buf)
+                  if (n < 0) break
+                  output.write(buf, 0, n)
+                  onBytes(n.toLong(), contentLen)
+                }
               }
             }
           }
+        } finally {
+          if (rowId > 0L) activeCalls.remove(rowId, call)
         }
       }
 
@@ -277,6 +288,8 @@ class AppDownloadManager(
               timeQueued = ts,
             ),
           )
+        coroutineContextJob()?.let { activeJobs[rowId] = it }
+        _nonResumableIds.value = _nonResumableIds.value + rowId
 
         val videoBytes = AtomicLong(0L)
         val audioBytes = AtomicLong(0L)
@@ -449,16 +462,36 @@ class AppDownloadManager(
         mainHandler.post {
           Toast.makeText(context, "Saved ${outFile.name} (Video + Audio)", Toast.LENGTH_SHORT).show()
         }
+      } catch (e: PausedDownloadException) {
+        withContext(NonCancellable) {
+          updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+        }
       } catch (e: CancellationException) {
-        updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+        withContext(NonCancellable) {
+          if (rowId in pausedIds) {
+            updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          } else {
+            updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+          }
+        }
       } catch (e: Exception) {
-        Log.e(TAG, "Muxed download failed for $videoUrl", e)
-        val msg = e.message ?: "Could not combine video and audio"
-        updateRow { it.copy(status = AppDownloadStatus.FAILED.name, failureReason = msg) }
-        mainHandler.post {
-          Toast.makeText(context, "Download failed: $msg", Toast.LENGTH_LONG).show()
+        if (rowId in pausedIds) {
+          withContext(NonCancellable) {
+            updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          }
+        } else {
+          Log.e(TAG, "Muxed download failed for $videoUrl", e)
+          val msg = e.message ?: "Could not combine video and audio"
+          updateRow { it.copy(status = AppDownloadStatus.FAILED.name, failureReason = msg) }
+          mainHandler.post {
+            Toast.makeText(context, "Download failed: $msg", Toast.LENGTH_LONG).show()
+          }
         }
       } finally {
+        if (rowId > 0L) {
+          activeJobs.remove(rowId)
+          activeCalls.remove(rowId)
+        }
         _activeSnapshot.value = null
         finalReserved?.let { res ->
           withContext(NonCancellable) { outputReservations.release(res) }
@@ -602,6 +635,7 @@ class AppDownloadManager(
     title: String,
     pluginClient: app.video.player.domain.plugin.MediaExtractorPluginClient,
     sourceUrl: String = url,
+    formatSelector: String? = null,
     onFallback: (String) -> Unit = {},
   ) {
     scope.launch {
@@ -633,13 +667,17 @@ class AppDownloadManager(
               timeQueued = ts,
             ),
           )
+        coroutineContextJob()?.let { activeJobs[rowId] = it }
+        _nonResumableIds.value = _nonResumableIds.value + rowId
         val lastDbMs = AtomicLong(0L)
         val result =
           pluginClient.download(
             url = url,
             outputDir = directory,
             fileName = placeholderName,
+            formatSelector = formatSelector,
             onProgress = { pct, _ ->
+              if (rowId in pausedIds || rowId in cancelledIds) return@download
               _activeSnapshot.value =
                 ActiveSnapshot(
                   id = rowId,
@@ -658,6 +696,14 @@ class AppDownloadManager(
               }
             },
           )
+        if (rowId in pausedIds) {
+          updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          return@launch
+        }
+        if (rowId in cancelledIds) {
+          updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+          return@launch
+        }
         result.onSuccess { outFile ->
           val finalSize = outFile.length()
           updateRow {
@@ -675,19 +721,38 @@ class AppDownloadManager(
             Toast.makeText(context, "Saved ${outFile.name} (Plugin MP4)", Toast.LENGTH_SHORT).show()
           }
         }.onFailure { err ->
-          val msg = err.message ?: "Plugin download failed"
-          Log.w(TAG, "Plugin download failed for $url: $msg")
+          if (rowId in pausedIds) {
+            updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          } else if (rowId in cancelledIds) {
+            updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+          } else {
+            val msg = err.message ?: "Plugin download failed"
+            Log.w(TAG, "Plugin download failed for $url: $msg")
+            runCatching { dao.delete(rowId) }
+            mainHandler.post { onFallback(msg) }
+          }
+        }
+      } catch (e: CancellationException) {
+        withContext(NonCancellable) {
+          if (rowId in pausedIds) {
+            updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          } else {
+            updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
+          }
+        }
+      } catch (e: Exception) {
+        if (rowId in pausedIds) {
+          withContext(NonCancellable) {
+            updateRow { it.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null) }
+          }
+        } else {
+          val msg = e.message ?: "Plugin download error"
+          Log.e(TAG, "Plugin download crashed for $url", e)
           runCatching { dao.delete(rowId) }
           mainHandler.post { onFallback(msg) }
         }
-      } catch (e: CancellationException) {
-        updateRow { it.copy(status = AppDownloadStatus.CANCELLED.name) }
-      } catch (e: Exception) {
-        val msg = e.message ?: "Plugin download error"
-        Log.e(TAG, "Plugin download crashed for $url", e)
-        runCatching { dao.delete(rowId) }
-        mainHandler.post { onFallback(msg) }
       } finally {
+        if (rowId > 0L) activeJobs.remove(rowId)
         _activeSnapshot.value = null
       }
     }
@@ -805,7 +870,10 @@ class AppDownloadManager(
         headers.forEach { (key, value) -> requestBuilder.header(key, value) }
         if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
 
-        httpClient.newCall(requestBuilder.build()).awaitResponse().use { response ->
+        val call = httpClient.newCall(requestBuilder.build())
+        activeCalls[id] = call
+        try {
+          call.awaitResponse().use { response ->
           if (resumeFrom > 0 && response.code != 206) {
             // Server ignored the range; mark non-resumable and restart cleanly.
             _nonResumableIds.value = _nonResumableIds.value + id
@@ -879,6 +947,9 @@ class AppDownloadManager(
           if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
           DownloadOutputReservations.publish(partFile, finalFile)
           totalBytes.takeIf { it > 0 } ?: finalFile.length()
+        }
+        } finally {
+          activeCalls.remove(id, call)
         }
       }
 
@@ -1257,14 +1328,18 @@ class AppDownloadManager(
     }
   }
 
+  private suspend fun coroutineContextJob(): Job? = currentCoroutineContext()[Job]
+
   fun cancel(id: Long) {
     pausedIds.remove(id)
     cancelledIds.add(id)
+    activeCalls.remove(id)?.let { call -> runCatching { call.cancel() } }
+    activeJobs.remove(id)?.cancel()
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
-      // The worker handles rows it is streaming; queued/paused rows are finalized here.
-      if (entity.status == AppDownloadStatus.QUEUED.name || entity.status == AppDownloadStatus.PAUSED.name) {
+      if (entity.status != AppDownloadStatus.SUCCESS.name) {
         runCatching { partialFile(entity).delete() }
+        runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
         dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
       }
     }
@@ -1272,10 +1347,12 @@ class AppDownloadManager(
 
   fun pause(id: Long) {
     pausedIds.add(id)
+    activeCalls.remove(id)?.let { call -> runCatching { call.cancel() } }
+    activeJobs.remove(id)?.cancel()
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
-      if (entity.status == AppDownloadStatus.QUEUED.name) {
-        dao.update(entity.copy(status = AppDownloadStatus.PAUSED.name))
+      if (entity.status == AppDownloadStatus.QUEUED.name || entity.status == AppDownloadStatus.RUNNING.name) {
+        dao.update(entity.copy(status = AppDownloadStatus.PAUSED.name, failureReason = null))
       }
     }
   }
@@ -1290,9 +1367,14 @@ class AppDownloadManager(
     cancelledIds.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
+      if (id in _nonResumableIds.value) {
+        runCatching { partialFile(entity).delete() }
+        runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
+      }
       dao.update(
         entity.copy(
           status = AppDownloadStatus.QUEUED.name,
+          progress = if (id in _nonResumableIds.value) 0 else entity.progress,
           failureReason = null,
         ),
       )

@@ -53,6 +53,16 @@ class DownloadPreferences(
   /** Built-in browser: optional remote hosts/EasyList filter list URL. */
   val browserFilterListUrl = preferenceStore.getString("browser_filter_list_url", "")
 
+  /** Built-in browser: enabled preset uBlock Origin / EasyList filter IDs (comma-separated). */
+  val browserEnabledFilterPresets =
+    preferenceStore.getString(
+      "browser_enabled_filter_presets",
+      "ubo_filters,ubo_privacy,ubo_badware,easylist,easyprivacy,adguard_sdns",
+    )
+
+  /** Built-in browser: epoch millis of the last successful uBlock/EasyList sync. */
+  val browserFiltersLastSyncMs = preferenceStore.getLong("browser_filters_last_sync_ms", 0L)
+
   /** Built-in browser: last visited URL for session restoration across app restarts. */
   val browserLastUrl = preferenceStore.getString("browser_last_url", "")
 }

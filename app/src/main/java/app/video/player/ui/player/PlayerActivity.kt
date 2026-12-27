@@ -4591,19 +4591,35 @@ class PlayerActivity :
     if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) return false
     val chosen = item.youtubeQualities.getOrNull(qualityIndex) ?: return false
     if (chosen.label == item.selectedYoutubeQualityLabel && item.playableUri.isNotBlank()) return true
-    val resolvedUrls = youTubeStreamProxy.registerQualityUrls(chosen, item.youtubeAudioTracks)
-    if (!chosen.isAudioOnly && chosen.height > 0 && youTubeTabStore.config.value.rememberQuality) {
-      youTubeTabStore.updateConfig { it.copy(preferredQualityHeight = chosen.height) }
+    val isYouTube = YouTubePlaybackResolver.isYouTubeItem(item)
+    val nextPlayableUri: String
+    val nextExternalAudioUrl: String?
+    val nextHeaders: Map<String, String>
+    val nextAudioTracks: List<app.video.player.data.youtube.YouTubeAudioTrack>
+    if (isYouTube) {
+      val resolvedUrls = youTubeStreamProxy.registerQualityUrls(chosen, item.youtubeAudioTracks)
+      if (!chosen.isAudioOnly && chosen.height > 0 && youTubeTabStore.config.value.rememberQuality) {
+        youTubeTabStore.updateConfig { it.copy(preferredQualityHeight = chosen.height) }
+      }
+      nextPlayableUri = resolvedUrls.playableUri
+      nextExternalAudioUrl = resolvedUrls.externalAudioUrl
+      nextHeaders = resolvedUrls.headers
+      nextAudioTracks = resolvedUrls.audioTracks.ifEmpty { item.youtubeAudioTracks }
+    } else {
+      nextPlayableUri = chosen.videoUrl
+      nextExternalAudioUrl = chosen.audioUrl?.takeIf { it.isNotBlank() && it != chosen.videoUrl }
+      nextHeaders = item.headers
+      nextAudioTracks = emptyList()
     }
     val nextVideoLabel = if (chosen.isAudioOnly) item.preferredYoutubeVideoQualityLabel ?: item.selectedYoutubeQualityLabel else chosen.label
     val updatedItem =
       item.copy(
-        playableUri = resolvedUrls.playableUri,
-        externalAudioUrl = resolvedUrls.externalAudioUrl,
-        headers = resolvedUrls.headers,
+        playableUri = nextPlayableUri,
+        externalAudioUrl = nextExternalAudioUrl,
+        headers = nextHeaders,
         mimeType = if (chosen.isAudioOnly) "audio/*" else "video/*",
         selectedYoutubeQualityLabel = chosen.label,
-        youtubeAudioTracks = resolvedUrls.audioTracks.ifEmpty { item.youtubeAudioTracks },
+        youtubeAudioTracks = nextAudioTracks,
         preferAudioMode = chosen.isAudioOnly,
         preferredYoutubeVideoQualityLabel = nextVideoLabel,
       )
@@ -4620,7 +4636,7 @@ class PlayerActivity :
     return reloadItemAtCurrentPosition(
       item = updatedItem,
       ytdlFormat = null,
-      errorContext = "YouTube quality ${chosen.label}",
+      errorContext = "Stream quality ${chosen.label}",
     )
   }
 

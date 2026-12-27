@@ -46,6 +46,7 @@ object MediaExtractorPluginContract {
   const val KEY_TITLE = "title"
   const val KEY_STREAM_URL = "stream_url"
   const val KEY_AUDIO_URL = "audio_url"
+  const val KEY_QUALITIES_JSON = "qualities_json"
   const val KEY_EXT = "ext"
   const val KEY_HEADERS_JSON = "headers_json"
   const val KEY_OUTPUT_PATH = "output_path"
@@ -74,10 +75,20 @@ sealed class PluginStatus {
   ) : PluginStatus()
 }
 
+data class PluginQualityOption(
+  val label: String,
+  val streamUrl: String,
+  val audioUrl: String? = null,
+  val height: Int = 0,
+  val ext: String = "mp4",
+  val isAudioOnly: Boolean = false,
+)
+
 data class PluginResolvedMedia(
   val streamUrl: String,
   val title: String,
   val ext: String,
   val headers: Map<String, String> = emptyMap(),
   val audioUrl: String? = null,
+  val qualities: List<PluginQualityOption> = emptyList(),
 )

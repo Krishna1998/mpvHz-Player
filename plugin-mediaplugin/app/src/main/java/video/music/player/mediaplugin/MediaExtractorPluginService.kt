@@ -185,10 +185,80 @@ class MediaExtractorPluginService : Service() {
         }
       val headersJson = JSONObject()
       info.httpHeaders?.forEach { (k, v) -> headersJson.put(k, v) }
+      val qualitiesArr = org.json.JSONArray()
+      val seenQualityLabels = HashSet<String>()
+      val bestAudioUrlForMux =
+        bestAudioOnly?.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+      val heightResRe = Regex("""(\d{3,4})p""", RegexOption.IGNORE_CASE)
+      val dimResRe = Regex("""(\d{3,4})x(\d{3,4})""", RegexOption.IGNORE_CASE)
+      fun inferFormatHeight(fmt: com.yausername.youtubedl_android.mapper.VideoFormat): Int {
+        fmt.height?.takeIf { it in 144..4320 }?.let { return it }
+        val meta = "${fmt.formatNote.orEmpty()} ${fmt.format.orEmpty()} ${fmt.formatId.orEmpty()} ${fmt.url.orEmpty()}"
+        heightResRe.find(meta)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 144..4320 }?.let { return it }
+        dimResRe.find(meta)?.let { m ->
+          val w = m.groupValues[1].toIntOrNull() ?: 0
+          val h = m.groupValues[2].toIntOrNull() ?: 0
+          minOf(w, h).takeIf { it in 144..4320 }?.let { return it }
+        }
+        return 0
+      }
+
+      // Build deduplicated quality choices (highest -> lowest) + Audio only for pre-stream & download pickers.
+      val allVideoCandidates =
+        (
+          httpFormats.filter { it.vcodec != null && it.vcodec != "none" && it.acodec != null && it.acodec != "none" } +
+            httpFormats.filter { it.vcodec == null && it.acodec == null && (it.ext == "mp4" || it.ext == "m3u8" || it.ext == "mpd") } +
+            httpFormats.filter { it.vcodec != null && it.vcodec != "none" && (it.acodec == null || it.acodec == "none") }
+        ).sortedWith(
+          compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { inferFormatHeight(it) }
+            .thenByDescending { it.vcodec != null && it.vcodec != "none" && it.acodec != null && it.acodec != "none" }
+            .thenByDescending { it.ext == "mp4" },
+        )
+      allVideoCandidates.forEach { fmt ->
+        val fmtUrl = fmt.url?.takeIf { it.startsWith("http", ignoreCase = true) } ?: return@forEach
+        val h = inferFormatHeight(fmt)
+        val extName =
+          when {
+            fmtUrl.contains(".m3u8", true) -> "HLS"
+            fmtUrl.contains(".mpd", true) -> "DASH"
+            else -> fmt.ext.orEmpty().uppercase().ifBlank { "MP4" }
+          }
+        val isSplit = fmt.vcodec != null && fmt.vcodec != "none" && (fmt.acodec == null || fmt.acodec == "none")
+        if (isSplit && bestAudioUrlForMux == null) return@forEach
+        val resLabel = if (h > 0) "${h}p" else extName
+        val key = if (h > 0) "${h}p" else "$extName-${fmt.formatId.orEmpty()}"
+        if (!seenQualityLabels.add(key)) return@forEach
+        qualitiesArr.put(
+          JSONObject().apply {
+            put("label", if (h > 0) "$resLabel · $extName${if (isSplit) " (V+A)" else ""}" else "$extName · ${fmt.formatNote.orEmpty().ifBlank { "Stream" }}")
+            put("url", fmtUrl)
+            if (isSplit && bestAudioUrlForMux != null && bestAudioUrlForMux != fmtUrl) {
+              put("audio_url", bestAudioUrlForMux)
+            }
+            put("height", h)
+            put("ext", fmt.ext.orEmpty().ifBlank { "mp4" })
+            put("audio_only", false)
+          },
+        )
+      }
+      if (bestAudioUrlForMux != null) {
+        qualitiesArr.put(
+          JSONObject().apply {
+            put("label", "Audio only · ${(bestAudioOnly?.ext ?: "m4a").uppercase()}")
+            put("url", bestAudioUrlForMux)
+            put("height", 0)
+            put("ext", bestAudioOnly?.ext.orEmpty().ifBlank { "m4a" })
+            put("audio_only", true)
+          },
+        )
+      }
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_STREAM_URL, bestUrl)
       if (!pairedAudioUrl.isNullOrBlank()) {
         bundle.putString(KEY_AUDIO_URL, pairedAudioUrl)
+      }
+      if (qualitiesArr.length() > 0) {
+        bundle.putString(KEY_QUALITIES_JSON, qualitiesArr.toString())
       }
       bundle.putString(KEY_TITLE, info.title.orEmpty().ifBlank { "Video" })
       bundle.putString(KEY_EXT, chosenVideo?.ext ?: info.ext.orEmpty().ifBlank { "mp4" })
@@ -386,6 +456,7 @@ class MediaExtractorPluginService : Service() {
     private const val KEY_TITLE = "title"
     private const val KEY_STREAM_URL = "stream_url"
     private const val KEY_AUDIO_URL = "audio_url"
+    private const val KEY_QUALITIES_JSON = "qualities_json"
     private const val KEY_EXT = "ext"
     private const val KEY_HEADERS_JSON = "headers_json"
     private const val KEY_OUTPUT_PATH = "output_path"

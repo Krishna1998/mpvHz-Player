@@ -24,6 +24,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+data class ResolvedStreamQuality(
+  val label: String,
+  val streamUrl: String,
+  val audioUrl: String? = null,
+  val height: Int = 0,
+  val ext: String = "mp4",
+  val isAudioOnly: Boolean = false,
+)
+
 data class ResolvedSocialMedia(
   val streamUrl: String,
   val title: String,
@@ -33,6 +42,7 @@ data class ResolvedSocialMedia(
   val viaApi: Boolean = false,
   val audioUrl: String? = null,
   val alternateVideoUrls: List<String> = emptyList(),
+  val qualities: List<ResolvedStreamQuality> = emptyList(),
 )
 
 /**
@@ -124,6 +134,17 @@ class SocialMediaLinkResolver(
               suggestedFileName = buildSafeFileName(media.title, fileNameSource),
               viaApi = true,
               audioUrl = media.audioUrl,
+              qualities =
+                media.qualities.map { q ->
+                  ResolvedStreamQuality(
+                    label = q.label,
+                    streamUrl = q.streamUrl,
+                    audioUrl = q.audioUrl,
+                    height = q.height,
+                    ext = q.ext,
+                    isAudioOnly = q.isAudioOnly,
+                  )
+                },
             ),
           )
         }

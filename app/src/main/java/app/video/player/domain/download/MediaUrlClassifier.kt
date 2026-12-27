@@ -26,10 +26,20 @@ data class ClassifiedMediaUrl(
   val groupKey: String?,
 )
 
+data class HlsVariant(
+  val url: String,
+  val width: Int,
+  val height: Int,
+  val bandwidth: Long,
+) {
+  val resolutionLabel: String?
+    get() = height.takeIf { it in 144..4320 }?.let { "${it}p" }
+}
+
 /**
- * Site-agnostic media URL classifier and MPEG-DASH manifest parser shared by the built-in WebView
- * sniffer and the link resolver so split audio/video streams are detected and paired universally
- * across social platforms and generic HTML5 sites.
+ * Site-agnostic media URL classifier, MPEG-DASH manifest parser, and HLS master playlist parser
+ * shared by the built-in WebView sniffer and the link resolver so split audio/video streams and
+ * exact video resolutions (1080p/720p/480p/360p/240p) are detected universally across websites.
  */
 object MediaUrlClassifier {
   private val SKIPPED_EXTENSIONS =
@@ -382,6 +392,55 @@ object MediaUrlClassifier {
     }
 
     return videos.distinct() to audios.distinct()
+  }
+
+  /**
+   * Parses an HLS master playlist (`.m3u8`) into real quality variants (`1080p`, `720p`, `480p`,
+   * `360p`, `240p`) by reading `#EXT-X-STREAM-INF` `RESOLUTION` and `BANDWIDTH` tags and resolving
+   * relative variant URLs against [masterUrl].
+   */
+  fun parseHlsMasterVariants(
+    m3u8Text: String,
+    masterUrl: String,
+  ): List<HlsVariant> {
+    if (!m3u8Text.contains("#EXT-X-STREAM-INF", ignoreCase = true)) return emptyList()
+    val resAttrRe = Regex("""RESOLUTION=(\d+)x(\d+)""", RegexOption.IGNORE_CASE)
+    val bwAttrRe = Regex("""BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE)
+    val raw = ArrayList<HlsVariant>()
+    val lines = m3u8Text.lineSequence().map { it.trim() }.toList()
+    var i = 0
+    while (i < lines.size) {
+      val line = lines[i]
+      if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
+        val resMatch = resAttrRe.find(line)
+        val w = resMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val h = resMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+        val resolvedHeight =
+          when {
+            w > 0 && h > 0 -> minOf(w, h)
+            h > 0 -> h
+            else -> 0
+          }
+        val bw = bwAttrRe.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+        var nextIdx = i + 1
+        while (nextIdx < lines.size && (lines[nextIdx].isEmpty() || lines[nextIdx].startsWith("#"))) {
+          nextIdx++
+        }
+        if (nextIdx < lines.size) {
+          val resolvedUrl = resolveUrl(lines[nextIdx], masterUrl)
+          if (!resolvedUrl.isNullOrBlank() &&
+            (resolvedUrl.startsWith("http://", true) || resolvedUrl.startsWith("https://", true))
+          ) {
+            raw += HlsVariant(url = resolvedUrl, width = w, height = resolvedHeight, bandwidth = bw)
+          }
+        }
+        i = nextIdx
+      }
+      i++
+    }
+    return raw
+      .sortedWith(compareByDescending<HlsVariant> { it.height }.thenByDescending { it.bandwidth })
+      .distinctBy { if (it.height > 0) "h:${it.height}" else "u:${it.url}" }
   }
 
   private fun resolveUrl(raw: String, baseUrl: String?): String? {

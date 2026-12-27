@@ -171,6 +171,7 @@ class MediaExtractorPluginClient(
           ?.trim()
           ?.takeIf { it.startsWith("http", ignoreCase = true) && it != streamUrl }
       val headers = parseHeadersJson(reply.getString(MediaExtractorPluginContract.KEY_HEADERS_JSON))
+      val qualities = parseQualitiesJson(reply.getString(MediaExtractorPluginContract.KEY_QUALITIES_JSON))
       Result.success(
         PluginResolvedMedia(
           streamUrl = streamUrl,
@@ -178,6 +179,7 @@ class MediaExtractorPluginClient(
           ext = reply.getString(MediaExtractorPluginContract.KEY_EXT).orEmpty().ifBlank { "mp4" },
           headers = headers,
           audioUrl = audioUrl,
+          qualities = qualities,
         ),
       )
     }
@@ -307,6 +309,30 @@ class MediaExtractorPluginClient(
       if (!next.exists()) return next
     }
     return File(dir, "${base}_${System.currentTimeMillis()}$ext")
+  }
+
+  private fun parseQualitiesJson(raw: String?): List<PluginQualityOption> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+      val arr = org.json.JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val url = obj.optString("url").trim()
+          if (!url.startsWith("http", ignoreCase = true)) continue
+          add(
+            PluginQualityOption(
+              label = obj.optString("label").ifBlank { "Video" },
+              streamUrl = url,
+              audioUrl = obj.optString("audio_url").takeIf { it.startsWith("http", true) },
+              height = obj.optInt("height", 0),
+              ext = obj.optString("ext").ifBlank { "mp4" },
+              isAudioOnly = obj.optBoolean("audio_only", false),
+            ),
+          )
+        }
+      }
+    }.getOrDefault(emptyList())
   }
 
   private fun parseHeadersJson(raw: String?): Map<String, String> {

@@ -193,6 +193,22 @@ object NetworkStreamingScreen : Screen {
     var webSnifferInitialUrl by remember { mutableStateOf("") }
     var webSnifferRefreshTarget by remember { mutableStateOf<app.video.player.domain.download.AppDownload?>(null) }
 
+    data class StreamQualityChoice(
+      val label: String,
+      val streamUrl: String,
+      val audioUrl: String? = null,
+      val headers: Map<String, String> = emptyMap(),
+      val height: Int = 0,
+      val isAudioOnly: Boolean = false,
+      val isHls: Boolean = false,
+    )
+    var streamPickerTitle by remember { mutableStateOf("") }
+    var streamPickerSourceUrl by remember { mutableStateOf("") }
+    var streamPickerChoices by remember { mutableStateOf<List<StreamQualityChoice>>(emptyList()) }
+    var streamPickerOnClear by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var streamPickerIsDownload by remember { mutableStateOf(false) }
+    var streamPickerFileName by remember { mutableStateOf("") }
+
     // YouTube Download Quality Picker state
     var ytPickerVideo by remember { mutableStateOf<app.video.player.data.youtube.YouTubeVideoItem?>(null) }
     var ytPickerQualities by remember { mutableStateOf<List<app.video.player.data.youtube.YouTubeQualityOption>>(emptyList()) }
@@ -291,9 +307,13 @@ object NetworkStreamingScreen : Screen {
       title: String?,
       headers: Map<String, String>?,
       launchSource: String,
+      qualities: List<app.video.player.data.youtube.YouTubeQualityOption> = emptyList(),
+      selectedQualityLabel: String? = null,
+      isAudioOnly: Boolean = false,
     ) {
       val trimmedAudio = audioUrl?.trim()?.takeIf { it.isNotEmpty() && it != videoUrl }
-      if (trimmedAudio == null) {
+      val hasMultipleQualities = qualities.count { !it.isAudioOnly } > 1
+      if (trimmedAudio == null && !hasMultipleQualities && !isAudioOnly) {
         MediaUtils.playFile(
           source = videoUrl,
           context = context,
@@ -309,9 +329,12 @@ object NetworkStreamingScreen : Screen {
           originalUri = videoUrl,
           playableUri = videoUrl,
           title = title?.takeIf { it.isNotBlank() },
-          mimeType = "video/*",
+          mimeType = if (isAudioOnly) "audio/*" else "video/*",
           headers = headers.orEmpty(),
           externalAudioUrl = trimmedAudio,
+          youtubeQualities = qualities,
+          selectedYoutubeQualityLabel = selectedQualityLabel,
+          preferAudioMode = isAudioOnly,
         )
       val token = PreparedPlaybackLaunchStore.stage(items = listOf(item), currentIndex = 0, isExplicitQueue = true)
       val uri = Uri.parse(videoUrl)
@@ -323,8 +346,9 @@ object NetworkStreamingScreen : Screen {
           putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
           putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, token)
           putExtra("playlist_index", 0)
+          putExtra("is_audio", isAudioOnly)
           title?.takeIf { it.isNotBlank() }?.let { putExtra("title", it) }
-          setDataAndType(uri, "video/*")
+          setDataAndType(uri, if (isAudioOnly) "audio/*" else "video/*")
           if (context !is android.app.Activity) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
@@ -342,24 +366,44 @@ object NetworkStreamingScreen : Screen {
             if (!ytId.isNullOrBlank()) {
               youTubeRepository.resolveStream(ytId, includeMetadata = false, requireDirectStreams = false)
                 .onSuccess { res ->
-                  val best =
+                  val choices =
                     res.qualities
-                      .filter { !it.isAudioOnly && it.audioUrl.isNullOrBlank() }
-                      .maxByOrNull { it.height }
-                      ?: res.qualities.filter { !it.isAudioOnly }.maxByOrNull { it.height }
-                      ?: res.qualities.firstOrNull()
-                  if (best != null && best.videoUrl.isNotBlank()) {
+                      .filter { it.videoUrl.isNotBlank() }
+                      .sortedWith(
+                        compareBy<app.video.player.data.youtube.YouTubeQualityOption> { it.isAudioOnly }
+                          .thenByDescending { it.height },
+                      )
+                      .distinctBy { if (it.isAudioOnly) "audio" else "${it.height}p" }
+                      .map { q ->
+                        val hdrs =
+                          buildMap<String, String> {
+                            q.userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+                          }
+                        StreamQualityChoice(
+                          label = if (q.isAudioOnly) "Audio only · ${q.label}" else q.label,
+                          streamUrl = q.videoUrl,
+                          audioUrl = q.audioUrl?.takeIf { it.isNotBlank() },
+                          headers = hdrs,
+                          height = q.height,
+                          isAudioOnly = q.isAudioOnly,
+                          isHls = q.isHls,
+                        )
+                      }
+                  if (choices.size > 1) {
+                    streamPickerIsDownload = false
+                    streamPickerTitle = res.video.title
+                    streamPickerSourceUrl = trimmedUrl
+                    streamPickerChoices = choices
+                    streamPickerOnClear = onSuccessClear
+                  } else if (choices.size == 1) {
+                    val only = choices.first()
                     viewModel.recordSubmittedLink(trimmedUrl, res.video.title)
-                    val headers =
-                      buildMap<String, String> {
-                        best.userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
-                      }.takeIf { it.isNotEmpty() }
-                    MediaUtils.playFile(
-                      source = best.videoUrl,
-                      context = context,
-                      launchSource = "network_stream",
+                    playStreamWithOptionalAudio(
+                      videoUrl = only.streamUrl,
+                      audioUrl = only.audioUrl,
                       title = res.video.title,
-                      headers = headers,
+                      headers = only.headers.takeIf { it.isNotEmpty() },
+                      launchSource = "network_stream",
                     )
                     onSuccessClear()
                   } else {
@@ -373,15 +417,34 @@ object NetworkStreamingScreen : Screen {
 
             if (socialLinkResolver.isSocialLink(trimmedUrl)) {
               socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                playStreamWithOptionalAudio(
-                  videoUrl = social.streamUrl,
-                  audioUrl = social.audioUrl,
-                  title = social.title,
-                  headers = social.headers.takeIf { it.isNotEmpty() },
-                  launchSource = "network_stream",
-                )
-                onSuccessClear()
+                if (social.qualities.size > 1) {
+                  streamPickerIsDownload = false
+                  streamPickerTitle = social.title
+                  streamPickerSourceUrl = trimmedUrl
+                  streamPickerChoices =
+                    social.qualities.map { q ->
+                      StreamQualityChoice(
+                        label = q.label,
+                        streamUrl = q.streamUrl,
+                        audioUrl = q.audioUrl,
+                        headers = social.headers,
+                        height = q.height,
+                        isAudioOnly = q.isAudioOnly,
+                        isHls = q.ext.equals("m3u8", ignoreCase = true) || q.streamUrl.contains(".m3u8", ignoreCase = true),
+                      )
+                    }
+                  streamPickerOnClear = onSuccessClear
+                } else {
+                  viewModel.recordSubmittedLink(trimmedUrl, social.title)
+                  playStreamWithOptionalAudio(
+                    videoUrl = social.streamUrl,
+                    audioUrl = social.audioUrl,
+                    title = social.title,
+                    headers = social.headers.takeIf { it.isNotEmpty() },
+                    launchSource = "network_stream",
+                  )
+                  onSuccessClear()
+                }
               }.onFailure {
                 val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
                 showToast("Opening $platform in browser — play video to stream")
@@ -423,15 +486,34 @@ object NetworkStreamingScreen : Screen {
               // Fall back to the universal resolver (Cobalt API / yt-dlp plugin / OpenGraph+DASH)
               // so HTML video pages never get handed directly to mpv as "unrecognized file format".
               socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                playStreamWithOptionalAudio(
-                  videoUrl = social.streamUrl,
-                  audioUrl = social.audioUrl,
-                  title = social.title,
-                  headers = social.headers.takeIf { it.isNotEmpty() },
-                  launchSource = "network_stream",
-                )
-                onSuccessClear()
+                if (social.qualities.size > 1) {
+                  streamPickerIsDownload = false
+                  streamPickerTitle = social.title
+                  streamPickerSourceUrl = trimmedUrl
+                  streamPickerChoices =
+                    social.qualities.map { q ->
+                      StreamQualityChoice(
+                        label = q.label,
+                        streamUrl = q.streamUrl,
+                        audioUrl = q.audioUrl,
+                        headers = social.headers,
+                        height = q.height,
+                        isAudioOnly = q.isAudioOnly,
+                        isHls = q.ext.equals("m3u8", ignoreCase = true) || q.streamUrl.contains(".m3u8", ignoreCase = true),
+                      )
+                    }
+                  streamPickerOnClear = onSuccessClear
+                } else {
+                  viewModel.recordSubmittedLink(trimmedUrl, social.title)
+                  playStreamWithOptionalAudio(
+                    videoUrl = social.streamUrl,
+                    audioUrl = social.audioUrl,
+                    title = social.title,
+                    headers = social.headers.takeIf { it.isNotEmpty() },
+                    launchSource = "network_stream",
+                  )
+                  onSuccessClear()
+                }
               }.onFailure {
                 showToast("Opening in browser — play video to stream")
                 webSnifferRefreshTarget = null
@@ -607,11 +689,34 @@ object NetworkStreamingScreen : Screen {
             }
 
             if (isPluginReady()) {
-              showToast("Downloading $label via Media Plugin (yt-dlp + FFmpeg)...")
+              showToast("Fetching available qualities for $label...")
+              val resolved = socialLinkResolver.resolve(trimmedUrl).getOrNull()
+              if (resolved != null && resolved.qualities.size > 1) {
+                streamPickerIsDownload = true
+                streamPickerTitle = resolved.title.ifBlank { "$label video" }
+                streamPickerFileName = resolved.title.ifBlank { "$label video" }
+                streamPickerSourceUrl = trimmedUrl
+                streamPickerChoices =
+                  resolved.qualities.map { q ->
+                    StreamQualityChoice(
+                      label = q.label,
+                      streamUrl = q.streamUrl,
+                      audioUrl = q.audioUrl,
+                      headers = resolved.headers,
+                      height = q.height,
+                      isAudioOnly = q.isAudioOnly,
+                      isHls = q.ext.equals("m3u8", ignoreCase = true) || q.streamUrl.contains(".m3u8", ignoreCase = true),
+                    )
+                  }
+                streamPickerOnClear = onSuccessClear
+                return@launch
+              }
+              val dlTitle = resolved?.title?.ifBlank { "$label video" } ?: "$label video"
+              showToast("Downloading $dlTitle via Media Plugin (yt-dlp + FFmpeg)...")
               appDownloadManager.enqueuePluginDownload(
                 url = trimmedUrl,
                 directory = appDownloadManager.locations.linksDir(),
-                title = "$label video",
+                title = dlTitle,
                 pluginClient = pluginClient,
                 sourceUrl = trimmedUrl,
                 onFallback = { reason ->
@@ -620,7 +725,7 @@ object NetworkStreamingScreen : Screen {
                   coroutineScope.launch { runBuiltInDownload(allowManifestPluginRetry = false) }
                 },
               )
-              viewModel.recordSubmittedLink(trimmedUrl, "$label video")
+              viewModel.recordSubmittedLink(trimmedUrl, dlTitle)
               onSuccessClear()
               coroutineScope.launch { subPagerState.animateScrollToPage(1) }
             } else {
@@ -971,6 +1076,171 @@ object NetworkStreamingScreen : Screen {
         }
       }
 
+      if (streamPickerChoices.isNotEmpty()) {
+        app.video.player.presentation.components.AppAlertDialog(
+          onDismissRequest = { streamPickerChoices = emptyList() },
+          title = {
+            Text(
+              text = if (streamPickerIsDownload) "Choose download quality" else "Choose stream quality",
+              fontWeight = FontWeight.Bold,
+            )
+          },
+          text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              if (streamPickerIsDownload) {
+                OutlinedTextField(
+                  value = streamPickerFileName,
+                  onValueChange = { streamPickerFileName = it },
+                  label = { Text("File name") },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              } else if (streamPickerTitle.isNotBlank()) {
+                Text(
+                  text = streamPickerTitle,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              LazyColumn(
+                modifier = Modifier.fillMaxWidth().height(260.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(streamPickerChoices, key = { "${it.label}_${it.streamUrl}" }) { choice ->
+                  Surface(
+                    onClick = {
+                      val src = streamPickerSourceUrl
+                      val title = if (streamPickerIsDownload) streamPickerFileName.trim().ifBlank { streamPickerTitle } else streamPickerTitle
+                      val isDl = streamPickerIsDownload
+                      val clearCb = streamPickerOnClear
+                      val allChoices = streamPickerChoices
+                      streamPickerChoices = emptyList()
+                      streamPickerOnClear = null
+                      viewModel.recordSubmittedLink(src, title)
+                      if (isDl) {
+                        val fmtSel =
+                          when {
+                            choice.isAudioOnly -> "bestaudio[ext=m4a]/bestaudio/best"
+                            choice.height > 0 -> "bv*[height<=${choice.height}][ext=mp4]+ba[ext=m4a]/bv*[height<=${choice.height}]+ba/b[height<=${choice.height}]/best"
+                            else -> "best"
+                          }
+                        val targetUrl =
+                          if (choice.isHls) choice.streamUrl else src.ifBlank { choice.streamUrl }
+                        if (isPluginReady()) {
+                          appDownloadManager.enqueuePluginDownload(
+                            url = targetUrl,
+                            directory = appDownloadManager.locations.linksDir(),
+                            title = title,
+                            pluginClient = pluginClient,
+                            sourceUrl = src,
+                            formatSelector = if (choice.isHls) "best" else fmtSel,
+                            onFallback = { reason ->
+                              android.util.Log.e("NetworkStreaming", "Plugin quality download failed: $reason")
+                              showToast("Download failed ($reason)")
+                            },
+                          )
+                          showToast("Downloading $title (${choice.label})...")
+                          coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                        } else if (!choice.audioUrl.isNullOrBlank()) {
+                          appDownloadManager.enqueueMuxedVideoAndAudio(
+                            videoUrl = choice.streamUrl,
+                            audioUrl = choice.audioUrl,
+                            directory = appDownloadManager.locations.linksDir(),
+                            fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(title, choice.streamUrl),
+                            meta =
+                              app.video.player.domain.download.DownloadMetadata(
+                                source = app.video.player.domain.download.DownloadSources.LINK,
+                                title = title,
+                                sourceUrl = src,
+                              ),
+                            headers = choice.headers,
+                          )
+                          showToast("Downloading & mixing $title (${choice.label})...")
+                          coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                        } else {
+                          appDownloadManager.enqueueVideo(
+                            url = choice.streamUrl,
+                            directory = appDownloadManager.locations.linksDir(),
+                            fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(title, choice.streamUrl),
+                            meta =
+                              app.video.player.domain.download.DownloadMetadata(
+                                source = app.video.player.domain.download.DownloadSources.LINK,
+                                title = title,
+                                sourceUrl = src,
+                              ),
+                            headers = choice.headers,
+                          )
+                          showToast("Downloading $title (${choice.label})...")
+                          coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                        }
+                      } else {
+                        val playerQualities =
+                          allChoices.map { c ->
+                            app.video.player.data.youtube.YouTubeQualityOption(
+                              label = c.label,
+                              height = c.height,
+                              videoUrl = c.streamUrl,
+                              audioUrl = c.audioUrl,
+                              isAudioOnly = c.isAudioOnly,
+                              isHls = c.isHls,
+                            )
+                          }
+                        playStreamWithOptionalAudio(
+                          videoUrl = choice.streamUrl,
+                          audioUrl = choice.audioUrl,
+                          title = title,
+                          headers = choice.headers.takeIf { it.isNotEmpty() },
+                          launchSource = "network_stream",
+                          qualities = playerQualities,
+                          selectedQualityLabel = choice.label,
+                          isAudioOnly = choice.isAudioOnly,
+                        )
+                      }
+                      clearCb?.invoke()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Text(
+                        text = choice.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                      Icon(
+                        if (streamPickerIsDownload) Icons.RoundedFilled.Download else Icons.RoundedFilled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          },
+          confirmButton = {},
+          dismissButton = {
+            app.video.player.presentation.components.AppDialogTextButton(
+              onClick = { streamPickerChoices = emptyList() },
+            ) {
+              Text("Cancel")
+            }
+          },
+        )
+      }
+
       ytPickerVideo?.let { pickerVideo ->
         app.video.player.ui.browser.youtube.YouTubeDownloadQualityDialog(
           video = pickerVideo,
@@ -1031,15 +1301,48 @@ object NetworkStreamingScreen : Screen {
             showWebSniffer = false
             webSnifferRefreshTarget = null
           },
-          onStreamUrl = { sniffed ->
+          onStreamUrl = { sniffed, allChoices ->
             showWebSniffer = false
             webSnifferRefreshTarget = null
+            val seenLabels = HashSet<String>()
+            val playerQualities =
+              allChoices
+                .filter { it.kind != SniffedTrackKind.AUDIO_ONLY }
+                .map { opt ->
+                  val resPart = if (opt.qualityScore > 0) "${opt.qualityScore}p" else opt.label.substringBefore(" · ").trim()
+                  val extPart =
+                    when {
+                      opt.url.contains(".m3u8", true) -> "HLS"
+                      opt.url.contains(".mpd", true) -> "DASH"
+                      opt.url.contains(".webm", true) -> "WEBM"
+                      else -> "MP4"
+                    }
+                  val audioPart = if (opt.kind == SniffedTrackKind.PROGRESSIVE || opt.pairedAudioUrl != null) " (V+A)" else ""
+                  var uniqueLabel = "$resPart · $extPart$audioPart"
+                  var suffix = 2
+                  while (!seenLabels.add(uniqueLabel)) {
+                    uniqueLabel = "$resPart · $extPart$audioPart #$suffix"
+                    suffix++
+                  }
+                  opt to app.video.player.data.youtube.YouTubeQualityOption(
+                    label = uniqueLabel,
+                    height = opt.qualityScore,
+                    videoUrl = opt.url,
+                    audioUrl = opt.pairedAudioUrl,
+                    isAudioOnly = false,
+                    isHls = opt.url.contains(".m3u8", true),
+                  )
+                }
+            val selectedLabel = playerQualities.firstOrNull { it.first.url == sniffed.url }?.second?.label
             playStreamWithOptionalAudio(
               videoUrl = sniffed.url,
               audioUrl = sniffed.pairedAudioUrl,
-              title = sniffed.label,
+              title = sniffed.downloadTitle.ifBlank { sniffed.label },
               headers = sniffed.headers.takeIf { it.isNotEmpty() },
               launchSource = "web_sniffer",
+              qualities = playerQualities.map { it.second },
+              selectedQualityLabel = selectedLabel,
+              isAudioOnly = sniffed.kind == SniffedTrackKind.AUDIO_ONLY,
             )
           },
           onDownloadUrl = { sniffed ->
@@ -1075,6 +1378,7 @@ object NetworkStreamingScreen : Screen {
                   title = cleanTitle,
                   pluginClient = pluginClient,
                   sourceUrl = sniffed.pageUrl,
+                  formatSelector = if (sniffed.qualityScore > 0) "best" else "bv*+ba/b",
                   onFallback = { reason ->
                     android.util.Log.e("NetworkStreaming", "Plugin manifest download failed: $reason")
                     showToast("HLS/DASH download failed — tap Stream to play with audio")

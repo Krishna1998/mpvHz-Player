@@ -66,12 +66,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -182,7 +184,7 @@ fun InAppWebSnifferDialog(
   initialUrl: String,
   refreshTargetTitle: String? = null,
   onDismiss: () -> Unit,
-  onStreamUrl: (SniffedMediaUrl) -> Unit,
+  onStreamUrl: (SniffedMediaUrl, List<SniffedMediaUrl>) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
 ) {
   val context = LocalContext.current
@@ -198,12 +200,41 @@ fun InAppWebSnifferDialog(
   val customBlocklist by downloadPreferences.browserCustomBlocklist.collectAsState()
   val allowlist by downloadPreferences.browserAllowlist.collectAsState()
   val filterListUrl by downloadPreferences.browserFilterListUrl.collectAsState()
+  val enabledPresetsRaw by downloadPreferences.browserEnabledFilterPresets.collectAsState()
+  val lastSyncMs by downloadPreferences.browserFiltersLastSyncMs.collectAsState()
+  val adBlockStats by BrowserAdBlocker.stats.collectAsState()
 
-  LaunchedEffect(Unit) {
-    BrowserAdBlocker.ensureRemoteCacheLoaded(context)
-  }
+  val enabledPresets =
+    remember(enabledPresetsRaw) {
+      enabledPresetsRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    }
+
+  val latestAdBlockEnabled by rememberUpdatedState(adBlockEnabled)
+  val latestPopupBlockEnabled by rememberUpdatedState(popupBlockEnabled)
+  val latestCosmeticBlockEnabled by rememberUpdatedState(cosmeticBlockEnabled)
+
   LaunchedEffect(customBlocklist, allowlist) {
     BrowserAdBlocker.updateUserRules(customBlocklist, allowlist)
+  }
+
+  // Load cached uBlock Origin / EasyList rules from disk and auto-sync in background on first run
+  // or when the cache is older than 3 days.
+  LaunchedEffect(Unit) {
+    BrowserAdBlocker.ensureLoadedFromDisk(context)
+    val now = System.currentTimeMillis()
+    val needsSync =
+      BrowserAdBlocker.remoteRuleCount() == 0 ||
+        (now - lastSyncMs) > BrowserAdBlocker.AUTO_SYNC_INTERVAL_MS
+    if (adBlockEnabled && needsSync && enabledPresets.isNotEmpty()) {
+      BrowserAdBlocker.syncFilterLists(
+        context = context,
+        enabledPresetIds = enabledPresets,
+        customListUrl = filterListUrl,
+        okHttpClient = okHttpClient,
+      ).onSuccess {
+        downloadPreferences.browserFiltersLastSyncMs.set(System.currentTimeMillis())
+      }
+    }
   }
 
   val explicitUrl =
@@ -235,6 +266,7 @@ fun InAppWebSnifferDialog(
 
   var addressBar by remember { mutableStateOf(startUrl) }
   var currentPageUrl by remember { mutableStateOf(startUrl) }
+  val activePageUrlRef = remember { java.util.concurrent.atomic.AtomicReference(startUrl) }
   var pageTitle by remember { mutableStateOf(SnifferBrowserSession.lastPageTitle) }
   var loadProgress by remember { mutableIntStateOf(0) }
   var canGoBack by remember { mutableStateOf(false) }
@@ -247,12 +279,15 @@ fun InAppWebSnifferDialog(
   var showDetectedPanel by remember { mutableStateOf(true) }
   var selectedMediaUrl by remember { mutableStateOf<String?>(null) }
   var pendingDownloadItem by remember { mutableStateOf<SniffedMediaUrl?>(null) }
+  var pendingStreamItem by remember { mutableStateOf<SniffedMediaUrl?>(null) }
   var pendingFileName by remember { mutableStateOf("") }
 
   val rawAssets = remember { SnifferBrowserSession.savedRawAssets.toMutableList() }
   val detectedUrls = remember { mutableStateListOf<SniffedMediaUrl>().apply { addAll(SnifferBrowserSession.savedDetectedUrls) } }
   var lastDetectedUrls by remember { mutableStateOf(SnifferBrowserSession.savedDetectedUrls) }
   val seenUrls = remember { HashSet<String>().apply { rawAssets.forEach { add(it.url) } } }
+  val expandedMasters = remember { HashSet<String>() }
+  val probingMasters = remember { HashSet<String>() }
 
   val activeUserAgent = if (desktopMode) SNIFFER_DESKTOP_UA else SNIFFER_MOBILE_UA
   val currentSiteAllowlisted = BrowserAdBlocker.isHostAllowlisted(currentPageUrl)
@@ -345,11 +380,11 @@ fun InAppWebSnifferDialog(
     val pairedVideos = sortedVideos.filter { findBestAudio(it) != null }
     val unpairedVideos = sortedVideos.filter { findBestAudio(it) == null }
 
-    val combined = ArrayList<SniffedMediaUrl>()
+    val playableItems = ArrayList<SniffedMediaUrl>()
     directProgressive.forEach { asset ->
       val resText = asset.resolutionLabel?.let { " · $it" }.orEmpty()
       val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
-      combined +=
+      playableItems +=
         SniffedMediaUrl(
           url = asset.url,
           label = "Full MP4$resText · $base",
@@ -364,7 +399,7 @@ fun InAppWebSnifferDialog(
         )
     }
 
-    fun appendVideoOnly(asset: RawSniffedAsset) {
+    fun appendVideoOnly(asset: RawSniffedAsset, target: MutableList<SniffedMediaUrl>) {
       val pairedAudio = findBestAudio(asset)
       val alternates =
         sortedVideos
@@ -386,7 +421,7 @@ fun InAppWebSnifferDialog(
         }
       val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(20) ?: Uri.parse(asset.url).host.orEmpty()
       val prefix = if (pairedAudio != null) "MP4 (V+A)" else "Video Only"
-      combined +=
+      target +=
         SniffedMediaUrl(
           url = asset.url,
           label = "$prefix$resText$codecText · $base",
@@ -402,15 +437,18 @@ fun InAppWebSnifferDialog(
         )
     }
 
-    pairedVideos.forEach(::appendVideoOnly)
+    pairedVideos.forEach { appendVideoOnly(it, playableItems) }
 
     manifestProgressive.forEach { asset ->
+      // Skip raw master playlist entry once its concrete 1080p/720p/480p/360p/240p variants are expanded.
+      if (asset.url in expandedMasters) return@forEach
       val manifestTag = if (asset.url.contains(".mpd", ignoreCase = true)) "DASH (V+A)" else "HLS (V+A)"
+      val resText = asset.resolutionLabel?.let { " · $it" }.orEmpty()
       val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
-      combined +=
+      playableItems +=
         SniffedMediaUrl(
           url = asset.url,
-          label = "$manifestTag · $base",
+          label = "$manifestTag$resText · $base",
           pageUrl = asset.pageUrl,
           headers = asset.headers,
           kind = SniffedTrackKind.PROGRESSIVE,
@@ -422,7 +460,17 @@ fun InAppWebSnifferDialog(
         )
     }
 
-    unpairedVideos.forEach(::appendVideoOnly)
+    // Sort ALL playable V+A entries strictly by real resolution descending (1080p HLS beats 240p preview MP4!),
+    // preferring direct MP4 over HLS when both have the exact same resolution.
+    val combined = ArrayList<SniffedMediaUrl>()
+    combined +=
+      playableItems.sortedWith(
+        compareByDescending<SniffedMediaUrl> { it.qualityScore }
+          .thenBy { it.isManifest }
+          .thenByDescending { it.isH264 },
+      )
+
+    unpairedVideos.forEach { appendVideoOnly(it, combined) }
 
     audioAssets.asReversed().forEach { asset ->
       val base = asset.pageTitle.takeIf { it.isNotBlank() }?.take(22) ?: Uri.parse(asset.url).host.orEmpty()
@@ -498,11 +546,56 @@ fun InAppWebSnifferDialog(
       synchronized(seenUrls) { seenUrls.remove(removed.url) }
     }
     rebuildDetectedList()
+
+    // Expand HLS master playlists (.m3u8) into real 1080p/720p/480p/360p/240p options asynchronously!
+    if (meta.isManifest && clean.contains(".m3u8", ignoreCase = true) && synchronized(probingMasters) { probingMasters.add(clean) }) {
+      val capturedTitle = pageTitle
+      coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val variants =
+          runCatching {
+            val reqBuilder = okhttp3.Request.Builder().url(clean).get()
+            headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+            okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+              if (!resp.isSuccessful) return@use emptyList()
+              val body = resp.body.string().take(131_072)
+              MediaUrlClassifier.parseHlsMasterVariants(body, resp.request.url.toString())
+            }
+          }.getOrDefault(emptyList())
+        if (variants.isNotEmpty()) {
+          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            expandedMasters.add(clean)
+            variants.forEach { v ->
+              if (synchronized(seenUrls) { seenUrls.add(v.url) }) {
+                rawAssets.add(
+                  RawSniffedAsset(
+                    url = v.url,
+                    pageUrl = referer,
+                    headers = headers,
+                    pageTitle = capturedTitle.ifBlank { pageTitle },
+                    kind = SniffedTrackKind.PROGRESSIVE,
+                    assetId = meta.assetId,
+                    vencodeTag = null,
+                    isH264 = true,
+                    qualityScore = v.height,
+                    resolutionLabel = v.resolutionLabel,
+                    isManifest = true,
+                    groupKey = meta.groupKey,
+                  ),
+                )
+              }
+            }
+            rebuildDetectedList()
+          }
+        }
+      }
+    }
   }
 
   fun clearDetectedMedia() {
     rawAssets.clear()
     detectedUrls.clear()
+    expandedMasters.clear()
+    probingMasters.clear()
     selectedMediaUrl = null
     synchronized(seenUrls) { seenUrls.clear() }
   }
@@ -551,6 +644,7 @@ fun InAppWebSnifferDialog(
       }
     addressBar = url
     currentPageUrl = url
+    activePageUrlRef.set(url)
     showBookmarksBar = false
     keyboardController?.hide()
     webViewRef?.loadUrl(url)
@@ -617,9 +711,9 @@ fun InAppWebSnifferDialog(
       ) {
         // Sleek Lightweight Top Address Bar (always pinned above WebView layer)
         Surface(
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          tonalElevation = 2.dp,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).zIndex(2f),
+          color = Color(0xFF14171D),
+          border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).zIndex(2f),
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             if (!refreshTargetTitle.isNullOrBlank()) {
@@ -668,8 +762,15 @@ fun InAppWebSnifferDialog(
                     tint = if (!adBlockEnabled || currentSiteAllowlisted) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF34D399),
                     modifier = Modifier.size(15.dp),
                   )
+                  val blockedText =
+                    when {
+                      !adBlockEnabled || currentSiteAllowlisted -> "OFF"
+                      adBlockStats.isSyncing -> "•••"
+                      blockedCount > 999 -> "${blockedCount / 1000}k+"
+                      else -> "$blockedCount"
+                    }
                   Text(
-                    text = if (!adBlockEnabled || currentSiteAllowlisted) "OFF" else "$blockedCount",
+                    text = blockedText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (!adBlockEnabled || currentSiteAllowlisted) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF34D399),
@@ -681,8 +782,8 @@ fun InAppWebSnifferDialog(
               Surface(
                 modifier = Modifier.weight(1f).height(40.dp),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                color = Color(0xFF20252E),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.12f)),
               ) {
                 Row(
                   modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -692,7 +793,7 @@ fun InAppWebSnifferDialog(
                   Icon(
                     if (isHttps) Icons.RoundedFilled.Lock else Icons.RoundedFilled.LockOpen,
                     contentDescription = null,
-                    tint = if (isHttps) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isHttps) Color(0xFF34D399) else Color.White.copy(alpha = 0.65f),
                     modifier = Modifier.size(15.dp),
                   )
                   Box(
@@ -703,7 +804,7 @@ fun InAppWebSnifferDialog(
                       Text(
                         text = "Search or paste URL",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.55f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
@@ -714,7 +815,7 @@ fun InAppWebSnifferDialog(
                       singleLine = true,
                       textStyle =
                         MaterialTheme.typography.bodySmall.copy(
-                          color = MaterialTheme.colorScheme.onSurface,
+                          color = Color.White,
                         ),
                       cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -726,7 +827,7 @@ fun InAppWebSnifferDialog(
                     Icon(
                       Icons.RoundedFilled.Close,
                       contentDescription = "Clear URL",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      tint = Color.White.copy(alpha = 0.7f),
                       modifier =
                         Modifier
                           .size(16.dp)
@@ -744,7 +845,7 @@ fun InAppWebSnifferDialog(
                   tooltipDescription = "Bookmarks, desktop mode, ad-block & reset",
                   onClick = { showMenu = true },
                 ) {
-                  Icon(Icons.RoundedFilled.MoreVert, contentDescription = "Menu", modifier = Modifier.size(20.dp))
+                  Icon(Icons.RoundedFilled.MoreVert, contentDescription = "Menu", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                   DropdownMenuItem(
@@ -911,7 +1012,8 @@ fun InAppWebSnifferDialog(
                     ): Boolean {
                       val reqUrl = request?.url?.toString().orEmpty()
                       if (reqUrl.isBlank()) return true
-                      if (BrowserAdBlocker.shouldBlockNavigation(reqUrl, currentPageUrl, popupBlockEnabled, adBlockEnabled)) {
+                      val pageNow = activePageUrlRef.get().orEmpty()
+                      if (BrowserAdBlocker.shouldBlockNavigation(reqUrl, pageNow, latestPopupBlockEnabled, latestAdBlockEnabled)) {
                         post { blockedCount++ }
                         return true
                       }
@@ -920,20 +1022,35 @@ fun InAppWebSnifferDialog(
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                       if (!url.isNullOrBlank()) {
+                        activePageUrlRef.set(url)
                         currentPageUrl = url
                         addressBar = url
                         SnifferBrowserSession.lastPageUrl = url
+                        // Early uBO-style shield injection BEFORE ad/popunder scripts finish running.
+                        if (latestAdBlockEnabled &&
+                          url.startsWith("http", ignoreCase = true) &&
+                          !BrowserAdBlocker.isHostAllowlisted(url)
+                        ) {
+                          view?.evaluateJavascript(
+                            BrowserAdBlocker.buildInjectionScript(url, latestCosmeticBlockEnabled),
+                            null,
+                          )
+                        }
                       }
                       updateNavFlags(view)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
-                      val page = url ?: currentPageUrl
+                      val page = url ?: activePageUrlRef.get().orEmpty()
+                      if (page.isNotBlank()) activePageUrlRef.set(page)
                       updateNavFlags(view)
                       persistSession(view)
                       if (page.startsWith("http://", true) || page.startsWith("https://", true)) {
-                        if (adBlockEnabled && cosmeticBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(page)) {
-                          view?.evaluateJavascript(BrowserAdBlocker.COSMETIC_AD_HIDE_JS, null)
+                        if (latestAdBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(page)) {
+                          view?.evaluateJavascript(
+                            BrowserAdBlocker.buildInjectionScript(page, latestCosmeticBlockEnabled),
+                            null,
+                          )
                         }
                         runUniversalPageScan(view, page)
                       }
@@ -944,7 +1061,8 @@ fun InAppWebSnifferDialog(
                       request: WebResourceRequest?,
                     ): WebResourceResponse? {
                       val reqUrl = request?.url?.toString().orEmpty()
-                      if (BrowserAdBlocker.shouldBlockRequest(reqUrl, currentPageUrl, adBlockEnabled)) {
+                      val pageNow = activePageUrlRef.get().orEmpty()
+                      if (BrowserAdBlocker.shouldBlockRequest(reqUrl, pageNow, latestAdBlockEnabled)) {
                         post { blockedCount++ }
                         return BrowserAdBlocker.emptyBlockedResponse()
                       }
@@ -952,7 +1070,7 @@ fun InAppWebSnifferDialog(
                         val reqHeaders = request?.requestHeaders
                         val ref =
                           reqHeaders?.entries?.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
-                            ?: currentPageUrl
+                            ?: pageNow
                         val origin =
                           reqHeaders?.entries?.firstOrNull { it.key.equals("Origin", ignoreCase = true) }?.value
                         post { recordSniffed(reqUrl, ref, origin) }
@@ -1201,8 +1319,7 @@ fun InAppWebSnifferDialog(
                       FilledTonalButton(
                         onClick = {
                           if (detectedUrls.isNotEmpty()) {
-                            persistSession(webViewRef)
-                            onStreamUrl(top)
+                            pendingStreamItem = top
                           }
                         },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -1246,14 +1363,14 @@ fun InAppWebSnifferDialog(
           }
         }
 
-        // Thumb-friendly Lightweight Bottom Browser Bar (Via / Bromite style)
+        // Thumb-friendly Lightweight Bottom Browser Bar (Arc / Via inspired)
         Surface(
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          tonalElevation = 2.dp,
+          color = Color(0xFF14171D),
+          border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
           modifier = Modifier.fillMaxWidth().zIndex(2f),
         ) {
           Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceAround,
           ) {
@@ -1265,7 +1382,7 @@ fun InAppWebSnifferDialog(
               Icon(
                 Icons.RoundedFilled.KeyboardArrowLeft,
                 contentDescription = "Back",
-                tint = if (canGoBack) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                tint = if (canGoBack) Color.White else Color.White.copy(alpha = 0.30f),
                 modifier = Modifier.size(24.dp),
               )
             }
@@ -1277,7 +1394,7 @@ fun InAppWebSnifferDialog(
               Icon(
                 Icons.RoundedFilled.KeyboardArrowRight,
                 contentDescription = "Forward",
-                tint = if (canGoForward) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                tint = if (canGoForward) Color.White else Color.White.copy(alpha = 0.30f),
                 modifier = Modifier.size(24.dp),
               )
             }
@@ -1296,6 +1413,7 @@ fun InAppWebSnifferDialog(
               Icon(
                 if (loadProgress in 1..99) Icons.RoundedFilled.Close else Icons.RoundedFilled.Refresh,
                 contentDescription = "Reload",
+                tint = Color.White,
                 modifier = Modifier.size(21.dp),
               )
             }
@@ -1307,7 +1425,7 @@ fun InAppWebSnifferDialog(
               Icon(
                 Icons.RoundedFilled.Home,
                 contentDescription = "Bookmarks",
-                tint = if (showBookmarksBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                tint = if (showBookmarksBar) MaterialTheme.colorScheme.primary else Color.White,
                 modifier = Modifier.size(21.dp),
               )
             }
@@ -1319,6 +1437,7 @@ fun InAppWebSnifferDialog(
               Icon(
                 Icons.RoundedFilled.KeyboardArrowDown,
                 contentDescription = "Minimize",
+                tint = Color.White,
                 modifier = Modifier.size(24.dp),
               )
             }
@@ -1441,37 +1560,151 @@ fun InAppWebSnifferDialog(
     )
   }
 
+  // Always let the user confirm/pick quality before starting playback from the browser.
+  pendingStreamItem?.let { initialPicked ->
+    var picked by remember(initialPicked.url) { mutableStateOf(initialPicked) }
+    val allChoices = if (detectedUrls.isNotEmpty()) detectedUrls.toList() else lastDetectedUrls
+    AlertDialog(
+      onDismissRequest = { pendingStreamItem = null },
+      title = { Text("Choose stream quality", fontWeight = FontWeight.Bold) },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          allChoices.forEach { option ->
+            val isSelected = option.url == picked.url
+            val audioTag =
+              when {
+                option.kind == SniffedTrackKind.PROGRESSIVE -> "V+A"
+                option.kind == SniffedTrackKind.VIDEO_ONLY && option.pairedAudioUrl != null -> "V+A"
+                option.kind == SniffedTrackKind.VIDEO_ONLY -> "Video"
+                else -> "Audio"
+              }
+            Surface(
+              onClick = {
+                picked = option
+                selectedMediaUrl = option.url
+              },
+              shape = RoundedCornerShape(12.dp),
+              color =
+                if (isSelected) {
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                  MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                },
+              border =
+                BorderStroke(
+                  if (isSelected) 1.dp else 0.5.dp,
+                  if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                ),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = option.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = audioTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (audioTag == "V+A") Color(0xFF34D399) else Color(0xFFFBBF24),
+                  )
+                }
+                if (isSelected) {
+                  Icon(
+                    Icons.RoundedFilled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val chosen = picked
+            pendingStreamItem = null
+            persistSession(webViewRef)
+            onStreamUrl(chosen, allChoices)
+          },
+        ) {
+          Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Stream")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingStreamItem = null }) { Text("Cancel") }
+      },
+    )
+  }
+
   if (showAdBlockDialog) {
     var draftCustom by remember(customBlocklist) { mutableStateOf(customBlocklist) }
     var draftFilterUrl by remember(filterListUrl) { mutableStateOf(filterListUrl) }
-    var isSyncing by remember { mutableStateOf(false) }
+    var draftPresets by remember(enabledPresetsRaw) { mutableStateOf(enabledPresets) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
       onDismissRequest = { showAdBlockDialog = false },
       title = {
-        Text("Ad & Betting Blocker", fontWeight = FontWeight.Bold)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(Icons.RoundedFilled.Block, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
+          Text("uBlock Shield", fontWeight = FontWeight.Bold)
+        }
       },
       text = {
         Column(
           modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text =
-              "Blocked this session: $blockedCount  ·  Built-in: ${BrowserAdBlocker.builtInRuleCount()}  ·  " +
-                "Custom: ${BrowserAdBlocker.customRuleCount()}  ·  Remote list: ${BrowserAdBlocker.remoteRuleCount()}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF0E3A2A).copy(alpha = 0.55f),
+            border = BorderStroke(0.75.dp, Color(0xFF34D399).copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = "Blocked this session: $blockedCount",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF34D399),
+              )
+              Text(
+                text =
+                  "${adBlockStats.domainCount} domains · ${adBlockStats.pathRuleCount} path rules · " +
+                    "${adBlockStats.cosmeticCount} cosmetic · ${adBlockStats.exceptionCount} unbreak · " +
+                    "${adBlockStats.customCount} custom",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+              )
+            }
+          }
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Universal ad & betting shield", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-              Text("Blocks ads, trackers & betting domains", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text("uBlock Origin engine", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+              Text("Ads, trackers, betting & click-traps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(
               checked = adBlockEnabled,
@@ -1498,8 +1731,8 @@ fun InAppWebSnifferDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Hide ad banners (CSS)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-              Text("Hides inline betting & popup banners", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text("Cosmetic filtering (CSS)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+              Text("Hides inline banners & overlays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(
               checked = cosmeticBlockEnabled,
@@ -1530,6 +1763,32 @@ fun InAppWebSnifferDialog(
             }
           }
           HorizontalDivider()
+          Text(
+            text = "Filter lists (uBlock Origin / EasyList)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          BrowserAdBlocker.PRESETS.forEach { preset ->
+            val checked = preset.id in draftPresets
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(preset.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Text(preset.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+              Switch(
+                checked = checked,
+                onCheckedChange = { on ->
+                  draftPresets = if (on) draftPresets + preset.id else draftPresets - preset.id
+                  downloadPreferences.browserEnabledFilterPresets.set(draftPresets.joinToString(","))
+                },
+              )
+            }
+          }
+          HorizontalDivider()
           OutlinedTextField(
             value = draftCustom,
             onValueChange = { draftCustom = it },
@@ -1542,8 +1801,8 @@ fun InAppWebSnifferDialog(
           OutlinedTextField(
             value = draftFilterUrl,
             onValueChange = { draftFilterUrl = it },
-            label = { Text("Optional filter list URL (hosts / EasyList)") },
-            placeholder = { Text("https://.../hosts.txt") },
+            label = { Text("Extra custom filter URL (hosts / ABP)") },
+            placeholder = { Text("https://.../filters.txt") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
@@ -1553,37 +1812,41 @@ fun InAppWebSnifferDialog(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             FilledTonalButton(
-              enabled = !isSyncing && draftFilterUrl.isNotBlank(),
+              enabled = !adBlockStats.isSyncing,
               onClick = {
-                isSyncing = true
-                syncStatus = "Syncing..."
+                syncStatus = "Downloading uBlock Origin & EasyList filters..."
                 coroutineScope.launch {
+                  downloadPreferences.browserEnabledFilterPresets.set(draftPresets.joinToString(","))
                   downloadPreferences.browserFilterListUrl.set(draftFilterUrl.trim())
-                  BrowserAdBlocker.syncRemoteFilterList(context, draftFilterUrl.trim(), okHttpClient)
-                    .onSuccess { count ->
-                      syncStatus = "Loaded $count domains!"
-                    }
-                    .onFailure { err ->
-                      syncStatus = "Failed: ${err.message ?: "error"}"
-                    }
-                  isSyncing = false
+                  BrowserAdBlocker.syncFilterLists(
+                    context = context,
+                    enabledPresetIds = draftPresets,
+                    customListUrl = draftFilterUrl.trim(),
+                    okHttpClient = okHttpClient,
+                  ).onSuccess { st ->
+                    downloadPreferences.browserFiltersLastSyncMs.set(System.currentTimeMillis())
+                    syncStatus = "Active: ${st.domainCount} domains, ${st.cosmeticCount} cosmetic rules"
+                  }.onFailure { err ->
+                    syncStatus = "Failed: ${err.message ?: "error"}"
+                  }
                 }
               },
             ) {
-              Text(if (isSyncing) "Syncing..." else "Sync list")
+              Text(if (adBlockStats.isSyncing) "Updating..." else "Update filters now")
             }
             if (BrowserAdBlocker.remoteRuleCount() > 0) {
               TextButton(
                 onClick = {
                   BrowserAdBlocker.clearRemoteCache(context)
-                  syncStatus = "Remote list cleared"
+                  downloadPreferences.browserFiltersLastSyncMs.set(0L)
+                  syncStatus = "Filter cache cleared"
                 },
               ) {
-                Text("Clear list")
+                Text("Clear")
               }
             }
           }
-          syncStatus?.let {
+          (syncStatus ?: adBlockStats.lastError)?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
           }
         }
@@ -1593,9 +1856,10 @@ fun InAppWebSnifferDialog(
           onClick = {
             downloadPreferences.browserCustomBlocklist.set(draftCustom)
             downloadPreferences.browserFilterListUrl.set(draftFilterUrl.trim())
+            downloadPreferences.browserEnabledFilterPresets.set(draftPresets.joinToString(","))
             BrowserAdBlocker.updateUserRules(draftCustom, allowlist)
             showAdBlockDialog = false
-            Toast.makeText(context, "Ad-block rules saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "uBlock Shield rules saved", Toast.LENGTH_SHORT).show()
             webViewRef?.reload()
           },
         ) {
