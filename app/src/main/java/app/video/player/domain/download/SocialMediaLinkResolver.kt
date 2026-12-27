@@ -31,6 +31,8 @@ data class ResolvedSocialMedia(
   val headers: Map<String, String> = emptyMap(),
   val suggestedFileName: String,
   val viaApi: Boolean = false,
+  val audioUrl: String? = null,
+  val alternateVideoUrls: List<String> = emptyList(),
 )
 
 /**
@@ -67,6 +69,12 @@ class SocialMediaLinkResolver(
       host.contains("tiktok.") -> "TikTok"
       host == "x.com" || host.endsWith(".x.com") || host.contains("twitter.") -> "X"
       host.contains("reddit.") || host == "v.redd.it" -> "Reddit"
+      host.contains("threads.net") || host.contains("threads.com") -> "Threads"
+      host.contains("vimeo.") -> "Vimeo"
+      host.contains("dailymotion.") || host == "dai.ly" -> "Dailymotion"
+      host.contains("linkedin.") -> "LinkedIn"
+      host == "bsky.app" || host.endsWith(".bsky.app") -> "Bluesky"
+      host.contains("twitch.tv") -> "Twitch"
       else -> null
     }
   }
@@ -354,18 +362,49 @@ class SocialMediaLinkResolver(
   private fun extractInstagramFromHtml(html: String): ResolvedSocialMedia? {
     val candidates = ArrayList<String>()
     INSTAGRAM_VIDEO_URL_REGEX.findAll(html).forEach { candidates.add(unescapeUrl(it.groupValues[1])) }
+    INSTAGRAM_VIDEO_VERSION_URL_REGEX.findAll(html).forEach { candidates.add(unescapeUrl(it.groupValues[1])) }
     extractMetaContent(html, "og:video:secure_url")?.let { candidates.add(it) }
     extractMetaContent(html, "og:video")?.let { candidates.add(it) }
     extractJsonLdVideoUrl(html)?.let { candidates.add(it) }
 
-    val picked = pickBestVideoUrl(candidates) ?: return null
+    val (dashVideos, dashAudios) = extractDashTracks(html)
+    val allVideoCandidates = candidates + dashVideos
+    val progressive = pickProgressiveVideoUrl(allVideoCandidates)
     val title = extractTitle(html, "Instagram video")
+    val headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to "https://www.instagram.com/")
+
+    if (progressive != null) {
+      return ResolvedSocialMedia(
+        streamUrl = progressive,
+        title = title,
+        platform = "Instagram",
+        headers = headers,
+        suggestedFileName = buildSafeFileName(title, progressive),
+      )
+    }
+
+    // Separate DASH video + audio tracks: return both so Stream (`audio-add`) and Download (mux) have sound!
+    val validVideos = filterValidVideoUrls(allVideoCandidates)
+    val fetchedDash =
+      if (dashAudios.isEmpty()) {
+        tryFetchDashManifestTracks(allVideoCandidates, headers)
+      } else {
+        null
+      }
+    val combinedVideos = (validVideos + fetchedDash?.first.orEmpty()).distinct()
+    val validAudio =
+      dashAudios.firstOrNull { isAudioOnlyUrl(it) }
+        ?: fetchedDash?.second?.firstOrNull()
+        ?: candidates.firstOrNull { isAudioOnlyUrl(it) }
+    val primaryVideo = combinedVideos.firstOrNull { !MediaUrlClassifier.isManifestUrl(it) } ?: combinedVideos.firstOrNull() ?: return null
     return ResolvedSocialMedia(
-      streamUrl = picked,
+      streamUrl = primaryVideo,
       title = title,
       platform = "Instagram",
-      headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to "https://www.instagram.com/"),
-      suggestedFileName = buildSafeFileName(title, picked),
+      headers = headers,
+      suggestedFileName = buildSafeFileName(title, primaryVideo),
+      audioUrl = validAudio?.let(::stripByteRange),
+      alternateVideoUrls = combinedVideos.drop(1).take(4),
     )
   }
 
@@ -377,35 +416,126 @@ class SocialMediaLinkResolver(
     extractMetaContent(html, "og:video")?.let { candidates.add(it) }
     extractJsonLdVideoUrl(html)?.let { candidates.add(it) }
 
-    val picked = pickBestVideoUrl(candidates) ?: return null
+    val (dashVideos, dashAudios) = extractDashTracks(html, finalUrl)
+    val allVideoCandidates = candidates + dashVideos
     val title = extractTitle(html, "Facebook video")
+    val headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to finalUrl)
+    val progressive = pickProgressiveVideoUrl(allVideoCandidates)
+    if (progressive != null) {
+      return ResolvedSocialMedia(
+        streamUrl = progressive,
+        title = title,
+        platform = "Facebook",
+        headers = headers,
+        suggestedFileName = buildSafeFileName(title, progressive),
+      )
+    }
+    val validVideos = filterValidVideoUrls(allVideoCandidates)
+    val fetchedDash =
+      if (dashAudios.isEmpty()) {
+        tryFetchDashManifestTracks(allVideoCandidates, headers)
+      } else {
+        null
+      }
+    val combinedVideos = (validVideos + fetchedDash?.first.orEmpty()).distinct()
+    val validAudio = dashAudios.firstOrNull() ?: fetchedDash?.second?.firstOrNull()
+    val primaryVideo = combinedVideos.firstOrNull { !MediaUrlClassifier.isManifestUrl(it) } ?: combinedVideos.firstOrNull() ?: return null
     return ResolvedSocialMedia(
-      streamUrl = picked,
+      streamUrl = primaryVideo,
       title = title,
       platform = "Facebook",
-      headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to finalUrl),
-      suggestedFileName = buildSafeFileName(title, picked),
+      headers = headers,
+      suggestedFileName = buildSafeFileName(title, primaryVideo),
+      audioUrl = validAudio?.let(::stripByteRange),
+      alternateVideoUrls = combinedVideos.drop(1).take(4),
     )
   }
 
   private fun resolveGenericOpenGraph(url: String, platform: String): ResolvedSocialMedia? {
     val (finalUrl, html) = fetchHtml(url, DESKTOP_USER_AGENT) ?: return null
     val candidates = ArrayList<String>()
+    val audioCandidates = ArrayList<String>()
     extractMetaContent(html, "og:video:secure_url")?.let { candidates.add(it) }
     extractMetaContent(html, "og:video")?.let { candidates.add(it) }
     extractMetaContent(html, "twitter:player:stream")?.let { candidates.add(it) }
     extractJsonLdVideoUrl(html)?.let { candidates.add(it) }
+    GENERIC_MEDIA_FIELD_REGEX.findAll(html).forEach { match ->
+      val field = match.groupValues[1].lowercase()
+      val found = unescapeUrl(match.groupValues[2])
+      if (field == "audio_url") audioCandidates += found else candidates += found
+    }
     GENERIC_MP4_TAG_REGEX.findAll(html).forEach { candidates.add(unescapeUrl(it.groupValues[1])) }
 
-    val picked = pickBestVideoUrl(candidates) ?: return null
+    val (dashVideos, dashAudios) = extractDashTracks(html, finalUrl)
+    val allVideoCandidates = (candidates + dashVideos).distinct()
+    val allAudioCandidates = (audioCandidates + dashAudios).distinct()
     val title = extractTitle(html, "$platform video")
+    val headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to finalUrl)
+
+    val progressive = pickProgressiveVideoUrl(allVideoCandidates)
+    if (progressive != null && !MediaUrlClassifier.isManifestUrl(progressive)) {
+      return ResolvedSocialMedia(
+        streamUrl = progressive,
+        title = title,
+        platform = platform,
+        headers = headers,
+        suggestedFileName = buildSafeFileName(title, progressive),
+      )
+    }
+
+    val validVideos = filterValidVideoUrls(allVideoCandidates)
+    val fetchedDash =
+      if (allAudioCandidates.isEmpty()) {
+        tryFetchDashManifestTracks(allVideoCandidates, headers)
+      } else {
+        null
+      }
+    val combinedVideos = (validVideos + fetchedDash?.first.orEmpty()).distinct()
+    val bestAudio =
+      allAudioCandidates.firstOrNull { isAudioOnlyUrl(it) }
+        ?: fetchedDash?.second?.firstOrNull()
+        ?: allVideoCandidates.firstOrNull { isAudioOnlyUrl(it) }
+
+    val picked =
+      combinedVideos.firstOrNull { !MediaUrlClassifier.isManifestUrl(it) && it.contains(".mp4", ignoreCase = true) }
+        ?: combinedVideos.firstOrNull { !MediaUrlClassifier.isManifestUrl(it) }
+        ?: progressive
+        ?: pickBestVideoUrl(combinedVideos)
+        ?: return null
+
+    val isPaired = bestAudio != null && !MediaUrlClassifier.isManifestUrl(picked)
     return ResolvedSocialMedia(
       streamUrl = picked,
       title = title,
       platform = platform,
-      headers = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to finalUrl),
+      headers = headers,
       suggestedFileName = buildSafeFileName(title, picked),
+      audioUrl = if (isPaired) stripByteRange(bestAudio) else null,
+      alternateVideoUrls = combinedVideos.filter { it != picked && !MediaUrlClassifier.isManifestUrl(it) }.take(4),
     )
+  }
+
+  private fun tryFetchDashManifestTracks(
+    candidates: List<String>,
+    headers: Map<String, String>,
+  ): Pair<List<String>, List<String>>? {
+    val mpdUrl =
+      candidates.firstOrNull {
+        it.startsWith("http", ignoreCase = true) && it.contains(".mpd", ignoreCase = true)
+      } ?: return null
+    return runCatching {
+      val reqBuilder = Request.Builder().url(mpdUrl)
+      headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+      client.newCall(reqBuilder.build()).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val contentLength = resp.body.contentLength()
+        if (contentLength > 262_144L) return@use null
+        val xml = resp.body.string().take(262_144)
+        if (!xml.contains("<BaseURL", ignoreCase = true)) return@use null
+        val parsed = MediaUrlClassifier.parseDashManifestTracks(xml, resp.request.url.toString())
+        if (parsed.first.isEmpty() && parsed.second.isEmpty()) null else parsed
+      }
+    }.getOrNull()
   }
 
   private fun fetchHtml(url: String, userAgent: String): Pair<String, String>? {
@@ -430,55 +560,45 @@ class SocialMediaLinkResolver(
     }.getOrNull()
   }
 
-  private fun decodeEfgTag(rawUrl: String): String {
-    return runCatching {
-      val efg = Uri.parse(rawUrl).getQueryParameter("efg") ?: return ""
-      val padded =
-        when (efg.length % 4) {
-          2 -> "$efg=="
-          3 -> "$efg="
-          else -> efg
-        }
-      val bytes =
-        runCatching { android.util.Base64.decode(padded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP) }
-          .getOrElse { android.util.Base64.decode(padded, android.util.Base64.DEFAULT) }
-      json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject["vencode_tag"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
-    }.getOrDefault("")
+  private fun decodeEfgJson(rawUrl: String): String =
+    MediaUrlClassifier.decodeEfgJson(rawUrl).lowercase()
+
+  private fun isAudioOnlyUrl(rawUrl: String): Boolean =
+    MediaUrlClassifier.isAudioOnlyUrl(rawUrl)
+
+  private fun isDashVideoOnlyUrl(rawUrl: String): Boolean =
+    MediaUrlClassifier.isVideoOnlyUrl(rawUrl)
+
+  private fun extractDashTracks(
+    html: String,
+    baseUrl: String? = null,
+  ): Pair<List<String>, List<String>> =
+    MediaUrlClassifier.parseDashManifestTracks(html, baseUrl)
+
+  private fun filterValidVideoUrls(candidates: List<String>): List<String> =
+    candidates
+      .map { stripByteRange(it.trim()) }
+      .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+      .filterNot { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".png", true) || it.endsWith(".webp", true) }
+      .filterNot { isAudioOnlyUrl(it) }
+      .distinct()
+
+  private fun pickProgressiveVideoUrl(candidates: List<String>): String? {
+    val valid = filterValidVideoUrls(candidates)
+    return valid.firstOrNull { decodeEfgJson(it).contains("progressive") }
+      ?: valid.firstOrNull { it.contains(".mp4", ignoreCase = true) && !isDashVideoOnlyUrl(it) }
   }
 
   private fun pickBestVideoUrl(candidates: List<String>): String? {
-    val valid =
-      candidates
-        .map { stripByteRange(it.trim()) }
-        .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
-        .filterNot { it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".png", true) || it.endsWith(".webp", true) }
-        .filterNot { url ->
-          val tag = decodeEfgTag(url)
-          tag.contains("audio") || tag.contains("heaac") || url.contains("mime=audio", true)
-        }
-        .distinct()
+    val valid = filterValidVideoUrls(candidates)
     // Prefer progressive combined (video+audio) MP4 URLs over DASH video-only streams.
-    return valid.firstOrNull { decodeEfgTag(it).contains("progressive") }
-      ?: valid.firstOrNull { it.contains(".mp4", ignoreCase = true) && !decodeEfgTag(it).contains("dash_") }
+    return pickProgressiveVideoUrl(valid)
       ?: valid.firstOrNull { it.contains(".mp4", ignoreCase = true) }
       ?: valid.firstOrNull { !it.contains("embed", ignoreCase = true) && !it.endsWith(".html", true) }
   }
 
-  private fun stripByteRange(rawUrl: String): String {
-    if (!rawUrl.contains("bytestart=", true) && !rawUrl.contains("byteend=", true) && !rawUrl.contains("range=", true)) {
-      return rawUrl
-    }
-    return runCatching {
-      val uri = Uri.parse(rawUrl)
-      val b = uri.buildUpon().clearQuery()
-      for (k in uri.queryParameterNames) {
-        val kl = k.lowercase()
-        if (kl == "bytestart" || kl == "byteend" || kl == "range") continue
-        for (v in uri.getQueryParameters(k)) b.appendQueryParameter(k, v)
-      }
-      b.build().toString()
-    }.getOrDefault(rawUrl)
-  }
+  private fun stripByteRange(rawUrl: String): String =
+    MediaUrlClassifier.stripByteRangeParams(rawUrl)
 
   private fun extractJsonLdVideoUrl(html: String): String? =
     JSON_LD_CONTENT_URL_REGEX.find(html)?.groupValues?.getOrNull(1)?.let(::unescapeUrl)
@@ -545,15 +665,22 @@ class SocialMediaLinkResolver(
       Regex("""https?:(?:\\/|/)+v1\.pinimg\.com(?:\\/|/)+videos(?:\\/|/)+[^"'\s<>]+\.mp4""", RegexOption.IGNORE_CASE)
     private val INSTAGRAM_VIDEO_URL_REGEX =
       Regex(""""video_url"\s*:\s*"(https?:[^"]+)"""", RegexOption.IGNORE_CASE)
+    private val INSTAGRAM_VIDEO_VERSION_URL_REGEX =
+      Regex(""""video_versions"\s*:\s*\[[^\]]*?"url"\s*:\s*"(https?:[^"]+)"""", RegexOption.IGNORE_CASE)
     private val FACEBOOK_FIELD_REGEX =
       Regex(
         """"(?:browser_native_hd_url|playable_url_quality_hd|hd_src_no_ratelimit|hd_src|browser_native_sd_url|playable_url|sd_src_no_ratelimit|sd_src)"\s*:\s*"(https?:[^"]+)"""",
         RegexOption.IGNORE_CASE,
       )
+    private val GENERIC_MEDIA_FIELD_REGEX =
+      Regex(
+        """"(fallback_url|hls_url|dash_url|manifest_url|audio_url|video_url|playable_url_quality_hd|playable_url|hd_src_no_ratelimit|hd_src|sd_src_no_ratelimit|sd_src)"\s*:\s*"(https?:[^"]+)"""",
+        RegexOption.IGNORE_CASE,
+      )
     private val JSON_LD_CONTENT_URL_REGEX =
-      Regex(""""contentUrl"\s*:\s*"(https?:[^"]+?(?:\.mp4|\.m3u8)[^"]*)"""", RegexOption.IGNORE_CASE)
+      Regex(""""contentUrl"\s*:\s*"(https?:[^"]+?(?:\.mp4|\.m3u8|\.mpd)[^"]*)"""", RegexOption.IGNORE_CASE)
     private val GENERIC_MP4_TAG_REGEX =
-      Regex("""<(?:video|source)[^>]+src=["'](https?://[^"']+?\.mp4[^"']*)["']""", RegexOption.IGNORE_CASE)
+      Regex("""<(?:video|source)[^>]+src=["'](https?://[^"']+?(?:\.mp4|\.m3u8|\.mpd)[^"']*)["']""", RegexOption.IGNORE_CASE)
     private val TITLE_TAG_REGEX = Regex("""<title[^>]*>([^<]+)</title>""", RegexOption.IGNORE_CASE)
     private val TWEET_ID_REGEX = Regex("""/status/(\d+)""")
 

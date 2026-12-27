@@ -17,6 +17,8 @@ import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -111,6 +113,10 @@ import app.video.player.ui.components.InlineSearchBar
 import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.player.PlaybackIdentity
+import app.video.player.ui.player.PlaybackItem
+import app.video.player.ui.player.PlayerActivity
+import app.video.player.ui.player.PreparedPlaybackLaunchStore
 import app.video.player.ui.player.ytdlp.YtdlpInstallPromptDialog
 import app.video.player.ui.player.ytdlp.YtdlpInstallProgressDialog
 import app.video.player.ui.player.ytdlp.YtdlpManager
@@ -279,6 +285,53 @@ object NetworkStreamingScreen : Screen {
         ?.groupValues
         ?.getOrNull(1)
 
+    fun playStreamWithOptionalAudio(
+      videoUrl: String,
+      audioUrl: String?,
+      title: String?,
+      headers: Map<String, String>?,
+      launchSource: String,
+    ) {
+      val trimmedAudio = audioUrl?.trim()?.takeIf { it.isNotEmpty() && it != videoUrl }
+      if (trimmedAudio == null) {
+        MediaUtils.playFile(
+          source = videoUrl,
+          context = context,
+          launchSource = launchSource,
+          title = title,
+          headers = headers?.takeIf { it.isNotEmpty() },
+        )
+        return
+      }
+      val item =
+        PlaybackItem(
+          stableId = PlaybackIdentity.forUri(videoUrl),
+          originalUri = videoUrl,
+          playableUri = videoUrl,
+          title = title?.takeIf { it.isNotBlank() },
+          mimeType = "video/*",
+          headers = headers.orEmpty(),
+          externalAudioUrl = trimmedAudio,
+        )
+      val token = PreparedPlaybackLaunchStore.stage(items = listOf(item), currentIndex = 0, isExplicitQueue = true)
+      val uri = Uri.parse(videoUrl)
+      val intent =
+        Intent(Intent.ACTION_VIEW, uri).apply {
+          setClass(context, PlayerActivity::class.java)
+          putExtra("internal_launch", true)
+          putExtra("launch_source", launchSource)
+          putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+          putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, token)
+          putExtra("playlist_index", 0)
+          title?.takeIf { it.isNotBlank() }?.let { putExtra("title", it) }
+          setDataAndType(uri, "video/*")
+          if (context !is android.app.Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        }
+      context.startActivity(intent)
+    }
+
     fun proceedToPlay(url: String, onSuccessClear: () -> Unit = {}) {
       if (linkPlaybackJob?.isActive == true || linkDownloadJob?.isActive == true) return
       linkPlaybackJob =
@@ -321,12 +374,12 @@ object NetworkStreamingScreen : Screen {
             if (socialLinkResolver.isSocialLink(trimmedUrl)) {
               socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
                 viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                MediaUtils.playFile(
-                  source = social.streamUrl,
-                  context = context,
-                  launchSource = "network_stream",
+                playStreamWithOptionalAudio(
+                  videoUrl = social.streamUrl,
+                  audioUrl = social.audioUrl,
                   title = social.title,
                   headers = social.headers.takeIf { it.isNotEmpty() },
+                  launchSource = "network_stream",
                 )
                 onSuccessClear()
               }.onFailure {
@@ -402,28 +455,45 @@ object NetworkStreamingScreen : Screen {
             if (socialLinkResolver.isSocialLink(trimmedUrl)) {
               val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
               val installedPluginPkg = pluginClient.findInstalledPackage()
+              val pluginResponsive =
+                pluginClient.status.value !is app.video.player.domain.plugin.PluginStatus.Unresponsive
               val usePlugin =
                 downloadPreferences.mediaExtractorPluginEnabled.get() &&
                   installedPluginPkg != null &&
+                  pluginResponsive &&
                   pluginClient.isSignatureTrusted(installedPluginPkg)
 
               suspend fun runBuiltInSocialDownload() {
                 showToast("Extracting $platform video...")
                 socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
-                  appDownloadManager.enqueueVideo(
-                    url = social.streamUrl,
-                    directory = appDownloadManager.locations.linksDir(),
-                    fileName = social.suggestedFileName,
-                    meta =
-                      app.video.player.domain.download.DownloadMetadata(
-                        source = app.video.player.domain.download.DownloadSources.LINK,
-                        title = social.title,
-                        sourceUrl = trimmedUrl,
-                      ),
-                    headers = social.headers,
-                  )
+                  val meta =
+                    app.video.player.domain.download.DownloadMetadata(
+                      source = app.video.player.domain.download.DownloadSources.LINK,
+                      title = social.title,
+                      sourceUrl = trimmedUrl,
+                    )
+                  if (!social.audioUrl.isNullOrBlank()) {
+                    appDownloadManager.enqueueMuxedVideoAndAudio(
+                      videoUrl = social.streamUrl,
+                      audioUrl = social.audioUrl,
+                      directory = appDownloadManager.locations.linksDir(),
+                      fileName = social.suggestedFileName,
+                      meta = meta,
+                      headers = social.headers,
+                      alternateVideoUrls = social.alternateVideoUrls,
+                    )
+                    showToast("Downloading & mixing ${social.title} (video + audio)")
+                  } else {
+                    appDownloadManager.enqueueVideo(
+                      url = social.streamUrl,
+                      directory = appDownloadManager.locations.linksDir(),
+                      fileName = social.suggestedFileName,
+                      meta = meta,
+                      headers = social.headers,
+                    )
+                    showToast("Downloading ${social.title}")
+                  }
                   viewModel.recordSubmittedLink(trimmedUrl, social.title)
-                  showToast("Downloading ${social.title}")
                   onSuccessClear()
                 }.onFailure {
                   showToast("Opening $platform in browser — play video to download")
@@ -441,8 +511,9 @@ object NetworkStreamingScreen : Screen {
                   title = "$platform video",
                   pluginClient = pluginClient,
                   sourceUrl = trimmedUrl,
-                  onFallback = {
-                    showToast("Plugin fallback — trying built-in extractor")
+                  onFallback = { reason ->
+                    android.util.Log.e("NetworkStreaming", "Plugin fallback for $platform: $reason")
+                    showToast("Plugin failed ($reason) — trying built-in extractor")
                     coroutineScope.launch { runBuiltInSocialDownload() }
                   },
                 )
@@ -910,12 +981,12 @@ object NetworkStreamingScreen : Screen {
           onStreamUrl = { sniffed ->
             showWebSniffer = false
             webSnifferRefreshTarget = null
-            MediaUtils.playFile(
-              source = sniffed.url,
-              context = context,
-              launchSource = "web_sniffer",
+            playStreamWithOptionalAudio(
+              videoUrl = sniffed.url,
+              audioUrl = sniffed.pairedAudioUrl,
               title = sniffed.label,
               headers = sniffed.headers.takeIf { it.isNotEmpty() },
+              launchSource = "web_sniffer",
             )
           },
           onDownloadUrl = { sniffed ->
@@ -942,6 +1013,8 @@ object NetworkStreamingScreen : Screen {
               )
               showToast("Downloading video + audio — auto-mixing to MP4!")
               coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+            } else if (sniffed.isManifest) {
+              showToast("HLS/DASH playlist — tap Stream to play with audio, or pick an MP4 track")
             } else {
               val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
               appDownloadManager.enqueueVideo(

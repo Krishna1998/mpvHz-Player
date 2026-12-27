@@ -419,7 +419,7 @@ internal object YouTubePlaybackResolver {
         "audio-add",
         adaptiveAudioUrl,
         "select",
-        "YouTube Audio",
+        if (isYouTubeItem(item)) "YouTube Audio" else "External Audio",
       )
     }
   }

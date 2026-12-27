@@ -58,6 +58,11 @@ sealed class PluginStatus {
     val packageName: String,
   ) : PluginStatus()
 
+  data class Unresponsive(
+    val packageName: String,
+    val reason: String,
+  ) : PluginStatus()
+
   data class Installed(
     val packageName: String,
     val pluginVersion: String,

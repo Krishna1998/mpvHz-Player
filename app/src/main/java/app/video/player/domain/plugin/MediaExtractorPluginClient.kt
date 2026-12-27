@@ -109,7 +109,8 @@ class MediaExtractorPluginClient(
       if (!isSignatureTrusted(pkg)) {
         return@withContext PluginStatus.SignatureMismatch(pkg).also { _status.value = it }
       }
-      val reply = sendRequest(pkg, MediaExtractorPluginContract.MSG_GET_INFO, Bundle(), timeoutMs = 8_000L)
+      val result = sendRequest(pkg, MediaExtractorPluginContract.MSG_GET_INFO, Bundle(), timeoutMs = 12_000L)
+      val reply = result.bundle
       val resolved =
         if (reply != null && reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
           PluginStatus.Installed(
@@ -119,11 +120,14 @@ class MediaExtractorPluginClient(
             hasFfmpeg = reply.getBoolean(MediaExtractorPluginContract.KEY_HAS_FFMPEG, false),
           )
         } else {
-          PluginStatus.Installed(
+          val reason =
+            reply?.getString(MediaExtractorPluginContract.KEY_ERROR)?.takeIf { it.isNotBlank() }
+              ?: result.errorReason
+              ?: "Plugin did not respond"
+          Log.e(TAG, "Plugin GET_INFO failed for $pkg: $reason")
+          PluginStatus.Unresponsive(
             packageName = pkg,
-            pluginVersion = "installed",
-            ytdlpVersion = "unknown",
-            hasFfmpeg = false,
+            reason = reason,
           )
         }
       _status.value = resolved
@@ -137,9 +141,12 @@ class MediaExtractorPluginClient(
         return@withContext Result.failure(SecurityException("Plugin signature does not match HorizonPlayer"))
       }
       val args = Bundle().apply { putString(MediaExtractorPluginContract.KEY_URL, url) }
+      val result = sendRequest(pkg, MediaExtractorPluginContract.MSG_RESOLVE_URL, args, timeoutMs = 45_000L)
       val reply =
-        sendRequest(pkg, MediaExtractorPluginContract.MSG_RESOLVE_URL, args, timeoutMs = 45_000L)
-          ?: return@withContext Result.failure(IllegalStateException("Plugin did not respond"))
+        result.bundle
+          ?: return@withContext Result.failure(
+            IllegalStateException(result.errorReason ?: "Plugin did not respond"),
+          )
       if (!reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
         return@withContext Result.failure(
           IllegalStateException(reply.getString(MediaExtractorPluginContract.KEY_ERROR) ?: "Plugin extraction failed"),
@@ -183,14 +190,19 @@ class MediaExtractorPluginClient(
             if (!fileName.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_FILE_NAME, fileName)
             if (!formatSelector.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_FORMAT_SELECTOR, formatSelector)
           }
-        val reply =
+        val result =
           sendRequest(
             pluginPackage = pkg,
             what = MediaExtractorPluginContract.MSG_DOWNLOAD,
             args = args,
             timeoutMs = 15 * 60_000L,
             requestId = requestId,
-          ) ?: return@withContext Result.failure(IllegalStateException("Plugin download timed out"))
+          )
+        val reply =
+          result.bundle
+            ?: return@withContext Result.failure(
+              IllegalStateException(result.errorReason ?: "Plugin download timed out"),
+            )
         if (!reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
           return@withContext Result.failure(
             IllegalStateException(reply.getString(MediaExtractorPluginContract.KEY_ERROR) ?: "Plugin download failed"),
@@ -213,13 +225,19 @@ class MediaExtractorPluginClient(
       if (!isSignatureTrusted(pkg)) {
         return@withContext Result.failure(SecurityException("Plugin signature does not match HorizonPlayer"))
       }
-      val reply =
-        sendRequest(pkg, MediaExtractorPluginContract.MSG_UPDATE_ENGINE, Bundle(), timeoutMs = 120_000L)
-          ?: return@withContext Result.failure(IllegalStateException("Plugin update timed out"))
-      if (!reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
+      val result = sendRequest(pkg, MediaExtractorPluginContract.MSG_UPDATE_ENGINE, Bundle(), timeoutMs = 120_000L)
+      val reply = result.bundle
+      if (reply == null) {
+        val reason = result.errorReason ?: "Plugin update timed out"
+        Log.e(TAG, "Plugin UPDATE_ENGINE failed for $pkg: $reason")
         return@withContext Result.failure(
-          IllegalStateException(reply.getString(MediaExtractorPluginContract.KEY_ERROR) ?: "Update failed"),
+          IllegalStateException("$reason. Enable Autostart & set Battery to No restrictions in Plugin App Info, then retry."),
         )
+      }
+      if (!reply.getBoolean(MediaExtractorPluginContract.KEY_OK, false)) {
+        val err = reply.getString(MediaExtractorPluginContract.KEY_ERROR) ?: "Update failed"
+        Log.e(TAG, "Plugin UPDATE_ENGINE returned error for $pkg: $err")
+        return@withContext Result.failure(IllegalStateException(err))
       }
       val version = reply.getString(MediaExtractorPluginContract.KEY_YTDLP_VERSION).orEmpty().ifBlank { "updated" }
       refreshStatus()
@@ -241,111 +259,140 @@ class MediaExtractorPluginClient(
     }.getOrDefault(emptyMap())
   }
 
+  private data class IpcResult(
+    val bundle: Bundle?,
+    val errorReason: String? = null,
+  )
+
   private suspend fun sendRequest(
     pluginPackage: String,
     what: Int,
     args: Bundle,
     timeoutMs: Long,
     requestId: String? = null,
-  ): Bundle? =
-    withTimeoutOrNull(timeoutMs) {
-      suspendCancellableCoroutine<Bundle?> { cont ->
-        val intent =
-          Intent(MediaExtractorPluginContract.PLUGIN_SERVICE_ACTION).apply {
-            setPackage(pluginPackage)
+  ): IpcResult {
+    var failureReason: String? = null
+    val bundle =
+      withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine<Bundle?> { cont ->
+          val intent =
+            Intent(MediaExtractorPluginContract.PLUGIN_SERVICE_ACTION).apply {
+              setPackage(pluginPackage)
+              // Required so Android/MIUI can wake a service-only companion plugin APK from stopped state.
+              addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            }
+
+          var remoteMessenger: Messenger? = null
+          var unbound = false
+
+          lateinit var connection: ServiceConnection
+
+          fun safeUnbind() {
+            if (!unbound) {
+              unbound = true
+              runCatching { context.unbindService(connection) }
+            }
           }
 
-        var remoteMessenger: Messenger? = null
-        var unbound = false
-
-        lateinit var connection: ServiceConnection
-
-        fun safeUnbind() {
-          if (!unbound) {
-            unbound = true
-            runCatching { context.unbindService(connection) }
+          fun failAndResume(reason: String) {
+            if (failureReason == null) failureReason = reason
+            Log.e(TAG, "IPC msg=$what pkg=$pluginPackage failed: $reason")
+            safeUnbind()
+            if (cont.isActive) cont.resume(null)
           }
-        }
 
-        val replyMessenger =
-          Messenger(
-            object : Handler(mainHandler.looper) {
-              override fun handleMessage(msg: Message) {
-                val data = msg.data ?: Bundle()
-                when (msg.what) {
-                  MediaExtractorPluginContract.MSG_DOWNLOAD_PROGRESS -> {
-                    val reqId = data.getString(MediaExtractorPluginContract.KEY_REQUEST_ID) ?: requestId
-                    if (!reqId.isNullOrBlank()) {
-                      val pct = data.getInt(MediaExtractorPluginContract.KEY_PROGRESS, 0)
-                      val line = data.getString(MediaExtractorPluginContract.KEY_STATUS_LINE).orEmpty()
-                      activeProgressCallbacks[reqId]?.invoke(pct, line)
+          val replyMessenger =
+            Messenger(
+              object : Handler(mainHandler.looper) {
+                override fun handleMessage(msg: Message) {
+                  val data = msg.data ?: Bundle()
+                  when (msg.what) {
+                    MediaExtractorPluginContract.MSG_DOWNLOAD_PROGRESS -> {
+                      val reqId = data.getString(MediaExtractorPluginContract.KEY_REQUEST_ID) ?: requestId
+                      if (!reqId.isNullOrBlank()) {
+                        val pct = data.getInt(MediaExtractorPluginContract.KEY_PROGRESS, 0)
+                        val line = data.getString(MediaExtractorPluginContract.KEY_STATUS_LINE).orEmpty()
+                        activeProgressCallbacks[reqId]?.invoke(pct, line)
+                      }
+                    }
+                    MediaExtractorPluginContract.MSG_INFO_RESULT,
+                    MediaExtractorPluginContract.MSG_RESOLVE_RESULT,
+                    MediaExtractorPluginContract.MSG_DOWNLOAD_DONE,
+                    MediaExtractorPluginContract.MSG_UPDATE_RESULT,
+                    -> {
+                      safeUnbind()
+                      if (cont.isActive) cont.resume(data)
                     }
                   }
-                  MediaExtractorPluginContract.MSG_INFO_RESULT,
-                  MediaExtractorPluginContract.MSG_RESOLVE_RESULT,
-                  MediaExtractorPluginContract.MSG_DOWNLOAD_DONE,
-                  MediaExtractorPluginContract.MSG_UPDATE_RESULT,
-                  -> {
-                    safeUnbind()
-                    if (cont.isActive) cont.resume(data)
+                }
+              },
+            )
+
+          connection =
+            object : ServiceConnection {
+              override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (service == null) {
+                  failAndResume("Service returned null binder")
+                  return
+                }
+                val messenger = Messenger(service)
+                remoteMessenger = messenger
+                val msg =
+                  Message.obtain(null, what).apply {
+                    data = args
+                    replyTo = replyMessenger
                   }
+                runCatching { messenger.send(msg) }.onFailure { err ->
+                  failAndResume("IPC send failed: ${err.message ?: err.javaClass.simpleName}")
                 }
               }
-            },
-          )
 
-        connection =
-          object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-              if (service == null) {
-                safeUnbind()
-                if (cont.isActive) cont.resume(null)
-                return
+              override fun onServiceDisconnected(name: ComponentName?) {
+                remoteMessenger = null
+                failAndResume("Plugin service disconnected")
               }
-              val messenger = Messenger(service)
-              remoteMessenger = messenger
-              val msg =
-                Message.obtain(null, what).apply {
-                  data = args
-                  replyTo = replyMessenger
-                }
-              runCatching { messenger.send(msg) }.onFailure { err ->
-                Log.w(TAG, "Failed to send IPC message $what", err)
-                safeUnbind()
-                if (cont.isActive) cont.resume(null)
+
+              override fun onNullBinding(name: ComponentName?) {
+                failAndResume("Plugin rejected binding (null binder)")
+              }
+
+              override fun onBindingDied(name: ComponentName?) {
+                remoteMessenger = null
+                failAndResume("Plugin process stopped unexpectedly")
               }
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) {
-              remoteMessenger = null
-              safeUnbind()
-              if (cont.isActive) cont.resume(null)
+          cont.invokeOnCancellation {
+            if (!requestId.isNullOrBlank()) {
+              runCatching {
+                remoteMessenger?.send(
+                  Message.obtain(null, MediaExtractorPluginContract.MSG_CANCEL_DOWNLOAD).apply {
+                    data = Bundle().apply { putString(MediaExtractorPluginContract.KEY_REQUEST_ID, requestId) }
+                  },
+                )
+              }
             }
+            safeUnbind()
           }
 
-        cont.invokeOnCancellation {
-          if (!requestId.isNullOrBlank()) {
+          val bound =
             runCatching {
-              remoteMessenger?.send(
-                Message.obtain(null, MediaExtractorPluginContract.MSG_CANCEL_DOWNLOAD).apply {
-                  data = Bundle().apply { putString(MediaExtractorPluginContract.KEY_REQUEST_ID, requestId) }
-                },
-              )
+              context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            }.getOrElse { err ->
+              failAndResume("bindService threw ${err.message ?: err.javaClass.simpleName}")
+              return@suspendCancellableCoroutine
             }
+          if (!bound) {
+            failAndResume("Android blocked binding to plugin service")
           }
-          safeUnbind()
-        }
-
-        val bound =
-          runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-          }.getOrDefault(false)
-        if (!bound) {
-          safeUnbind()
-          if (cont.isActive) cont.resume(null)
         }
       }
+    return if (bundle != null) {
+      IpcResult(bundle)
+    } else {
+      IpcResult(null, failureReason ?: "Timed out waiting for plugin response")
     }
+  }
 
   companion object {
     private const val TAG = "MediaExtractorPlugin"

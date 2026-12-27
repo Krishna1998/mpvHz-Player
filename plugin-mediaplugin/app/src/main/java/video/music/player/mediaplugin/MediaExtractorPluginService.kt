@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import android.util.Log
 import java.security.MessageDigest
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -45,6 +46,7 @@ class MediaExtractorPluginService : Service() {
         override fun handleMessage(msg: Message) {
           val replyTo = msg.replyTo ?: return
           if (!isCallerTrusted(msg.sendingUid)) {
+            Log.e(TAG, "Rejected untrusted caller uid=${msg.sendingUid} packages=${packageManager.getPackagesForUid(msg.sendingUid)?.joinToString()}")
             val err = Bundle().apply {
               putBoolean(KEY_OK, false)
               putString(KEY_ERROR, "Untrusted caller signature")
@@ -109,6 +111,7 @@ class MediaExtractorPluginService : Service() {
       bundle.putString(KEY_YTDLP_VERSION, ytdlpVer.ifBlank { "bundled" })
       bundle.putBoolean(KEY_HAS_FFMPEG, hasFfmpeg)
     }.onFailure { err ->
+      Log.e(TAG, "GET_INFO failed", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Initialization failed")
     }
@@ -121,18 +124,30 @@ class MediaExtractorPluginService : Service() {
     runCatching {
       ensureInitialized()
       val info = YoutubeDL.getInstance().getInfo(url)
+      val formats = info.formats.orEmpty()
+      val bestCombined =
+        formats
+          .filter { !it.url.isNullOrBlank() && it.vcodec != "none" && it.acodec != "none" }
+          .maxByOrNull { (it.height ?: 0) * 10 + if (it.ext == "mp4") 1 else 0 }
+      val bestVideoOnly =
+        formats
+          .filter { !it.url.isNullOrBlank() && it.vcodec != "none" }
+          .maxByOrNull { it.height ?: 0 }
       val bestUrl =
-        info.url?.takeIf { it.startsWith("http", true) }
-          ?: info.formats?.firstOrNull { !it.url.isNullOrBlank() }?.url
+        bestCombined?.url?.takeIf { it.startsWith("http", true) }
+          ?: info.url?.takeIf { it.startsWith("http", true) }
+          ?: bestVideoOnly?.url?.takeIf { it.startsWith("http", true) }
+          ?: formats.firstOrNull { !it.url.isNullOrBlank() }?.url
           ?: error("No playable stream found")
       val headersJson = JSONObject()
       info.httpHeaders?.forEach { (k, v) -> headersJson.put(k, v) }
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_STREAM_URL, bestUrl)
       bundle.putString(KEY_TITLE, info.title.orEmpty().ifBlank { "Video" })
-      bundle.putString(KEY_EXT, info.ext.orEmpty().ifBlank { "mp4" })
+      bundle.putString(KEY_EXT, bestCombined?.ext ?: info.ext.orEmpty().ifBlank { "mp4" })
       bundle.putString(KEY_HEADERS_JSON, headersJson.toString())
     }.onFailure { err ->
+      Log.e(TAG, "RESOLVE_URL failed for $url", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Extraction failed")
     }
@@ -163,8 +178,11 @@ class MediaExtractorPluginService : Service() {
           addOption("--no-mtime")
           if (formatSelector.isNotBlank()) {
             addOption("-f", formatSelector)
+          } else if (hasFfmpeg) {
+            addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b")
           } else {
-            addOption("-f", "bv*+ba/b")
+            // Without FFmpeg, strictly pick a combined video+audio stream so Instagram never saves audio-only!
+            addOption("-f", "b[ext=mp4]/b[vcodec!=none][acodec!=none]/best")
           }
           if (hasFfmpeg) {
             addOption("--merge-output-format", "mp4")
@@ -181,12 +199,13 @@ class MediaExtractorPluginService : Service() {
       }
       val latestFile =
         outputDir.listFiles()
-          ?.filter { it.isFile }
+          ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".tmp") }
           ?.maxByOrNull { it.lastModified() }
           ?: error("Output file not found")
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_OUTPUT_PATH, latestFile.absolutePath)
     }.onFailure { err ->
+      Log.e(TAG, "DOWNLOAD failed for $url", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Download failed")
     }
@@ -203,6 +222,7 @@ class MediaExtractorPluginService : Service() {
       bundle.putBoolean(KEY_OK, true)
       bundle.putString(KEY_YTDLP_VERSION, ver.ifBlank { status?.name ?: "updated" })
     }.onFailure { err ->
+      Log.e(TAG, "UPDATE_ENGINE failed", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Update failed")
     }
@@ -256,6 +276,7 @@ class MediaExtractorPluginService : Service() {
   }
 
   companion object {
+    private const val TAG = "MediaPluginService"
     private const val MSG_GET_INFO = 1
     private const val MSG_INFO_RESULT = 2
     private const val MSG_RESOLVE_URL = 10

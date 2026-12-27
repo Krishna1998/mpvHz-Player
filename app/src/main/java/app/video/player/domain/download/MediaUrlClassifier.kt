@@ -1,0 +1,376 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+package app.video.player.domain.download
+
+import android.net.Uri
+import android.util.Base64
+import java.net.URI
+import org.json.JSONObject
+
+enum class MediaTrackKind {
+  PROGRESSIVE,
+  VIDEO_ONLY,
+  AUDIO_ONLY,
+}
+
+data class ClassifiedMediaUrl(
+  val kind: MediaTrackKind,
+  val assetId: String?,
+  val vencodeTag: String?,
+  val isH264: Boolean,
+  val qualityScore: Int,
+  val resolutionLabel: String?,
+  val isManifest: Boolean,
+  val groupKey: String?,
+)
+
+/**
+ * Site-agnostic media URL classifier and MPEG-DASH manifest parser shared by the built-in WebView
+ * sniffer and the link resolver so split audio/video streams are detected and paired universally
+ * across social platforms and generic HTML5 sites.
+ */
+object MediaUrlClassifier {
+  private val SKIPPED_EXTENSIONS =
+    setOf(
+      ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".ico", ".svg",
+      ".css", ".js", ".mjs", ".map", ".json", ".woff", ".woff2", ".ttf", ".otf",
+      ".vtt", ".srt", ".ass", ".ssa", ".txt", ".html", ".htm", ".php",
+      ".ts", ".m4s", ".cmfv", ".cmfa", ".fmp4",
+    )
+
+  private val DIRECT_VIDEO_EXTENSIONS =
+    setOf(".mp4", ".m4v", ".mkv", ".webm", ".mov")
+
+  private val DIRECT_AUDIO_EXTENSIONS =
+    setOf(".m4a", ".aac", ".opus", ".weba", ".mp3", ".ogg")
+
+  private val MANIFEST_EXTENSIONS =
+    setOf(".m3u8", ".mpd")
+
+  private val VIDEO_ONLY_ITAGS =
+    setOf(
+      "133", "134", "135", "136", "137", "160", "242", "243", "244", "247", "248",
+      "271", "278", "298", "299", "302", "303", "308", "313", "394", "395", "396",
+      "397", "398", "399", "400", "401",
+    )
+
+  private val AUDIO_ONLY_ITAGS =
+    setOf("139", "140", "141", "249", "250", "251")
+
+  private val VIDEO_CODEC_HINT_REGEX =
+    Regex("""(?:avc\d|vp0?9|vp8|av01|hvc\d|hev\d|h\.?264|h\.?265)""", RegexOption.IGNORE_CASE)
+
+  private val AUDIO_CODEC_HINT_REGEX =
+    Regex("""(?:mp4a|heaac|aac|opus|vorbis|flac|mp3)""", RegexOption.IGNORE_CASE)
+
+  private val RESOLUTION_REGEX =
+    Regex("""(?:^|[_\-./=])(\d{3,4})p(?:$|[_\-./&?])""", RegexOption.IGNORE_CASE)
+
+  private val DASH_RESOLUTION_REGEX =
+    Regex("""dash[_\-](2160|1440|1080|720|540|480|360|240|144)(?:\D|$)""", RegexOption.IGNORE_CASE)
+
+  private val DOT_RESOLUTION_REGEX =
+    Regex("""\.(2160|1440|1080|720|540|480|360|240)\.""")
+
+  private val ADAPTATION_SET_REGEX =
+    Regex("""<AdaptationSet\b([^>]*)>([\s\S]*?)</AdaptationSet>""", RegexOption.IGNORE_CASE)
+
+  private val BASE_URL_REGEX =
+    Regex("""<BaseURL[^>]*>\s*([^<\s]+)\s*</BaseURL>""", RegexOption.IGNORE_CASE)
+
+  private val REPRESENTATION_ATTR_REGEX =
+    Regex("""mimeType=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+  fun isManifestUrl(rawUrl: String): Boolean {
+    val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
+    val pathLower = parsed?.path?.lowercase() ?: rawUrl.substringBefore('?').lowercase()
+    if (MANIFEST_EXTENSIONS.any { pathLower.endsWith(it) }) return true
+    val decodedQuery = safeDecode(parsed?.encodedQuery.orEmpty()).lowercase()
+    return decodedQuery.contains("mime=application/x-mpegurl") ||
+      decodedQuery.contains("mime=application/vnd.apple.mpegurl") ||
+      decodedQuery.contains("mime=application/dash+xml") ||
+      pathLower.endsWith("/master.m3u8") ||
+      pathLower.endsWith("/playlist.m3u8") ||
+      pathLower.endsWith("/manifest.mpd")
+  }
+
+  fun isMediaAssetUrl(rawUrl: String): Boolean {
+    val trimmed = rawUrl.trim()
+    val lower = trimmed.lowercase()
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+    val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+    val pathLower = parsed.path?.lowercase().orEmpty()
+    if (SKIPPED_EXTENSIONS.any { pathLower.endsWith(it) }) return false
+    if (MANIFEST_EXTENSIONS.any { pathLower.endsWith(it) }) return true
+    if (DIRECT_VIDEO_EXTENSIONS.any { pathLower.endsWith(it) }) return true
+    if (DIRECT_AUDIO_EXTENSIONS.any { pathLower.endsWith(it) }) return true
+
+    val decodedQuery = safeDecode(parsed.encodedQuery.orEmpty()).lowercase()
+    val hostLower = parsed.host?.lowercase().orEmpty()
+    if (decodedQuery.contains("mime=video") ||
+      decodedQuery.contains("mime=audio") ||
+      decodedQuery.contains("mime_type=video") ||
+      decodedQuery.contains("mime_type=audio") ||
+      decodedQuery.contains("mime=application/x-mpegurl") ||
+      decodedQuery.contains("mime=application/dash+xml") ||
+      pathLower.contains("videoplayback")
+    ) {
+      return true
+    }
+    if (pathLower.contains("/hls/") || pathLower.contains("/dash/")) {
+      return pathLower.contains(".mp4") || pathLower.contains(".webm") ||
+        pathLower.contains(".m3u8") || pathLower.contains(".mpd") ||
+        pathLower.contains("dash_")
+    }
+    return (hostLower.contains("v.redd.it") && (pathLower.contains("dash_") || pathLower.contains("hls"))) ||
+      (hostLower.contains("pinimg.com") && pathLower.contains("/videos/")) ||
+      ((hostLower.contains("cdninstagram.com") || hostLower.contains("fbcdn.net") ||
+        hostLower.contains("twimg.com") || hostLower.contains("tiktokcdn") ||
+        hostLower.contains("vimeocdn")) && (pathLower.contains(".mp4") || pathLower.contains(".m4a")))
+  }
+
+  fun stripByteRangeParams(rawUrl: String): String {
+    if (!rawUrl.contains("bytestart=", ignoreCase = true) &&
+      !rawUrl.contains("byteend=", ignoreCase = true) &&
+      !rawUrl.contains("range=", ignoreCase = true)
+    ) {
+      return rawUrl
+    }
+    return runCatching {
+      val uri = Uri.parse(rawUrl)
+      val builder = uri.buildUpon().clearQuery()
+      for (key in uri.queryParameterNames) {
+        val k = key.lowercase()
+        if (k == "bytestart" || k == "byteend" || k == "range") continue
+        for (value in uri.getQueryParameters(key)) {
+          builder.appendQueryParameter(key, value)
+        }
+      }
+      builder.build().toString()
+    }.getOrDefault(rawUrl)
+  }
+
+  fun decodeEfgJson(rawUrl: String): String {
+    return runCatching {
+      val efg = Uri.parse(rawUrl).getQueryParameter("efg") ?: return ""
+      val padded =
+        when (efg.length % 4) {
+          2 -> "$efg=="
+          3 -> "$efg="
+          else -> efg
+        }
+      val bytes =
+        runCatching { Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP) }
+          .getOrElse { Base64.decode(padded, Base64.DEFAULT) }
+      String(bytes, Charsets.UTF_8)
+    }.getOrDefault("")
+  }
+
+  fun mediaGroupKey(rawUrl: String): String? {
+    return runCatching {
+      val uri = Uri.parse(rawUrl)
+      val scheme = uri.scheme?.lowercase() ?: return null
+      val host = uri.host?.lowercase() ?: return null
+      val path = uri.path.orEmpty()
+      val dir = path.substringBeforeLast('/', "")
+      if (dir.isBlank() || dir == "/") return "$scheme://$host/"
+      "$scheme://$host$dir/"
+    }.getOrNull()
+  }
+
+  fun isAudioOnlyUrl(rawUrl: String): Boolean = classify(rawUrl).kind == MediaTrackKind.AUDIO_ONLY
+
+  fun isVideoOnlyUrl(rawUrl: String): Boolean = classify(rawUrl).kind == MediaTrackKind.VIDEO_ONLY
+
+  fun classify(rawUrl: String): ClassifiedMediaUrl {
+    val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
+    val hostLower = parsed?.host?.lowercase().orEmpty()
+    val pathLower = parsed?.path?.lowercase().orEmpty()
+    val decodedQuery = safeDecode(parsed?.encodedQuery.orEmpty()).lowercase()
+    val pathAndQuery = "$pathLower?$decodedQuery"
+    val itag = parsed?.getQueryParameter("itag")
+    val isManifest = isManifestUrl(rawUrl)
+
+    var vencodeTag: String? = null
+    var assetId: String? = null
+    val efgRaw = decodeEfgJson(rawUrl)
+    val efgLower = efgRaw.lowercase()
+    if (efgRaw.isNotBlank()) {
+      runCatching {
+        val json = JSONObject(efgRaw)
+        vencodeTag = json.optString("vencode_tag").takeIf { it.isNotBlank() }
+        assetId = json.opt("xpv_asset_id")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+      }
+    }
+    val tagLower = vencodeTag?.lowercase().orEmpty()
+    val hasVideoCodecHint = VIDEO_CODEC_HINT_REGEX.containsMatchIn(decodedQuery) || VIDEO_CODEC_HINT_REGEX.containsMatchIn(tagLower)
+    val hasAudioCodecHint = AUDIO_CODEC_HINT_REGEX.containsMatchIn(decodedQuery) || AUDIO_CODEC_HINT_REGEX.containsMatchIn(tagLower)
+
+    val isAudio =
+      !isManifest &&
+        (
+          DIRECT_AUDIO_EXTENSIONS.any { pathLower.endsWith(it) } ||
+            itag in AUDIO_ONLY_ITAGS ||
+            decodedQuery.contains("mime=audio") ||
+            decodedQuery.contains("mime_type=audio") ||
+            decodedQuery.contains("type=audio") ||
+            pathAndQuery.contains("audio_only") ||
+            pathAndQuery.contains("audioonly") ||
+            pathAndQuery.contains("only_audio") ||
+            pathAndQuery.contains("dash_audio") ||
+            pathAndQuery.contains("dash_ln_heaac") ||
+            pathAndQuery.contains("dash_heaac") ||
+            pathLower.contains("/audio/") ||
+            pathLower.contains("_audio.") ||
+            pathLower.contains("-audio.") ||
+            pathLower.contains(".audio.") ||
+            pathLower.contains("heaac") ||
+            (decodedQuery.contains("codecs=") && hasAudioCodecHint && !hasVideoCodecHint) ||
+            efgLower.contains("heaac") ||
+            efgLower.contains("_audio") ||
+            efgLower.contains("\"audio") ||
+            efgLower.contains("dash_ln_heaac") ||
+            efgLower.contains("xpv_asset_type\":\"audio")
+        )
+
+    val isMetaDashCdn = hostLower.contains("cdninstagram.com") || hostLower.contains("fbcdn.net")
+    val isVideoOnly =
+      !isManifest &&
+        !isAudio &&
+        (
+          itag in VIDEO_ONLY_ITAGS ||
+            decodedQuery.contains("bytestart=") ||
+            decodedQuery.contains("byteend=") ||
+            pathAndQuery.contains("video_only") ||
+            pathAndQuery.contains("videoonly") ||
+            (DASH_RESOLUTION_REGEX.containsMatchIn(pathLower) && !pathLower.contains("progressive")) ||
+            (efgLower.contains("dash_") && !efgLower.contains("progressive")) ||
+            (decodedQuery.contains("mime=video") && !hasAudioCodecHint && (pathLower.contains("videoplayback") || decodedQuery.contains("codecs="))) ||
+            (isMetaDashCdn && tagLower.isNotBlank() && !tagLower.contains("progressive")) ||
+            (isMetaDashCdn && tagLower.isBlank() && pathLower.contains("dash"))
+        )
+
+    val kind =
+      when {
+        isManifest -> MediaTrackKind.PROGRESSIVE
+        isAudio -> MediaTrackKind.AUDIO_ONLY
+        isVideoOnly -> MediaTrackKind.VIDEO_ONLY
+        else -> MediaTrackKind.PROGRESSIVE
+      }
+
+    val codecText = "$tagLower $pathLower $decodedQuery"
+    val isH264 =
+      tagLower.contains("h264") ||
+        tagLower.contains("avc") ||
+        tagLower.contains("baseline") ||
+        tagLower.contains("main") ||
+        tagLower.contains("high") ||
+        tagLower.contains("progressive") ||
+        (!codecText.contains("vp9") && !codecText.contains("vp09") && !codecText.contains("av1") && !codecText.contains("av01") && !codecText.contains("vp8"))
+
+    val qualityScore =
+      RESOLUTION_REGEX.find(pathAndQuery)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: DASH_RESOLUTION_REGEX.find(pathLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: DOT_RESOLUTION_REGEX.find(pathLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: RESOLUTION_REGEX.find(tagLower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: when {
+          tagLower.contains("hd") || pathLower.contains("_hd.") -> 720
+          tagLower.contains("sd") || pathLower.contains("_sd.") -> 480
+          else -> 0
+        }
+
+    return ClassifiedMediaUrl(
+      kind = kind,
+      assetId = assetId,
+      vencodeTag = vencodeTag,
+      isH264 = isH264,
+      qualityScore = qualityScore,
+      resolutionLabel = if (qualityScore > 0) "${qualityScore}p" else null,
+      isManifest = isManifest,
+      groupKey = mediaGroupKey(rawUrl),
+    )
+  }
+
+  /**
+   * Parses W3C MPEG-DASH XML (either standalone `.mpd` or embedded inside HTML) into
+   * `(videoUrls, audioUrls)`, resolving relative `<BaseURL>` entries against [manifestUrl].
+   */
+  fun parseDashManifestTracks(
+    xml: String,
+    manifestUrl: String? = null,
+  ): Pair<List<String>, List<String>> {
+    val videos = ArrayList<String>()
+    val audios = ArrayList<String>()
+    val seen = HashSet<String>()
+
+    fun record(rawBase: String, forceAudio: Boolean?, forceVideo: Boolean?) {
+      val unescaped =
+        rawBase.trim()
+          .replace("\\/", "/")
+          .replace("\\u0026", "&")
+          .replace("&amp;", "&")
+      val resolved = resolveUrl(unescaped, manifestUrl) ?: return
+      if (!resolved.startsWith("http://", ignoreCase = true) && !resolved.startsWith("https://", ignoreCase = true)) return
+      val clean = stripByteRangeParams(resolved)
+      if (!seen.add(clean)) return
+      when {
+        forceAudio == true -> audios += clean
+        forceVideo == true -> videos += clean
+        isAudioOnlyUrl(clean) -> audios += clean
+        else -> videos += clean
+      }
+    }
+
+    var matchedAdaptationSet = false
+    ADAPTATION_SET_REGEX.findAll(xml).forEach { match ->
+      matchedAdaptationSet = true
+      val attrs = match.groupValues[1].lowercase()
+      val body = match.groupValues[2]
+      val bodyMime = REPRESENTATION_ATTR_REGEX.find(body)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+      val isAudioSet =
+        attrs.contains("contenttype=\"audio\"") ||
+          attrs.contains("contenttype='audio'") ||
+          attrs.contains("mimetype=\"audio/") ||
+          attrs.contains("mimetype='audio/") ||
+          bodyMime.startsWith("audio/") ||
+          body.contains("<AudioChannelConfiguration", ignoreCase = true)
+      val isVideoSet =
+        !isAudioSet &&
+          (
+            attrs.contains("contenttype=\"video\"") ||
+              attrs.contains("contenttype='video'") ||
+              attrs.contains("mimetype=\"video/") ||
+              attrs.contains("mimetype='video/") ||
+              bodyMime.startsWith("video/")
+          )
+      BASE_URL_REGEX.findAll(body).forEach { baseMatch ->
+        record(
+          rawBase = baseMatch.groupValues[1],
+          forceAudio = if (isAudioSet) true else null,
+          forceVideo = if (isVideoSet) true else null,
+        )
+      }
+    }
+
+    if (!matchedAdaptationSet || (videos.isEmpty() && audios.isEmpty())) {
+      BASE_URL_REGEX.findAll(xml).forEach { baseMatch ->
+        record(rawBase = baseMatch.groupValues[1], forceAudio = null, forceVideo = null)
+      }
+    }
+
+    return videos.distinct() to audios.distinct()
+  }
+
+  private fun resolveUrl(raw: String, baseUrl: String?): String? {
+    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+      return raw
+    }
+    if (baseUrl.isNullOrBlank()) return null
+    return runCatching { URI(baseUrl).resolve(raw).toString() }.getOrNull()
+  }
+
+  private fun safeDecode(raw: String): String =
+    if (raw.isEmpty() || !raw.contains('%')) raw else runCatching { Uri.decode(raw) }.getOrDefault(raw)
+}

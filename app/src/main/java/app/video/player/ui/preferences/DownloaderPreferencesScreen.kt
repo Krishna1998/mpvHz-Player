@@ -374,9 +374,15 @@ object DownloaderPreferencesScreen : Screen {
                     is PluginStatus.Installed -> {
                       val ff = if (s.hasFfmpeg) " • FFmpeg" else ""
                       val stateLabel = if (pluginEnabled) "Active" else "Paused"
-                      "$stateLabel (v${s.pluginVersion})" to
+                      val verText =
+                        if (s.pluginVersion.equals("installed", ignoreCase = true)) ""
+                        else " (v${s.pluginVersion})"
+                      "$stateLabel$verText" to
                         "yt-dlp: ${s.ytdlpVersion}$ff • Signature verified"
                     }
+                    is PluginStatus.Unresponsive ->
+                      "Plugin not responding" to
+                        "${s.reason} — tap to retry"
                     is PluginStatus.SignatureMismatch ->
                       "Signature mismatch" to
                         "Plugin ${s.packageName} is signed with a different key and was blocked for security."
@@ -390,7 +396,7 @@ object DownloaderPreferencesScreen : Screen {
                     Text(
                       text = statusSummary,
                       color =
-                        if (pluginStatus is PluginStatus.SignatureMismatch) {
+                        if (pluginStatus is PluginStatus.SignatureMismatch || pluginStatus is PluginStatus.Unresponsive) {
                           MaterialTheme.colorScheme.error
                         } else {
                           MaterialTheme.colorScheme.outline
@@ -404,7 +410,8 @@ object DownloaderPreferencesScreen : Screen {
                       tint =
                         when {
                           pluginStatus is PluginStatus.Installed && pluginEnabled -> MaterialTheme.colorScheme.primary
-                          pluginStatus is PluginStatus.SignatureMismatch -> MaterialTheme.colorScheme.error
+                          pluginStatus is PluginStatus.SignatureMismatch || pluginStatus is PluginStatus.Unresponsive ->
+                            MaterialTheme.colorScheme.error
                           else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
@@ -468,6 +475,69 @@ object DownloaderPreferencesScreen : Screen {
                 }
               }
 
+              if (pluginStatus is PluginStatus.Unresponsive) {
+                val unresponsivePkg = (pluginStatus as PluginStatus.Unresponsive).packageName
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Fix timeout: Open Plugin App Info") },
+                    summary = {
+                      Text(
+                        text = "Tip: On Xiaomi/MIUI/HyperOS, Oppo, Vivo, or Samsung, set Battery to No restrictions and turn ON Autostart for HorizonPlayer Media Plugin, then tap status above to retry.",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$unresponsivePkg"),
+                          ),
+                        )
+                      }.onFailure {
+                        Toast.makeText(context, "Could not open app settings", Toast.LENGTH_SHORT).show()
+                      }
+                    },
+                  )
+                }
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text("Uninstall Media Plugin") },
+                    summary = {
+                      Text(
+                        text = "Removes $unresponsivePkg if you want to reinstall a fresh copy",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    },
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(Intent.ACTION_DELETE, Uri.parse("package:$unresponsivePkg")),
+                        )
+                      }.onFailure {
+                        Toast.makeText(context, "Could not launch uninstall prompt", Toast.LENGTH_SHORT).show()
+                      }
+                    },
+                  )
+                }
+              }
+
               if (pluginStatus is PluginStatus.Installed) {
                 val installedPkg = (pluginStatus as PluginStatus.Installed).packageName
                 PreferenceDivider()
@@ -495,7 +565,12 @@ object DownloaderPreferencesScreen : Screen {
                     title = { Text(if (isUpdatingPlugin) "Updating yt-dlp..." else "Update yt-dlp engine") },
                     summary = {
                       Text(
-                        text = "Ask the installed plugin to check for the latest yt-dlp extractor updates",
+                        text =
+                          if (isUpdatingPlugin) {
+                            "Checking for updates — please wait (first run may take up to 1–2 min)"
+                          } else {
+                            "Checks for latest yt-dlp extractor updates. If it times out, enable Autostart & set Battery to No restrictions for the plugin."
+                          },
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },
@@ -503,9 +578,12 @@ object DownloaderPreferencesScreen : Screen {
                       Icon(
                         Icons.RoundedFilled.Refresh,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint =
+                          if (isUpdatingPlugin) MaterialTheme.colorScheme.onSurfaceVariant
+                          else MaterialTheme.colorScheme.primary,
                       )
                     },
+                    enabled = !isUpdatingPlugin,
                     onClick = {
                       if (isUpdatingPlugin) return@Preference
                       isUpdatingPlugin = true
