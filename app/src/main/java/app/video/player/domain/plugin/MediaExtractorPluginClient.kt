@@ -135,13 +135,22 @@ class MediaExtractorPluginClient(
       resolved
     }
 
-  suspend fun resolve(url: String): Result<PluginResolvedMedia> =
+  suspend fun resolve(
+    url: String,
+    cookiesTxt: String? = BrowserCookiesHelper.buildNetscapeCookiesTxt(url),
+  ): Result<PluginResolvedMedia> =
     withContext(Dispatchers.IO) {
       val pkg = findInstalledPackage() ?: return@withContext Result.failure(IllegalStateException("Plugin not installed"))
       if (!isSignatureTrusted(pkg)) {
         return@withContext Result.failure(SecurityException("Plugin signature does not match HorizonPlayer"))
       }
-      val args = Bundle().apply { putString(MediaExtractorPluginContract.KEY_URL, url) }
+      val args =
+        Bundle().apply {
+          putString(MediaExtractorPluginContract.KEY_URL, url)
+          if (!cookiesTxt.isNullOrBlank()) {
+            putString(MediaExtractorPluginContract.KEY_COOKIES_TXT, cookiesTxt)
+          }
+        }
       val result = sendRequest(pkg, MediaExtractorPluginContract.MSG_RESOLVE_URL, args, timeoutMs = 45_000L)
       val reply =
         result.bundle
@@ -178,6 +187,7 @@ class MediaExtractorPluginClient(
     outputDir: File,
     fileName: String? = null,
     formatSelector: String? = null,
+    cookiesTxt: String? = BrowserCookiesHelper.buildNetscapeCookiesTxt(url),
     onProgress: (progress: Int, statusLine: String) -> Unit = { _, _ -> },
   ): Result<File> =
     withContext(Dispatchers.IO) {
@@ -195,6 +205,7 @@ class MediaExtractorPluginClient(
             putString(MediaExtractorPluginContract.KEY_OUTPUT_DIR, outputDir.absolutePath)
             if (!fileName.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_FILE_NAME, fileName)
             if (!formatSelector.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_FORMAT_SELECTOR, formatSelector)
+            if (!cookiesTxt.isNullOrBlank()) putString(MediaExtractorPluginContract.KEY_COOKIES_TXT, cookiesTxt)
           }
         val result =
           sendRequest(

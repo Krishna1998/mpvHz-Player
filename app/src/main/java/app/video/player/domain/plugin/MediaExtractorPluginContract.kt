@@ -33,6 +33,7 @@ object MediaExtractorPluginContract {
 
   const val KEY_REQUEST_ID = "request_id"
   const val KEY_URL = "url"
+  const val KEY_COOKIES_TXT = "cookies_txt"
   const val KEY_OUTPUT_DIR = "output_dir"
   const val KEY_FILE_NAME = "file_name"
   const val KEY_FORMAT_SELECTOR = "format_selector"

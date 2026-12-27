@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +46,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -73,8 +76,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import app.video.player.domain.download.MediaTrackKind
 import app.video.player.domain.download.MediaUrlClassifier
 import app.video.player.preferences.DownloadPreferences
@@ -179,6 +186,7 @@ fun InAppWebSnifferDialog(
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
 ) {
   val context = LocalContext.current
+  val keyboardController = LocalSoftwareKeyboardController.current
   val coroutineScope = rememberCoroutineScope()
   val downloadPreferences = koinInject<DownloadPreferences>()
   val okHttpClient = koinInject<OkHttpClient>()
@@ -544,6 +552,7 @@ fun InAppWebSnifferDialog(
     addressBar = url
     currentPageUrl = url
     showBookmarksBar = false
+    keyboardController?.hide()
     webViewRef?.loadUrl(url)
   }
 
@@ -553,19 +562,18 @@ fun InAppWebSnifferDialog(
   }
 
   fun minimizeAndSave() {
+    keyboardController?.hide()
     persistSession(webViewRef)
     onDismiss()
   }
 
+  // Run one delayed follow-up scan after page change instead of polling the full DOM endlessly.
   LaunchedEffect(webViewRef, currentPageUrl) {
-    while (true) {
-      delay(2_500L)
-      val wv = webViewRef ?: continue
-      val page = currentPageUrl
-      if (page.startsWith("http", ignoreCase = true)) {
-        runUniversalPageScan(wv, page)
-      }
-    }
+    val wv = webViewRef ?: return@LaunchedEffect
+    val page = currentPageUrl
+    if (!page.startsWith("http", ignoreCase = true)) return@LaunchedEffect
+    delay(1_800L)
+    runUniversalPageScan(wv, page)
   }
 
   LaunchedEffect(desktopMode, webViewRef) {
@@ -582,7 +590,9 @@ fun InAppWebSnifferDialog(
     onDispose {
       persistSession(webViewRef)
       webViewRef?.apply {
+        onPause()
         stopLoading()
+        removeAllViews()
         destroy()
       }
       webViewRef = null
@@ -597,11 +607,19 @@ fun InAppWebSnifferDialog(
       modifier = Modifier.fillMaxSize(),
       color = MaterialTheme.colorScheme.background,
     ) {
-      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        // Sleek Lightweight Top Address Bar
+      Column(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+      ) {
+        // Sleek Lightweight Top Address Bar (always pinned above WebView layer)
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainer,
           tonalElevation = 2.dp,
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).zIndex(2f),
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             if (!refreshTargetTitle.isNullOrBlank()) {
@@ -659,27 +677,56 @@ fun InAppWebSnifferDialog(
                 }
               }
 
-              // Compact Address Bar
-              OutlinedTextField(
-                value = addressBar,
-                onValueChange = { addressBar = it },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                textStyle = MaterialTheme.typography.bodySmall,
-                leadingIcon = {
+              // Compact Lightweight Pill Address Bar (prevents OutlinedTextField height/cursor glitches)
+              Surface(
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                   Icon(
                     if (isHttps) Icons.RoundedFilled.Lock else Icons.RoundedFilled.LockOpen,
                     contentDescription = null,
                     tint = if (isHttps) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp),
                   )
-                },
-                trailingIcon = {
+                  Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                  ) {
+                    if (addressBar.isEmpty()) {
+                      Text(
+                        text = "Search or paste URL",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    BasicTextField(
+                      value = addressBar,
+                      onValueChange = { addressBar = it },
+                      singleLine = true,
+                      textStyle =
+                        MaterialTheme.typography.bodySmall.copy(
+                          color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                      keyboardActions = KeyboardActions(onGo = { navigate(addressBar) }),
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
                   if (addressBar.isNotBlank()) {
                     Icon(
                       Icons.RoundedFilled.Close,
                       contentDescription = "Clear URL",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
                       modifier =
                         Modifier
                           .size(16.dp)
@@ -687,11 +734,8 @@ fun InAppWebSnifferDialog(
                           .clickable { addressBar = "" },
                     )
                   }
-                },
-                placeholder = { Text("Search or paste URL", style = MaterialTheme.typography.bodySmall) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { navigate(addressBar) }),
-              )
+                }
+              }
 
               // Overflow Menu
               Box {
@@ -804,16 +848,17 @@ fun InAppWebSnifferDialog(
           }
         }
 
-        // WebView + Detected Media Overlay
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // WebView + Detected Media Overlay (clipped so WebView can never draw over top/bottom bars)
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().zIndex(0f)) {
           AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
               WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.WHITE)
                 settings.apply {
                   javaScriptEnabled = true
                   domStorageEnabled = true
-                  databaseEnabled = true
+                  cacheMode = WebSettings.LOAD_DEFAULT
                   mediaPlaybackRequiresUserGesture = true
                   mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                   setSupportMultipleWindows(true)
@@ -826,6 +871,7 @@ fun InAppWebSnifferDialog(
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                onResume()
                 webChromeClient =
                   object : WebChromeClient() {
                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -963,13 +1009,13 @@ fun InAppWebSnifferDialog(
                   } else {
                     false
                   }
-                if (restored) {
-                  val cur = this.url.orEmpty()
-                  if (explicitUrl.isNotBlank() && !explicitUrl.equals(cur, ignoreCase = true)) {
+                val restoredUrl = this.url.orEmpty()
+                if (restored && restoredUrl.startsWith("http", ignoreCase = true)) {
+                  if (explicitUrl.isNotBlank() && !explicitUrl.equals(restoredUrl, ignoreCase = true)) {
                     loadUrl(explicitUrl)
-                  } else if (cur.isNotBlank()) {
-                    currentPageUrl = cur
-                    addressBar = cur
+                  } else {
+                    currentPageUrl = restoredUrl
+                    addressBar = restoredUrl
                   }
                   updateNavFlags(this)
                 } else {
@@ -1204,6 +1250,7 @@ fun InAppWebSnifferDialog(
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainer,
           tonalElevation = 2.dp,
+          modifier = Modifier.fillMaxWidth().zIndex(2f),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
@@ -1601,12 +1648,13 @@ private const val UNIVERSAL_MEDIA_SCAN_JS = """
       out.push(u);
     }
     var html = document.documentElement ? document.documentElement.innerHTML : '';
+    if (html.length > 400000) html = html.slice(0, 400000);
     var patterns = [
       /"(?:videoUrl|video_url|browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src(?:_no_ratelimit)?|sd_src(?:_no_ratelimit)?|fallback_url|hls_url|dash_url|manifest_url|audio_url|contentUrl|mediaUrl|file)"\s*:\s*"(https?:[^"]+)"/gi
     ];
-    for (var p = 0; p < patterns.length; p++) {
+    for (var p = 0; p < patterns.length && out.length < 24; p++) {
       var m;
-      while ((m = patterns[p].exec(html)) !== null) { push(m[1]); }
+      while ((m = patterns[p].exec(html)) !== null && out.length < 24) { push(m[1]); }
     }
     var mediaEls = document.querySelectorAll('video, audio, source');
     for (var i = 0; i < mediaEls.length; i++) {

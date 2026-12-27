@@ -119,10 +119,21 @@ class MediaExtractorPluginService : Service() {
     sendReply(replyTo, MSG_INFO_RESULT, bundle)
   }
 
+  private fun writeTempCookiesFile(cookiesTxt: String?, tag: String): File? {
+    if (cookiesTxt.isNullOrBlank()) return null
+    val safeTag = tag.replace(Regex("""[^A-Za-z0-9_-]"""), "_").take(40).ifBlank { "req" }
+    return runCatching {
+      File(cacheDir, "cookies_${safeTag}_${System.nanoTime()}.txt").apply {
+        writeText(cookiesTxt, Charsets.UTF_8)
+      }
+    }.getOrNull()
+  }
+
   private fun handleResolve(args: Bundle, replyTo: Messenger) {
     val url = args.getString(KEY_URL).orEmpty().trim()
+    val cookiesFile = writeTempCookiesFile(args.getString(KEY_COOKIES_TXT), "resolve")
     val bundle = Bundle()
-    runCatching {
+    try {
       ensureInitialized()
       val request =
         YoutubeDLRequest(url).apply {
@@ -131,6 +142,9 @@ class MediaExtractorPluginService : Service() {
           addOption("--retries", "3")
           addOption("--extractor-retries", "2")
           addOption("--geo-bypass")
+          if (cookiesFile != null) {
+            addOption("--cookies", cookiesFile.absolutePath)
+          }
         }
       val info = YoutubeDL.getInstance().getInfo(request)
       val formats = info.formats.orEmpty()
@@ -179,12 +193,14 @@ class MediaExtractorPluginService : Service() {
       bundle.putString(KEY_TITLE, info.title.orEmpty().ifBlank { "Video" })
       bundle.putString(KEY_EXT, chosenVideo?.ext ?: info.ext.orEmpty().ifBlank { "mp4" })
       bundle.putString(KEY_HEADERS_JSON, headersJson.toString())
-    }.onFailure { err ->
+    } catch (err: Throwable) {
       Log.e(TAG, "RESOLVE_URL failed for $url", err)
       bundle.putBoolean(KEY_OK, false)
       bundle.putString(KEY_ERROR, err.message ?: "Extraction failed")
+    } finally {
+      runCatching { cookiesFile?.delete() }
+      sendReply(replyTo, MSG_RESOLVE_RESULT, bundle)
     }
-    sendReply(replyTo, MSG_RESOLVE_RESULT, bundle)
   }
 
   private fun cleanupStaleDownloads(root: File) {
@@ -206,6 +222,7 @@ class MediaExtractorPluginService : Service() {
     val jobDir = File(downloadsRoot, safeReqId)
     val bundle = Bundle()
     var outputPfd: ParcelFileDescriptor? = null
+    val cookiesFile = writeTempCookiesFile(args.getString(KEY_COOKIES_TXT), safeReqId)
     activeJobs[reqId] = true
 
     try {
@@ -233,6 +250,9 @@ class MediaExtractorPluginService : Service() {
           addOption("--extractor-retries", "2")
           addOption("--concurrent-fragments", "4")
           addOption("--geo-bypass")
+          if (cookiesFile != null) {
+            addOption("--cookies", cookiesFile.absolutePath)
+          }
           if (formatSelector.isNotBlank()) {
             addOption("-f", formatSelector)
           } else if (hasFfmpeg) {
@@ -270,6 +290,7 @@ class MediaExtractorPluginService : Service() {
       bundle.putString(KEY_ERROR, err.message ?: "Download failed")
     } finally {
       activeJobs.remove(reqId)
+      runCatching { cookiesFile?.delete() }
       sendReply(replyTo, MSG_DOWNLOAD_DONE, bundle)
       runCatching { outputPfd?.close() }
       runCatching { jobDir.deleteRecursively() }
@@ -353,6 +374,7 @@ class MediaExtractorPluginService : Service() {
 
     private const val KEY_REQUEST_ID = "request_id"
     private const val KEY_URL = "url"
+    private const val KEY_COOKIES_TXT = "cookies_txt"
     private const val KEY_OUTPUT_DIR = "output_dir"
     private const val KEY_FILE_NAME = "file_name"
     private const val KEY_FORMAT_SELECTOR = "format_selector"
