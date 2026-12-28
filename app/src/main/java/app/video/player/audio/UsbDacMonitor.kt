@@ -72,6 +72,8 @@ class UsbDacMonitor(
   private val permissionRequestInFlight = AtomicBoolean(false)
   @Volatile
   private var pendingPromptDacName: String? = null
+  @Volatile
+  private var acceptedThisConnection: Boolean = false
   private var currentActivityRef: WeakReference<Activity>? = null
   private var activePromptDialog: Dialog? = null
   private var receiverRegistered = false
@@ -101,6 +103,7 @@ class UsbDacMonitor(
       when (intent?.action) {
         ACTION_ACCEPT -> {
           pendingPromptDacName = null
+          acceptedThisConnection = true
           dismissDialogOnly()
           audioPreferences.bitPerfectAutoEnabled.set(true)
           audioPreferences.autoEqEnabled.set(false)
@@ -114,6 +117,7 @@ class UsbDacMonitor(
         }
         ACTION_REFUSE -> {
           pendingPromptDacName = null
+          acceptedThisConnection = false
           dismissDialogOnly()
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
@@ -122,6 +126,7 @@ class UsbDacMonitor(
         }
         ACTION_TURN_OFF -> {
           pendingPromptDacName = null
+          acceptedThisConnection = false
           dismissDialogOnly()
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
@@ -143,24 +148,19 @@ class UsbDacMonitor(
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
         val dacName = getConnectedDacName(appContext) ?: "USB DAC"
-        if (!wasConnected && audioPreferences.bitPerfectAutoEnabled.get()) {
-          // Stale auto-enabled state from an earlier plug-in: always ask for Accept / Refuse again.
+        if (!wasConnected) {
+          // Strict Accept-first: every fresh plug-in starts with Bit-Perfect OFF until the user
+          // explicitly accepts (prevents both silent auto-enable and premature USB permission prompts).
+          acceptedThisConnection = false
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
           PlaybackSession.onBitPerfectToggled(false)
-        }
-        if (audioPreferences.bitPerfectAudio.get() && wasConnected) {
+          pendingPromptDacName = dacName
+          showPendingPromptIfPossible()
+        } else if (audioPreferences.bitPerfectAudio.get() && acceptedThisConnection) {
           clearPrompt()
           requestUsbHostPermissionIfNeeded()
           showActiveToggleNotification(dacName)
-        } else if (!wasConnected) {
-          // Fresh plug-in: never start Bit-Perfect silently before user accepts.
-          if (audioPreferences.bitPerfectAudio.get()) {
-            audioPreferences.bitPerfectAudio.set(false)
-            PlaybackSession.onBitPerfectToggled(false)
-          }
-          pendingPromptDacName = dacName
-          showPendingPromptIfPossible()
         }
       }
     }
@@ -192,11 +192,17 @@ class UsbDacMonitor(
   private fun handleDacDisconnected() {
     mainHandler.removeCallbacks(recheckDisconnectRunnable)
     _isUsbDacConnected.value = false
+    acceptedThisConnection = false
     clearPrompt()
     cancelNotification()
     lastPermissionRequestedDeviceId = null
     permissionRequestInFlight.set(false)
-    if (audioPreferences.bitPerfectAutoEnabled.get() || PlaybackSession.currentBitPerfectUserspaceUsb) {
+    // Always reset Bit-Perfect on physical disconnect (even if toggled manually) so re-plugging
+    // an IEM/DAC never silently resumes Bit-Perfect before the user accepts.
+    if (audioPreferences.bitPerfectAutoEnabled.get() ||
+      audioPreferences.bitPerfectAudio.get() ||
+      PlaybackSession.currentBitPerfectUserspaceUsb
+    ) {
       audioPreferences.bitPerfectAutoEnabled.set(false)
       audioPreferences.bitPerfectAudio.set(false)
       PlaybackSession.onBitPerfectToggled(false)
@@ -223,25 +229,20 @@ class UsbDacMonitor(
     val manager = audioManager ?: return
     manager.registerAudioDeviceCallback(callback, mainHandler)
     scope.launch {
+      // Cold start: never silently auto-enable Bit-Perfect (or trigger Android's USB permission
+      // popup) from a leftover preference value; always require explicit Accept for this session.
+      acceptedThisConnection = false
+      if (audioPreferences.bitPerfectAutoEnabled.get() || audioPreferences.bitPerfectAudio.get()) {
+        audioPreferences.bitPerfectAutoEnabled.set(false)
+        audioPreferences.bitPerfectAudio.set(false)
+        PlaybackSession.onBitPerfectToggled(false)
+      }
       val connected = hasConnectedUsbDac()
       _isUsbDacConnected.value = connected
       if (connected) {
         val dacName = getConnectedDacName(appContext) ?: "USB DAC"
-        if (audioPreferences.bitPerfectAutoEnabled.get()) {
-          audioPreferences.bitPerfectAutoEnabled.set(false)
-          audioPreferences.bitPerfectAudio.set(false)
-          PlaybackSession.onBitPerfectToggled(false)
-        }
-        if (audioPreferences.bitPerfectAudio.get()) {
-          requestUsbHostPermissionIfNeeded()
-          showActiveToggleNotification(dacName)
-        } else {
-          pendingPromptDacName = dacName
-          showPendingPromptIfPossible()
-        }
-      } else if (audioPreferences.bitPerfectAutoEnabled.get()) {
-        audioPreferences.bitPerfectAutoEnabled.set(false)
-        audioPreferences.bitPerfectAudio.set(false)
+        pendingPromptDacName = dacName
+        showPendingPromptIfPossible()
       }
     }
     // If the user enables Bit-Perfect while a DAC is already connected (e.g. from the Accept
@@ -254,11 +255,15 @@ class UsbDacMonitor(
         if (_isUsbDacConnected.value && hasConnectedUsbDac()) {
           val dacName = getConnectedDacName(appContext) ?: "USB DAC"
           if (enabled) {
+            acceptedThisConnection = true
             clearPrompt()
             requestUsbHostPermissionIfNeeded()
             showActiveToggleNotification(dacName)
-          } else if (pendingPromptDacName == null) {
-            showOffToggleNotification(dacName)
+          } else {
+            acceptedThisConnection = false
+            if (pendingPromptDacName == null) {
+              showOffToggleNotification(dacName)
+            }
           }
         } else {
           cancelNotification()
@@ -419,6 +424,7 @@ class UsbDacMonitor(
         }
         setOnClickListener {
           pendingPromptDacName = null
+          acceptedThisConnection = false
           activePromptDialog = null
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
@@ -441,6 +447,7 @@ class UsbDacMonitor(
         }
         setOnClickListener {
           pendingPromptDacName = null
+          acceptedThisConnection = true
           activePromptDialog = null
           audioPreferences.bitPerfectAutoEnabled.set(true)
           audioPreferences.autoEqEnabled.set(false)

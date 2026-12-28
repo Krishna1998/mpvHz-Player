@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -200,11 +201,38 @@ class BitPerfectLocalAudioPlayer(
         extractor.selectTrack(audioTrackIndex)
         val format = extractor.getTrackFormat(audioTrackIndex)
         val mime = format.getString(MediaFormat.KEY_MIME) ?: error("Missing MIME type")
-        val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+        val extractorDurationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
           (format.getLong(MediaFormat.KEY_DURATION) / 1000L).coerceAtLeast(0L)
         } else {
           0L
         }
+        // Fragmented AAC/M4A files (e.g. cached YouTube audio) often report only 0-1s in
+        // MediaExtractor's track header; fall back to MediaMetadataRetriever for the real length.
+        val durationMs =
+          if (extractorDurationMs > 1_500L) {
+            extractorDurationMs
+          } else {
+            val mmrDurationMs =
+              runCatching {
+                val mmr = MediaMetadataRetriever()
+                try {
+                  if (filePath.startsWith("content://", ignoreCase = true)) {
+                    mmr.setDataSource(context, Uri.parse(filePath))
+                  } else {
+                    val cleanPath = if (filePath.startsWith("file://", ignoreCase = true)) {
+                      Uri.parse(filePath).path ?: filePath.removePrefix("file://")
+                    } else {
+                      filePath
+                    }
+                    mmr.setDataSource(cleanPath)
+                  }
+                  mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally {
+                  runCatching { mmr.release() }
+                }
+              }.getOrDefault(0L)
+            maxOf(extractorDurationMs, mmrDurationMs)
+          }
         var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var directEncoding = resolveDirectEncoding(format)

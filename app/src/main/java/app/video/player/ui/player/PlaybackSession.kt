@@ -331,6 +331,8 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var bitPerfectVolumeModeLabel: String = ""
   @Volatile private var lastBitPerfectToggleUri: String? = null
   @Volatile private var lastBitPerfectTogglePosSec: Double = 0.0
+  @Volatile private var lastBitPerfectReloadUri: String? = null
+  @Volatile private var lastBitPerfectReloadAtMs: Long = 0L
 
   val isBitPerfectActive: Boolean
     get() = bitPerfectActive
@@ -379,6 +381,8 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     val reload =
       stateLock.withLock {
+        lastBitPerfectReloadUri = null
+        lastBitPerfectReloadAtMs = 0L
         if (!initialized || !bitPerfectActive) return@withLock null
         val current = _state.value
         val item = current.currentItem ?: return@withLock null
@@ -431,6 +435,14 @@ object PlaybackSession : MPVLib.EventObserver {
         ) {
           return@withLock null
         }
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        // Guard against duplicate back-to-back triggers from preference observers + explicit toggle
+        // calls (which otherwise spawn two racing player:play calls and reset posMs to 0).
+        if (lastBitPerfectReloadUri == uri && nowMs - lastBitPerfectReloadAtMs < 1_200L) {
+          return@withLock null
+        }
+        lastBitPerfectReloadUri = uri
+        lastBitPerfectReloadAtMs = nowMs
         val posSec =
           if (bitPerfectActive) {
             bitPerfectPositionSec.takeIf { it.isFinite() && it > 0.0 }
@@ -1758,6 +1770,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               runCatching { android.os.ParcelFileDescriptor.adoptFd(fdNum).close() }
             }
           }
+          val fallbackDurationSec =
+            propDouble["duration"].value?.takeIf { it.isFinite() && it > 1.5 }
+              ?: bitPerfectDurationSec?.takeIf { it.isFinite() && it > 1.5 }
           player.play(
             filePath = bitPerfectFilePath,
             startPaused = startPaused,
@@ -1767,7 +1782,14 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 if (!bitPerfectActive || bitPerfectGeneration != generation || _state.value.generation != generation) {
                   return@withLock
                 }
-                if (meta.durationMs > 0L) bitPerfectDurationSec = meta.durationMs / 1000.0
+                val metaDurSec = meta.durationMs / 1000.0
+                if (metaDurSec > 1.5) {
+                  bitPerfectDurationSec = metaDurSec
+                } else if ((bitPerfectDurationSec ?: 0.0) <= 1.5 && fallbackDurationSec != null) {
+                  bitPerfectDurationSec = fallbackDurationSec
+                } else if (metaDurSec > 0.0 && bitPerfectDurationSec == null) {
+                  bitPerfectDurationSec = metaDurSec
+                }
                 bitPerfectSampleRate = meta.sampleRateHz
                 bitPerfectChannelCount = meta.channelCount
                 bitPerfectFormat = meta.formatLabel
@@ -1797,7 +1819,15 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   loadedPlaybackItem = itemAndPos.first
                   bitPerfectUsingUserspaceUsb = info.isUsingUserspaceUsb
                   bitPerfectVolumeModeLabel = player.volumeModeLabel
-                  preparedDur = info.durationMs / 1000.0
+                  val rawPreparedDur = info.durationMs / 1000.0
+                  preparedDur =
+                    if (rawPreparedDur > 1.5) {
+                      rawPreparedDur
+                    } else {
+                      fallbackDurationSec
+                        ?: bitPerfectDurationSec?.takeIf { it.isFinite() && it > 1.5 }
+                        ?: rawPreparedDur
+                    }
                   bitPerfectDurationSec = preparedDur
                   bitPerfectSampleRate = info.sampleRateHz
                   bitPerfectChannelCount = info.channelCount
@@ -1848,8 +1878,16 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             onProgress = { posMs, durMs ->
               if (!bitPerfectActive || bitPerfectGeneration != generation) return@play
               val posSec = posMs / 1000.0
-              val durSec = durMs / 1000.0
+              val rawDurSec = durMs / 1000.0
               val prevDur = bitPerfectDurationSec ?: 0.0
+              val durSec =
+                if (rawDurSec > 1.5) {
+                  rawDurSec
+                } else if (prevDur > 1.5) {
+                  prevDur
+                } else {
+                  fallbackDurationSec ?: rawDurSec
+                }
               bitPerfectPositionSec = posSec
               if (durSec > 0.0) bitPerfectDurationSec = durSec
               propDouble.emit("time-pos", posSec)
