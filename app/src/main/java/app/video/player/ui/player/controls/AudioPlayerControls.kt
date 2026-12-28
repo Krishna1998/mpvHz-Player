@@ -57,7 +57,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -1437,6 +1441,8 @@ fun AudioPlayerControls(
     ) {
     @OptIn(ExperimentalFoundationApi::class)
     val headerBar = @Composable {
+      val audioRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val headerBtnShape = if (audioRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
       Box(modifier = Modifier.fillMaxWidth()) {
         if (!isTabletLandscape || showInPlaceLyrics || isLyricsFullscreen) {
           val headerBackLabel = stringResource(if (showInPlaceLyrics || isLyricsFullscreen) R.string.back else R.string.ui_close)
@@ -1462,7 +1468,7 @@ fun AudioPlayerControls(
             modifier =
               Modifier
                 .audioGlassSurface(
-                  shape = CircleShape,
+                  shape = headerBtnShape,
                   containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
                   highlightAlpha = 0.28f,
                   elevation = 3.dp,
@@ -1472,7 +1478,7 @@ fun AudioPlayerControls(
             Icon(
               imageVector = if (showInPlaceLyrics || isLyricsFullscreen) Icons.RoundedFilled.ArrowBack else Icons.RoundedFilled.ExpandMore,
               contentDescription = headerBackLabel,
-              tint = MaterialTheme.colorScheme.onSurface,
+              tint = audioRetroPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.size((if (showInPlaceLyrics || isLyricsFullscreen) 26.dp else 30.dp) * audioButtonScale),
             )
           }
@@ -1497,7 +1503,7 @@ fun AudioPlayerControls(
             Modifier
               .align(Alignment.Center)
               .audioGlassSurface(
-                shape = CircleShape,
+                shape = headerBtnShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f),
                 highlightAlpha = 0.24f,
                 elevation = 3.dp,
@@ -1508,14 +1514,16 @@ fun AudioPlayerControls(
           Text(
             text = stringResource(R.string.ui_now_playing),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
+            color =
+              audioRetroPalette?.muted
+                ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
             letterSpacing = 1.8.sp,
           )
           if (trackText != null) {
             Text(
               text = trackText,
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
+              color = audioRetroPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.combinedClickable(
@@ -2991,14 +2999,16 @@ fun AudioPlayerControls(
         isPortrait = true,
         applyHorizontalPadding = false,
         centerContent = {
+          val formatRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val formatShape = if (formatRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
           audioFormatInfo?.let { format ->
             Surface(
-              shape = CircleShape,
+              shape = formatShape,
               color = Color.Transparent,
               modifier =
                 Modifier
                   .audioGlassSurface(
-                    shape = CircleShape,
+                    shape = formatShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.50f),
                     highlightAlpha = 0.28f,
                     elevation = 3.dp,
@@ -3012,7 +3022,7 @@ fun AudioPlayerControls(
                   else -> "${format.codecLabel} · $qualityLabel"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 0.8.sp),
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = formatRetroPalette?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -3060,8 +3070,10 @@ fun AudioPlayerControls(
             isPortrait -> 136.dp
             else -> 150.dp
           } * audioButtonScale
-        // Circular prev/next buttons matching play/pause height with spring nudge animation.
-        val skipShape = CircleShape
+        val transportSurfaceStyle = rememberSurfaceInterfaceStyle()
+        val transportRetroPalette = transportSurfaceStyle.retroPaletteOrNull()
+        // Circular prev/next buttons (or sharp 0dp square in Retro styles) matching play/pause height.
+        val skipShape = if (transportRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
         val skipBoxModifier = Modifier
         val skipModifier =
           if (!isAudiobook) {
@@ -3188,7 +3200,9 @@ fun AudioPlayerControls(
             actionHaptics.confirm()
           }
         }
-        val playPillShape = RoundedCornerShape(playCorner)
+        val playPillShape =
+          if (transportRetroPalette != null) RoundedCornerShape(0.dp)
+          else RoundedCornerShape(playCorner)
         val borderScale = rememberSurfaceBorderScale()
         ReactiveSurfaceButton(
           onClick = {
@@ -3201,7 +3215,7 @@ fun AudioPlayerControls(
             viewModel.pauseUnpause()
           },
           shape = playPillShape,
-          color = MaterialTheme.colorScheme.primary,
+          color = transportRetroPalette?.primary ?: MaterialTheme.colorScheme.primary,
           boxModifier = Modifier,
           tooltipTitle = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
           tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
@@ -3213,22 +3227,31 @@ fun AudioPlayerControls(
                 scaleX = s
                 scaleY = s
               }
-              .outsideShadow(playPillShape, radius = 6.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
               .then(
-                if (borderScale > 0f) {
-                  Modifier.border(
-                    1.dp,
-                    Brush.verticalGradient(
-                      listOf(
-                        Color.White.copy(alpha = 0.36f * borderScale),
-                        Color.White.copy(alpha = 0.12f * borderScale),
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * borderScale),
-                      ),
-                    ),
-                    playPillShape,
-                  )
+                if (transportRetroPalette != null) {
+                  Modifier
+                    .retroHardShadow(transportSurfaceStyle, offset = 3.dp)
+                    .border(2.5.dp, transportRetroPalette.border, playPillShape)
                 } else {
                   Modifier
+                    .outsideShadow(playPillShape, radius = 6.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                    .then(
+                      if (borderScale > 0f) {
+                        Modifier.border(
+                          1.dp,
+                          Brush.verticalGradient(
+                            listOf(
+                              Color.White.copy(alpha = 0.36f * borderScale),
+                              Color.White.copy(alpha = 0.12f * borderScale),
+                              MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * borderScale),
+                            ),
+                          ),
+                          playPillShape,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
                 },
               )
               .width(playButtonWidth)
@@ -3340,13 +3363,16 @@ fun AudioPlayerControls(
     val playbackModeButtons: @Composable RowScope.() -> Unit = {
       val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
       val chipHeight = 52.dp * audioButtonScale
-      val leftPillShape = RoundedCornerShape(
-        topStart = CornerSize(50),
-        bottomStart = CornerSize(50),
-        topEnd = CornerSize(8.dp),
-        bottomEnd = CornerSize(8.dp),
-      )
-      val midPillShape = RoundedCornerShape(8.dp)
+      val modeIsRetro = rememberSurfaceInterfaceStyle().isRetro
+      val leftPillShape =
+        if (modeIsRetro) RoundedCornerShape(0.dp)
+        else RoundedCornerShape(
+          topStart = CornerSize(50),
+          bottomStart = CornerSize(50),
+          topEnd = CornerSize(8.dp),
+          bottomEnd = CornerSize(8.dp),
+        )
+      val midPillShape = if (modeIsRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
       val inactiveContainer =
         if (isDarkTheme) Color.White.copy(alpha = 0.14f)
         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
@@ -3428,12 +3454,15 @@ fun AudioPlayerControls(
     }
 
     val bottomActionRow = @Composable {
-      val rightPillShape = RoundedCornerShape(
-        topStart = CornerSize(8.dp),
-        bottomStart = CornerSize(8.dp),
-        topEnd = CornerSize(50),
-        bottomEnd = CornerSize(50),
-      )
+      val bottomIsRetro = rememberSurfaceInterfaceStyle().isRetro
+      val rightPillShape =
+        if (bottomIsRetro) RoundedCornerShape(0.dp)
+        else RoundedCornerShape(
+          topStart = CornerSize(8.dp),
+          bottomStart = CornerSize(8.dp),
+          topEnd = CornerSize(50),
+          bottomEnd = CornerSize(50),
+        )
       val rightInactiveContainer =
         if (isDarkTheme) Color.White.copy(alpha = 0.14f)
         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
@@ -4798,6 +4827,15 @@ private fun Modifier.audioGlassSurface(
     )
   }
   val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  if (retroPalette != null) {
+    val retroShape = if (shape is CornerBasedShape) RoundedCornerShape(0.dp) else shape
+    return this
+      .retroHardShadow(interfaceStyle, offset = 2.5.dp)
+      .clip(retroShape)
+      .background(retroPalette.surfaceAlt, retroShape)
+      .border(2.dp, retroPalette.border, retroShape)
+  }
   val isBlurInterface =
     interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ||
       interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin

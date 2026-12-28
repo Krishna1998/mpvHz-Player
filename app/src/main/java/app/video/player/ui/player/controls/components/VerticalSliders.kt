@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +45,9 @@ import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.liquidglass.liquidGlassActive
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
@@ -75,13 +79,15 @@ private fun LevelPill(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
   // Glass needs the player's sampled video layer. Until it exists (first frames, renderer switches)
   // the pill keeps its regular darker form instead of drawing a glass rim around nothing.
   val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
   val density = LocalDensity.current
-  val shape = CircleShape
+  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_fill")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_overflow")
@@ -89,28 +95,38 @@ private fun LevelPill(
   val iconCovered = covered >= (LevelPillInset + LevelPillIconSize / 2) / LevelPillHeight
   val labelCovered = covered >= 1f - (LevelPillInset + LevelPillLabelHeight / 2) / LevelPillHeight
   val overflowOnTop = overflow >= level
+  val baseIconInk = retroPalette?.ink ?: Color.White
+  val baseLabelInk = retroPalette?.ink ?: Color.White
   val iconTint by animateColorAsState(
     when {
-      !iconCovered -> Color.White
+      !iconCovered -> baseIconInk
       overflowOnTop -> colors.onError
+      retroPalette != null -> retroPalette.onPrimary
       else -> colors.onPrimary
     },
     label = "level_pill_icon",
   )
   val labelColor by animateColorAsState(
     when {
-      !labelCovered -> Color.White
+      !labelCovered -> baseLabelInk
       overflowOnTop -> colors.onErrorContainer
+      retroPalette != null -> retroPalette.onPrimary
       else -> colors.onPrimaryContainer
     },
     label = "level_pill_label",
   )
   // Same gradient as before: primaryContainer at the top of the fill, primary at its base.
-  val fillBrush = remember(colors.primaryContainer, colors.primary) {
-    Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
+    if (retroPalette != null) {
+      Brush.verticalGradient(listOf(retroPalette.primary, retroPalette.primary))
+    } else if (colors.primary.luminance() < 0.25f) {
+      Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f)))
+    } else {
+      Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+    }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
-    Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
+    Brush.verticalGradient(listOf(colors.error, colors.errorContainer))
   }
 
   Box(
@@ -118,7 +134,9 @@ private fun LevelPill(
       modifier
         .size(LevelPillWidth, LevelPillHeight)
         .then(
-          if (glassBackdrop != null) {
+          if (retroPalette != null) {
+            Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          } else if (glassBackdrop != null) {
             Modifier.drawBackdrop(
               backdrop = glassBackdrop,
               shape = { shape },
@@ -138,8 +156,12 @@ private fun LevelPill(
             Modifier
           },
         ).clip(shape)
-        .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.25f else 0.45f))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+        .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.35f else 0.72f))
+        .border(
+          if (retroPalette != null) 2.5.dp else 1.dp,
+          retroPalette?.border ?: Color.White.copy(alpha = 0.20f),
+          shape,
+        ),
   ) {
     Box(
       Modifier
@@ -197,17 +219,29 @@ private fun DynamicIslandHud(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
   val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
   val density = LocalDensity.current
-  val shape = CircleShape
+  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "di_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "di_overflow")
 
-  val fillBrush = remember(colors.primaryContainer, colors.primary) {
-    Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+  val highContrastAccent =
+    when {
+      retroPalette != null -> retroPalette.ink
+      colors.primary.luminance() < 0.28f -> Color.White
+      else -> colors.primary
+    }
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
+    when {
+      retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      colors.primary.luminance() < 0.28f -> Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.82f)))
+      else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+    }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
     Brush.horizontalGradient(listOf(colors.error, colors.errorContainer))
@@ -218,7 +252,9 @@ private fun DynamicIslandHud(
       .width(324.dp)
       .height(56.dp)
       .then(
-        if (glassBackdrop != null) {
+        if (retroPalette != null) {
+          Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+        } else if (glassBackdrop != null) {
           Modifier.drawBackdrop(
             backdrop = glassBackdrop,
             shape = { shape },
@@ -239,8 +275,12 @@ private fun DynamicIslandHud(
         },
       )
       .clip(shape)
-      .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.35f else 0.65f))
-      .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+      .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
+      .border(
+        if (retroPalette != null) 2.5.dp else 1.dp,
+        retroPalette?.border ?: Color.White.copy(alpha = 0.22f),
+        shape,
+      )
       .padding(horizontal = 18.dp),
     contentAlignment = Alignment.CenterStart,
   ) {
@@ -251,7 +291,7 @@ private fun DynamicIslandHud(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (overflow > 0f) colors.error else colors.primary,
+        tint = if (overflow > 0f) colors.error else highContrastAccent,
         modifier = Modifier.size(24.dp),
       )
 
@@ -260,9 +300,16 @@ private fun DynamicIslandHud(
       Box(
         modifier = Modifier
           .weight(1f)
-          .height(10.dp)
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.14f)),
+          .height(if (retroPalette != null) 12.dp else 10.dp)
+          .clip(shape)
+          .background(retroPalette?.surfaceHighest ?: Color.White.copy(alpha = 0.22f))
+          .then(
+            if (retroPalette != null) {
+              Modifier.border(1.5.dp, retroPalette.border, shape)
+            } else {
+              Modifier
+            },
+          ),
       ) {
         Box(
           modifier = Modifier
@@ -287,7 +334,7 @@ private fun DynamicIslandHud(
         style = MaterialTheme.typography.titleSmall.withTabularDigits().copy(fontSize = 15.sp),
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.End,
-        color = if (overflow > 0f) colors.error else Color.White,
+        color = if (overflow > 0f) colors.error else (retroPalette?.ink ?: Color.White),
         maxLines = 1,
         modifier = Modifier.stableNumericWidth(label),
       )
@@ -296,7 +343,7 @@ private fun DynamicIslandHud(
         Spacer(modifier = Modifier.width(5.dp))
         Box(
           modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp))
             .background(colors.error.copy(alpha = 0.22f))
             .padding(horizontal = 4.dp, vertical = 2.dp),
         ) {
@@ -324,17 +371,29 @@ private fun HyperNotchMatrixHud(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
   val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
   val density = LocalDensity.current
-  val shape = CircleShape
+  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "notch_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "notch_overflow")
 
-  val fillBrush = remember(colors.primaryContainer, colors.primary) {
-    Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+  val notchIconAccent =
+    when {
+      retroPalette != null -> retroPalette.ink
+      colors.primary.luminance() < 0.28f -> Color.White
+      else -> colors.primary
+    }
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
+    when {
+      retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      colors.primary.luminance() < 0.28f -> Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.82f)))
+      else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+    }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
     Brush.horizontalGradient(listOf(colors.error, colors.errorContainer))
@@ -350,7 +409,9 @@ private fun HyperNotchMatrixHud(
       modifier = Modifier
         .size(52.dp)
         .then(
-          if (glassBackdrop != null) {
+          if (retroPalette != null) {
+            Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
+          } else if (glassBackdrop != null) {
             Modifier.drawBackdrop(
               backdrop = glassBackdrop,
               shape = { shape },
@@ -371,10 +432,14 @@ private fun HyperNotchMatrixHud(
           },
         )
         .clip(shape)
-        .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.35f else 0.65f))
+        .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
         .border(
-          1.2.dp,
-          if (overflow > 0f) colors.error.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.2f),
+          if (retroPalette != null) 2.5.dp else 1.2.dp,
+          when {
+            overflow > 0f -> colors.error.copy(alpha = 0.85f)
+            retroPalette != null -> retroPalette.border
+            else -> Color.White.copy(alpha = 0.24f)
+          },
           shape,
         ),
       contentAlignment = Alignment.Center,
@@ -382,7 +447,7 @@ private fun HyperNotchMatrixHud(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (overflow > 0f) colors.error else colors.primary,
+        tint = if (overflow > 0f) colors.error else notchIconAccent,
         modifier = Modifier.size(24.dp),
       )
     }
@@ -395,7 +460,9 @@ private fun HyperNotchMatrixHud(
         .width(264.dp)
         .height(52.dp)
         .then(
-          if (glassBackdrop != null) {
+          if (retroPalette != null) {
+            Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
+          } else if (glassBackdrop != null) {
             Modifier.drawBackdrop(
               backdrop = glassBackdrop,
               shape = { shape },
@@ -416,8 +483,12 @@ private fun HyperNotchMatrixHud(
           },
         )
         .clip(shape)
-        .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.35f else 0.65f))
-        .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+        .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
+        .border(
+          if (retroPalette != null) 2.5.dp else 1.dp,
+          retroPalette?.border ?: Color.White.copy(alpha = 0.22f),
+          shape,
+        )
         .padding(horizontal = 16.dp),
       contentAlignment = Alignment.CenterStart,
     ) {

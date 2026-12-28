@@ -7,6 +7,10 @@ import app.video.player.ui.components.AppTooltipIconButton
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -183,16 +187,22 @@ internal fun PlayerSettingsPanel(
       onClick = close,
     ))
     savedContent.SaveableStateProvider("player-settings-panel") {
+      val panelRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
       DraggablePanel(
         modifier = Modifier.semantics { paneTitle = resources.getString(R.string.player_settings_title) },
         scrollContent = false,
         portraitHeightFraction = 0.94f,
         maxPanelWidth = 520.dp,
-        shape = MaterialTheme.shapes.extraLargeIncreased,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-        tonalElevation = 2.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        shape = if (panelRetroPalette != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.extraLargeIncreased,
+        containerColor = panelRetroPalette?.surface ?: MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+        tonalElevation = if (panelRetroPalette != null) 0.dp else 2.dp,
+        shadowElevation = if (panelRetroPalette != null) 0.dp else 10.dp,
+        border =
+          if (panelRetroPalette != null) {
+            BorderStroke(2.5.dp, panelRetroPalette.border)
+          } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+          },
         header = {
           val current = backStack.lastOrNull()
           val title = when {
@@ -366,6 +376,7 @@ private fun SettingsPanelHome(
     showScreen(entry.screen)
     onNavigate()
   }
+  val homeRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Column(Modifier.fillMaxSize()) {
     InlineSearchBar(
       query = query,
@@ -385,13 +396,25 @@ private fun SettingsPanelHome(
           }
         }
       },
+      shape = if (homeRetroPalette != null) RoundedCornerShape(0.dp) else androidx.compose.material3.SearchBarDefaults.inputFieldShape,
+      tonalElevation = if (homeRetroPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.TonalElevation,
+      shadowElevation = if (homeRetroPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.ShadowElevation,
       windowInsets = WindowInsets(0),
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+      modifier =
+        Modifier
+          .padding(horizontal = 12.dp, vertical = 4.dp)
+          .then(
+            if (homeRetroPalette != null) {
+              Modifier.border(2.dp, homeRetroPalette.border, RoundedCornerShape(0.dp))
+            } else {
+              Modifier
+            },
+          ),
     )
     LazyColumn(
       modifier = Modifier.weight(1f),
       contentPadding = PaddingValues(12.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(if (homeRetroPalette != null) 8.dp else 4.dp),
     ) {
       if (query.isNotBlank()) {
         if (results.isEmpty()) item {
@@ -424,13 +447,18 @@ private fun SettingsPanelHome(
             style = MaterialTheme.typography.labelLarge)
         }
         itemsIndexed(categories) { index, category ->
+          val rowRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
           Surface(
             onClick = {
               showScreen(category.screen)
               onNavigate()
             },
-            shape = rememberConnectedShape(index, categories.size, ConnectedLayout.Vertical),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape =
+              if (rowRetroPalette != null) RoundedCornerShape(0.dp)
+              else rememberConnectedShape(index, categories.size, ConnectedLayout.Vertical),
+            color = rowRetroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = rowRetroPalette?.let { BorderStroke(2.dp, it.border) },
+            shadowElevation = 0.dp,
           ) {
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp),
               verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -470,10 +498,15 @@ private fun SettingsResultRow(
 ) {
   val resources = LocalResources.current
   val pinLabel = stringResource(if (favorite) R.string.player_settings_unpin else R.string.player_settings_pin)
+  val rowRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     onClick = onOpen,
-    shape = rememberConnectedShape(index, count, ConnectedLayout.Vertical),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shape =
+      if (rowRetroPalette != null) RoundedCornerShape(0.dp)
+      else rememberConnectedShape(index, count, ConnectedLayout.Vertical),
+    color = rowRetroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+    border = rowRetroPalette?.let { BorderStroke(2.dp, it.border) },
+    shadowElevation = 0.dp,
   ) {
     Row(
       Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),

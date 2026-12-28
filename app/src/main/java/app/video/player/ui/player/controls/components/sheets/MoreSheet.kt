@@ -672,7 +672,7 @@ fun TimePickerDialog(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              Switch(
+              app.video.player.ui.components.IconSwitch(
                 checked = fadeOutEnabled,
                 onCheckedChange = onToggleFadeOut,
               )

@@ -234,33 +234,36 @@ fun HomeGreetingBanner(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Box(
-        modifier = Modifier
-          .size(44.dp)
-          .clip(CircleShape)
-          .background(
-            when {
-              useLightInk -> Color.Black.copy(alpha = 0.42f)
-              useDarkInk -> Color.White.copy(alpha = 0.56f)
-              else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-            },
+      // Show emblem only on festivals; keep everyday greetings clean text-only.
+      if (activeFestival != null) {
+        Box(
+          modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(
+              when {
+                useLightInk -> Color.Black.copy(alpha = 0.42f)
+                useDarkInk -> Color.White.copy(alpha = 0.56f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+              },
+            )
+            .then(
+              if (wallpaperActive) {
+                Modifier.border(
+                  BorderStroke(0.8.dp, if (useLightInk) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)),
+                  CircleShape,
+                )
+              } else {
+                Modifier
+              },
+            ),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = emoji,
+            fontSize = 22.sp,
           )
-          .then(
-            if (wallpaperActive) {
-              Modifier.border(
-                BorderStroke(0.8.dp, if (useLightInk) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)),
-                CircleShape,
-              )
-            } else {
-              Modifier
-            },
-          ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          text = emoji,
-          fontSize = 22.sp,
-        )
+        }
       }
 
       Column(

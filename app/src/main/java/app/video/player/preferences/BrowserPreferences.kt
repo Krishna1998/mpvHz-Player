@@ -119,8 +119,7 @@ class BrowserPreferences(
   val musicGridColumnsDualPaneLandscape = preferenceStore.getInt("music_grid_columns_dual_pane_landscape", 0)
 
   val showExtensionField = preferenceStore.getBoolean("show_extension_field", false)
-  // Off by default: files without a MediaStore duration are probed one by one to fill it.
-  val showDurationField = preferenceStore.getBoolean("show_duration_field", false)
+  val showDurationField = preferenceStore.getBoolean("show_duration_field", true)
 
   // Visibility preferences for video card chips
   val showVideoThumbnails = preferenceStore.getBoolean("show_video_thumbnails", !television)
@@ -275,7 +274,7 @@ class BrowserPageViewPreferences internal constructor(
   val unlimitedNameLines = boolean("unlimited_name_lines", false)
   val centerGridTitles = boolean("center_grid_titles", true)
   val showExtensionField = boolean("show_extension_field", false)
-  val showDurationField = boolean("show_duration_field", false)
+  val showDurationField = boolean("show_duration_field", true)
   val showSizeChip = boolean("show_size_chip", false)
   val showResolutionChip = boolean("show_resolution_chip", false)
   val showFramerateInResolution = boolean("show_framerate_in_resolution", false)

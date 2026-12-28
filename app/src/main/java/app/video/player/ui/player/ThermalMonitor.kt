@@ -56,14 +56,27 @@ object ThermalMonitor {
     return lastHeadroom
   }
 
+  private const val THROTTLE_HEADROOM_THRESHOLD = 0.95f
+  private const val RECOVERY_HEADROOM_THRESHOLD = 0.80f
+
   fun isThermalThrottling(context: Context): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val status = runCatching {
         context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
       }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-      if (status >= PowerManager.THERMAL_STATUS_MODERATE) return true
+      if (status >= PowerManager.THERMAL_STATUS_SEVERE) return true
     }
-    return getHeadroom(context) >= 0.70f
+    return getHeadroom(context) >= THROTTLE_HEADROOM_THRESHOLD
+  }
+
+  fun isThermalRecovered(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val status = runCatching {
+        context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
+      }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+      if (status > PowerManager.THERMAL_STATUS_LIGHT) return false
+    }
+    return getHeadroom(context) < RECOVERY_HEADROOM_THRESHOLD
   }
 
   /**

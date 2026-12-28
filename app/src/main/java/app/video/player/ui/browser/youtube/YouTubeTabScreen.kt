@@ -83,7 +83,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -2320,6 +2322,24 @@ private fun YouTubeOptionsBottomSheet(
           )
         }
         item(key = "subscriptions_actions", contentType = "actions") {
+          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
+            ytRetroPalette?.let { p ->
+              BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
+            }
+          }
+          val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
+            if (ytRetroPalette != null) {
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                contentColor = ytRetroPalette.ink,
+                disabledContainerColor = ytRetroPalette.surface,
+                disabledContentColor = ytRetroPalette.muted,
+              )
+            } else {
+              ButtonDefaults.outlinedButtonColors()
+            }
+          }
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = "Subscriptions ($subscriptionsCount)",
@@ -2332,6 +2352,8 @@ private fun YouTubeOptionsBottomSheet(
             ) {
               OutlinedButton(
                 onClick = onImportSubscriptions,
+                border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+                colors = ytBtnColors(true),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2341,6 +2363,8 @@ private fun YouTubeOptionsBottomSheet(
               OutlinedButton(
                 onClick = onExportSubscriptions,
                 enabled = subscriptionsCount > 0,
+                border = ytBtnBorder(subscriptionsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = subscriptionsCount > 0),
+                colors = ytBtnColors(subscriptionsCount > 0),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2351,6 +2375,8 @@ private fun YouTubeOptionsBottomSheet(
             OutlinedButton(
               onClick = { showClearSubscriptionsConfirm = true },
               enabled = subscriptionsCount > 0,
+              border = ytBtnBorder(subscriptionsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = subscriptionsCount > 0),
+              colors = ytBtnColors(subscriptionsCount > 0),
               modifier = Modifier.fillMaxWidth(),
             ) {
               Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2360,6 +2386,24 @@ private fun YouTubeOptionsBottomSheet(
           }
         }
         item(key = "playlists_actions", contentType = "actions") {
+          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
+            ytRetroPalette?.let { p ->
+              BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
+            }
+          }
+          val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
+            if (ytRetroPalette != null) {
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                contentColor = ytRetroPalette.ink,
+                disabledContainerColor = ytRetroPalette.surface,
+                disabledContentColor = ytRetroPalette.muted,
+              )
+            } else {
+              ButtonDefaults.outlinedButtonColors()
+            }
+          }
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = "Playlists ($playlistsCount)",
@@ -2372,6 +2416,8 @@ private fun YouTubeOptionsBottomSheet(
             ) {
               OutlinedButton(
                 onClick = onImportPlaylists,
+                border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+                colors = ytBtnColors(true),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2381,6 +2427,8 @@ private fun YouTubeOptionsBottomSheet(
               OutlinedButton(
                 onClick = onExportPlaylists,
                 enabled = playlistsCount > 0,
+                border = ytBtnBorder(playlistsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = playlistsCount > 0),
+                colors = ytBtnColors(playlistsCount > 0),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2391,6 +2439,24 @@ private fun YouTubeOptionsBottomSheet(
           }
         }
         item(key = "youtube_music_actions", contentType = "actions") {
+          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
+            ytRetroPalette?.let { p ->
+              BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
+            }
+          }
+          val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
+            if (ytRetroPalette != null) {
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                contentColor = ytRetroPalette.ink,
+                disabledContainerColor = ytRetroPalette.surface,
+                disabledContentColor = ytRetroPalette.muted,
+              )
+            } else {
+              ButtonDefaults.outlinedButtonColors()
+            }
+          }
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = "YouTube Music",
@@ -2403,6 +2469,8 @@ private fun YouTubeOptionsBottomSheet(
             ) {
               OutlinedButton(
                 onClick = onImportMusic,
+                border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+                colors = ytBtnColors(true),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2412,6 +2480,8 @@ private fun YouTubeOptionsBottomSheet(
               OutlinedButton(
                 onClick = onExportMusic,
                 enabled = hasMusicExportData,
+                border = ytBtnBorder(hasMusicExportData) ?: ButtonDefaults.outlinedButtonBorder(enabled = hasMusicExportData),
+                colors = ytBtnColors(hasMusicExportData),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2422,9 +2492,27 @@ private fun YouTubeOptionsBottomSheet(
           }
         }
         item(key = "clear_history", contentType = "actions") {
+          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val ytBtnBorder =
+            ytRetroPalette?.let { p ->
+              BorderStroke(if (hasWatchHistory) 2.5.dp else 1.5.dp, if (hasWatchHistory) p.border else p.border.copy(alpha = 0.55f))
+            } ?: ButtonDefaults.outlinedButtonBorder(enabled = hasWatchHistory)
+          val ytBtnColors =
+            if (ytRetroPalette != null) {
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = if (hasWatchHistory) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                contentColor = ytRetroPalette.ink,
+                disabledContainerColor = ytRetroPalette.surface,
+                disabledContentColor = ytRetroPalette.muted,
+              )
+            } else {
+              ButtonDefaults.outlinedButtonColors()
+            }
           OutlinedButton(
             onClick = onClearHistory,
             enabled = hasWatchHistory,
+            border = ytBtnBorder,
+            colors = ytBtnColors,
             modifier = Modifier.fillMaxWidth(),
           ) {
             Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2433,6 +2521,19 @@ private fun YouTubeOptionsBottomSheet(
           }
         }
         item(key = "verification_session", contentType = "actions") {
+          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val ytBtnBorder =
+            ytRetroPalette?.let { p -> BorderStroke(2.5.dp, p.border) }
+              ?: ButtonDefaults.outlinedButtonBorder(enabled = true)
+          val ytBtnColors =
+            if (ytRetroPalette != null) {
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = ytRetroPalette.surfaceAlt,
+                contentColor = ytRetroPalette.ink,
+              )
+            } else {
+              ButtonDefaults.outlinedButtonColors()
+            }
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = "YouTube Verification & Session",
@@ -2445,6 +2546,8 @@ private fun YouTubeOptionsBottomSheet(
             ) {
               OutlinedButton(
                 onClick = onOpenVerificationDialog,
+                border = ytBtnBorder,
+                colors = ytBtnColors,
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2452,7 +2555,11 @@ private fun YouTubeOptionsBottomSheet(
                 Text(if (hasYouTubeSession) "YouTube Account" else "Sign in / Verify")
               }
               if (hasYouTubeSession) {
-                OutlinedButton(onClick = onSignOutSession) {
+                OutlinedButton(
+                  onClick = onSignOutSession,
+                  border = ytBtnBorder,
+                  colors = ytBtnColors,
+                ) {
                   Text("Sign out", maxLines = 1)
                 }
               }
@@ -2460,6 +2567,8 @@ private fun YouTubeOptionsBottomSheet(
             if (hasYouTubeSession) {
               OutlinedButton(
                 onClick = onSyncAccountSubscriptions,
+                border = ytBtnBorder,
+                colors = ytBtnColors,
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))

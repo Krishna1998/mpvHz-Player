@@ -20,6 +20,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.layout.RowScope
 import app.video.player.ui.liquidglass.liquidGlassActive
 import androidx.compose.foundation.clickable
@@ -128,12 +132,22 @@ fun TopLeftPlayerControlsLandscape(
                 }
               } else {
               val titleInteractionSource = remember { MutableInteractionSource() }
+              val titleSurfaceStyle = rememberSurfaceInterfaceStyle()
+              val titleRetroPalette = titleSurfaceStyle.retroPaletteOrNull()
+              val titleShape = if (titleRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
 
               Box(
                 modifier =
                   Modifier
                     .heightIn(min = titleHeight)
-                    .clip(CircleShape)
+                    .then(
+                      if (titleRetroPalette != null && !LocalBorderlessPlayerControls.current) {
+                        Modifier.retroHardShadow(titleSurfaceStyle, offset = 2.5.dp)
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .clip(titleShape)
                     .clickable(
                       interactionSource = titleInteractionSource,
                       indication = ripple(bounded = true),
@@ -145,12 +159,22 @@ fun TopLeftPlayerControlsLandscape(
                     ),
               ) {
                 Surface(
-                  shape = CircleShape,
-                  color = if (LocalBorderlessPlayerControls.current) Color.Transparent else playerButtonContainerColor(),
-                  contentColor = playerButtonContentColor(),
+                  shape = titleShape,
+                  color =
+                    when {
+                      LocalBorderlessPlayerControls.current -> Color.Transparent
+                      titleRetroPalette != null -> titleRetroPalette.surfaceAlt
+                      else -> playerButtonContainerColor()
+                    },
+                  contentColor = titleRetroPalette?.ink ?: playerButtonContentColor(),
                   tonalElevation = 0.dp,
                   shadowElevation = 0.dp,
-                  border = if (LocalBorderlessPlayerControls.current) null else BorderStroke(1.dp, playerButtonBorderColor()),
+                  border =
+                    when {
+                      LocalBorderlessPlayerControls.current -> null
+                      titleRetroPalette != null -> BorderStroke(2.5.dp, titleRetroPalette.border)
+                      else -> BorderStroke(1.dp, playerButtonBorderColor())
+                    },
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -165,7 +189,7 @@ fun TopLeftPlayerControlsLandscape(
                     AnimatedVideoTitleRow(
                       mediaTitle = mediaTitle,
                       playlistInfo = viewModel.getPlaylistInfo(),
-                      playlistColor = playerButtonContentColor(),
+                      playlistColor = titleRetroPalette?.ink ?: playerButtonContentColor(),
                     )
                   }
                 }

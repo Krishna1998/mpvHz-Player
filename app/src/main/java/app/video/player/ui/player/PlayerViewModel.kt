@@ -2477,7 +2477,10 @@ fun restartFromBeginning() {
           if (!_isBatterySaver.value) {
             setBatterySaver(true, manual = true)
           }
-        } else if (!autoBatterySaverEngaged && !decoderPreferences.alwaysCoolThermalMode.get()) {
+        } else if (!decoderPreferences.alwaysCoolThermalMode.get()) {
+          if (autoBatterySaverEngaged) {
+            autoBatterySaverEngaged = false
+          }
           if (_isBatterySaver.value) {
             setBatterySaver(false, manual = true)
           }
@@ -2567,11 +2570,29 @@ fun restartFromBeginning() {
       while (isActive) {
         if (_isMpvCoreReady.value && paused == false) {
           val newHeadroom = ThermalMonitor.getHeadroom(appContext)
-          val throttling = ThermalMonitor.isThermalThrottling(appContext)
-          if (throttling || decoderPreferences.alwaysCoolThermalMode.get()) {
+          val alwaysCool = decoderPreferences.alwaysCoolThermalMode.get()
+          val autoSaver = decoderPreferences.autoBatterySaver.get()
+          val throttling = autoSaver && ThermalMonitor.isThermalThrottling(appContext)
+          if (alwaysCool || throttling) {
             if (!_isBatterySaver.value && !manualBatterySaverOverride) {
-              autoBatterySaverEngaged = true
+              autoBatterySaverEngaged = !alwaysCool
               setBatterySaver(true, manual = false)
+            }
+          } else if (
+            autoBatterySaverEngaged &&
+            _isBatterySaver.value &&
+            !decoderPreferences.batterySaver.get() &&
+            !manualBatterySaverOverride &&
+            ThermalMonitor.isThermalRecovered(appContext)
+          ) {
+            val batteryState = runCatching { readAndroidBatteryState(appContext) }.getOrNull()
+            val batteryRequiresSaver =
+              autoSaver &&
+                batteryState != null &&
+                (batteryState.isPowerSaveMode || (!batteryState.charging && batteryState.level in 0..20))
+            if (!batteryRequiresSaver) {
+              autoBatterySaverEngaged = false
+              setBatterySaver(false, manual = false)
             }
           }
           if (_isAmbientEnabled.value && newHeadroom != thermalHeadroom) {
@@ -7910,7 +7931,10 @@ fun restartFromBeginning() {
     level: Int = -1,
     isPowerSaveMode: Boolean = false,
   ) {
-    if (isCharging) {
+    if (decoderPreferences.batterySaver.get()) {
+      manualBatterySaverOverride = true
+    }
+    if (isCharging && autoBatterySaverEngaged) {
       manualBatterySaverOverride = false
     }
 
@@ -7920,7 +7944,13 @@ fun restartFromBeginning() {
       if (shouldEngage && !_isBatterySaver.value) {
         autoBatterySaverEngaged = true
         setBatterySaver(true, manual = false)
-      } else if (!shouldEngage && _isBatterySaver.value && autoBatterySaverEngaged) {
+      } else if (
+        !shouldEngage &&
+        _isBatterySaver.value &&
+        autoBatterySaverEngaged &&
+        !decoderPreferences.alwaysCoolThermalMode.get() &&
+        !ThermalMonitor.isThermalThrottling(appContext)
+      ) {
         autoBatterySaverEngaged = false
         setBatterySaver(false, manual = false)
       }

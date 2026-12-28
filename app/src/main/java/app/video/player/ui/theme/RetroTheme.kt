@@ -14,14 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.video.player.preferences.SurfaceInterfaceStyle
+import kotlin.math.roundToInt
 
 data class RetroThemePalette(
   val isDark: Boolean,
@@ -192,33 +198,42 @@ fun retroTypography(base: Typography): Typography = base.copy(
   labelSmall = base.labelSmall.asRetro(),
 )
 
-/** Ultra-lightweight GPU pixel grid + optional CRT scanline overlay (zero allocations per frame). */
+/** Ultra-lightweight GPU-tiled pixel grid + optional CRT scanline overlay (1–2 draw calls/frame). */
 fun Modifier.retroScreenOverlay(style: SurfaceInterfaceStyle): Modifier {
   val palette = style.retroPaletteOrNull() ?: return this
   val gridColor = if (palette.isDark) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.035f)
   val scanlineColor = if (palette.isDark) Color.Black.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.055f)
   return drawWithCache {
-    val gridStep = 16.dp.toPx()
-    val scanStep = 3.dp.toPx()
-    val scanThickness = 1.dp.toPx()
+    val gridPx = 16.dp.toPx().roundToInt().coerceAtLeast(8)
+    val gridBitmap = ImageBitmap(gridPx, gridPx)
+    val gridCanvas = Canvas(gridBitmap)
+    val gridPaint =
+      Paint().apply {
+        color = gridColor
+        strokeWidth = 1f
+      }
+    gridCanvas.drawLine(Offset(0.5f, 0f), Offset(0.5f, gridPx.toFloat()), gridPaint)
+    gridCanvas.drawLine(Offset(0f, 0.5f), Offset(gridPx.toFloat(), 0.5f), gridPaint)
+    val gridBrush = ShaderBrush(ImageShader(gridBitmap, TileMode.Repeated, TileMode.Repeated))
+
+    val scanBrush =
+      if (palette.scanlines) {
+        val scanPx = 3.dp.toPx().roundToInt().coerceAtLeast(2)
+        val scanThickness = 1.dp.toPx().coerceAtLeast(1f)
+        val scanBitmap = ImageBitmap(1, scanPx)
+        val scanCanvas = Canvas(scanBitmap)
+        val scanPaint = Paint().apply { color = scanlineColor }
+        scanCanvas.drawRect(0f, 0f, 1f, scanThickness, scanPaint)
+        ShaderBrush(ImageShader(scanBitmap, TileMode.Repeated, TileMode.Repeated))
+      } else {
+        null
+      }
+
     onDrawWithContent {
       drawContent()
-      var x = 0f
-      while (x < size.width) {
-        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-        x += gridStep
-      }
-      var y = 0f
-      while (y < size.height) {
-        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-        y += gridStep
-      }
-      if (palette.scanlines) {
-        var sy = 0f
-        while (sy < size.height) {
-          drawRect(scanlineColor, topLeft = Offset(0f, sy), size = Size(size.width, scanThickness))
-          sy += scanStep
-        }
+      drawRect(brush = gridBrush)
+      if (scanBrush != null) {
+        drawRect(brush = scanBrush)
       }
     }
   }

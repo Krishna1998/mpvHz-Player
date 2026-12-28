@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -611,8 +612,9 @@ fun VideoCard(
               }
             }
 
-            // Duration overlay
+            // Duration overlay (adapts to SurfaceInterfaceStyle via cardOverlay + retro ink)
             if (hasDuration) {
+              val durRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
               Box(
                 modifier =
                   Modifier
@@ -624,7 +626,7 @@ fun VideoCard(
                 Text(
                   text = video.durationFormatted,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = Color.White,
+                  color = durRetro?.ink ?: Color.White,
                 )
               }
             }
@@ -632,6 +634,7 @@ fun VideoCard(
             if (isGridMode && ((showResolutionChip && hasResolution) || (showFramerateInResolution && hasFps))) {
               val displayResolution =
                 if (showResolutionChip && hasResolution) resolutionText else "$fpsOnly FPS"
+              val resRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
               Box(
                 modifier =
                   Modifier
@@ -643,7 +646,7 @@ fun VideoCard(
                 Text(
                   text = displayResolution,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
+                  color = resRetro?.ink ?: Color.White,
                 )
               }
             }
@@ -1041,6 +1044,7 @@ fun VideoCard(
 
             // Duration timestamp overlay at bottom-right of the thumbnail (video only in list view)
             if (hasDuration && !video.isAudio) {
+              val durRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
               Box(
                 modifier =
                   Modifier
@@ -1052,7 +1056,7 @@ fun VideoCard(
                 Text(
                   text = video.durationFormatted,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = Color.White,
+                  color = durRetro?.ink ?: Color.White,
                 )
               }
             }

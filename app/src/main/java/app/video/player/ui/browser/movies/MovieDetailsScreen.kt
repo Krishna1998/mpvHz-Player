@@ -26,6 +26,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -910,6 +913,25 @@ data class MovieDetailsScreen(
 
           // Top Action Bar Overlay
           val topInset = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+          val detailSurfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+          val detailRetroPalette = detailSurfaceStyle.retroPaletteOrNull()
+          val topActionShape = if (detailRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+          val topActionModifier: Modifier =
+            if (detailRetroPalette != null) {
+              Modifier
+                .size(40.dp)
+                .retroHardShadow(detailSurfaceStyle, offset = 2.dp)
+                .background(detailRetroPalette.surfaceAlt, topActionShape)
+                .border(2.dp, detailRetroPalette.border, topActionShape)
+            } else {
+              Modifier
+                .size(40.dp)
+                .background(Color.Black.copy(alpha = 0.35f), topActionShape)
+            }
+          val topActionIconTint = detailRetroPalette?.ink ?: Color.White
+          val watchedActiveTint =
+            if (detailRetroPalette != null && !detailRetroPalette.isDark) Color(0xFF2E7D32)
+            else Color(0xFF4CAF50)
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -923,22 +945,17 @@ data class MovieDetailsScreen(
               tooltipDescription = "Return to Movies & Shows",
               onClick = { backStack.popSafely() },
               anchorPosition = TooltipAnchorPosition.Below,
-              modifier = Modifier
-                .size(40.dp)
-                .background(
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
-                ),
+              modifier = topActionModifier,
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.ArrowBack,
                 contentDescription = "Back",
-                tint = Color.White,
+                tint = topActionIconTint,
               )
             }
 
             Row(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               // Refresh / Re-scrape TMDB + Cinemeta metadata including all seasons
@@ -960,17 +977,12 @@ data class MovieDetailsScreen(
                     Toast.makeText(context, context.getString(R.string.movie_details_refresh), Toast.LENGTH_SHORT).show()
                   }
                 },
-                modifier = Modifier
-                  .size(40.dp)
-                  .background(
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
-                ),
+                modifier = topActionModifier,
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Refresh,
                   contentDescription = stringResource(R.string.movie_details_refresh),
-                  tint = Color.White,
+                  tint = topActionIconTint,
                   modifier = if (isRefreshing) Modifier.rotate(spinAngle) else Modifier,
                 )
               }
@@ -981,17 +993,12 @@ data class MovieDetailsScreen(
                 tooltipDescription = "Edit title, year, or match TMDB info",
                 anchorPosition = TooltipAnchorPosition.Below,
                 onClick = { showEditDialog = true },
-                modifier = Modifier
-                  .size(40.dp)
-                  .background(
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
-                ),
+                modifier = topActionModifier,
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Edit,
                   contentDescription = stringResource(R.string.movie_details_edit),
-                  tint = Color.White,
+                  tint = topActionIconTint,
                 )
               }
 
@@ -1017,17 +1024,12 @@ data class MovieDetailsScreen(
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                   }
                 },
-                modifier = Modifier
-                  .size(40.dp)
-                  .background(
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
-                ),
+                modifier = topActionModifier,
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.CheckCircle,
                   contentDescription = watchedTitle,
-                  tint = if (isWatched) Color(0xFF4CAF50) else Color.White,
+                  tint = if (isWatched) watchedActiveTint else topActionIconTint,
                 )
               }
 
@@ -1037,17 +1039,12 @@ data class MovieDetailsScreen(
                 tooltipDescription = "Delete media from device storage",
                 anchorPosition = TooltipAnchorPosition.Below,
                 onClick = { showDeleteDialog = true },
-                modifier = Modifier
-                  .size(40.dp)
-                  .background(
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
-                ),
+                modifier = topActionModifier,
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Delete,
                   contentDescription = stringResource(R.string.movie_details_delete),
-                  tint = Color.White,
+                  tint = topActionIconTint,
                 )
               }
             }

@@ -99,6 +99,7 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.ui.player.visualizer.resolveWaveformColors
 import app.video.player.ui.theme.AppTheme
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -1244,16 +1245,30 @@ private fun HorizonRailSection(
     ) {
       Box(modifier = Modifier.weight(1f)) {
       when (style) {
-        // 1. Liquid Glass Aura Capsule (Enhanced for wallpaper readability)
+        // 1. Liquid Glass Aura Capsule (Adapts cleanly to Retro 0dp hard-bordered style)
         DualHorizonHeaderStyle.LiquidCapsule -> {
+          val capRetro = surfaceStyle.retroPaletteOrNull()
+          val capShape = if (capRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp)
+          val countShape = if (capRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp)
           Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = capsuleBg,
-            border = BorderStroke(
-              width = 1.dp,
-              color = Color.White.copy(alpha = if (wallpaperActive) 0.22f else 0.14f),
-            ),
-            shadowElevation = if (surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 0.dp else 4.dp,
+            shape = capShape,
+            color = capRetro?.surfaceAlt ?: capsuleBg,
+            border =
+              if (capRetro != null) {
+                BorderStroke(width = 2.dp, color = capRetro.border)
+              } else {
+                BorderStroke(
+                  width = 1.dp,
+                  color = Color.White.copy(alpha = if (wallpaperActive) 0.22f else 0.14f),
+                )
+              },
+            shadowElevation = if (capRetro != null || surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 0.dp else 4.dp,
+            modifier =
+              if (capRetro != null) {
+                Modifier.retroHardShadow(surfaceStyle, offset = 2.dp)
+              } else {
+                Modifier
+              },
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1270,14 +1285,24 @@ private fun HorizonRailSection(
                   fontWeight = FontWeight.ExtraBold,
                   fontSize = 15.sp,
                   letterSpacing = 0.4.sp,
-                  shadow = headingShadow,
+                  shadow = if (capRetro != null) null else headingShadow,
                 ),
-                color = headerTextColor,
+                color = capRetro?.ink ?: headerTextColor,
               )
               Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (wallpaperActive) accentColor.copy(alpha = 0.82f) else accentColor.copy(alpha = 0.25f),
-                border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.70f)),
+                shape = countShape,
+                color =
+                  when {
+                    capRetro != null -> capRetro.primary
+                    wallpaperActive -> accentColor.copy(alpha = 0.82f)
+                    else -> accentColor.copy(alpha = 0.25f)
+                  },
+                border =
+                  if (capRetro != null) {
+                    BorderStroke(1.5.dp, capRetro.border)
+                  } else {
+                    BorderStroke(0.6.dp, accentColor.copy(alpha = 0.70f))
+                  },
               ) {
                 Text(
                   text = "$count",
@@ -1285,7 +1310,7 @@ private fun HorizonRailSection(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                   ),
-                  color = badgeTextColor,
+                  color = capRetro?.onPrimary ?: badgeTextColor,
                   modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
               }
@@ -1551,14 +1576,17 @@ private fun BentoHorizonVideoCard(
   }
 
   val haptics = LocalHapticFeedback.current
+  val cardSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val cardRetro = cardSurfaceStyle.retroPaletteOrNull()
   val cardIsDark = rememberSurfaceIsDark()
+  val cardShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
   val cardWidth = (216f * scale.coerceIn(0.7f, 1.3f)).dp
   val thumbHeight = (122f * scale.coerceIn(0.7f, 1.3f)).dp
 
   Card(
     modifier = modifier
       .width(cardWidth)
-      .clip(RoundedCornerShape(18.dp))
+      .clip(cardShape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick?.let { action ->
@@ -1568,22 +1596,33 @@ private fun BentoHorizonVideoCard(
           }
         },
       ),
-    shape = RoundedCornerShape(18.dp),
+    shape = cardShape,
     colors = CardDefaults.cardColors(
-      containerColor = if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow,
+      containerColor =
+        when {
+          cardRetro != null -> cardRetro.surfaceAlt
+          cardIsDark -> Color(0xFF0D0D10)
+          else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ),
     border = BorderStroke(
-      1.dp,
-      if (cardIsDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+      if (cardRetro != null) 2.dp else 1.dp,
+      when {
+        cardRetro != null -> cardRetro.border
+        cardIsDark -> Color.White.copy(alpha = 0.10f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+      },
     ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+      val videoArtShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+      val videoBadgeShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp)
       // 16:9 Thumbnail Area
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(thumbHeight)
-          .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+          .clip(videoArtShape),
       ) {
         BentoMediaThumbnail(
           video = video,
@@ -1603,9 +1642,11 @@ private fun BentoHorizonVideoCard(
           modifier = Modifier
             .padding(7.dp)
             .align(Alignment.BottomEnd),
-          shape = RoundedCornerShape(6.dp),
-          color = Color.Black.copy(alpha = 0.72f),
-          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+          shape = videoBadgeShape,
+          color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.72f),
+          border =
+            if (cardRetro != null) BorderStroke(1.5.dp, cardRetro.border)
+            else BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
         ) {
           Text(
             text = resBadge,
@@ -1613,7 +1654,7 @@ private fun BentoHorizonVideoCard(
               fontSize = 9.5.sp,
               fontWeight = FontWeight.Bold,
             ),
-            color = MaterialTheme.colorScheme.primary,
+            color = cardRetro?.ink ?: MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
           )
         }
@@ -1704,14 +1745,19 @@ private fun BentoHorizonAudioCard(
   val indicatorStyle by audioPreferences.musicPlayingIndicatorStyle.collectAsState()
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
   val isPlaybackActive = paused != true
+  val cardSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val cardRetro = cardSurfaceStyle.retroPaletteOrNull()
   val cardIsDark = rememberSurfaceIsDark()
+  val audioCardShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
+  val audioArtShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+  val audioBadgeShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp)
   val cardWidth = (164f * scale.coerceIn(0.7f, 1.3f)).dp
   val thumbHeight = (186f * scale.coerceIn(0.7f, 1.3f)).dp
 
   Card(
     modifier = modifier
       .width(cardWidth)
-      .clip(RoundedCornerShape(18.dp))
+      .clip(audioCardShape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick?.let { action ->
@@ -1721,23 +1767,25 @@ private fun BentoHorizonAudioCard(
           }
         },
       ),
-    shape = RoundedCornerShape(18.dp),
+    shape = audioCardShape,
     colors = CardDefaults.cardColors(
-      containerColor = if (isCurrentlyInSession) {
-        if (cardIsDark) Color(0xFF151920) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-      } else {
-        if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow
-      },
+      containerColor =
+        when {
+          cardRetro != null -> if (isCurrentlyInSession) cardRetro.surfaceHighest else cardRetro.surfaceAlt
+          isCurrentlyInSession -> if (cardIsDark) Color(0xFF151920) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+          cardIsDark -> Color(0xFF0D0D10)
+          else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ),
     border = BorderStroke(
-      width = if (isCurrentlyInSession) 1.5.dp else 1.dp,
-      color = if (isCurrentlyInSession) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-      } else if (cardIsDark) {
-        Color.White.copy(alpha = 0.10f)
-      } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-      },
+      width = if (cardRetro != null) (if (isCurrentlyInSession) 2.5.dp else 2.dp) else if (isCurrentlyInSession) 1.5.dp else 1.dp,
+      color =
+        when {
+          cardRetro != null -> if (isCurrentlyInSession) cardRetro.primary else cardRetro.border
+          isCurrentlyInSession -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+          cardIsDark -> Color.White.copy(alpha = 0.10f)
+          else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        },
     ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1746,7 +1794,7 @@ private fun BentoHorizonAudioCard(
         modifier = Modifier
           .fillMaxWidth()
           .height(thumbHeight)
-          .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+          .clip(audioArtShape),
       ) {
         BentoMediaThumbnail(
           video = video,
@@ -1768,9 +1816,14 @@ private fun BentoHorizonAudioCard(
           modifier = Modifier
             .padding(7.dp)
             .align(Alignment.TopStart),
-          shape = RoundedCornerShape(6.dp),
-          color = Color.Black.copy(alpha = 0.72f),
-          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+          shape = audioBadgeShape,
+          color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.72f),
+          border =
+            if (cardRetro != null) {
+              BorderStroke(1.5.dp, cardRetro.border)
+            } else {
+              BorderStroke(0.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+            },
         ) {
           Text(
             text = originalCodec,
@@ -1778,7 +1831,7 @@ private fun BentoHorizonAudioCard(
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
             ),
-            color = MaterialTheme.colorScheme.tertiary,
+            color = cardRetro?.ink ?: MaterialTheme.colorScheme.tertiary,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
           )
         }
@@ -1788,16 +1841,17 @@ private fun BentoHorizonAudioCard(
           modifier = Modifier
             .padding(7.dp)
             .align(Alignment.BottomEnd),
-          shape = RoundedCornerShape(6.dp),
-          color = Color.Black.copy(alpha = 0.75f),
+          shape = audioBadgeShape,
+          color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.75f),
+          border = cardRetro?.let { BorderStroke(1.5.dp, it.border) },
         ) {
           Text(
             text = displayTime,
             style = MaterialTheme.typography.labelSmall.copy(
               fontSize = 9.5.sp,
-              fontWeight = FontWeight.Medium,
+              fontWeight = if (cardRetro != null) FontWeight.Bold else FontWeight.Medium,
             ),
-            color = Color.White,
+            color = cardRetro?.ink ?: Color.White,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
           )
         }
@@ -2587,8 +2641,14 @@ private fun HeroSpotlightCard(
                         scaleX = s
                         scaleY = s
                       }
-                      .clip(CircleShape)
-                      .background(if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary),
+                      .clip(if (cardRetro != null) RoundedCornerShape(0.dp) else CircleShape)
+                      .background(
+                        when {
+                          cardRetro != null -> cardRetro.primary
+                          isAudio -> MaterialTheme.colorScheme.tertiary
+                          else -> MaterialTheme.colorScheme.primary
+                        },
+                      ),
                   )
                   Text(
                     text = if (isAudio) "AUDIO PULSING" else if (progress > 0f) "RESUME PLAYING" else "SPOTLIGHT",
@@ -2596,7 +2656,12 @@ private fun HeroSpotlightCard(
                       fontWeight = FontWeight.Bold,
                       letterSpacing = 1.sp,
                     ),
-                    color = if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    color =
+                      when {
+                        cardRetro != null -> cardRetro.ink
+                        isAudio -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.primary
+                      },
                   )
                 }
               }
@@ -2606,12 +2671,22 @@ private fun HeroSpotlightCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Surface(
-                  shape = RoundedCornerShape(999.dp),
-                  color = if (isLandscapeCard) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.40f),
-                  border = BorderStroke(
-                    width = 0.8.dp,
-                    color = (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.35f),
-                  ),
+                  shape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp),
+                  color =
+                    when {
+                      cardRetro != null -> cardRetro.surfaceAlt
+                      isLandscapeCard -> Color.Black.copy(alpha = 0.45f)
+                      else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.40f)
+                    },
+                  border =
+                    if (cardRetro != null) {
+                      BorderStroke(width = 1.5.dp, color = cardRetro.border)
+                    } else {
+                      BorderStroke(
+                        width = 0.8.dp,
+                        color = (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.35f),
+                      )
+                    },
                 ) {
                   Text(
                     text = if (isAudio) {
@@ -2620,10 +2695,15 @@ private fun HeroSpotlightCard(
                       "$originalCodec • ${item.video.durationFormatted}"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
-                      fontWeight = FontWeight.SemiBold,
+                      fontWeight = if (cardRetro != null) FontWeight.Bold else FontWeight.SemiBold,
                       fontSize = 11.sp,
                     ),
-                    color = if (isLandscapeCard) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f),
+                    color =
+                      when {
+                        cardRetro != null -> cardRetro.ink
+                        isLandscapeCard -> Color.White.copy(alpha = 0.90f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f)
+                      },
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                   )
                 }
@@ -2640,11 +2720,16 @@ private fun HeroSpotlightCard(
               Box {
                 val thumbW = if (isLandscapeCard) (145f * scale.coerceIn(0.7f, 1.3f)).dp else if (isAudio) (70f * scale.coerceIn(0.7f, 1.3f)).dp else (108f * scale.coerceIn(0.7f, 1.3f)).dp
                 val thumbH = if (isLandscapeCard) (145f * scale.coerceIn(0.7f, 1.3f)).dp else (66f * scale.coerceIn(0.7f, 1.3f)).dp
+                val thumbShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(if (isLandscapeCard) 20.dp else 16.dp)
                 BentoMediaThumbnail(
                   video = item.video,
                   modifier = Modifier
                     .size(width = thumbW, height = thumbH)
-                    .clip(RoundedCornerShape(if (isLandscapeCard) 20.dp else 16.dp)),
+                    .clip(thumbShape)
+                    .then(
+                      if (cardRetro != null) Modifier.border(1.5.dp, cardRetro.border, thumbShape)
+                      else Modifier,
+                    ),
                   showPlayOverlay = !isAudio,
                 )
               }
@@ -2725,34 +2810,47 @@ private fun HeroSpotlightCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
+                    val waveShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
                     Box(
                       modifier = Modifier
                         .weight(1f)
                         .height(if (isLandscapeCard) 34.dp else 28.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clip(waveShape)
+                        .background(cardRetro?.surfaceHighest ?: Color.Black.copy(alpha = 0.28f))
+                        .then(
+                          if (cardRetro != null) Modifier.border(1.5.dp, cardRetro.border, waveShape)
+                          else Modifier,
+                        )
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                       contentAlignment = Alignment.Center,
                     ) {
                       HomeAudioSpectrumBars(
                         isPlaying = isPlaying,
-                        colorStart = Color(0xFFFFE08A),
-                        colorEnd = MaterialTheme.colorScheme.primary,
+                        colorStart = cardRetro?.primary ?: Color(0xFFFFE08A),
+                        colorEnd = cardRetro?.secondary ?: MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxSize(),
                       )
                     }
+                    val playShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp)
                     Surface(
                       onClick = onPlayPause,
-                      shape = RoundedCornerShape(12.dp),
-                      color = MaterialTheme.colorScheme.primary,
-                      shadowElevation = 4.dp,
-                      modifier = Modifier.size(36.dp),
+                      shape = playShape,
+                      color = cardRetro?.primary ?: MaterialTheme.colorScheme.primary,
+                      border = cardRetro?.let { BorderStroke(2.dp, it.border) },
+                      shadowElevation = if (cardRetro != null) 0.dp else 4.dp,
+                      modifier =
+                        Modifier
+                          .size(36.dp)
+                          .then(
+                            if (cardRetro != null) Modifier.retroHardShadow(cardStyle, offset = 2.dp)
+                            else Modifier,
+                          ),
                     ) {
                       Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
                           imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
                           contentDescription = if (isPlaying) "Pause" else "Play",
-                          tint = MaterialTheme.colorScheme.onPrimary,
+                          tint = cardRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                           modifier = Modifier.size(20.dp),
                         )
                       }

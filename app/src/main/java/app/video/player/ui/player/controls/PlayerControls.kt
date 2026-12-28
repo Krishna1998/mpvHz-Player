@@ -102,6 +102,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.luminance
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -423,11 +427,12 @@ fun PlayerControls(
   // ("Liquid glass in HDR" off, or HDR owned by mpv.conf), every player control uses its regular
   // non-blur form to minimize GPU/heat overhead.
   val enableLiquidGlass =
-    shouldUseTextureRendering(
-      liquidGlass = liquidGlassPreference && !alwaysCoolThermalPref && !batterySaverActive,
-      hdrOutput = hdrOutputPreference,
-      liquidGlassInHdr = liquidGlassInHdr,
-    )
+    !app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro &&
+      shouldUseTextureRendering(
+        liquidGlass = liquidGlassPreference && !alwaysCoolThermalPref && !batterySaverActive,
+        hdrOutput = hdrOutputPreference,
+        liquidGlassInHdr = liquidGlassInHdr,
+      )
   val forceDarkButtonBackground by appearancePreferences.forceDarkPlayerButtonsBackground.collectAsState()
   val portraitPlaybackControlsPlacement by
     appearancePreferences.portraitPlaybackControlsPlacement.collectAsState()
@@ -2103,13 +2108,40 @@ fun PlayerControls(
                 bottom.linkTo(parent.bottom)
               },
           ) {
+            val bufSurfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+            val bufRetroPalette = bufSurfaceStyle.retroPaletteOrNull()
+            val bufAccent =
+              when {
+                bufRetroPalette != null -> bufRetroPalette.ink
+                MaterialTheme.colorScheme.primary.luminance() < 0.25f -> Color.White
+                else -> MaterialTheme.colorScheme.primary
+              }
+            val bufShape = if (bufRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              LoadingIndicator(
-                modifier = Modifier.size(76.dp),
-              )
+              if (bufRetroPalette != null) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(72.dp)
+                      .retroHardShadow(bufSurfaceStyle, offset = 3.dp)
+                      .background(bufRetroPalette.surfaceAlt, bufShape)
+                      .border(2.5.dp, bufRetroPalette.border, bufShape),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  LoadingIndicator(
+                    modifier = Modifier.size(52.dp),
+                    color = bufRetroPalette.ink,
+                  )
+                }
+              } else {
+                LoadingIndicator(
+                  modifier = Modifier.size(76.dp),
+                  color = bufAccent,
+                )
+              }
               val cachePercent = bufferingState.cachePercent
               val cacheSeconds = bufferingState.cacheSeconds
               val bufferText =
@@ -2137,41 +2169,48 @@ fun PlayerControls(
                       Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(bufAccent),
                   )
                   Text(
                     text = bufferText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                   )
                 }
               } else {
-                val bufferRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
-                val bufferShape = if (bufferRetro) RoundedCornerShape(0.dp) else CircleShape
+                val bgColor = bufRetroPalette?.surfaceAlt ?: Color.Black.copy(alpha = 0.78f)
+                val fgColor = bufRetroPalette?.ink ?: Color.White
+                val borderColor = bufRetroPalette?.border ?: Color.White.copy(alpha = 0.24f)
                 Surface(
-                  shape = bufferShape,
-                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (bufferRetro) 1f else 0.9f),
-                  border = BorderStroke(if (bufferRetro) 2.dp else 1.dp, if (bufferRetro) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                  shape = bufShape,
+                  color = bgColor,
+                  border = BorderStroke(if (bufRetroPalette != null) 2.dp else 1.dp, borderColor),
+                  modifier =
+                    if (bufRetroPalette != null) {
+                      Modifier.retroHardShadow(bufSurfaceStyle, offset = 2.5.dp)
+                    } else {
+                      Modifier
+                    },
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     Box(
                       modifier =
                         Modifier
-                          .size(6.dp)
-                          .clip(CircleShape)
-                          .background(MaterialTheme.colorScheme.primary),
+                          .size(7.dp)
+                          .clip(bufShape)
+                          .background(bufRetroPalette?.primary?.takeIf { it != bufRetroPalette.surfaceAlt } ?: fgColor),
                     )
                     Text(
                       text = bufferText,
                       style = MaterialTheme.typography.labelMedium,
-                      color = MaterialTheme.colorScheme.onPrimaryContainer,
-                      fontWeight = FontWeight.SemiBold,
+                      color = fgColor,
+                      fontWeight = FontWeight.Bold,
                     )
                   }
                 }
@@ -2191,6 +2230,12 @@ fun PlayerControls(
                 ),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                val centerBtnShape =
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) {
+                    RoundedCornerShape(0.dp)
+                  } else {
+                    CircleShape
+                  }
                 val previousLabel = stringResource(R.string.pref_gesture_media_previous)
                 AdaptiveControlsContainer(
                   onClick = {
@@ -2202,7 +2247,7 @@ fun PlayerControls(
                   modifier =
                     Modifier
                       .size(skipButtonSize)
-                      .tvFocusHighlight(CircleShape, enabled = viewModel.hasPrevious()),
+                      .tvFocusHighlight(centerBtnShape, enabled = viewModel.hasPrevious()),
                   color =
                     if (viewModel.hasPrevious()) {
                       playerButtonContentColor()
@@ -2235,7 +2280,7 @@ fun PlayerControls(
                     Modifier
                       .size(playPauseSize)
                       .tvInitialFocus(tvPlayFocusRequester)
-                      .tvFocusHighlight(CircleShape),
+                      .tvFocusHighlight(centerBtnShape),
                   color = playerButtonContentColor(),
                   buttonSize = playPauseSize,
                   horizontalPadding = 0.dp,
@@ -2261,7 +2306,7 @@ fun PlayerControls(
                   modifier =
                     Modifier
                       .size(skipButtonSize)
-                      .tvFocusHighlight(CircleShape, enabled = viewModel.hasNext()),
+                      .tvFocusHighlight(centerBtnShape, enabled = viewModel.hasNext()),
                   color =
                     if (viewModel.hasNext()) {
                       playerButtonContentColor()
@@ -2295,7 +2340,13 @@ fun PlayerControls(
                   Modifier
                     .size(playPauseSize)
                     .tvInitialFocus(tvPlayFocusRequester)
-                    .tvFocusHighlight(CircleShape),
+                    .tvFocusHighlight(
+                      if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) {
+                        RoundedCornerShape(0.dp)
+                      } else {
+                        CircleShape
+                      },
+                    ),
                 color = playerButtonContentColor(),
                 buttonSize = playPauseSize,
                 horizontalPadding = 0.dp,

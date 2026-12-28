@@ -429,9 +429,9 @@ private fun MiniPlayerContent(
   val trackSwipeThresholdPx = with(density) { 64.dp.toPx() }
   val trackSwipeMaxOffsetPx = with(density) { 110.dp.toPx() }
   val trackSwipeFlingVelocityPx = with(density) { 550.dp.toPx() }
-  val dismissDownThresholdPx = with(density) { 48.dp.toPx() }
-  val dismissDownFlingVelocityPx = with(density) { 500.dp.toPx() }
-  val dismissDownExitPx = with(density) { 120.dp.toPx() }
+  val dismissDownThresholdPx = with(density) { 42.dp.toPx() }
+  val dismissDownFlingVelocityPx = with(density) { 420.dp.toPx() }
+  val dismissDownExitPx = with(density) { 88.dp.toPx() }
   val tossClearancePx = with(density) { 32.dp.toPx() }
   val buttonTossVelocityPx = with(density) { 1_600.dp.toPx() }
   val anticipationPx = with(density) { 14.dp.toPx() }
@@ -598,8 +598,8 @@ private fun MiniPlayerContent(
       dismissYMotion[0] = coroutineScope.launch {
         try {
           if (!reduceMotion) {
-            val target = maxOf(offset + dismissDownExitPx, dismissDownExitPx * 1.5f)
-            val exitSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 2f)
+            val target = maxOf(offset + dismissDownExitPx, dismissDownExitPx * 1.25f)
+            val exitSpring = spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = 1f)
             animate(offset, target, velocity.coerceAtLeast(0f), exitSpring) { value, _ -> dismissOffsetY = value }
           }
         } finally {
@@ -613,7 +613,8 @@ private fun MiniPlayerContent(
       if (reduceMotion) {
         dismissOffsetY = 0f
       } else {
-        animate(offset, 0f, velocity, DismissSettleSpring) { value, _ -> dismissOffsetY = value }
+        val snapBackSpring = spring(dampingRatio = 0.94f, stiffness = 540f, visibilityThreshold = 0.5f)
+        animate(offset, 0f, velocity, snapBackSpring) { value, _ -> dismissOffsetY = value }
       }
     }
   }
@@ -648,7 +649,11 @@ private fun MiniPlayerContent(
       rotationZ = (dismissOffset / width * tiltScale)
         .coerceIn(-DISMISS_MAX_TILT_DEGREES, DISMISS_MAX_TILT_DEGREES)
       if (dismissOffsetY > 0f) {
-        alpha = (1f - (dismissOffsetY / dismissDownExitPx).coerceIn(0f, 1f) * 0.85f).coerceIn(0.05f, 1f)
+        val frac = (dismissOffsetY / dismissDownExitPx).coerceIn(0f, 1f)
+        val scale = 1f - frac * 0.05f
+        scaleX = scale
+        scaleY = scale
+        alpha = (1f - frac * 1.05f).coerceIn(0f, 1f)
       }
       transformOrigin = TransformOrigin(0.5f, 1f)
     }
@@ -743,8 +748,8 @@ private fun MiniPlayerContent(
             var overSlop = 0f
             val slopChange =
               awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                // Only claim downward drags; upward drags stay owned by full-player expand.
-                if (over > 0f && !tossed) {
+                // Only claim downward drags when not already swiping horizontally.
+                if (over > 0f && !tossed && abs(dismissOffset) <= 8f) {
                   change.consume()
                   overSlop = over
                 }
@@ -769,7 +774,7 @@ private fun MiniPlayerContent(
                 val y = rootY(change)
                 val delta = y - lastY
                 lastY = y
-                dismissOffsetY = (dismissOffsetY + delta).coerceAtLeast(0f)
+                dismissOffsetY = (dismissOffsetY + delta).coerceIn(0f, dismissDownExitPx * 1.25f)
                 tracker.addPosition(change.uptimeMillis, Offset(0f, dismissOffsetY))
                 val crossed = dismissOffsetY > dismissDownThresholdPx
                 if (crossed != armed) {
@@ -1047,12 +1052,16 @@ private fun MiniPlayerContent(
     )
   }
 
-  Box(modifier = Modifier.fillMaxWidth()) {
+  Box(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .graphicsLayer { clip = dismissOffsetY > 0f },
+  ) {
     // Live GPU-driven swipe hint badges tucked behind the sliding card edges
-    if (dismissOffset > 4f || dismissOffset < -4f || dismissOffsetY > 4f) {
+    if (dismissOffset > 4f || dismissOffset < -4f) {
       val prevFraction = (dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
       val nextFraction = (-dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
-      val closeFraction = (dismissOffsetY / dismissDownThresholdPx).coerceIn(0f, 1f)
       val hintShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
       if (prevFraction > 0f) {
         val armed = prevFraction >= 1f
@@ -1101,31 +1110,6 @@ private fun MiniPlayerContent(
             contentDescription = null,
             tint = if (armed) playIconTint else deckFg,
             modifier = Modifier.size(19.dp),
-          )
-        }
-      }
-      if (closeFraction > 0f) {
-        val armed = closeFraction >= 1f
-        Box(
-          modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 6.dp)
-            .size(28.dp)
-            .graphicsLayer {
-              alpha = closeFraction
-              val s = 0.75f + 0.25f * closeFraction
-              scaleX = s
-              scaleY = s
-            }
-            .clip(hintShape)
-            .background(if (armed) MaterialTheme.colorScheme.error else deckFg.copy(alpha = 0.16f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = null,
-            tint = if (armed) MaterialTheme.colorScheme.onError else deckFg,
-            modifier = Modifier.size(16.dp),
           )
         }
       }

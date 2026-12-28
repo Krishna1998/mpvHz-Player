@@ -44,6 +44,7 @@ import app.video.player.ui.liquidglass.appGlassSurface
 import app.video.player.ui.liquidglass.liquidGlassActive
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
@@ -223,9 +224,16 @@ fun PreferenceCard(
 ) {
   val colors = MaterialTheme.colorScheme
   val isAndroid17 = isAndroid17SettingsStyle()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val cardRetroPalette = interfaceStyle.retroPaletteOrNull()
   val spacingPx = with(LocalDensity.current) { AppConnectedShapeTokens.spacing.roundToPx() }
-  val outerRadius = if (isAndroid17) 22.dp else AppConnectedShapeTokens.outerCorner
-  val innerRadius = AppConnectedShapeTokens.innerCorner
+  val outerRadius =
+    when {
+      cardRetroPalette != null -> 0.dp
+      isAndroid17 -> 22.dp
+      else -> AppConnectedShapeTokens.outerCorner
+    }
+  val innerRadius = if (cardRetroPalette != null) 0.dp else AppConnectedShapeTokens.innerCorner
   var tileFrames by remember { mutableStateOf(emptyList<ConnectedPreferenceFrame>()) }
   val reduceMotion = AppMotion.shouldReduceMotion()
   val playerPanel = LocalPlayerSettingsPanel.current
@@ -233,16 +241,23 @@ fun PreferenceCard(
   val frames = tileFrames
   val tileColors = frames.map { frame ->
     animateColorAsState(
-      targetValue = settingsFrostedCardColor(selected = frame.selected, isAndroid17 = isAndroid17),
+      targetValue =
+        if (cardRetroPalette != null) {
+          if (frame.selected) cardRetroPalette.surfaceHighest else cardRetroPalette.surfaceAlt
+        } else {
+          settingsFrostedCardColor(selected = frame.selected, isAndroid17 = isAndroid17)
+        },
       animationSpec = if (reduceMotion || lowEnd) snap() else AppMotion.Effect.Color,
       label = "connectedPreferenceSelection",
     )
   }
   val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
-  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val isMinimalOutline = interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline
   val selectedOutlineColor = colors.primary.copy(alpha = 0.55f)
-  val borderStrokePx = with(LocalDensity.current) { (cardBorder?.width ?: 0.dp).toPx() }
+  val borderStrokePx =
+    with(LocalDensity.current) {
+      if (cardRetroPalette != null) 2.dp.toPx() else (cardBorder?.width ?: 0.dp).toPx()
+    }
   val borderBrush = cardBorder?.brush
 
   // The outer mask keeps highlight/ripple surfaces within the expressive group boundary.
@@ -282,7 +297,9 @@ fun PreferenceCard(
             connectedPaths.forEach { (path, index) ->
               drawPath(path, color = tileColors[index].value)
               val isTileSelected = frames.getOrNull(index)?.selected == true
-              if (isMinimalOutline && isTileSelected && borderStrokePx > 0f) {
+              if (cardRetroPalette != null) {
+                drawPath(path, color = cardRetroPalette.border, style = Stroke(width = borderStrokePx))
+              } else if (isMinimalOutline && isTileSelected && borderStrokePx > 0f) {
                 drawPath(path, color = selectedOutlineColor, style = Stroke(width = borderStrokePx))
               } else if (borderBrush != null && borderStrokePx > 0f) {
                 drawPath(path, brush = borderBrush, style = Stroke(width = borderStrokePx))
