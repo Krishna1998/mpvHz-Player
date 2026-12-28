@@ -119,6 +119,7 @@ class MediaPlaybackService :
     const val ACTION_NOTIFICATION_PREVIOUS = "app.video.player.action.NOTIFICATION_PREVIOUS"
     const val ACTION_NOTIFICATION_PLAY_PAUSE = "app.video.player.action.NOTIFICATION_PLAY_PAUSE"
     const val ACTION_NOTIFICATION_NEXT = "app.video.player.action.NOTIFICATION_NEXT"
+    const val ACTION_LOAD_CURRENT_QUEUE_ITEM = "app.video.player.action.LOAD_CURRENT_QUEUE_ITEM"
     const val ACTION_NOTIFICATION_SHUFFLE = "app.video.player.action.NOTIFICATION_SHUFFLE"
     const val ACTION_NOTIFICATION_FAVORITE = "app.video.player.action.NOTIFICATION_FAVORITE"
     const val ACTION_NOTIFICATION_MEDIA_FAVORITE = "app.video.player.action.NOTIFICATION_MEDIA_FAVORITE"
@@ -717,6 +718,13 @@ class MediaPlaybackService :
         }
         ACTION_NOTIFICATION_NEXT -> {
           playNextFromSession()
+          if (foregroundReady) return START_NOT_STICKY
+        }
+        ACTION_LOAD_CURRENT_QUEUE_ITEM -> {
+          activityForeground = false
+          PlaybackSession.markBackground()
+          takeAudioOwnership()
+          selectAndLoadQueueItem(PlaybackSession.queue.value.currentItem, skipUnavailableNext = true)
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_SHUFFLE -> {

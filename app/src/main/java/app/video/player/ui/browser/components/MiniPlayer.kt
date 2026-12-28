@@ -48,6 +48,7 @@ import app.video.player.ui.theme.appPressFeedback
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -106,9 +107,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -222,14 +225,17 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
     PlayerSheetTransitions.releaseCollapsedHold(heldId)
   }
 
-  val hasActiveMedia = (isServiceRunning || collapseHoldId != null || expansionHoldId != null) && currentItem != null &&
+  val isTransitioningQueue by MediaPlaybackService.isTransitioningQueueItem.collectAsStateWithLifecycle()
+  val hasActiveMedia = (isServiceRunning || isTransitioningQueue || collapseHoldId != null || expansionHoldId != null) && currentItem != null &&
     !isSettingsScreen &&
     !(NavigationBarState.isAllMediaTabActive && NavigationBarState.isHomeTabActive) &&
     isMiniPlayerAllowed &&
-    sessionState.phase != PlaybackPhase.IDLE &&
-    sessionState.phase != PlaybackPhase.STOPPING &&
-    sessionState.phase != PlaybackPhase.UNINITIALIZED &&
-    sessionState.phase != PlaybackPhase.ERROR
+    (isTransitioningQueue || (
+      sessionState.phase != PlaybackPhase.IDLE &&
+        sessionState.phase != PlaybackPhase.STOPPING &&
+        sessionState.phase != PlaybackPhase.UNINITIALIZED &&
+        sessionState.phase != PlaybackPhase.ERROR
+      ))
 
   // A tossed-away card is already off-screen when it reports in, so it leaves without an exit
   // animation and the session ends only then, never re-laying out the card mid-flight.
@@ -389,7 +395,10 @@ private fun MiniPlayerContent(
   val coroutineScope = rememberCoroutineScope()
   val videoSurface = remember { arrayOfNulls<MiniPlayerSurfaceView>(1) }
   var dismissOffset by remember { mutableFloatStateOf(0f) }
+  var dismissOffsetY by remember { mutableFloatStateOf(0f) }
   val dismissMotion = remember { arrayOfNulls<Job>(1) }
+  val dismissYMotion = remember { arrayOfNulls<Job>(1) }
+  val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
   // Once thrown, the card ignores further touches and is never pulled back by state changes.
   var tossed by remember { mutableStateOf(false) }
   // Resting left, right and window width, so the throw always clears the screen edge.
@@ -398,12 +407,20 @@ private fun MiniPlayerContent(
   LaunchedEffect(itemId) {
     if (itemId == null || tossed) return@LaunchedEffect
     dismissMotion[0]?.cancel()
+    dismissYMotion[0]?.cancel()
     dismissOffset = 0f
+    dismissOffsetY = 0f
   }
   val actionHaptics = app.video.player.ui.utils.rememberAppHaptics()
   val density = LocalDensity.current
   val dismissThresholdPx = with(density) { 100.dp.toPx() }
   val dismissFlingVelocityPx = with(density) { 700.dp.toPx() }
+  val trackSwipeThresholdPx = with(density) { 64.dp.toPx() }
+  val trackSwipeMaxOffsetPx = with(density) { 110.dp.toPx() }
+  val trackSwipeFlingVelocityPx = with(density) { 550.dp.toPx() }
+  val dismissDownThresholdPx = with(density) { 48.dp.toPx() }
+  val dismissDownFlingVelocityPx = with(density) { 500.dp.toPx() }
+  val dismissDownExitPx = with(density) { 120.dp.toPx() }
   val tossClearancePx = with(density) { 32.dp.toPx() }
   val buttonTossVelocityPx = with(density) { 1_600.dp.toPx() }
   val anticipationPx = with(density) { 14.dp.toPx() }
@@ -529,6 +546,65 @@ private fun MiniPlayerContent(
     }
   }
 
+  /** Audio mini player horizontal swipe: left->right = Previous, right->left = Next. */
+  fun settleTrackSwipe(velocity: Float) {
+    if (tossed) return
+    val offset = dismissOffset
+    val towardEdge = offset != 0f && sign(velocity) == sign(offset)
+    val flung = towardEdge && abs(velocity) > trackSwipeFlingVelocityPx
+    val pulledBack = !towardEdge && abs(velocity) > trackSwipeFlingVelocityPx
+    val triggered = offset != 0f && (flung || (abs(offset) > trackSwipeThresholdPx && !pulledBack))
+    if (triggered) {
+      actionHaptics.tick()
+      val action =
+        if (offset > 0f) MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS
+        else MediaPlaybackService.ACTION_NOTIFICATION_NEXT
+      context.startService(Intent(context, MediaPlaybackService::class.java).setAction(action))
+    }
+    dismissMotion[0]?.cancel()
+    dismissMotion[0] = coroutineScope.launch {
+      if (reduceMotion) {
+        dismissOffset = 0f
+      } else {
+        animate(offset, 0f, velocity, DismissSettleSpring) { value, _ -> dismissOffset = value }
+      }
+    }
+  }
+
+  /** Audio mini player downward swipe: dismisses/closes playback smoothly. */
+  fun settleDismissDown(velocity: Float) {
+    if (tossed) return
+    val offset = dismissOffsetY
+    val flungDown = velocity > dismissDownFlingVelocityPx
+    val pulledUp = velocity < -dismissDownFlingVelocityPx
+    if (offset > 0f && (flungDown || (offset > dismissDownThresholdPx && !pulledUp))) {
+      tossed = true
+      actionHaptics.confirm()
+      PlaybackSession.setPropertyBoolean("pause", true)
+      dismissYMotion[0]?.cancel()
+      dismissYMotion[0] = coroutineScope.launch {
+        try {
+          if (!reduceMotion) {
+            val target = maxOf(offset + dismissDownExitPx, dismissDownExitPx * 1.5f)
+            val exitSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 2f)
+            animate(offset, target, velocity.coerceAtLeast(0f), exitSpring) { value, _ -> dismissOffsetY = value }
+          }
+        } finally {
+          currentOnDismiss()
+        }
+      }
+      return
+    }
+    dismissYMotion[0]?.cancel()
+    dismissYMotion[0] = coroutineScope.launch {
+      if (reduceMotion) {
+        dismissOffsetY = 0f
+      } else {
+        animate(offset, 0f, velocity, DismissSettleSpring) { value, _ -> dismissOffsetY = value }
+      }
+    }
+  }
+
   // TV: the title area is the "open player" button, a focus stop beside the playback buttons.
   val tvOpenPlayer =
     if (isTelevision) {
@@ -542,6 +618,7 @@ private fun MiniPlayerContent(
 
   val borderScale = rememberSurfaceBorderScale()
   val gestureCardModifier = Modifier
+    .onPlaced { cardCoords[0] = it }
     .onGloballyPositioned { coordinates ->
       NavigationBarState.miniPlayerHeight = with(density) { coordinates.size.height.toDp() }
       // Measured before the toss offset, so these stay the card's resting bounds.
@@ -552,9 +629,14 @@ private fun MiniPlayerContent(
     }
     .graphicsLayer {
       translationX = dismissOffset
+      translationY = dismissOffsetY
       val width = size.width.takeIf { it > 0f } ?: 1f
-      rotationZ = (dismissOffset / width * DISMISS_TILT_DEGREES)
+      val tiltScale = if (isAudioOnlyItem) DISMISS_TILT_DEGREES * 0.45f else DISMISS_TILT_DEGREES
+      rotationZ = (dismissOffset / width * tiltScale)
         .coerceIn(-DISMISS_MAX_TILT_DEGREES, DISMISS_MAX_TILT_DEGREES)
+      if (dismissOffsetY > 0f) {
+        alpha = (1f - (dismissOffsetY / dismissDownExitPx).coerceIn(0f, 1f) * 0.85f).coerceIn(0.05f, 1f)
+      }
       transformOrigin = TransformOrigin(0.5f, 1f)
     }
     .then(
@@ -589,27 +671,46 @@ private fun MiniPlayerContent(
           )
       },
     )
-    .pointerInput(dismissThresholdPx, dismissFlingVelocityPx, reduceMotion, isTelevision) {
+    .pointerInput(isAudioOnlyItem, dismissThresholdPx, trackSwipeThresholdPx, dismissFlingVelocityPx, reduceMotion, isTelevision) {
       if (isTelevision) return@pointerInput
       val velocityTracker = VelocityTracker()
       var armed = false
+      var rawTrackOffset = 0f
+      val activeThreshold = if (isAudioOnlyItem) trackSwipeThresholdPx else dismissThresholdPx
       detectHorizontalDragGestures(
         onDragStart = {
           if (!tossed) {
             dismissMotion[0]?.cancel()
             velocityTracker.resetTracking()
-            armed = abs(dismissOffset) > dismissThresholdPx
+            rawTrackOffset = dismissOffset
+            armed = abs(dismissOffset) > activeThreshold
           }
         },
-        onDragEnd = { settleDismissOffset(velocityTracker.calculateVelocity().x) },
-        onDragCancel = { settleDismissOffset(0f) },
+        onDragEnd = {
+          val vx = velocityTracker.calculateVelocity().x
+          if (isAudioOnlyItem) settleTrackSwipe(vx) else settleDismissOffset(vx)
+        },
+        onDragCancel = {
+          if (isAudioOnlyItem) settleTrackSwipe(0f) else settleDismissOffset(0f)
+        },
         onHorizontalDrag = { change, dragAmount ->
           change.consume()
           if (!tossed) {
-            dismissOffset += dragAmount
-            // The card moves with the finger, so track its offset rather than local positions.
-            velocityTracker.addPosition(change.uptimeMillis, Offset(dismissOffset, 0f))
-            val crossed = abs(dismissOffset) > dismissThresholdPx
+            if (isAudioOnlyItem) {
+              rawTrackOffset += dragAmount
+              val mag = abs(rawTrackOffset)
+              val damped =
+                if (mag <= trackSwipeThresholdPx) rawTrackOffset
+                else sign(rawTrackOffset) * (trackSwipeThresholdPx + (mag - trackSwipeThresholdPx) * 0.35f)
+                  .coerceAtMost(trackSwipeMaxOffsetPx)
+              dismissOffset = damped
+              velocityTracker.addPosition(change.uptimeMillis, Offset(rawTrackOffset, 0f))
+            } else {
+              dismissOffset += dragAmount
+              // The card moves with the finger, so track its offset rather than local positions.
+              velocityTracker.addPosition(change.uptimeMillis, Offset(dismissOffset, 0f))
+            }
+            val crossed = abs(dismissOffset) > activeThreshold
             if (crossed != armed) {
               armed = crossed
               if (crossed) actionHaptics.tick()
@@ -618,6 +719,61 @@ private fun MiniPlayerContent(
         },
       )
     }
+    .then(
+      if (isAudioOnlyItem && !isTelevision) {
+        Modifier.pointerInput(dismissDownThresholdPx, dismissDownFlingVelocityPx, reduceMotion) {
+          fun rootY(change: androidx.compose.ui.input.pointer.PointerInputChange): Float =
+            cardCoords[0]?.takeIf { it.isAttached }?.localToRoot(change.position)?.y ?: change.position.y
+
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var overSlop = 0f
+            val slopChange =
+              awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                // Only claim downward drags; upward drags stay owned by full-player expand.
+                if (over > 0f && !tossed) {
+                  change.consume()
+                  overSlop = over
+                }
+              } ?: return@awaitEachGesture
+
+            dismissYMotion[0]?.cancel()
+            val tracker = VelocityTracker()
+            var lastY = rootY(slopChange)
+            var armed = false
+            dismissOffsetY = overSlop.coerceAtLeast(0f)
+            tracker.addPosition(slopChange.uptimeMillis, Offset(0f, dismissOffsetY))
+            var released = false
+            try {
+              while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == slopChange.id } ?: break
+                if (!change.pressed) {
+                  change.consume()
+                  released = true
+                  settleDismissDown(tracker.calculateVelocity().y)
+                  break
+                }
+                val y = rootY(change)
+                val delta = y - lastY
+                lastY = y
+                dismissOffsetY = (dismissOffsetY + delta).coerceAtLeast(0f)
+                tracker.addPosition(change.uptimeMillis, Offset(0f, dismissOffsetY))
+                val crossed = dismissOffsetY > dismissDownThresholdPx
+                if (crossed != armed) {
+                  armed = crossed
+                  if (crossed) actionHaptics.tick()
+                }
+                change.consume()
+              }
+            } finally {
+              if (!released && !tossed) settleDismissDown(0f)
+            }
+          }
+        }
+      } else {
+        Modifier
+      },
+    )
     .then(
       if (isTelevision) {
         // A clickable card is a single focus stop that hides its own buttons from the D-pad.
@@ -918,35 +1074,11 @@ private fun MiniPlayerContent(
         }
       }
 
-      // Separate, breathable circular playback buttons (explicit Box size avoids 48dp touch-target inflation)
+      // Play/Pause (with circular progress ring) + Next; Previous is handled by left->right swipe.
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        val prevLabel = stringResource(R.string.pref_gesture_media_previous)
-        val prevInteraction = remember { MutableInteractionSource() }
-        Box(
-          modifier = Modifier
-            .size(32.dp)
-            .appPressFeedback(prevInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
-            .clip(CircleShape)
-            .background(controlBg)
-            .then(if (controlBorder != null) Modifier.border(controlBorder, CircleShape) else Modifier)
-            .clickable(interactionSource = prevInteraction, indication = null) {
-              actionHaptics.tick()
-              sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
-            }
-            .semantics { contentDescription = prevLabel },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.SkipPrevious,
-            contentDescription = null,
-            tint = deckFg,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
         val playInteraction = remember { MutableInteractionSource() }
         Box(

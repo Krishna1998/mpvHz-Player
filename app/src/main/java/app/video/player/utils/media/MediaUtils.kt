@@ -64,11 +64,7 @@ data class PlaybackSubtitleTrack(
  * bypassing MediaUtils.
  */
 object MediaUtils {
-  fun shouldPlayInMiniPlayerOnly(isAudio: Boolean): Boolean {
-    // Tapping a song or playlist track should always open the full player rather than getting
-    // trapped switching tracks inside the mini player via the removed miniPlayerTrackSwitching pref.
-    return false
-  }
+  fun shouldPlayInMiniPlayerOnly(isAudio: Boolean): Boolean = isAudio
 
   fun playAudioQueue(
     context: Context,
@@ -79,6 +75,18 @@ object MediaUtils {
   ) {
     if (queueItems.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(queueItems.indices)
+    if (shouldPlayInMiniPlayerOnly(isAudio = true) &&
+      PlaybackSession.isInitialized &&
+      !userScriptRuntimeNeedsReload()
+    ) {
+      playInMiniPlayer(
+        context = context,
+        queueItems = queueItems,
+        startIndex = selectedIndex,
+        startPositionSeconds = startPositionSeconds,
+      )
+      return
+    }
     val selectedItem = queueItems[selectedIndex]
     if (PlaybackSession.isInitialized &&
       PlaybackSession.state.value.currentItem?.stableId != selectedItem.stableId
@@ -159,6 +167,26 @@ object MediaUtils {
     }
     PlaybackSession.replaceQueue(queueItems, selectedIndex, isExplicitQueue = true)
     val item = queueItems[selectedIndex]
+    val needsYouTubeResolve = app.video.player.ui.player.YouTubePlaybackResolver.needsResolution(item)
+    if (needsYouTubeResolve) {
+      PlaybackSession.markBackground()
+      NavigationBarState.isMiniPlayerVisible = true
+      val serviceIntent =
+        Intent(context, MediaPlaybackService::class.java)
+          .setAction(MediaPlaybackService.ACTION_LOAD_CURRENT_QUEUE_ITEM)
+          .apply {
+            putExtra("media_title", item.title)
+            putExtra("media_artist", item.artist)
+            putExtra("media_uri", item.originalUri)
+            putExtra("media_identifier", item.stableId)
+            putExtra("audio_background_playback", true)
+            putExtra("is_audio", true)
+          }
+      runCatching {
+        MediaPlaybackService.startForegroundCompat(context, serviceIntent)
+      }
+      return
+    }
     PlaybackSession.load(
       item = item,
       restoreSavedPosition = true,
