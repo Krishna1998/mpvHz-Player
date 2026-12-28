@@ -2012,7 +2012,7 @@ private const val SNIFFER_MOBILE_UA =
 private const val SNIFFER_DESKTOP_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-private const val UNIVERSAL_MEDIA_SCAN_JS = """
+internal const val UNIVERSAL_MEDIA_SCAN_JS = """
 (function() {
   try {
     var out = [];
@@ -2078,7 +2078,7 @@ private const val UNIVERSAL_MEDIA_SCAN_JS = """
 })();
 """
 
-private fun buildSniffedLabel(url: String, pageTitle: String): String {
+internal fun buildSniffedLabel(url: String, pageTitle: String): String {
   val ext =
     when {
       MediaUrlClassifier.isAudioOnlyUrl(url) -> "Audio"

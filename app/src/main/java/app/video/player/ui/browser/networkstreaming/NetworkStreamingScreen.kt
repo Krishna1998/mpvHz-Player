@@ -198,6 +198,15 @@ object NetworkStreamingScreen : Screen {
     var webSnifferInitialUrl by remember { mutableStateOf("") }
     var webSnifferRefreshTarget by remember { mutableStateOf<app.video.player.domain.download.AppDownload?>(null) }
 
+    fun openBrowserTab(
+      url: String = "",
+      refreshTarget: app.video.player.domain.download.AppDownload? = null,
+    ) {
+      webSnifferRefreshTarget = refreshTarget
+      webSnifferInitialUrl = url
+      showWebSniffer = true
+    }
+
     data class StreamQualityChoice(
       val label: String,
       val streamUrl: String,
@@ -453,9 +462,7 @@ object NetworkStreamingScreen : Screen {
               }.onFailure {
                 val platform = socialLinkResolver.detectPlatform(trimmedUrl) ?: "video"
                 showToast("Opening $platform in browser — play video to stream")
-                webSnifferRefreshTarget = null
-                webSnifferInitialUrl = trimmedUrl
-                showWebSniffer = true
+                openBrowserTab(url = trimmedUrl)
               }
               return@launch
             }
@@ -521,9 +528,7 @@ object NetworkStreamingScreen : Screen {
                 }
               }.onFailure {
                 showToast("Opening in browser — play video to stream")
-                webSnifferRefreshTarget = null
-                webSnifferInitialUrl = trimmedUrl
-                showWebSniffer = true
+                openBrowserTab(url = trimmedUrl)
               }
               return@launch
             }
@@ -599,9 +604,7 @@ object NetworkStreamingScreen : Screen {
                     onFallback = { reason ->
                       android.util.Log.e("NetworkStreaming", "Plugin manifest fallback for $label: $reason")
                       showToast("Opening $label in browser — play video to stream/download")
-                      webSnifferRefreshTarget = null
-                      webSnifferInitialUrl = trimmedUrl
-                      showWebSniffer = true
+                      openBrowserTab(url = trimmedUrl)
                     },
                   )
                   viewModel.recordSubmittedLink(trimmedUrl, social.title)
@@ -648,15 +651,11 @@ object NetworkStreamingScreen : Screen {
               socialLinkResolver.resolve(trimmedUrl).onSuccess { social ->
                 if (!enqueueResolved(social, allowPluginForManifest = allowManifestPluginRetry)) {
                   showToast("HLS/DASH stream — install Media Plugin or open in browser to stream")
-                  webSnifferRefreshTarget = null
-                  webSnifferInitialUrl = trimmedUrl
-                  showWebSniffer = true
+                  openBrowserTab(url = trimmedUrl)
                 }
               }.onFailure {
                 showToast("Opening $label in browser — play video to download")
-                webSnifferRefreshTarget = null
-                webSnifferInitialUrl = trimmedUrl
-                showWebSniffer = true
+                openBrowserTab(url = trimmedUrl)
               }
             }
 
@@ -951,11 +950,9 @@ object NetworkStreamingScreen : Screen {
                 additionalActions = {
                   AppTooltipIconButton(
                     tooltipTitle = "Built-in Browser",
-                    tooltipDescription = "Open webpage and catch video links",
+                    tooltipDescription = "Open full browser with tabs & media sniffer",
                     onClick = {
-                      webSnifferRefreshTarget = null
-                      webSnifferInitialUrl = ""
-                      showWebSniffer = true
+                      openBrowserTab()
                     },
                   ) {
                     Icon(
@@ -1079,9 +1076,10 @@ object NetworkStreamingScreen : Screen {
             StreamDownloadsContent(
               onAutoRefreshLink = ::autoRefreshDownload,
               onOpenPageToRefresh = { download ->
-                webSnifferRefreshTarget = download
-                webSnifferInitialUrl = download.entity.sourceUrl ?: download.entity.url
-                showWebSniffer = true
+                openBrowserTab(
+                  url = download.entity.sourceUrl ?: download.entity.url,
+                  refreshTarget = download,
+                )
               },
               onManualReplaceLink = { download, freshUrl ->
                 appDownloadManager.replaceUrlAndResume(download.entity.id, freshUrl)
@@ -1327,7 +1325,7 @@ object NetworkStreamingScreen : Screen {
 
       if (showWebSniffer) {
         val target = webSnifferRefreshTarget
-        InAppWebSnifferDialog(
+        StreamBrowserDialog(
           initialUrl = webSnifferInitialUrl,
           refreshTargetTitle = target?.let { it.entity.title.ifBlank { it.entity.fileName } },
           onDismiss = {

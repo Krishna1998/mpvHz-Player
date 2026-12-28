@@ -8,9 +8,21 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +44,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +54,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,18 +70,27 @@ import app.video.player.domain.download.AppDownload
 import app.video.player.domain.download.AppDownloadManager
 import app.video.player.domain.download.AppDownloadStatus
 import app.video.player.preferences.DownloadPreferences
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
+import app.video.player.presentation.components.AppTextField as OutlinedTextField
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
 import app.video.player.ui.components.AppToast
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette
+import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroKeycapPress
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.utils.media.MediaUtils
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 private enum class StreamDownloadFilter(val label: String) {
@@ -87,6 +108,7 @@ internal fun StreamDownloadsContent(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val downloadManager = koinInject<AppDownloadManager>()
   val downloadPreferences = koinInject<DownloadPreferences>()
   val youTubeDownloadHelper = koinInject<app.video.player.data.youtube.YouTubeDownloadHelper>()
@@ -96,12 +118,49 @@ internal fun StreamDownloadsContent(
   val ytLiveProgress by youTubeDownloadHelper.liveProgress.collectAsState()
   val nonResumableIds by downloadManager.nonResumableIds.collectAsState()
   val topClearance = LocalBrowserTopBarContentPadding.current
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val isDark = rememberSurfaceIsDark()
+  val retro = surfaceStyle.retroPaletteOrNull()
+  val isMinimalOutline = surfaceStyle == SurfaceInterfaceStyle.MinimalOutline
   val cardPalette = rememberUnifiedMediaCardPalette()
   val wallpaperActive = LocalAppWallpaperActive.current
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val pillOrSquareShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape
+  val cardShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
+  val effectiveCardBorder: BorderStroke? =
+    when {
+      retro != null -> BorderStroke(1.5.dp, retro.border)
+      isMinimalOutline -> BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.24f))
+      else -> cardPalette.border
+    }
 
   var filter by remember { mutableStateOf(StreamDownloadFilter.ALL) }
   var replaceTarget by remember { mutableStateOf<AppDownload?>(null) }
   var replaceUrlDraft by remember { mutableStateOf("") }
+  var renameTarget by remember { mutableStateOf<AppDownload?>(null) }
+  var renameDraft by remember { mutableStateOf("") }
+
+  val statusCounts =
+    remember(downloads) {
+      var runningOrQueued = false
+      var queued = false
+      var paused = false
+      downloads.forEach { d ->
+        when (d.status) {
+          AppDownloadStatus.RUNNING -> runningOrQueued = true
+          AppDownloadStatus.QUEUED -> {
+            runningOrQueued = true
+            queued = true
+          }
+          AppDownloadStatus.PAUSED -> paused = true
+          else -> Unit
+        }
+      }
+      Triple(runningOrQueued, queued, paused)
+    }
+  val hasRunningOrQueued = statusCounts.first
+  val hasQueued = statusCounts.second
+  val hasPaused = statusCounts.third
 
   val filtered =
     remember(downloads, filter) {
@@ -129,25 +188,77 @@ internal fun StreamDownloadsContent(
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     // Status Filters + slim IDM live controls (only shown when active/paused tasks exist)
-    item(key = "dl_filters") {
-      val hasRunningOrQueued =
-        downloads.any { it.status == AppDownloadStatus.RUNNING || it.status == AppDownloadStatus.QUEUED }
-      val hasQueued = downloads.any { it.status == AppDownloadStatus.QUEUED }
-      val hasPaused = downloads.any { it.status == AppDownloadStatus.PAUSED }
-      val totalSpeedBytes = activeSnapshots.values.sumOf { it.speedBytesPerSec }
+    item(key = "dl_filters", contentType = "download_filters") {
+      val totalSpeedBytes = remember(activeSnapshots) { activeSnapshots.values.sumOf { it.speedBytesPerSec } }
       val waitingWifi = wifiOnly && hasQueued && !downloadManager.isWifiConnected()
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(StreamDownloadFilter.entries, key = { it.name }) { chip ->
-            FilterChip(
-              selected = filter == chip,
-              onClick = { filter = chip },
-              label = { Text(chip.label) },
+            val selected = filter == chip
+            val chipInteraction = remember { MutableInteractionSource() }
+            val chipBg by animateColorAsState(
+              targetValue =
+                when {
+                  retro != null && selected -> retro.primary
+                  retro != null -> retro.surfaceAlt
+                  selected -> MaterialTheme.colorScheme.primary
+                  isMinimalOutline -> Color.Transparent
+                  else -> cardPalette.containerColor
+                },
+              animationSpec = if (reduceMotion) snap() else tween(160),
+              label = "dl_filter_bg",
             )
+            val chipFg by animateColorAsState(
+              targetValue =
+                when {
+                  retro != null && selected -> retro.onPrimary
+                  retro != null -> retro.ink
+                  selected -> MaterialTheme.colorScheme.onPrimary
+                  else -> cardPalette.titleColor
+                },
+              animationSpec = if (reduceMotion) snap() else tween(160),
+              label = "dl_filter_fg",
+            )
+            val chipBorder =
+              when {
+                retro != null -> BorderStroke(1.5.dp, retro.border)
+                selected -> null
+                isMinimalOutline -> BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f))
+                else -> BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+              }
+            Box(
+              modifier = Modifier
+                .then(
+                  if (retro != null) {
+                    Modifier.padding(end = 2.dp, bottom = 2.dp)
+                      .retroKeycapPress(chipInteraction, enabled = true, offset = 1.dp)
+                      .retroHardShadow(surfaceStyle, offset = 2.dp)
+                  } else {
+                    Modifier
+                  },
+                )
+                .clip(pillOrSquareShape)
+                .background(chipBg, pillOrSquareShape)
+                .then(if (chipBorder != null) Modifier.border(chipBorder, pillOrSquareShape) else Modifier)
+                .clickable(interactionSource = chipInteraction, indication = null) { filter = chip }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = chip.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = chipFg,
+              )
+            }
           }
         }
-        if (hasRunningOrQueued || hasPaused) {
+        AnimatedVisibility(
+          visible = hasRunningOrQueued || hasPaused,
+          enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(200)),
+          exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(140)) + shrinkVertically(tween(160)),
+        ) {
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -155,30 +266,36 @@ internal fun StreamDownloadsContent(
           ) {
             if (totalSpeedBytes > 0L) {
               Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                shape = pillOrSquareShape,
+                color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                border = BorderStroke(
+                  if (retro != null) 1.5.dp else 0.75.dp,
+                  retro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                ),
               ) {
                 Text(
                   text = "↓ ${formatBytes(totalSpeedBytes)}/s",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
+                  color = retro?.primary ?: MaterialTheme.colorScheme.primary,
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
               }
             }
             if (waitingWifi) {
               Surface(
-                shape = CircleShape,
-                color = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                border = BorderStroke(0.75.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                shape = pillOrSquareShape,
+                color = retro?.surfaceAlt ?: Color(0xFFF59E0B).copy(alpha = 0.16f),
+                border = BorderStroke(
+                  if (retro != null) 1.5.dp else 0.75.dp,
+                  retro?.border ?: Color(0xFFF59E0B).copy(alpha = 0.45f),
+                ),
               ) {
                 Text(
                   text = "Waiting for Wi-Fi",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = Color(0xFFF59E0B),
+                  color = retro?.ink ?: Color(0xFFF59E0B),
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
               }
@@ -186,24 +303,36 @@ internal fun StreamDownloadsContent(
             if (hasRunningOrQueued) {
               Surface(
                 onClick = { downloadManager.pauseAll() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                shape = pillOrSquareShape,
+                color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                border = if (retro != null) BorderStroke(1.5.dp, retro.border) else if (isMinimalOutline) effectiveCardBorder else null,
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                  Icon(Icons.RoundedFilled.Pause, contentDescription = null, modifier = Modifier.size(13.dp))
-                  Text("Pause all", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                  Icon(
+                    Icons.RoundedFilled.Pause,
+                    contentDescription = null,
+                    tint = retro?.ink ?: MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text(
+                    "Pause all",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = retro?.ink ?: MaterialTheme.colorScheme.onSurface,
+                  )
                 }
               }
             }
             if (hasPaused) {
               Surface(
                 onClick = { downloadManager.resumeAll() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
+                shape = pillOrSquareShape,
+                color = retro?.primary ?: MaterialTheme.colorScheme.primary,
+                border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -213,14 +342,14 @@ internal fun StreamDownloadsContent(
                   Icon(
                     Icons.RoundedFilled.PlayArrow,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(13.dp),
                   )
                   Text(
                     "Resume all",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                   )
                 }
               }
@@ -231,12 +360,21 @@ internal fun StreamDownloadsContent(
     }
 
     if (filtered.isEmpty()) {
-      item(key = "dl_empty") {
+      item(key = "dl_empty", contentType = "download_empty") {
         Surface(
-          shape = RoundedCornerShape(18.dp),
-          color = cardPalette.containerColor,
-          border = cardPalette.border,
-          modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+          shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp),
+          color = retro?.surface ?: cardPalette.containerColor,
+          border = effectiveCardBorder,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp)
+            .then(
+              if (reduceMotion) Modifier else Modifier.animateItem(),
+            )
+            .then(
+              if (retro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(surfaceStyle, offset = 2.dp)
+              else Modifier,
+            ),
         ) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
@@ -246,25 +384,25 @@ internal fun StreamDownloadsContent(
             Icon(
               imageVector = Icons.RoundedFilled.Download,
               contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
+              tint = retro?.primary ?: MaterialTheme.colorScheme.primary,
               modifier = Modifier.size(36.dp),
             )
             Text(
               text = "No downloads yet",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
-              color = cardPalette.titleColor,
+              color = retro?.ink ?: cardPalette.titleColor,
             )
             Text(
               text = "Paste a YouTube, Pinterest, Instagram, Facebook or direct video link in Streaming — progress and segments appear here.",
               style = MaterialTheme.typography.bodySmall,
-              color = cardPalette.subtitleColor,
+              color = retro?.muted ?: cardPalette.subtitleColor,
             )
           }
         }
       }
     } else {
-      items(filtered, key = { it.entity.id }) { download ->
+      items(filtered, key = { it.entity.id }, contentType = { "download_card" }) { download ->
         val isYtManaged = youTubeDownloadHelper.handlesDownload(download.entity.id)
         val snap = activeSnapshots[download.entity.id]
         val ytSnap = ytLiveProgress[download.entity.id]
@@ -274,16 +412,21 @@ internal fun StreamDownloadsContent(
             extractDownloadQualityLabel(download.entity.fileName, download.entity.isAudio)
           }
         DownloadQueueCard(
+          modifier = if (reduceMotion) Modifier else Modifier.animateItem(),
           download = download,
           snapshot = snap,
           ytLive = ytSnap,
           qualityBadge = qualityBadge,
           resumable = !nonResumable,
-          cardBg = cardPalette.containerColor,
-          cardBorder = cardPalette.border,
-          titleColor = cardPalette.titleColor,
-          subtitleColor = cardPalette.subtitleColor,
+          surfaceStyle = surfaceStyle,
+          cardShape = cardShape,
+          pillOrSquareShape = pillOrSquareShape,
+          cardBg = retro?.surface ?: cardPalette.containerColor,
+          cardBorder = effectiveCardBorder,
+          titleColor = retro?.ink ?: cardPalette.titleColor,
+          subtitleColor = retro?.muted ?: cardPalette.subtitleColor,
           wallpaperActive = wallpaperActive,
+          reduceMotion = reduceMotion,
           onPause = {
             if (isYtManaged) {
               youTubeDownloadHelper.pause(download.entity.id)
@@ -344,6 +487,13 @@ internal fun StreamDownloadsContent(
             }
           },
           onShare = { shareDownloadedFile(context, download) },
+          onRename = {
+            val currentName = download.entity.title.ifBlank {
+              download.entity.fileName.substringBeforeLast('.')
+            }
+            renameDraft = currentName
+            renameTarget = download
+          },
           onDelete = {
             if (isYtManaged) {
               youTubeDownloadHelper.cancel(download.entity.id)
@@ -353,6 +503,60 @@ internal fun StreamDownloadsContent(
         )
       }
     }
+  }
+
+  renameTarget?.let { target ->
+    val ext = remember(target.entity.fileName) {
+      target.entity.fileName.substringAfterLast('.', "").takeIf { it.isNotBlank() && target.entity.fileName.contains('.') }
+    }
+    AppAlertDialog(
+      onDismissRequest = { renameTarget = null },
+      title = { Text("Rename download") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = renameDraft,
+            onValueChange = { renameDraft = it },
+            singleLine = true,
+            label = { Text("File name") },
+            placeholder = { Text("Enter new name") },
+            modifier = Modifier.fillMaxWidth(),
+          )
+          if (ext != null) {
+            Text(
+              text = "Extension .$ext will be kept automatically.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      },
+      confirmButton = {
+        AppDialogTextButton(
+          onClick = {
+            val candidate = renameDraft.trim()
+            if (candidate.isNotBlank()) {
+              renameTarget = null
+              scope.launch {
+                val res = downloadManager.rename(target, candidate)
+                val msg = res.fold(
+                  onSuccess = { newName -> "Renamed to $newName" },
+                  onFailure = { err -> err.message ?: "Could not rename file" },
+                )
+                AppToast.makeText(context, msg, AppToast.LENGTH_SHORT).show()
+              }
+            }
+          },
+        ) {
+          Text("Rename")
+        }
+      },
+      dismissButton = {
+        AppDialogTextButton(onClick = { renameTarget = null }) {
+          Text("Cancel")
+        }
+      },
+    )
   }
 
   replaceTarget?.let { target ->
@@ -404,11 +608,15 @@ private fun DownloadQueueCard(
   ytLive: app.video.player.data.youtube.YouTubeDownloadHelper.LiveProgress?,
   qualityBadge: String?,
   resumable: Boolean,
+  surfaceStyle: SurfaceInterfaceStyle,
+  cardShape: Shape,
+  pillOrSquareShape: Shape,
   cardBg: Color,
   cardBorder: BorderStroke?,
   titleColor: Color,
   subtitleColor: Color,
   wallpaperActive: Boolean,
+  reduceMotion: Boolean,
   onPause: () -> Unit,
   onResume: () -> Unit,
   onCancel: () -> Unit,
@@ -417,8 +625,11 @@ private fun DownloadQueueCard(
   onOpenPage: () -> Unit,
   onPlay: () -> Unit,
   onShare: () -> Unit,
+  onRename: () -> Unit,
   onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
+  val retro = surfaceStyle.retroPaletteOrNull()
   val status = download.status
   val progress = ytLive?.progress ?: snapshot?.progress ?: download.entity.progress
   val totalBytes =
@@ -460,19 +671,31 @@ private fun DownloadQueueCard(
       isPlayableMediaFile(download.entity.fileName, download.entity.isAudio)
     }
 
+  val btnBorder = retro?.let { BorderStroke(1.5.dp, it.border) }
   Surface(
-    shape = RoundedCornerShape(16.dp),
+    shape = cardShape,
     color = cardBg,
     border = cardBorder,
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier
+      .fillMaxWidth()
+      .then(
+        if (retro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(surfaceStyle, offset = 2.dp)
+        else Modifier,
+      )
+      .animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(12.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val badgeShape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
         Box(
-          modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(badge.second),
+          modifier = Modifier
+            .size(38.dp)
+            .clip(badgeShape)
+            .background(badge.second)
+            .then(if (retro != null) Modifier.border(BorderStroke(1.5.dp, retro.border), badgeShape) else Modifier),
           contentAlignment = Alignment.Center,
         ) {
           Text(
@@ -520,14 +743,14 @@ private fun DownloadQueueCard(
               text = "$progress%",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
+              color = retro?.primary ?: MaterialTheme.colorScheme.primary,
             )
             if (status == AppDownloadStatus.RUNNING && etaText.isNotBlank()) {
               Text(
                 text = etaText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF4ADE80),
+                color = retro?.primary ?: Color(0xFF4ADE80),
                 maxLines = 1,
               )
             }
@@ -542,15 +765,22 @@ private fun DownloadQueueCard(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           if (!qualityBadge.isNullOrBlank()) {
             Surface(
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
-              border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+              shape = pillOrSquareShape,
+              color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+              border = BorderStroke(
+                if (retro != null) 1.dp else 0.5.dp,
+                retro?.border ?: MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+              ),
             ) {
               Text(
                 text = qualityBadge,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.secondary,
+                color = when {
+                  retro != null -> retro.ink
+                  wallpaperActive -> Color.White
+                  else -> MaterialTheme.colorScheme.secondary
+                },
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
@@ -558,15 +788,22 @@ private fun DownloadQueueCard(
           if (status != AppDownloadStatus.SUCCESS && status != AppDownloadStatus.RUNNING) {
             val resumeColor = if (resumable) Color(0xFF10B981) else Color(0xFFF59E0B)
             Surface(
-              shape = CircleShape,
-              color = resumeColor.copy(alpha = 0.16f),
-              border = BorderStroke(0.5.dp, resumeColor.copy(alpha = 0.55f)),
+              shape = pillOrSquareShape,
+              color = retro?.surfaceAlt ?: resumeColor.copy(alpha = 0.16f),
+              border = BorderStroke(
+                if (retro != null) 1.dp else 0.5.dp,
+                retro?.border ?: resumeColor.copy(alpha = 0.55f),
+              ),
             ) {
               Text(
                 text = if (resumable) "Resume: Yes" else "Resume: No",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (wallpaperActive) Color.White else resumeColor,
+                color = when {
+                  retro != null -> retro.ink
+                  wallpaperActive -> Color.White
+                  else -> resumeColor
+                },
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
@@ -578,12 +815,19 @@ private fun DownloadQueueCard(
       if (status == AppDownloadStatus.RUNNING || status == AppDownloadStatus.PAUSED) {
         LinearProgressIndicator(
           progress = { (progress / 100f).coerceIn(0f, 1f) },
-          modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(if (retro != null) 8.dp else 6.dp)
+            .clip(pillOrSquareShape)
+            .then(if (retro != null) Modifier.border(BorderStroke(1.dp, retro.border), pillOrSquareShape) else Modifier),
+          color = retro?.primary ?: MaterialTheme.colorScheme.primary,
+          trackColor = retro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest,
           drawStopIndicator = {},
           gapSize = 0.dp,
         )
         val segs = snapshot?.segmentProgress.orEmpty()
         if (segs.size > 1) {
+          val segShape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(3.dp)
           Row(
             modifier = Modifier.fillMaxWidth().height(7.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -594,15 +838,16 @@ private fun DownloadQueueCard(
                   Modifier
                     .weight(1f)
                     .height(7.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = 0.12f)),
+                    .clip(segShape)
+                    .background(retro?.surfaceAlt ?: Color.White.copy(alpha = 0.12f))
+                    .then(if (retro != null) Modifier.border(BorderStroke(1.dp, retro.border), segShape) else Modifier),
               ) {
                 Box(
                   modifier =
                     Modifier
                       .fillMaxWidth(frac.coerceIn(0f, 1f))
                       .height(7.dp)
-                      .background(MaterialTheme.colorScheme.primary),
+                      .background(retro?.primary ?: MaterialTheme.colorScheme.primary),
                 )
               }
             }
@@ -611,25 +856,73 @@ private fun DownloadQueueCard(
       }
 
       // Actions row
+      val retroPrimaryColors = ButtonDefaults.buttonColors(
+        containerColor = retro?.primary ?: MaterialTheme.colorScheme.primary,
+        contentColor = retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+      )
+      val retroTonalColors = if (retro != null) {
+        ButtonDefaults.filledTonalButtonColors(
+          containerColor = retro.surfaceAlt,
+          contentColor = retro.ink,
+        )
+      } else {
+        ButtonDefaults.filledTonalButtonColors()
+      }
+      val retroOutlinedColors = if (retro != null) {
+        ButtonDefaults.outlinedButtonColors(
+          containerColor = retro.surfaceAlt,
+          contentColor = retro.ink,
+        )
+      } else {
+        ButtonDefaults.outlinedButtonColors()
+      }
+      val retroDangerOutlinedColors = if (retro != null) {
+        ButtonDefaults.outlinedButtonColors(
+          containerColor = retro.surfaceAlt,
+          contentColor = MaterialTheme.colorScheme.error,
+        )
+      } else {
+        ButtonDefaults.outlinedButtonColors()
+      }
+      @Composable
+      fun retroBtnModifier(interaction: MutableInteractionSource): Modifier =
+        if (retro != null) {
+          Modifier.padding(end = 2.dp, bottom = 2.dp)
+            .retroKeycapPress(interaction, enabled = true, offset = 1.dp)
+            .retroHardShadow(surfaceStyle, offset = 2.dp)
+        } else {
+          Modifier
+        }
+
       if (status == AppDownloadStatus.RUNNING || status == AppDownloadStatus.QUEUED) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val pauseInteraction = remember { MutableInteractionSource() }
           FilledTonalButton(
             onClick = onPause,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            shape = CircleShape,
+            shape = pillOrSquareShape,
+            border = btnBorder,
+            interactionSource = pauseInteraction,
+            colors = retroTonalColors,
+            modifier = retroBtnModifier(pauseInteraction),
           ) {
             Icon(Icons.RoundedFilled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("Pause", style = MaterialTheme.typography.labelMedium)
           }
+          val cancelInteraction = remember { MutableInteractionSource() }
           OutlinedButton(
             onClick = onCancel,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            shape = CircleShape,
+            shape = pillOrSquareShape,
+            border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+            interactionSource = cancelInteraction,
+            colors = retroOutlinedColors,
+            modifier = retroBtnModifier(cancelInteraction),
           ) {
             Text("Cancel", style = MaterialTheme.typography.labelMedium)
           }
@@ -637,29 +930,34 @@ private fun DownloadQueueCard(
           val activeParts = snapshot?.partsCount ?: 1
           if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
             Surface(
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              shape = pillOrSquareShape,
+              color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              border = if (retro != null) BorderStroke(1.dp, retro.border) else null,
             ) {
               Text(
                 text = "$activeParts parts",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
+                color = retro?.primary ?: MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
           } else if (!resumable) {
             val amber = Color(0xFFF5B942)
             Surface(
-              shape = CircleShape,
-              color = amber.copy(alpha = 0.15f),
-              border = BorderStroke(0.5.dp, amber.copy(alpha = 0.4f)),
+              shape = pillOrSquareShape,
+              color = retro?.surfaceAlt ?: amber.copy(alpha = 0.15f),
+              border = BorderStroke(if (retro != null) 1.dp else 0.5.dp, retro?.border ?: amber.copy(alpha = 0.4f)),
             ) {
               Text(
                 text = "No resume",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (wallpaperActive) Color.White else amber,
+                color = when {
+                  retro != null -> retro.ink
+                  wallpaperActive -> Color.White
+                  else -> amber
+                },
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
               )
             }
@@ -674,70 +972,109 @@ private fun DownloadQueueCard(
         when (status) {
           AppDownloadStatus.RUNNING, AppDownloadStatus.QUEUED -> Unit
           AppDownloadStatus.PAUSED -> {
+            val resumeInteraction = remember { MutableInteractionSource() }
             Button(
               onClick = onResume,
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder,
+              interactionSource = resumeInteraction,
+              colors = retroPrimaryColors,
+              modifier = retroBtnModifier(resumeInteraction),
             ) {
               Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(4.dp))
               Text("Resume", style = MaterialTheme.typography.labelMedium)
             }
+            val replaceInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
               onClick = onReplace,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = replaceInteraction,
+              colors = retroOutlinedColors,
+              modifier = retroBtnModifier(replaceInteraction),
             ) {
               Text("Replace", style = MaterialTheme.typography.labelMedium)
             }
+            val cancelInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
               onClick = onCancel,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = cancelInteraction,
+              colors = retroOutlinedColors,
+              modifier = retroBtnModifier(cancelInteraction),
             ) {
               Text("Cancel", style = MaterialTheme.typography.labelMedium)
             }
           }
           AppDownloadStatus.FAILED, AppDownloadStatus.CANCELLED -> {
+            val refreshInteraction = remember { MutableInteractionSource() }
             Button(
               onClick = onRefresh,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder,
+              interactionSource = refreshInteraction,
+              colors = retroPrimaryColors,
+              modifier = retroBtnModifier(refreshInteraction),
             ) {
               Icon(Icons.RoundedFilled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
               Spacer(Modifier.width(4.dp))
               Text("Refresh", style = MaterialTheme.typography.labelMedium)
             }
+            val replaceInteraction = remember { MutableInteractionSource() }
             FilledTonalButton(
               onClick = onReplace,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder,
+              interactionSource = replaceInteraction,
+              colors = retroTonalColors,
+              modifier = retroBtnModifier(replaceInteraction),
             ) {
               Text("Paste link", style = MaterialTheme.typography.labelMedium)
             }
+            val pageInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
               onClick = onOpenPage,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = pageInteraction,
+              colors = retroOutlinedColors,
+              modifier = retroBtnModifier(pageInteraction),
             ) {
               Icon(Icons.RoundedFilled.Language, contentDescription = null, modifier = Modifier.size(15.dp))
               Spacer(Modifier.width(4.dp))
               Text("Page", style = MaterialTheme.typography.labelMedium)
             }
+            val deleteInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
               onClick = onDelete,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = deleteInteraction,
+              colors = retroDangerOutlinedColors,
+              modifier = retroBtnModifier(deleteInteraction),
             ) {
               Icon(Icons.RoundedFilled.Delete, contentDescription = "Remove failed download", modifier = Modifier.size(15.dp))
             }
           }
           AppDownloadStatus.SUCCESS -> {
+            val playInteraction = remember { MutableInteractionSource() }
             Button(
               onClick = onPlay,
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              shape = CircleShape,
-              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+              shape = pillOrSquareShape,
+              border = btnBorder,
+              interactionSource = playInteraction,
+              colors = retroPrimaryColors,
+              modifier = retroBtnModifier(playInteraction),
             ) {
               Icon(
                 if (isPlayableMedia) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.FileOpen,
@@ -751,21 +1088,45 @@ private fun DownloadQueueCard(
                 fontWeight = FontWeight.Bold,
               )
             }
+            val shareInteraction = remember { MutableInteractionSource() }
             FilledTonalButton(
               onClick = onShare,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder,
+              interactionSource = shareInteraction,
+              colors = retroTonalColors,
+              modifier = retroBtnModifier(shareInteraction),
             ) {
               Icon(Icons.RoundedFilled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
               Spacer(Modifier.width(4.dp))
               Text("Share", style = MaterialTheme.typography.labelMedium)
             }
+            val renameInteraction = remember { MutableInteractionSource() }
+            OutlinedButton(
+              onClick = onRename,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = renameInteraction,
+              colors = retroOutlinedColors,
+              modifier = retroBtnModifier(renameInteraction),
+            ) {
+              Icon(Icons.RoundedFilled.Edit, contentDescription = "Rename download", modifier = Modifier.size(15.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Rename", style = MaterialTheme.typography.labelMedium)
+            }
+            val deleteInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
               onClick = onDelete,
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = CircleShape,
+              shape = pillOrSquareShape,
+              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+              interactionSource = deleteInteraction,
+              colors = retroDangerOutlinedColors,
+              modifier = retroBtnModifier(deleteInteraction),
             ) {
-              Icon(Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+              Icon(Icons.RoundedFilled.Delete, contentDescription = "Delete download", modifier = Modifier.size(15.dp))
             }
           }
         }

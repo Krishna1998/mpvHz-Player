@@ -1906,6 +1906,71 @@ class AppDownloadManager(
     }
   }
 
+  /**
+   * Renames a completed download on disk (or via MediaStore when backed by a content URI) while
+   * preserving its original file extension, and updates the database record and media library.
+   */
+  suspend fun rename(
+    download: AppDownload,
+    rawNewName: String,
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val entity = download.entity
+    val cleanBase =
+      rawNewName
+        .trim()
+        .replace(Regex("""[\\/:*?"<>|]+"""), "_")
+        .trim('.', ' ')
+    if (cleanBase.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Name cannot be empty"))
+    }
+    val oldExt = entity.fileName.substringAfterLast('.', "").takeIf { it.isNotBlank() && entity.fileName.contains('.') }
+    val newFileName = if (oldExt != null && !cleanBase.endsWith(".$oldExt", ignoreCase = true)) {
+      "$cleanBase.$oldExt"
+    } else {
+      cleanBase
+    }
+    val displayTitle = if (oldExt != null && cleanBase.endsWith(".$oldExt", ignoreCase = true)) {
+      cleanBase.dropLast(oldExt.length + 1)
+    } else {
+      cleanBase
+    }
+    val oldFile = download.file
+    val contentUri = entity.stagingPath?.takeIf { it.startsWith("content://") }?.let(android.net.Uri::parse)
+
+    if (oldFile.isFile) {
+      val targetFile = File(oldFile.parentFile ?: File(entity.dirPath), newFileName)
+      if (targetFile.absolutePath.equals(oldFile.absolutePath, ignoreCase = false)) {
+        dao.update(entity.copy(title = displayTitle))
+        return@withContext Result.success(newFileName)
+      }
+      if (targetFile.exists() && !targetFile.absolutePath.equals(oldFile.absolutePath, ignoreCase = true)) {
+        return@withContext Result.failure(IllegalStateException("A file named \"$newFileName\" already exists"))
+      }
+      val renamed = runCatching { oldFile.renameTo(targetFile) }.getOrDefault(false)
+      if (!renamed) {
+        return@withContext Result.failure(IOException("Could not rename file"))
+      }
+      dao.update(entity.copy(title = displayTitle, fileName = newFileName))
+      notifyCompletedMedia(context, oldFile)
+      notifyCompletedMedia(context, targetFile)
+      Result.success(newFileName)
+    } else if (contentUri != null) {
+      val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, newFileName)
+      }
+      val updated = runCatching { context.contentResolver.update(contentUri, values, null, null) }.getOrDefault(0)
+      if (updated <= 0) {
+        return@withContext Result.failure(IOException("Could not rename media entry"))
+      }
+      dao.update(entity.copy(title = displayTitle, fileName = newFileName))
+      app.video.player.repository.MediaFileRepository.clearCache()
+      app.video.player.utils.media.MediaLibraryEvents.notifyChanged()
+      Result.success(newFileName)
+    } else {
+      Result.failure(IOException("Downloaded file not found"))
+    }
+  }
+
   private fun partialFile(entity: DownloadItemEntity): File =
     File(entity.dirPath, ".horizonplayer-download-${entity.id}-${entity.timeQueued}$PART_SUFFIX")
 
