@@ -28,8 +28,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import app.video.player.ui.icons.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import app.video.player.ui.components.AppSlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -323,7 +323,7 @@ object DownloaderPreferencesScreen : Screen {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
-                  Slider(
+                  AppSlider(
                     value = maxConcurrentDownloads.toFloat(),
                     onValueChange = { value ->
                       val next = value.toInt().coerceIn(1, 5)
@@ -380,7 +380,7 @@ object DownloaderPreferencesScreen : Screen {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
-                  Slider(
+                  AppSlider(
                     value = downloadPartsCount.toFloat(),
                     onValueChange = { value ->
                       downloadPreferences.downloadPartsCount.set(value.toInt().coerceIn(1, 32))

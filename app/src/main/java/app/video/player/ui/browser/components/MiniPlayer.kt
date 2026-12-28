@@ -803,6 +803,7 @@ private fun MiniPlayerContent(
       null
     }
   val progressColor = MaterialTheme.colorScheme.primary
+  val progressTrackColor = deckFg.copy(alpha = if (isDarkSurface) 0.16f else 0.12f)
   val playIconTint = MaterialTheme.colorScheme.onPrimary
 
   val sendTransportAction: (String) -> Unit = { action ->
@@ -912,7 +913,6 @@ private fun MiniPlayerContent(
             artistName = artistName,
             stateLabel = stateLabel,
             totalPosSec = { totalPosSec() },
-            totalDurSec = totalDurSec,
             modifier = Modifier.weight(1f),
           )
         }
@@ -921,7 +921,7 @@ private fun MiniPlayerContent(
       // Separate, breathable circular playback buttons (explicit Box size avoids 48dp touch-target inflation)
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         val prevLabel = stringResource(R.string.pref_gesture_media_previous)
         val prevInteraction = remember { MutableInteractionSource() }
@@ -951,10 +951,36 @@ private fun MiniPlayerContent(
         val playInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
-            .size(36.dp)
+            .size(42.dp)
             .appPressFeedback(playInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
-            .clip(CircleShape)
-            .background(progressColor)
+            .drawBehind {
+              val strokePx = 2.5.dp.toPx()
+              val inset = strokePx / 2f
+              val arcTopLeft = Offset(inset, inset)
+              val arcSize = Size(size.width - strokePx, size.height - strokePx)
+              val ringStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+              drawArc(
+                color = progressTrackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = ringStroke,
+              )
+              val fraction = progressFraction().coerceIn(0f, 1f)
+              if (fraction > 0f) {
+                drawArc(
+                  color = progressColor,
+                  startAngle = -90f,
+                  sweepAngle = 360f * fraction,
+                  useCenter = false,
+                  topLeft = arcTopLeft,
+                  size = arcSize,
+                  style = ringStroke,
+                )
+              }
+            }
             .clickable(interactionSource = playInteraction, indication = null) {
               actionHaptics.selection(true)
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
@@ -962,13 +988,21 @@ private fun MiniPlayerContent(
             .semantics { contentDescription = audioPlayLabel },
           contentAlignment = Alignment.Center,
         ) {
-          AnimatedIcon(
-            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-            contentDescription = null,
-            tint = playIconTint,
-            modifier = Modifier.size(19.dp),
-            reduceMotion = reduceMotion,
-          )
+          Box(
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(progressColor),
+            contentAlignment = Alignment.Center,
+          ) {
+            AnimatedIcon(
+              imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+              contentDescription = null,
+              tint = playIconTint,
+              modifier = Modifier.size(18.dp),
+              reduceMotion = reduceMotion,
+            )
+          }
         }
 
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
@@ -1242,7 +1276,6 @@ private fun MiniPlayerStatusText(
   artistName: String?,
   stateLabel: String,
   totalPosSec: () -> Float,
-  totalDurSec: Float = 0f,
   modifier: Modifier = Modifier,
 ) {
   val statusText = when {
@@ -1251,12 +1284,6 @@ private fun MiniPlayerStatusText(
       val posText = DateUtils.formatElapsedTime(totalPosSec().toLong())
       val timeInfo = "$posText / $durText"
       if (audiobookAuthor != null) "$audiobookAuthor • $timeInfo" else timeInfo
-    }
-    isAudioOnlyItem && totalDurSec > 0f -> {
-      val posText = DateUtils.formatElapsedTime(totalPosSec().toLong().coerceAtLeast(0L))
-      val durText = DateUtils.formatElapsedTime(totalDurSec.toLong().coerceAtLeast(0L))
-      val timeInfo = "$posText / $durText"
-      if (artistName != null) "$artistName • $timeInfo" else timeInfo
     }
     !isAudioOnlyItem -> {
       val prefix = artistName ?: stringResource(R.string.btn_label_background_playback)

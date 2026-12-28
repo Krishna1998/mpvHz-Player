@@ -1307,7 +1307,7 @@ object NetworkStreamingScreen : Screen {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
-              androidx.compose.material3.Slider(
+              app.video.player.ui.components.AppSlider(
                 value = downloadPartsCount.toFloat(),
                 onValueChange = { value ->
                   downloadPreferences.downloadPartsCount.set(value.toInt().coerceIn(1, 32))

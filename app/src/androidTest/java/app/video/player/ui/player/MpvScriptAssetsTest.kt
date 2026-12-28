@@ -55,7 +55,7 @@ class MpvScriptAssetsTest {
       assertEquals(2, MpvScriptAssets.syncLuaModules(source, target))
 
       changed.writeText("return { updated = true }")
-      assertTrue(removed.parentFile.parentFile.deleteRecursively())
+      assertTrue(checkNotNull(removed.parentFile?.parentFile).deleteRecursively())
       assertEquals(1, MpvScriptAssets.syncLuaModules(source, target))
       assertEquals(changed.readText(), File(target, "helpers/module.lua").readText())
       assertFalse(File(target, "old").exists())

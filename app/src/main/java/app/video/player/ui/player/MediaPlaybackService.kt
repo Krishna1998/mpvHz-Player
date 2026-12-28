@@ -378,6 +378,7 @@ class MediaPlaybackService :
   private val mediaFavoriteActionMutex = Mutex()
   @Volatile private var mpvAccessReleased = false
   @Volatile private var isCurrentFavorite = false
+  @Volatile private var retriedYouTubeErrorEntryId: Long? = null
   private var usesAudioBackgroundPlayback = false
   private var externalDisplayWakeLock: PowerManager.WakeLock? = null
   private var playbackWakeLock: PowerManager.WakeLock? = null
@@ -1141,7 +1142,7 @@ class MediaPlaybackService :
     activeArtworkUri = item.artworkUri
     currentPositionSeconds = 0.0
     lastPublishedPositionSeconds = 0.0
-    mediaDurationSeconds = 0.0
+    mediaDurationSeconds = item.durationSeconds?.takeIf { it > 0 }?.toDouble() ?: 0.0
     paused = false
     // Speed is core-wide and may remain unchanged across files, so no new property event is
     // guaranteed. Preserve the actual 2x/etc. rate used by Android's notification timeline.
@@ -1759,14 +1760,27 @@ class MediaPlaybackService :
   }
 
   private fun sanitizedDurationMs(): Long {
-    val seconds = mediaDurationSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
-    return (seconds * 1000.0).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
+    val liveSeconds =
+      mediaDurationSeconds.takeIf { it.isFinite() && it > 0.0 }
+        ?: PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { _, d -> d }
+          ?.takeIf { it.isFinite() && it > 0.0 }
+          ?.also { mediaDurationSeconds = it }
+        ?: PlaybackSession.queue.value.currentItem
+          ?.takeIf { it.stableId == mediaIdentifier }
+          ?.durationSeconds
+          ?.takeIf { it > 0 }
+          ?.toDouble()
+        ?: return 0L
+    return (liveSeconds * 1000.0).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
   }
 
   private fun sanitizedPositionMs(): Long {
     // Queue selection publishes the incoming title before native loadfile replaces the old file.
-    // Never put the outgoing position (or a cached position) under the incoming notification.
-    currentPositionSeconds = PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _ -> position } ?: 0.0
+    // Never replace a valid live time-pos with 0 on transient null reads (e.g. buffering/resolution).
+    val livePos = PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _ -> position }
+    if (livePos != null && livePos.isFinite() && livePos >= 0.0) {
+      currentPositionSeconds = livePos
+    }
     val seconds = currentPositionSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
     return (seconds * 1000.0)
       .coerceAtMost(Long.MAX_VALUE.toDouble())
@@ -2249,10 +2263,22 @@ class MediaPlaybackService :
           // Android 13+ draws Media-style progress from the MediaSession and advances it itself.
           // Republishing every second repeated binder calls and a bitmap parcel on the main thread
           // during playback, so there it only happens when the system's estimate has drifted.
-          val republish = positionJump || !systemAdvancesMediaPosition() || sessionPositionDrifted(currentTime)
+          val needsSessionKick = (!paused && sessionPositionSpeed <= 0f) || mediaDurationSeconds <= 0.0
+          val republish =
+            positionJump ||
+              needsSessionKick ||
+              !systemAdvancesMediaPosition() ||
+              sessionPositionDrifted(currentTime)
           serviceScope.launch {
             schedulePlaybackStateSave()
             if (republish) {
+              if (mediaDurationSeconds <= 0.0) {
+                val probedDuration = runCatching { PlaybackSession.getPropertyDouble("duration") }.getOrNull()
+                if (probedDuration != null && probedDuration.isFinite() && probedDuration > 0.0) {
+                  mediaDurationSeconds = probedDuration
+                }
+                updateMediaSessionMetadata()
+              }
               updateMediaSessionPlaybackState()
               updateNotification()
             }
@@ -2301,6 +2327,24 @@ class MediaPlaybackService :
       val state = PlaybackSession.state.value
       val currentItem = state.currentItem
       val loadGeneration = state.generation
+      serviceScope.launch {
+        val loadedDuration =
+          runCatching { PlaybackSession.getPropertyDouble("duration") }.getOrNull()
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?: currentItem?.durationSeconds?.takeIf { it > 0 }?.toDouble()
+        val loadedPos =
+          runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
+            ?.takeIf { it.isFinite() && it >= 0.0 }
+        if (loadedDuration != null && loadedDuration > 0.0) {
+          mediaDurationSeconds = loadedDuration
+        }
+        if (loadedPos != null) {
+          currentPositionSeconds = loadedPos
+        }
+        updateMediaSessionMetadata()
+        updateMediaSessionPlaybackState()
+        updateNotification()
+      }
       if (!activityForeground && currentItem != null && YouTubePlaybackResolver.hasExternalAudio(currentItem)) {
         serviceScope.launch(Dispatchers.IO) {
           YouTubePlaybackResolver.attachExternalAudioTracks(loadGeneration, currentItem)
@@ -2321,6 +2365,37 @@ class MediaPlaybackService :
           val failedItem = state.currentItem ?: return@launch
           if (!YouTubePlaybackResolver.isYouTubeItem(failedItem)) return@launch
           handledEofGeneration = generation
+          val entryKey = failedItem.queueEntryId
+          if (retriedYouTubeErrorEntryId != entryKey) {
+            retriedYouTubeErrorEntryId = entryKey
+            val resumeSeconds = currentPositionSeconds.takeIf { it.isFinite() && it > 1.0 }
+            val refreshed =
+              withContext(Dispatchers.IO) {
+                YouTubePlaybackResolver.resolveQueueItemIfNeeded(
+                  applicationContext,
+                  failedItem,
+                  forceRefresh = true,
+                )
+              }
+            if (refreshed is YouTubePlaybackResolveResult.Resolved &&
+              canHandleDetachedTransport() &&
+              PlaybackSession.queue.value.currentItem?.queueEntryId == failedItem.queueEntryId
+            ) {
+              Log.w(TAG, "Retrying failed YouTube stream with fresh URL at ${resumeSeconds ?: 0.0}s")
+              val currentIndex = PlaybackSession.queue.value.currentIndex
+              if (currentIndex >= 0) {
+                PlaybackSession.updateQueueItemAt(currentIndex, refreshed.item)
+              }
+              applySessionItem(refreshed.item)
+              withContext(Dispatchers.IO) {
+                PlaybackSession.load(
+                  item = refreshed.item,
+                  initialPositionSeconds = resumeSeconds,
+                )
+              }
+              return@launch
+            }
+          }
           val queueState = PlaybackSession.queue.value
           if (queueState.isExplicitQueue && PlaybackSession.hasNext()) {
             if (!playNextFromSession()) stopPlaybackAndService()

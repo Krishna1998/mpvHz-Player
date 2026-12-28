@@ -518,7 +518,19 @@ class YouTubeStreamProxy(
       if (!rangeHeader.isNullOrBlank()) builder.header("Range", rangeHeader)
       if (headOnly && !uriLooksPlaylist) builder.head() else builder.get()
 
-      val upstream = httpClientFor(entry.useAuthCookies).newCall(builder.build()).execute()
+      var upstream = httpClientFor(entry.useAuthCookies).newCall(builder.build()).execute()
+      if (!upstream.isSuccessful && upstream.code == 403 && !uriLooksPlaylist && !rangeHeader.isNullOrBlank()) {
+        val parsedRange = HttpByteRange.parse(rangeHeader, Long.MAX_VALUE / 2L)
+        val rangeUrl = parsedRange?.let { withRangeQueryParam(entry.url, it.start, it.endInclusive) }
+        if (rangeUrl != null) {
+          upstream.close()
+          val retryBuilder = Request.Builder().url(rangeUrl)
+          entry.userAgent?.let { retryBuilder.header("User-Agent", it) }
+          if (headOnly) retryBuilder.head() else retryBuilder.get()
+          Log.w(TAG, "HLS segment HTTP 403; retrying with ?range= query param")
+          upstream = httpClientFor(entry.useAuthCookies).newCall(retryBuilder.build()).execute()
+        }
+      }
       if (!upstream.isSuccessful) {
         val code = upstream.code
         val host = upstream.request.url.host
@@ -659,21 +671,37 @@ class YouTubeStreamProxy(
         .header("Range", "bytes=0-$PROBE_END_BYTE")
         .get()
         .build()
+    val probeUrl = entry.url
     val discovered =
       runCatching {
-        httpClientFor(entry.useAuthCookies).newCall(req).execute().use { resp ->
-          if (!resp.isSuccessful) {
-            Log.w(TAG, "Probe request returned HTTP ${resp.code}")
+        val firstResp = httpClientFor(entry.useAuthCookies).newCall(req).execute()
+        val resp =
+          if (firstResp.code == 403) {
+            firstResp.close()
+            val queryProbeUrl = withRangeQueryParam(probeUrl, 0L, PROBE_END_BYTE)
+            if (queryProbeUrl != null) {
+              Log.w(TAG, "Probe HTTP 403; retrying with ?range=0-$PROBE_END_BYTE")
+              val retryReq = newUpstreamRequestBuilder(entry, urlOverride = queryProbeUrl).get().build()
+              httpClientFor(entry.useAuthCookies).newCall(retryReq).execute()
+            } else {
+              return@runCatching -1L
+            }
+          } else {
+            firstResp
+          }
+        resp.use { r ->
+          if (!r.isSuccessful) {
+            Log.w(TAG, "Probe request returned HTTP ${r.code}")
             return@use -1L
           }
-          val cr = resp.header("Content-Range")
+          val cr = r.header("Content-Range")
           val fromContentRange = parseTotalFromContentRange(cr)
           if (fromContentRange > 0L) {
-            if (resp.code == 206 && cr?.startsWith("bytes 0-") == true && entry.firstProbeBytes == null) {
+            if (r.code == 206 && cr?.startsWith("bytes 0-") == true && entry.firstProbeBytes == null) {
               runCatching {
-                val lenHeader = resp.header("Content-Length")?.toLongOrNull() ?: (PROBE_END_BYTE + 1L)
+                val lenHeader = r.header("Content-Length")?.toLongOrNull() ?: (PROBE_END_BYTE + 1L)
                 if (lenHeader in 1L..(PROBE_END_BYTE + 1L)) {
-                  val bytes = resp.body.bytes()
+                  val bytes = r.body.bytes()
                   if (bytes.isNotEmpty() && bytes.size <= (PROBE_END_BYTE + 1L).toInt()) {
                     entry.firstProbeBytes = bytes
                   }
@@ -681,8 +709,8 @@ class YouTubeStreamProxy(
               }
             }
             fromContentRange
-          } else if (resp.code == 200) {
-            resp.header("Content-Length")?.toLongOrNull() ?: -1L
+          } else if (r.code == 200) {
+            r.header("Content-Length")?.toLongOrNull() ?: -1L
           } else {
             -1L
           }
@@ -901,8 +929,23 @@ class YouTubeStreamProxy(
     return String.format(Locale.US, "%02d:%02d:%02d.%03d", hours, mins, secs, millis)
   }
 
-  private fun newUpstreamRequestBuilder(entry: RegisteredStream): Request.Builder {
-    val builder = Request.Builder().url(entry.url)
+  private class TerminalChunkException(message: String) : IOException(message)
+
+  private fun withRangeQueryParam(url: String, start: Long, end: Long): String? {
+    val parsed = url.toHttpUrlOrNull() ?: return null
+    return parsed
+      .newBuilder()
+      .removeAllQueryParameters("range")
+      .addQueryParameter("range", "$start-$end")
+      .build()
+      .toString()
+  }
+
+  private fun newUpstreamRequestBuilder(
+    entry: RegisteredStream,
+    urlOverride: String? = null,
+  ): Request.Builder {
+    val builder = Request.Builder().url(urlOverride ?: entry.url)
     entry.userAgent?.let { builder.header("User-Agent", it) }
     return builder
   }
@@ -1034,11 +1077,15 @@ class YouTubeStreamProxy(
     }
 
     @Volatile private var activeChunkSizeBytes = CHUNK_SIZE_BYTES
+    @Volatile private var useRangeQueryParam = false
+    @Volatile private var useOpenEndedRange = false
 
     private fun scheduleReadAhead(targetStart: Long) {
       if (closed || targetStart > endInclusive || nextChunkStart == targetStart) return
       cancelReadAhead()
-      val targetEnd = minOf(targetStart + activeChunkSizeBytes - 1L, endInclusive)
+      val targetEnd =
+        if (useOpenEndedRange) endInclusive
+        else minOf(targetStart + activeChunkSizeBytes - 1L, endInclusive)
       nextChunkStart = targetStart
       nextChunkFuture =
         runCatching {
@@ -1067,7 +1114,9 @@ class YouTubeStreamProxy(
       } else {
         cancelReadAhead()
       }
-      val chunkEnd = minOf(cursor + activeChunkSizeBytes - 1L, endInclusive)
+      val chunkEnd =
+        if (useOpenEndedRange) endInclusive
+        else minOf(cursor + activeChunkSizeBytes - 1L, endInclusive)
       return openChunkWithRetry(cursor, chunkEnd)
     }
 
@@ -1075,50 +1124,99 @@ class YouTubeStreamProxy(
       var lastError: IOException? = null
       var effectiveChunkEnd = chunkEnd
       var attempt = 0
+      var triedRangeQuery = useRangeQueryParam
+      var triedOpenEnded = useOpenEndedRange
       while (attempt <= MAX_CHUNK_RETRIES) {
         if (closed) throw IOException("Stream closed")
-        val req =
-          newUpstreamRequestBuilder(entry)
-            .header("Range", "bytes=$chunkStart-$effectiveChunkEnd")
-            .get()
-            .build()
+        val requestRangeQuery = useRangeQueryParam
+        val requestOpenEnded = !requestRangeQuery && useOpenEndedRange
+        val effectiveUrl =
+          if (requestRangeQuery) {
+            withRangeQueryParam(entry.url, chunkStart, effectiveChunkEnd) ?: entry.url
+          } else {
+            entry.url
+          }
+        val reqBuilder = newUpstreamRequestBuilder(entry, urlOverride = effectiveUrl)
+        if (!requestRangeQuery) {
+          val rangeValue =
+            if (requestOpenEnded) "bytes=$chunkStart-" else "bytes=$chunkStart-$effectiveChunkEnd"
+          reqBuilder.header("Range", rangeValue)
+        }
+        val req = reqBuilder.get().build()
         try {
           val call = httpClientFor(entry.useAuthCookies).newCall(req)
           val resp = call.execute()
           if (!resp.isSuccessful) {
             val code = resp.code
             resp.close()
-            val err = IOException("Upstream chunk HTTP $code for bytes=$chunkStart-$effectiveChunkEnd")
-            val currentSize = effectiveChunkEnd - chunkStart + 1L
-            if (code == 403 && currentSize > MIN_ADAPTIVE_CHUNK_BYTES) {
-              val smallerSize = maxOf(MIN_ADAPTIVE_CHUNK_BYTES, currentSize / 2L)
-              activeChunkSizeBytes = smallerSize
-              effectiveChunkEnd = minOf(chunkStart + smallerSize - 1L, endInclusive)
-              lastError = err
-              continue
+            val err = TerminalChunkException("Upstream chunk HTTP $code for bytes=$chunkStart-$effectiveChunkEnd")
+            if (code == 403) {
+              // 1) Try YouTube's native ?range=start-end query param when HTTP Range header is blocked.
+              if (!triedRangeQuery && withRangeQueryParam(entry.url, chunkStart, effectiveChunkEnd) != null) {
+                triedRangeQuery = true
+                useRangeQueryParam = true
+                useOpenEndedRange = false
+                Log.w(TAG, "Chunk HTTP 403 at $chunkStart; retrying with ?range= query param")
+                lastError = err
+                continue
+              }
+              // 2) Try open-ended Range: bytes=start- if bounded chunking is rejected past 1 MiB.
+              if (!triedOpenEnded && chunkStart < endInclusive) {
+                triedOpenEnded = true
+                useRangeQueryParam = false
+                useOpenEndedRange = true
+                effectiveChunkEnd = endInclusive
+                Log.w(TAG, "Chunk HTTP 403 at $chunkStart; retrying with open-ended Range header")
+                lastError = err
+                continue
+              }
+              // 3) Fall back to smaller adaptive chunk size down to 256 KiB.
+              val currentSize = effectiveChunkEnd - chunkStart + 1L
+              if (!requestOpenEnded && currentSize > MIN_ADAPTIVE_CHUNK_BYTES) {
+                val smallerSize = maxOf(MIN_ADAPTIVE_CHUNK_BYTES, currentSize / 2L)
+                activeChunkSizeBytes = smallerSize
+                effectiveChunkEnd = minOf(chunkStart + smallerSize - 1L, endInclusive)
+                lastError = err
+                continue
+              }
             }
             // Fail fast on terminal 403/404/410 auth/expiry failures.
             if (code == 403 || code == 404 || code == 410 || attempt >= MAX_CHUNK_RETRIES) {
               throw err
             }
-            lastError = err
+            lastError = IOException(err.message, err)
             attempt++
             continue
           }
           if (resp.code == 200 && chunkStart > 0L) {
-            resp.close()
-            throw IOException("Upstream ignored Range header (HTTP 200) for bytes=$chunkStart-$effectiveChunkEnd")
+            if (!requestRangeQuery) {
+              resp.close()
+              throw TerminalChunkException(
+                "Upstream ignored Range header (HTTP 200) for bytes=$chunkStart-$effectiveChunkEnd",
+              )
+            }
+            val respLen = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+            val expectedLen = effectiveChunkEnd - chunkStart + 1L
+            if (respLen > expectedLen && entry.contentLength > expectedLen && respLen == entry.contentLength) {
+              resp.close()
+              throw TerminalChunkException(
+                "Upstream ignored ?range= query param (full HTTP 200) for bytes=$chunkStart-$effectiveChunkEnd",
+              )
+            }
           }
           if (resp.code == 206) {
             val contentRangeStart = parseRangeStart(resp.header("Content-Range"))
             if (contentRangeStart != null && contentRangeStart != chunkStart) {
               resp.close()
-              throw IOException(
+              throw TerminalChunkException(
                 "Upstream Content-Range start $contentRangeStart != requested $chunkStart",
               )
             }
           }
-          return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = effectiveChunkEnd)
+          val resolvedEnd = if (requestOpenEnded) endInclusive else effectiveChunkEnd
+          return OpenedChunk(call = call, response = resp, stream = resp.body.byteStream(), chunkEnd = resolvedEnd)
+        } catch (terminal: TerminalChunkException) {
+          throw terminal
         } catch (ioe: IOException) {
           lastError = ioe
           if (attempt >= MAX_CHUNK_RETRIES) throw ioe
