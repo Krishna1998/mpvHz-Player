@@ -690,11 +690,21 @@ private fun DrawScope.drawPlayerSheet(
   if (sheetBounds.isEmpty) return
   val radius = mini.cornerRadius + (full.cornerRadius - mini.cornerRadius) * fraction
   val clip = Path().apply { addRoundRect(RoundRect(sheetBounds, CornerRadius(radius))) }
-  val fullAlpha = ((fraction - 0.25f) / 0.75f).coerceIn(0f, 1f)
-  val miniAlpha = (1f - fraction * 2f).coerceIn(0f, 1f)
+  val hasMiniContent = mini.snapshot != null || mini.capture?.isRecorded == true
+  val fullAlpha = if (hasMiniContent) {
+    ((fraction - 0.25f) / 0.75f).coerceIn(0f, 1f)
+  } else {
+    fraction.coerceIn(0f, 1f)
+  }
+  val miniAlpha = if (hasMiniContent) (1f - fraction * 2f).coerceIn(0f, 1f) else 0f
+  val sheetFill = lerp(
+    if (hasMiniContent) mini.backgroundColor else mini.backgroundColor.copy(alpha = 1f),
+    full.backgroundColor,
+    fraction,
+  )
   clipPath(clip) {
     drawRect(
-      color = lerp(mini.backgroundColor, full.backgroundColor, fraction),
+      color = sheetFill,
       topLeft = sheetBounds.topLeft,
       size = sheetBounds.size,
     )
@@ -705,7 +715,9 @@ private fun DrawScope.drawPlayerSheet(
       sheetBounds.top + 24.dp.toPx() * (1f - fullAlpha),
       fullAlpha,
     )
-    drawSheetContent(mini, hostView, sheetBounds.center.x - mini.bounds.width / 2f, sheetBounds.top, miniAlpha)
+    if (hasMiniContent) {
+      drawSheetContent(mini, hostView, sheetBounds.center.x - mini.bounds.width / 2f, sheetBounds.top, miniAlpha)
+    }
   }
 }
 

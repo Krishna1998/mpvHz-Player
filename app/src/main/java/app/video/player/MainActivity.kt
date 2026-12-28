@@ -756,7 +756,7 @@ open class MainActivity : AppCompatActivity() {
             NavigationBarState.isMiniPlayerDocked = false
             NavigationBarState.dockProgress = 0f
           }
-          val miniPlayerShape = rememberMiniPlayerShape()
+          val miniPlayerShape = remember { androidx.compose.foundation.shape.RoundedCornerShape(14.dp) }
 
           CompositionLocalProvider(
             LocalNavigationBarHeight provides NavigationBarState.bottomOverlayClearance,
@@ -844,12 +844,22 @@ open class MainActivity : AppCompatActivity() {
                 .offset(y = -miniPlayerLift)
             }
 
+          val isDarkMiniSurface = app.video.player.ui.liquidglass.rememberSurfaceIsDark()
+          val isWallpaperMiniActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+          val miniAnchorBg =
+            when {
+              isWallpaperMiniActive && isDarkMiniSurface -> Color(0xFF0C0F16)
+              isWallpaperMiniActive && !isDarkMiniSurface -> Color.White
+              isDarkMiniSurface -> Color(0xFF0F1116)
+              else -> Color.White
+            }
+
           Box(
             modifier = miniPlayerModifier
               .height(NavigationBarState.miniPlayerHeight)
               .playerSheetMiniPlacement(
                 miniPlayerShape,
-                androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                miniAnchorBg,
               ),
           )
           ProvideLiquidGlassBackdrop(

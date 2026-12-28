@@ -463,7 +463,17 @@ private fun MiniPlayerContent(
     }
   }
 
-  val miniPlayerShape = rememberMiniPlayerShape()
+  val deckShape = remember { RoundedCornerShape(14.dp) }
+  val isDarkSurface = rememberSurfaceIsDark()
+  val isWallpaperActive = LocalAppWallpaperActive.current
+  val deckFallbackBg =
+    when {
+      isWallpaperActive && isDarkSurface -> Color(0xFF0C0F16)
+      isWallpaperActive && !isDarkSurface -> Color.White
+      isDarkSurface -> Color(0xFF0F1116)
+      else -> Color.White
+    }
+  val miniPlayerShape = if (isAudioOnlyItem) deckShape else rememberMiniPlayerShape()
 
   /**
    * Throws the card off the screen edge in [direction], keeping the release velocity and tilt.
@@ -552,8 +562,8 @@ private fun MiniPlayerContent(
         Modifier.playerSheetAnchor(
           PlayerSheetDestination.MINI,
           currentItem?.stableId,
-          miniPlayerShape,
-          MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+          deckShape,
+          deckFallbackBg,
         )
       } else {
         Modifier
@@ -760,18 +770,14 @@ private fun MiniPlayerContent(
   }
 
   // M3 · Deck Match Audio Mini Player: matches Now Deck 14dp corners, edge-to-edge 56dp poster,
-  // lightweight full-height GPU progress wash + 2dp playhead line, separated circular controls,
-  // and automatic adaptation to all 5 SurfaceInterfaceStyles (Dark / Light / Wallpaper).
-  val deckShape = RoundedCornerShape(14.dp)
-  val isDarkSurface = rememberSurfaceIsDark()
-  val isWallpaperActive = LocalAppWallpaperActive.current
+  // separated circular controls, live elapsed/total time, and automatic adaptation to all 5
+  // SurfaceInterfaceStyles (Dark / Light / Wallpaper).
   val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
   val fallbackBg =
     when {
-      isWallpaperActive && isDarkSurface -> Color(0xFF0C0F16).copy(alpha = 0.88f)
-      isWallpaperActive && !isDarkSurface -> Color.White.copy(alpha = 0.90f)
-      isDarkSurface -> Color(0xFF0F1116)
-      else -> Color.White
+      isWallpaperActive && isDarkSurface -> deckFallbackBg.copy(alpha = 0.88f)
+      isWallpaperActive && !isDarkSurface -> deckFallbackBg.copy(alpha = 0.90f)
+      else -> deckFallbackBg
     }
   val glassTint =
     MaterialTheme.colorScheme.surfaceContainerHigh.copy(
