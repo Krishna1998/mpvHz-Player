@@ -88,6 +88,7 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppWallpaperHost
 import app.video.player.ui.theme.HorizonPlayerTheme
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.rememberThemeTransitionState
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -846,8 +847,10 @@ open class MainActivity : AppCompatActivity() {
 
           val isDarkMiniSurface = app.video.player.ui.liquidglass.rememberSurfaceIsDark()
           val isWallpaperMiniActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+          val retroMiniPalette = surfaceInterfaceStyle.retroPaletteOrNull()
           val miniAnchorBg =
             when {
+              retroMiniPalette != null -> retroMiniPalette.surface
               isWallpaperMiniActive && isDarkMiniSurface -> Color(0xFF0C0F16)
               isWallpaperMiniActive && !isDarkMiniSurface -> Color.White
               isDarkMiniSurface -> Color(0xFF0F1116)

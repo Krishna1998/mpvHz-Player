@@ -156,6 +156,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
 import app.video.player.ui.theme.LocalAppWallpaperActive
@@ -1114,12 +1115,17 @@ fun SubCategoryTabChip(
     label = "sub_cat_chip_scale",
   )
 
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
   val unselectedChipBg = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline -> if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
     SurfaceInterfaceStyle.AmoledMatte -> if (isDark) Color(0xFF1D1F24) else Color(0xFFDFE2E7)
     SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHighest
     SurfaceInterfaceStyle.FrostedSatin -> onSurface.copy(alpha = 0.09f)
     SurfaceInterfaceStyle.LiquidGlass -> onSurface.copy(alpha = 0.065f)
+    SurfaceInterfaceStyle.RetroArcade,
+    SurfaceInterfaceStyle.RetroGameBoy,
+    SurfaceInterfaceStyle.RetroSnes,
+    -> retroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest
   }
   val chipBorder: BorderStroke? = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline ->
@@ -1136,6 +1142,10 @@ fun SubCategoryTabChip(
         BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f * borderScale))
       } else null
     SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+    SurfaceInterfaceStyle.RetroArcade,
+    SurfaceInterfaceStyle.RetroGameBoy,
+    SurfaceInterfaceStyle.RetroSnes,
+    -> BorderStroke(2.dp, retroPalette?.border ?: onSurface)
   }
   val tonalSelectedBg = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF060608) else Color.White, primary, 0.18f)
@@ -1143,9 +1153,15 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.primaryContainer
     SurfaceInterfaceStyle.FrostedSatin -> primary.copy(alpha = 0.26f)
     SurfaceInterfaceStyle.LiquidGlass -> primary.copy(alpha = 0.20f)
+    SurfaceInterfaceStyle.RetroArcade,
+    SurfaceInterfaceStyle.RetroGameBoy,
+    SurfaceInterfaceStyle.RetroSnes,
+    -> primary
   }
   val tonalSelectedFg = if (surfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) {
     MaterialTheme.colorScheme.onPrimaryContainer
+  } else if (retroPalette != null) {
+    onPrimary
   } else {
     primary
   }
@@ -1162,6 +1178,7 @@ fun SubCategoryTabChip(
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_exp_fg",
       )
+      val chipShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
       Row(
         modifier = modifier
           .graphicsLayer {
@@ -1170,9 +1187,9 @@ fun SubCategoryTabChip(
           }
           .height(34.dp)
           .widthIn(min = 36.dp)
-          .clip(CircleShape)
+          .clip(chipShape)
           .background(bg)
-          .then(if (chipBorder != null) Modifier.border(chipBorder, CircleShape) else Modifier)
+          .then(if (chipBorder != null) Modifier.border(chipBorder, chipShape) else Modifier)
           .clickable(onClick = onClick)
           .padding(horizontal = if (selected) 13.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1250,6 +1267,7 @@ fun SubCategoryTabChip(
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_tonal_fg",
       )
+      val tonalShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
       Row(
         modifier = modifier
           .graphicsLayer {
@@ -1257,9 +1275,9 @@ fun SubCategoryTabChip(
             scaleY = chipScale
           }
           .height(30.dp)
-          .clip(CircleShape)
+          .clip(tonalShape)
           .background(bg)
-          .then(if (chipBorder != null) Modifier.border(chipBorder, CircleShape) else Modifier)
+          .then(if (chipBorder != null) Modifier.border(chipBorder, tonalShape) else Modifier)
           .clickable(onClick = onClick)
           .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

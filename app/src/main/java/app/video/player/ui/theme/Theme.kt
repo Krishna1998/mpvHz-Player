@@ -293,6 +293,8 @@ fun HorizonPlayerTheme(
   val googleFontFamily by preferences.googleFontFamily.collectAsState()
   val googleFontRevision by preferences.googleFontRevision.collectAsState()
   val appFontScale by preferences.appFontScale.collectAsState()
+  val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val retroPalette = surfaceInterfaceStyle.retroPaletteOrNull()
   val customWallpaperUri by preferences.customWallpaperUri.collectAsState()
   val isWallpaperActive = remember(customWallpaperUri) {
     customWallpaperUri.isNotBlank() && customWallpaperUri != "preset:none"
@@ -365,7 +367,9 @@ fun HorizonPlayerTheme(
       amoledMode = amoledMode,
     )
   val colorScheme =
-    if (useDarkTheme) {
+    if (retroPalette != null) {
+      retroColorScheme(retroPalette)
+    } else if (useDarkTheme) {
       darkColorScheme
     } else {
       resolveAppColorScheme(
@@ -376,6 +380,11 @@ fun HorizonPlayerTheme(
         amoledMode = amoledMode,
       )
     }
+  val resolvedTypography =
+    remember(typography, retroPalette) {
+      if (retroPalette != null) retroTypography(typography) else typography
+    }
+  val resolvedShapes = if (retroPalette != null) RetroShapes else AppShapes
 
   val currentDensity = LocalDensity.current
   val customDensity =
@@ -399,13 +408,24 @@ fun HorizonPlayerTheme(
     ThemeTransitionContent {
       MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        typography = typography,
-        shapes = AppShapes,
+        typography = resolvedTypography,
+        shapes = resolvedShapes,
         motionScheme = MotionScheme.expressive(),
         content = {
           ProvideTvFocusRipple {
             app.video.player.ui.utils.ProvideAppHaptics {
-              app.video.player.ui.components.AppToastHost(content)
+              app.video.player.ui.components.AppToastHost {
+                androidx.compose.foundation.layout.Box(
+                  modifier =
+                    if (retroPalette != null) {
+                      androidx.compose.ui.Modifier.retroScreenOverlay(surfaceInterfaceStyle)
+                    } else {
+                      androidx.compose.ui.Modifier
+                    },
+                ) {
+                  content()
+                }
+              }
             }
           }
         },

@@ -357,7 +357,10 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   AmoledMatte(R.string.pref_surface_style_matte_title, R.string.pref_surface_style_matte_summary),
   MaterialExpressive(R.string.pref_surface_style_m3_title, R.string.pref_surface_style_m3_summary),
   FrostedSatin(R.string.pref_surface_style_satin_title, R.string.pref_surface_style_satin_summary),
-  MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary);
+  MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary),
+  RetroArcade(R.string.pref_surface_style_retro_arcade_title, R.string.pref_surface_style_retro_arcade_summary),
+  RetroGameBoy(R.string.pref_surface_style_retro_gameboy_title, R.string.pref_surface_style_retro_gameboy_summary),
+  RetroSnes(R.string.pref_surface_style_retro_snes_title, R.string.pref_surface_style_retro_snes_summary);
 
   /** Optical lens refraction + specular rim (strictly Liquid Glass only). */
   val usesLiquidGlass: Boolean
@@ -366,6 +369,10 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   /** Any blur-backed style (optical Liquid Glass OR calm uniform Haze Frosted Satin). */
   val usesBlurBackdrop: Boolean
     get() = this == LiquidGlass || this == FrostedSatin
+
+  /** Classic retro game console styles (sharp corners, pixel borders, hard drop shadows). */
+  val isRetro: Boolean
+    get() = this == RetroArcade || this == RetroGameBoy || this == RetroSnes
 }
 
 enum class SeekbarPlacement {

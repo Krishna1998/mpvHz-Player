@@ -40,6 +40,9 @@ import app.video.player.preferences.preference.collectAsState
 import androidx.compose.runtime.getValue
 import app.video.player.ui.theme.LocalAppBackgroundBackdrop
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.koin.compose.koinInject
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -216,18 +219,28 @@ fun LiquidGlassSurface(
           },
         )
     } else {
+      val retroPalette = interfaceStyle.retroPaletteOrNull()
+      val effectiveShape = if (retroPalette != null) RoundedCornerShape(0.dp) else shape
       val styledBg = if (isSatin) {
         MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.88f else 0.94f)
       } else {
         interfaceStyle.styledSolidBackground(isDark, fallbackColor, wallpaperActive)
       }
-      val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
-      val showShadow = interfaceStyle != SurfaceInterfaceStyle.MinimalOutline && interfaceStyle != SurfaceInterfaceStyle.AmoledMatte
+      val styledBorder = if (retroPalette != null) {
+        BorderStroke(2.5.dp, retroPalette.border)
+      } else {
+        interfaceStyle.styledBorderStroke(isDark, borderScale)
+      }
+      val showShadow =
+        retroPalette == null &&
+          interfaceStyle != SurfaceInterfaceStyle.MinimalOutline &&
+          interfaceStyle != SurfaceInterfaceStyle.AmoledMatte
       modifier
-        .then(if (showShadow) Modifier.outsideShadow(shape, radius = shadowElevation) else Modifier)
-        .clip(shape)
-        .background(styledBg, shape)
-        .then(if (styledBorder != null) Modifier.border(styledBorder, shape) else Modifier)
+        .then(if (retroPalette != null) Modifier.retroHardShadow(interfaceStyle, offset = 3.dp) else Modifier)
+        .then(if (showShadow) Modifier.outsideShadow(effectiveShape, radius = shadowElevation) else Modifier)
+        .clip(effectiveShape)
+        .background(styledBg, effectiveShape)
+        .then(if (styledBorder != null) Modifier.border(styledBorder, effectiveShape) else Modifier)
     }
 
   CompositionLocalProvider(LocalContentColor provides contentColor) {

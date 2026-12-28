@@ -1834,6 +1834,10 @@ private fun LiquidSeekbar(
               SurfaceInterfaceStyle.AmoledMatte -> if (thumbIsDark) Color(0xFF2B2D33) else Color(0xFFE0E2E6)
               SurfaceInterfaceStyle.MaterialExpressive -> accentColor
               SurfaceInterfaceStyle.MinimalOutline -> if (thumbIsDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+              SurfaceInterfaceStyle.RetroArcade,
+              SurfaceInterfaceStyle.RetroGameBoy,
+              SurfaceInterfaceStyle.RetroSnes,
+              -> accentColor
               else -> Color.White
             }
             val solidBorder = thumbInterfaceStyle.styledBorderStroke(thumbIsDark, thumbBorderScale)

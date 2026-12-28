@@ -61,6 +61,7 @@ import app.video.player.preferences.LiquidGlassHighlightStyle
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.theme.DarkMode
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.player.controls.PlayerButtonAlpha
 import org.koin.compose.koinInject
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,8 @@ fun rememberSurfaceInterfaceStyle(): SurfaceInterfaceStyle {
 @Composable
 fun rememberSurfaceIsDark(): Boolean {
     LocalSurfaceIsDark.current?.let { return it }
+    val surfaceStyle = rememberSurfaceInterfaceStyle()
+    surfaceStyle.retroPaletteOrNull()?.let { return it.isDark }
     val darkMode by koinInject<AppearancePreferences>().darkMode.collectAsState()
     val systemDark = isSystemInDarkTheme()
     return when (darkMode) {
@@ -153,6 +156,10 @@ fun SurfaceInterfaceStyle.styledSolidBackground(
             alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f,
         )
     SurfaceInterfaceStyle.LiquidGlass -> fallbackColor
+    SurfaceInterfaceStyle.RetroArcade,
+    SurfaceInterfaceStyle.RetroGameBoy,
+    SurfaceInterfaceStyle.RetroSnes,
+    -> this.retroPaletteOrNull()?.surface ?: fallbackColor
 }
 
 @Composable
@@ -175,6 +182,10 @@ fun SurfaceInterfaceStyle.styledBorderStroke(
             null
         }
     SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+    SurfaceInterfaceStyle.RetroArcade,
+    SurfaceInterfaceStyle.RetroGameBoy,
+    SurfaceInterfaceStyle.RetroSnes,
+    -> this.retroPaletteOrNull()?.let { BorderStroke(2.dp, it.border) }
 }
 
 /**
@@ -214,6 +225,10 @@ fun rememberUnifiedMediaCardPalette(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
             }
+        SurfaceInterfaceStyle.RetroArcade,
+        SurfaceInterfaceStyle.RetroGameBoy,
+        SurfaceInterfaceStyle.RetroSnes,
+        -> style.retroPaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val containerColor = if (isPlaying) {
         if (usesDarkWallpaperGlass) {

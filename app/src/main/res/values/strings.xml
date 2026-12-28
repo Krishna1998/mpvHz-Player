@@ -2752,6 +2752,12 @@
   <string name="pref_surface_style_satin_summary">Calm uniform blur without optical refraction wobble</string>
   <string name="pref_surface_style_mono_title">Minimal Outline</string>
   <string name="pref_surface_style_mono_summary">Pure dark OLED surface with crisp hairline border</string>
+  <string name="pref_surface_style_retro_arcade_title">Retro Arcade (CRT)</string>
+  <string name="pref_surface_style_retro_arcade_summary">8-bit indigo neon, pixel borders, hard shadows &amp; scanlines</string>
+  <string name="pref_surface_style_retro_gameboy_title">Game Boy (DMG)</string>
+  <string name="pref_surface_style_retro_gameboy_summary">Classic olive monochrome handheld LCD with pixel edges</string>
+  <string name="pref_surface_style_retro_snes_title">SNES Cartridge (Light)</string>
+  <string name="pref_surface_style_retro_snes_summary">Warm retro cream console with crimson &amp; cobalt accents</string>
   <string name="pref_daily_wallpaper_category_title">Wallpaper category</string>
   <string name="pref_daily_wallpaper_cat_all">All</string>
   <string name="pref_daily_wallpaper_cat_amoled">AMOLED</string>

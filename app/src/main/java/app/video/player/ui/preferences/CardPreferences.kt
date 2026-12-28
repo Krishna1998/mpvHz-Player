@@ -125,6 +125,10 @@ internal fun settingsFrostedCardColor(
         )
       app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
         colors.primaryContainer.copy(alpha = if (wallpaperActive) 0.42f else 0.52f)
+      app.video.player.preferences.SurfaceInterfaceStyle.RetroArcade,
+      app.video.player.preferences.SurfaceInterfaceStyle.RetroGameBoy,
+      app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
+      -> colors.primaryContainer
     }
   }
   val liquidFallback = if (isAndroid17) {

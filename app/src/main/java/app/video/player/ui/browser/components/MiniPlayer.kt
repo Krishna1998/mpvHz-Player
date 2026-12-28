@@ -169,6 +169,7 @@ import app.video.player.ui.player.controls.components.AbLoopIcon
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.utils.device.DeviceFormFactor
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.LocalBackStack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1000,8 +1001,13 @@ private fun MiniPlayerContent(
   // separated circular controls, live elapsed/total time, and automatic adaptation to all 5
   // SurfaceInterfaceStyles (Dark / Light / Wallpaper).
   val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val activeDeckShape = remember(retroPalette) {
+    if (retroPalette != null) RoundedCornerShape(0.dp) else deckShape
+  }
   val fallbackBg =
     when {
+      retroPalette != null -> retroPalette.surface
       isWallpaperActive && isDarkSurface -> deckFallbackBg.copy(alpha = 0.88f)
       isWallpaperActive && !isDarkSurface -> deckFallbackBg.copy(alpha = 0.90f)
       else -> deckFallbackBg
@@ -1012,6 +1018,7 @@ private fun MiniPlayerContent(
     )
   val deckFg =
     when {
+      retroPalette != null -> retroPalette.ink
       interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive ||
         interfaceStyle == SurfaceInterfaceStyle.FrostedSatin ||
         interfaceStyle == SurfaceInterfaceStyle.LiquidGlass -> MaterialTheme.colorScheme.onSurface
@@ -1019,15 +1026,16 @@ private fun MiniPlayerContent(
       else -> Color(0xFF111318)
     }
   val controlBg =
-    when (interfaceStyle) {
-      SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
+    when {
+      retroPalette != null -> retroPalette.surfaceAlt
+      interfaceStyle == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
       else -> deckFg.copy(alpha = if (isDarkSurface) 0.10f else 0.07f)
     }
   val controlBorder =
-    if (interfaceStyle == SurfaceInterfaceStyle.MinimalOutline) {
-      BorderStroke(0.9.dp, deckFg.copy(alpha = 0.28f))
-    } else {
-      null
+    when {
+      retroPalette != null -> BorderStroke(2.dp, retroPalette.border)
+      interfaceStyle == SurfaceInterfaceStyle.MinimalOutline -> BorderStroke(0.9.dp, deckFg.copy(alpha = 0.28f))
+      else -> null
     }
   val progressColor = MaterialTheme.colorScheme.primary
   val progressTrackColor = deckFg.copy(alpha = if (isDarkSurface) 0.16f else 0.12f)
@@ -1124,12 +1132,12 @@ private fun MiniPlayerContent(
 
   LiquidGlassSurface(
     modifier = gestureCardModifier,
-    shape = deckShape,
+    shape = activeDeckShape,
     style = LiquidGlassStyle.MiniPlayer,
     glassColor = glassTint,
     fallbackColor = fallbackBg,
     contentColor = deckFg,
-    cornerRadius = 14.dp,
+    cornerRadius = if (retroPalette != null) 0.dp else 14.dp,
   ) {
     Box(
       modifier = Modifier
