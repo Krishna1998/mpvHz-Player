@@ -296,7 +296,15 @@ class BitPerfectLocalAudioPlayer(
             channelCount = newChannels
             directEncoding = newEncoding
             syncSystemVolume()
-            if (!bitPerfectManager.open(sampleRate, channelCount, directEncoding)) {
+            var opened = bitPerfectManager.open(sampleRate, channelCount, directEncoding)
+            if (!opened) {
+              // USB host permission / kernel interface handoff can lag briefly right after OK.
+              try { Thread.sleep(300L) } catch (_: InterruptedException) {}
+              if (isActive) {
+                opened = bitPerfectManager.open(sampleRate, channelCount, directEncoding)
+              }
+            }
+            if (!opened) {
               error("Failed to open bit-perfect direct stream ($sampleRate Hz, $channelCount ch)")
             }
             if (isPaused.get()) {

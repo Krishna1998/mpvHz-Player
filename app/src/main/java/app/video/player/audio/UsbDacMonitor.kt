@@ -108,7 +108,15 @@ class UsbDacMonitor(
           audioPreferences.bitPerfectAutoEnabled.set(true)
           audioPreferences.autoEqEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(true)
-          PlaybackSession.onBitPerfectToggled(true)
+          val hasUsbPerm = runCatching {
+            val usbAudio = UsbAudioDevice.getInstance(appContext)
+            usbAudio.findUsbAudioDevice()?.let { usbAudio.hasPermission(it) } == true
+          }.getOrDefault(false)
+          // If USB permission is not yet granted, wait for Android's OK callback (which calls
+          // PlaybackSession.onUsbPermissionGranted()) instead of failing/stopping active playback.
+          if (hasUsbPerm) {
+            PlaybackSession.onBitPerfectToggled(true)
+          }
           if (hasConnectedUsbDac()) {
             showActiveToggleNotification(getConnectedDacName(appContext) ?: "USB DAC")
           } else {
@@ -452,7 +460,13 @@ class UsbDacMonitor(
           audioPreferences.bitPerfectAutoEnabled.set(true)
           audioPreferences.autoEqEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(true)
-          PlaybackSession.onBitPerfectToggled(true)
+          val hasUsbPerm = runCatching {
+            val usbAudio = UsbAudioDevice.getInstance(appContext)
+            usbAudio.findUsbAudioDevice()?.let { usbAudio.hasPermission(it) } == true
+          }.getOrDefault(false)
+          if (hasUsbPerm) {
+            PlaybackSession.onBitPerfectToggled(true)
+          }
           showActiveToggleNotification(dacName)
           runCatching { dialog.dismiss() }
         }

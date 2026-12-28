@@ -1795,7 +1795,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 bitPerfectFormat = meta.formatLabel
                 bitPerfectCodec = meta.codecName
                 bitPerfectBitsPerSample = meta.bitDepth?.toString()
-                bitPerfectDurationSec?.let { propDouble.emit("duration", it) }
+                bitPerfectDurationSec?.let {
+                  propDouble.emit("duration", it)
+                  propInt.emit("duration", it.toInt())
+                }
                 propInt.emit("audio-params/samplerate", meta.sampleRateHz)
                 propInt.emit("audio-params/channel-count", meta.channelCount)
                 propString.emit("audio-params/format", meta.formatLabel)
@@ -1837,7 +1840,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   bitPerfectPositionSec = preparedPos
                   bitPerfectLastObserverEmitMs = android.os.SystemClock.elapsedRealtime()
                   propDouble.emit("duration", bitPerfectDurationSec)
+                  bitPerfectDurationSec?.let { propInt.emit("duration", it.toInt()) }
                   propDouble.emit("time-pos", bitPerfectPositionSec)
+                  propInt.emit("time-pos", bitPerfectPositionSec.toInt())
                   propDouble.emit("time-remaining", (preparedDur - bitPerfectPositionSec).coerceAtLeast(0.0))
                   propInt.emit("audio-params/samplerate", info.sampleRateHz)
                   propInt.emit("audio-params/channel-count", info.channelCount)
@@ -1891,8 +1896,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               bitPerfectPositionSec = posSec
               if (durSec > 0.0) bitPerfectDurationSec = durSec
               propDouble.emit("time-pos", posSec)
+              propInt.emit("time-pos", posSec.toInt())
               if (durSec > 0.0) {
                 propDouble.emit("duration", durSec)
+                propInt.emit("duration", durSec.toInt())
                 propDouble.emit("time-remaining", (durSec - posSec).coerceAtLeast(0.0))
               }
               val nowMs = android.os.SystemClock.elapsedRealtime()
