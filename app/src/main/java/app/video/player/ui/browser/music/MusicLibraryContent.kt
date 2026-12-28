@@ -17,6 +17,7 @@ import android.net.Uri
 import android.text.format.DateUtils
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -918,7 +919,33 @@ fun MusicLibraryContent(
             CircularProgressIndicator()
           }
         } else {
-          when (activeInlineSection) {
+          val reduceMusicMotion = AppMotion.shouldReduceMotion()
+          androidx.compose.animation.AnimatedContent(
+            targetState = activeInlineSection,
+            transitionSpec = {
+              if (reduceMusicMotion) {
+                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+              } else {
+                val forward = targetState != null
+                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                  androidx.compose.animation.slideInHorizontally(
+                    spring(
+                      dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+                      stiffness = AppMotion.Spatial.Standard.stiffness,
+                    ),
+                  ) { w -> if (forward) w / 10 else -w / 10 }) togetherWith
+                  (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
+                    androidx.compose.animation.slideOutHorizontally(
+                      spring(
+                        dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+                        stiffness = AppMotion.Spatial.Standard.stiffness,
+                      ),
+                    ) { w -> if (forward) -w / 12 else w / 12 })
+              }
+            },
+            label = "musicInlineSectionTransition",
+          ) { section ->
+          when (section) {
             "favorites" -> {
               Column(modifier = Modifier.fillMaxSize()) {
                 InlineMusicBackStrip(
@@ -1066,6 +1093,7 @@ fun MusicLibraryContent(
               }
             }
           }
+          }
         }
           }
         }
@@ -1083,10 +1111,23 @@ fun MusicLibraryContent(
             recentlyPlayedFilePath = recentlyPlayedFilePath,
             isPlaybackActive = isPlaybackActive,
             onDismiss = { selectedSmartPlaylist = null },
-            onSongClick = { song -> musicViewModel.playSong(context, song, smartSongs) },
+            onSongClick = { song ->
+              selectedSmartPlaylist = null
+              musicViewModel.playSong(context, song, smartSongs)
+            },
             onSongLongClick = { song -> selectedSongForOptions = song },
-            onPlayAll = { if (smartSongs.isNotEmpty()) musicViewModel.playAllSongs(context, smartSongs, shuffle = false) },
-            onShuffleAll = { if (smartSongs.isNotEmpty()) musicViewModel.playAllSongs(context, smartSongs, shuffle = true) },
+            onPlayAll = {
+              if (smartSongs.isNotEmpty()) {
+                selectedSmartPlaylist = null
+                musicViewModel.playAllSongs(context, smartSongs, shuffle = false)
+              }
+            },
+            onShuffleAll = {
+              if (smartSongs.isNotEmpty()) {
+                selectedSmartPlaylist = null
+                musicViewModel.playAllSongs(context, smartSongs, shuffle = true)
+              }
+            },
           )
         }
 
@@ -1101,9 +1142,15 @@ fun MusicLibraryContent(
             recentlyPlayedFilePath = recentlyPlayedFilePath,
             isPlaybackActive = isPlaybackActive,
             onDismiss = { musicViewModel.selectAlbum(null) },
-            onSongClick = { song -> musicViewModel.playSong(context, song, albumSongs) },
+            onSongClick = { song ->
+              musicViewModel.selectAlbum(null)
+              musicViewModel.playSong(context, song, albumSongs)
+            },
             onSongLongClick = { song -> selectedSongForOptions = song },
-            onPlayAlbum = { musicViewModel.playAllSongs(context, albumSongs, shuffle = false) }
+            onPlayAlbum = {
+              musicViewModel.selectAlbum(null)
+              musicViewModel.playAllSongs(context, albumSongs, shuffle = false)
+            }
           )
         }
 
@@ -1118,9 +1165,15 @@ fun MusicLibraryContent(
             recentlyPlayedFilePath = recentlyPlayedFilePath,
             isPlaybackActive = isPlaybackActive,
             onDismiss = { musicViewModel.selectArtist(null) },
-            onSongClick = { song -> musicViewModel.playSong(context, song, artistSongs) },
+            onSongClick = { song ->
+              musicViewModel.selectArtist(null)
+              musicViewModel.playSong(context, song, artistSongs)
+            },
             onSongLongClick = { song -> selectedSongForOptions = song },
-            onPlayArtist = { musicViewModel.playAllSongs(context, artistSongs, shuffle = false) }
+            onPlayArtist = {
+              musicViewModel.selectArtist(null)
+              musicViewModel.playAllSongs(context, artistSongs, shuffle = false)
+            }
           )
         }
 
@@ -1654,40 +1707,53 @@ internal fun ArtistAvatarImage(
   }
 
   val url = imageUrl
+  val reduceMotion = AppMotion.shouldReduceMotion()
   BoxWithConstraints(
     modifier = modifier
       .clip(CircleShape)
       .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg),
     contentAlignment = Alignment.Center
   ) {
-    if (!url.isNullOrBlank()) {
-      RemoteImage(
-        maxDimensionPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() * 2 },
-        url = url,
-        contentDescription = artistName,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize()
-      )
-    } else if (monogram.isNotBlank()) {
-      val fontSizeSp = (maxWidth.value * 0.34f).coerceIn(13f, 28f)
-      Text(
-        text = monogram,
-        style = MaterialTheme.typography.titleMedium.copy(
-          fontSize = androidx.compose.ui.unit.TextUnit(fontSizeSp, androidx.compose.ui.unit.TextUnitType.Sp),
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp),
-        ),
-        color = Color.White.copy(alpha = 0.92f),
-        maxLines = 1,
-      )
-    } else {
-      val dynamicIconSize = iconSize ?: (maxWidth * 0.55f)
-      Icon(
-        imageVector = Icons.RoundedFilled.Person,
-        contentDescription = null,
-        tint = Color.White.copy(alpha = 0.9f),
-        modifier = Modifier.size(dynamicIconSize)
-      )
+    val maxWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() * 2 }
+    val widthDp = maxWidth
+    androidx.compose.animation.Crossfade(
+      targetState = url,
+      animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 220),
+      label = "artistAvatarCrossfade",
+    ) { resolvedUrl ->
+      if (!resolvedUrl.isNullOrBlank()) {
+        RemoteImage(
+          maxDimensionPx = maxWidthPx,
+          url = resolvedUrl,
+          contentDescription = artistName,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      } else if (monogram.isNotBlank()) {
+        val fontSizeSp = (widthDp.value * 0.34f).coerceIn(13f, 28f)
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Text(
+            text = monogram,
+            style = MaterialTheme.typography.titleMedium.copy(
+              fontSize = androidx.compose.ui.unit.TextUnit(fontSizeSp, androidx.compose.ui.unit.TextUnitType.Sp),
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp),
+            ),
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+          )
+        }
+      } else {
+        val dynamicIconSize = iconSize ?: (widthDp * 0.55f)
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Person,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(dynamicIconSize)
+          )
+        }
+      }
     }
   }
 }

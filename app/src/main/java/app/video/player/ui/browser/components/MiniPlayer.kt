@@ -43,6 +43,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import app.video.player.ui.theme.appPressFeedback
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -126,6 +128,7 @@ import app.video.player.domain.thumbnail.isLocalArtworkSource
 import app.video.player.ui.player.EmbeddedMotionArtwork
 import app.video.player.ui.player.MotionArtworkImage
 import app.video.player.ui.player.rememberMotionArtworkDrawable
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.presentation.components.LiquidGlassStyle
 import app.video.player.presentation.components.LiquidGlassSurface
 import app.video.player.preferences.PlayerPreferences
@@ -271,36 +274,22 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
   val reduceMotion = AppMotion.shouldReduceMotion()
   AnimatedVisibility(
     visibleState = visibilityState,
-    enter = if (collapseHoldId != null || sheetMotion != null) {
-      EnterTransition.None
-    } else if (reduceMotion) {
+    enter = if (collapseHoldId != null || sheetMotion != null || reduceMotion) {
       EnterTransition.None
     } else {
+      // Pure GPU slide + fade (no scaleIn buffer resize fighting backdrop blur on frame 1)
       slideInVertically(
-        animationSpec = androidx.compose.animation.core.spring(
-          dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-          stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-        ),
-        initialOffsetY = { it / 3 },
-      ) + androidx.compose.animation.scaleIn(
-        animationSpec = androidx.compose.animation.core.spring(
-          dampingRatio = 0.78f,
-          stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-        ),
-        initialScale = 0.88f,
-      ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        initialOffsetY = { it / 2 },
+      ) + fadeIn(animationSpec = tween(190, easing = FastOutSlowInEasing))
     },
     exit = when {
-      expansionHoldId != null || sheetMotion != null || exitAfterToss -> ExitTransition.None
-      reduceMotion -> ExitTransition.None
+      expansionHoldId != null || sheetMotion != null || exitAfterToss || reduceMotion -> ExitTransition.None
       else ->
         slideOutVertically(
-          animationSpec = tween(220, easing = FastOutLinearInEasing),
+          animationSpec = tween(190, easing = FastOutLinearInEasing),
           targetOffsetY = { it / 2 },
-        ) + androidx.compose.animation.scaleOut(
-          animationSpec = tween(180, easing = FastOutLinearInEasing),
-          targetScale = 0.90f,
-        ) + fadeOut(animationSpec = tween(180, easing = FastOutLinearInEasing))
+        ) + fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing))
     },
     modifier = modifier,
   ) {
@@ -770,28 +759,46 @@ private fun MiniPlayerContent(
     return
   }
 
-  // E1 · Orbit Arc Capsule: ultra-lightweight flat surface (zero real-time blur or heavy shadow)
-  // with GPU drawBehind orbital progress arc and unified Prev / morphing Play-Pause / Next pod.
-  val orbitShape = RoundedCornerShape(29.dp)
+  // M3 · Deck Match Audio Mini Player: matches Now Deck 14dp corners, edge-to-edge 56dp poster,
+  // lightweight full-height GPU progress wash + 2dp playhead line, separated circular controls,
+  // and automatic adaptation to all 5 SurfaceInterfaceStyles (Dark / Light / Wallpaper).
+  val deckShape = RoundedCornerShape(14.dp)
   val isDarkSurface = rememberSurfaceIsDark()
   val isWallpaperActive = LocalAppWallpaperActive.current
-  val orbitBg =
+  val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val fallbackBg =
     when {
       isWallpaperActive && isDarkSurface -> Color(0xFF0C0F16).copy(alpha = 0.88f)
       isWallpaperActive && !isDarkSurface -> Color.White.copy(alpha = 0.90f)
       isDarkSurface -> Color(0xFF0F1116)
       else -> Color.White
     }
-  val orbitLine =
-    if (isDarkSurface) Color.White.copy(alpha = if (isWallpaperActive) 0.16f else 0.12f)
-    else Color(0xFF111318).copy(alpha = if (isWallpaperActive) 0.14f else 0.12f)
-  val orbitFg = if (isDarkSurface) Color(0xFFF5F7FA) else Color(0xFF111318)
-  val orbitPodBg =
-    if (isDarkSurface) Color.White.copy(alpha = 0.07f)
-    else Color(0xFF111318).copy(alpha = 0.06f)
+  val glassTint =
+    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+      alpha = if (isDarkSurface) 0.56f else 0.72f,
+    )
+  val deckFg =
+    when {
+      interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive ||
+        interfaceStyle == SurfaceInterfaceStyle.FrostedSatin ||
+        interfaceStyle == SurfaceInterfaceStyle.LiquidGlass -> MaterialTheme.colorScheme.onSurface
+      isDarkSurface -> Color(0xFFF5F7FA)
+      else -> Color(0xFF111318)
+    }
+  val controlBg =
+    when (interfaceStyle) {
+      SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
+      else -> deckFg.copy(alpha = if (isDarkSurface) 0.10f else 0.07f)
+    }
+  val controlBorder =
+    if (interfaceStyle == SurfaceInterfaceStyle.MinimalOutline) {
+      BorderStroke(0.9.dp, deckFg.copy(alpha = 0.28f))
+    } else {
+      null
+    }
   val progressColor = MaterialTheme.colorScheme.primary
   val playIconTint = MaterialTheme.colorScheme.onPrimary
-  val ringTrackColor = orbitFg.copy(alpha = 0.14f)
+  val progressWashColor = progressColor.copy(alpha = if (isDarkSurface) 0.16f else 0.12f)
 
   val sendTransportAction: (String) -> Unit = { action ->
     context.startService(
@@ -799,67 +806,55 @@ private fun MiniPlayerContent(
     )
   }
 
-  Surface(
-    modifier = Modifier
-      .clip(orbitShape)
-      .then(gestureCardModifier),
-    shape = orbitShape,
-    color = orbitBg,
-    border = BorderStroke(1.dp, orbitLine),
-    shadowElevation = 0.dp,
+  LiquidGlassSurface(
+    modifier = gestureCardModifier,
+    shape = deckShape,
+    style = LiquidGlassStyle.MiniPlayer,
+    glassColor = glassTint,
+    fallbackColor = fallbackBg,
+    contentColor = deckFg,
+    cornerRadius = 14.dp,
   ) {
-    Row(
+    Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(58.dp)
-        .padding(start = 7.dp, end = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      // Orbit Arc Artwork (44dp progress ring wrapping 34dp circular cover art; zero recomposition per tick)
-      Box(
-        modifier = Modifier
-          .size(44.dp)
-          .drawBehind {
-            val strokePx = 2.5.dp.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(size.width - strokePx, size.height - strokePx)
-            drawArc(
-              color = ringTrackColor,
-              startAngle = 0f,
-              sweepAngle = 360f,
-              useCenter = false,
-              topLeft = Offset(inset, inset),
-              size = arcSize,
-              style = Stroke(width = strokePx),
+        .height(56.dp)
+        .drawBehind {
+          val fraction = progressFraction().coerceIn(0f, 1f)
+          if (fraction > 0f) {
+            val fillWidth = size.width * fraction
+            drawRect(
+              color = progressWashColor,
+              size = Size(fillWidth, size.height),
             )
-            val fraction = progressFraction().coerceIn(0f, 1f)
-            if (fraction > 0f) {
-              drawArc(
-                color = progressColor,
-                startAngle = -90f,
-                sweepAngle = 360f * fraction,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-              )
-            }
-          },
-        contentAlignment = Alignment.Center,
+            val linePx = 2.dp.toPx()
+            drawRect(
+              color = progressColor,
+              topLeft = Offset((fillWidth - linePx).coerceAtLeast(0f), 0f),
+              size = Size(linePx, size.height),
+            )
+          }
+        },
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        // Edge-to-edge 56dp square poster matching Now Deck
         Box(
           modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(orbitPodBg),
+            .size(56.dp)
+            .background(deckFg.copy(alpha = 0.08f)),
           contentAlignment = Alignment.Center,
         ) {
           val artworkImageBitmap = remember(coverArt) { coverArt?.asImageBitmap() }
           val animatedDrawable = rememberMotionArtworkDrawable(artwork?.motionArtwork)
           Crossfade(
             targetState = Triple(currentItem?.stableId ?: currentItem?.originalUri ?: "", animatedDrawable != null, artworkImageBitmap),
-            animationSpec = tween(if (reduceMotion) 0 else 220),
+            animationSpec = tween(if (reduceMotion) 0 else 180),
             label = "miniAudioArtworkCrossfade",
           ) { (_, hasMotion, imgBitmap) ->
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -881,13 +876,12 @@ private fun MiniPlayerContent(
                   imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
                   contentDescription = null,
                   tint = progressColor,
-                  modifier = Modifier.size(16.dp),
+                  modifier = Modifier.size(20.dp),
                 )
               }
             }
           }
         }
-      }
 
       // Title & Artist / Live Status
       Column(
@@ -940,12 +934,15 @@ private fun MiniPlayerContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         val prevLabel = stringResource(R.string.pref_gesture_media_previous)
+        val prevInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
             .size(32.dp)
+            .appPressFeedback(prevInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
             .clip(CircleShape)
-            .background(orbitFg.copy(alpha = 0.08f))
-            .clickable {
+            .background(controlBg)
+            .then(if (controlBorder != null) Modifier.border(controlBorder, CircleShape) else Modifier)
+            .clickable(interactionSource = prevInteraction, indication = null) {
               actionHaptics.tick()
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS)
             }
@@ -955,18 +952,20 @@ private fun MiniPlayerContent(
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
             contentDescription = null,
-            tint = orbitFg,
+            tint = deckFg,
             modifier = Modifier.size(18.dp),
           )
         }
 
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+        val playInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
-            .size(38.dp)
+            .size(36.dp)
+            .appPressFeedback(playInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
             .clip(CircleShape)
             .background(progressColor)
-            .clickable {
+            .clickable(interactionSource = playInteraction, indication = null) {
               actionHaptics.selection(true)
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE)
             }
@@ -977,18 +976,21 @@ private fun MiniPlayerContent(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
             contentDescription = null,
             tint = playIconTint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(19.dp),
             reduceMotion = reduceMotion,
           )
         }
 
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
+        val nextInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
             .size(32.dp)
+            .appPressFeedback(nextInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
             .clip(CircleShape)
-            .background(orbitFg.copy(alpha = 0.08f))
-            .clickable {
+            .background(controlBg)
+            .then(if (controlBorder != null) Modifier.border(controlBorder, CircleShape) else Modifier)
+            .clickable(interactionSource = nextInteraction, indication = null) {
               actionHaptics.tick()
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
             }
@@ -998,10 +1000,11 @@ private fun MiniPlayerContent(
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = null,
-            tint = orbitFg,
+            tint = deckFg,
             modifier = Modifier.size(18.dp),
           )
         }
+      }
       }
     }
   }
@@ -1113,7 +1116,7 @@ private fun rememberMiniPlayerArtwork(
     artwork = withContext(Dispatchers.IO) {
       val replaceEmbedded = isAudio && repository.browserPreferences.replaceEmbeddedWithOnlineMusicArtwork.get()
       if (replaceEmbedded) {
-        val cached = repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 480, 480)
+        val cached = repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 168, 168)
         if (cached != null) {
           return@withContext MiniPlayerArtwork(bitmap = cached)
         }
@@ -1131,8 +1134,8 @@ private fun rememberMiniPlayerArtwork(
           source = pathOrUri,
           artworkUri = artworkUri,
           isAudio = isAudio,
-          widthPx = 480,
-          heightPx = 480,
+          widthPx = 168,
+          heightPx = 168,
           title = title,
           artist = artist,
         )
@@ -1171,7 +1174,7 @@ private fun rememberMiniPlayerArtwork(
       if (localEmbedded != null) return@withContext localEmbedded
 
       if (isAudio) {
-        val cached = repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 480, 480)
+        val cached = repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 168, 168)
         if (cached != null) {
           return@withContext MiniPlayerArtwork(bitmap = cached)
         }
@@ -1190,11 +1193,11 @@ private fun rememberMiniPlayerArtwork(
         if (!matchesCurrent) return@collect
         val cached = withContext(Dispatchers.IO) {
           val online = if (isAudio) {
-            repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 480, 480)
+            repository.onlineMusicArtworkRepository.getCachedArtworkBitmap(pathOrUri, title, artist, 168, 168)
           } else {
             null
           }
-          online ?: repository.getArtwork(pathOrUri, artworkUri, isAudio = isAudio, widthPx = 480, heightPx = 480, title = title, artist = artist)
+          online ?: repository.getArtwork(pathOrUri, artworkUri, isAudio = isAudio, widthPx = 168, heightPx = 168, title = title, artist = artist)
         }
         if (cached != null) {
           artwork = MiniPlayerArtwork(bitmap = cached)

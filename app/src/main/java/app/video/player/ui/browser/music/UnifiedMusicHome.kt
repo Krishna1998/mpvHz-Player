@@ -5,12 +5,21 @@
 package app.video.player.ui.browser.music
 
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,7 +87,9 @@ import app.video.player.ui.icons.Icons
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.AppShapeScale
+import app.video.player.ui.theme.appPressFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -159,7 +170,7 @@ internal fun UnifiedMusicHomeContent(
       allSongs = songs,
       favoritePaths = favoritePaths,
       currentPlayingUriOrPath = null,
-      limit = 12,
+      limit = 15,
       statsSnapshot = playStats,
     )
   }
@@ -212,11 +223,10 @@ internal fun UnifiedMusicHomeContent(
   }
 
   // Compute song section header offset so scrollbar glyphs map accurately to All Songs rows
-  val preSongsItemCount = remember(smartDeckSongs.isNotEmpty(), artists.isNotEmpty(), albums.isNotEmpty()) {
+  val preSongsItemCount = remember(smartDeckSongs.isNotEmpty(), artists.isNotEmpty()) {
     var count = 2 // quick_grid + songs_header
     if (smartDeckSongs.isNotEmpty()) count += 1
     if (artists.isNotEmpty()) count += 1
-    if (albums.isNotEmpty()) count += 1
     count
   }
 
@@ -312,9 +322,10 @@ internal fun UnifiedMusicHomeContent(
         }
       }
 
-      // 3. Artists Horizontal Rail
+      // 3. Artists Horizontal Rail (tactile spring press + contentType for recycler reuse)
       if (artists.isNotEmpty()) {
         item(key = "artists_rail", contentType = "artists_rail") {
+          val reduceMotion = AppMotion.shouldReduceMotion()
           Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
             SectionTitleRow(title = "Artists", trailing = "${artists.size}")
             Spacer(modifier = Modifier.height(8.dp))
@@ -323,12 +334,18 @@ internal fun UnifiedMusicHomeContent(
               horizontalArrangement = Arrangement.spacedBy(12.dp),
               contentPadding = PaddingValues(horizontal = 2.dp),
             ) {
-              itemsIndexed(artists.take(24), key = { _, it -> it.id }) { _, artist ->
+              itemsIndexed(
+                items = artists,
+                key = { _, it -> it.id },
+                contentType = { _, _ -> "artist_avatar_item" },
+              ) { _, artist ->
+                val interactionSource = remember(artist.id) { MutableInteractionSource() }
                 Column(
                   modifier = Modifier
                     .width(94.dp)
+                    .appPressFeedback(interactionSource, pressedScale = 0.94f, reduceMotion = reduceMotion)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { onArtistClick(artist) }
+                    .clickable(interactionSource = interactionSource, indication = null) { onArtistClick(artist) }
                     .padding(horizontal = 2.dp, vertical = 4.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -353,62 +370,6 @@ internal fun UnifiedMusicHomeContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                   )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 4. Albums Horizontal Rail
-      if (albums.isNotEmpty()) {
-        item(key = "albums_rail", contentType = "albums_rail") {
-          Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            SectionTitleRow(title = "Albums", trailing = "${albums.size}")
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-              modifier = Modifier.fillMaxWidth().nestedScroll(horizontalEdgeTrap),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              contentPadding = PaddingValues(horizontal = 2.dp),
-            ) {
-              itemsIndexed(albums.take(24), key = { _, it -> it.id }) { _, album ->
-                Column(
-                  modifier = Modifier
-                    .width(120.dp)
-                    .clickable { onAlbumClick(album) },
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(120.dp)
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    LocalAlbumArtImage(
-                      uri = album.albumArtUri,
-                      audioSong = album.artworkSong,
-                      contentDescription = album.title,
-                      modifier = Modifier.fillMaxSize(),
-                    )
-                  }
-                  Spacer(modifier = Modifier.height(6.dp))
-                  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-                    Text(
-                      text = album.title,
-                      style = MaterialTheme.typography.bodySmall,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                      text = album.artist,
-                      style = MaterialTheme.typography.labelSmall,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
                 }
               }
             }
@@ -624,20 +585,26 @@ private fun SwipeablePosterSpineDeck(
       horizontalArrangement = Arrangement.spacedBy(7.dp),
       contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
-      itemsIndexed(deckSongs, key = { _, s -> "deck_${s.id}" }) { index, song ->
+      itemsIndexed(
+        items = deckSongs,
+        key = { _, s -> "deck_${s.id}" },
+        contentType = { _, _ -> "deck_spine" },
+      ) { index, song ->
         val isActive = index == activeSongIndex
         val isThisPlaying = isPlaybackActive && isSessionPlaying && (
           (playingUri != null && (song.uri.toString() == playingUri || song.path == playingUri)) ||
             (playingUri == null && recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath)
           )
+        val reduceMotion = AppMotion.shouldReduceMotion()
         val width by animateDpAsState(
           targetValue = if (isActive) 182.dp else 46.dp,
-          animationSpec = spring(
+          animationSpec = if (reduceMotion) tween(0) else spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMediumLow,
           ),
           label = "spineWidth",
         )
+        val interactionSource = remember(song.id) { MutableInteractionSource() }
         val borderStroke = when {
           isActive -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
           spineBorderScale > 0f -> BorderStroke(1.dp, Color.White.copy(alpha = 0.16f * spineBorderScale))
@@ -648,8 +615,9 @@ private fun SwipeablePosterSpineDeck(
           modifier = Modifier
             .width(width)
             .height(166.dp)
+            .appPressFeedback(interactionSource, pressedScale = 0.96f, reduceMotion = reduceMotion)
             .clip(RoundedCornerShape(16.dp))
-            .clickable {
+            .clickable(interactionSource = interactionSource, indication = null) {
               if (isActive) {
                 onTogglePlaySong(song)
               } else {
@@ -673,7 +641,19 @@ private fun SwipeablePosterSpineDeck(
                 .fillMaxSize()
                 .background(if (isActive) expandedScrim else collapsedScrim),
             )
-            if (isActive) {
+            AnimatedContent(
+              targetState = isActive,
+              transitionSpec = {
+                if (reduceMotion) {
+                  EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                  fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                }
+              },
+              label = "spineOverlayContent",
+            ) { expanded ->
+              if (expanded) {
               Column(
                 modifier = Modifier
                   .fillMaxSize()
@@ -791,6 +771,7 @@ private fun SwipeablePosterSpineDeck(
               }
             }
           }
+          }
         }
       }
     }
@@ -808,11 +789,14 @@ private fun QuickLibraryTile(
   modifier: Modifier = Modifier,
 ) {
   val palette = rememberUnifiedMediaCardPalette()
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     modifier = modifier
       .height(56.dp)
+      .appPressFeedback(interactionSource, pressedScale = 0.96f, reduceMotion = reduceMotion)
       .clip(AppShapeScale.medium)
-      .clickable(onClick = onClick),
+      .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     shape = AppShapeScale.medium,
     color = palette.containerColor,
     border = palette.border,
