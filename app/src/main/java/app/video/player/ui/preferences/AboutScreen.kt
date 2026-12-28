@@ -24,7 +24,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -174,19 +178,34 @@ object AboutScreen : Screen {
           // 1. CONCEPT 2: QUANTUM NEBULA SPATIAL HERO CORE
           // =========================================================================
           item {
+            val aboutSurfaceStyle = rememberSurfaceInterfaceStyle()
+            val aboutRetro = aboutSurfaceStyle.retroPaletteOrNull()
+            val aboutHeroShape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(32.dp)
+            val aboutPillShape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp)
+            val aboutBtnShape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
             Box(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .clip(RoundedCornerShape(32.dp))
+                  .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 3.dp) else Modifier)
+                  .clip(aboutHeroShape)
                   .then(
-                    if (isGlassActive) {
-                      Modifier.appGlassSurface(shape = RoundedCornerShape(32.dp), enabled = true)
-                    } else {
-                      Modifier.background(cs.surfaceContainerHigh)
+                    when {
+                      aboutRetro != null ->
+                        Modifier
+                          .background(aboutRetro.surfaceAlt, aboutHeroShape)
+                          .border(2.5.dp, aboutRetro.border, aboutHeroShape)
+                      isGlassActive ->
+                        Modifier.appGlassSurface(shape = aboutHeroShape, enabled = true)
+                      else ->
+                        Modifier.background(cs.surfaceContainerHigh)
                     },
                   )
-                  .drawWithCache {
+                  .then(
+                    if (aboutRetro != null) {
+                      Modifier
+                    } else {
+                      Modifier.drawWithCache {
                     val cx = size.width * (0.25f + 0.50f * nebulaBreathing)
                     val cy = size.height * (0.28f + 0.35f * (1f - nebulaBreathing))
                     val deepViolet = Color(0xFF7C3AED)
@@ -228,6 +247,8 @@ object AboutScreen : Screen {
                       }
                     }
                   }
+                    },
+                  )
                   .padding(24.dp),
             ) {
               Column(
@@ -337,9 +358,11 @@ object AboutScreen : Screen {
                     color = cs.onSurface,
                   )
                   Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF8B5CF6).copy(alpha = 0.18f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.45f)),
+                    shape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp),
+                    color = aboutRetro?.surfaceHighest ?: Color(0xFF8B5CF6).copy(alpha = 0.18f),
+                    border =
+                      if (aboutRetro != null) BorderStroke(1.5.dp, aboutRetro.border)
+                      else BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.45f)),
                   ) {
                     Text(
                       text = "QUANTUM",
@@ -347,7 +370,7 @@ object AboutScreen : Screen {
                       style = MaterialTheme.typography.labelSmall,
                       fontWeight = FontWeight.ExtraBold,
                       fontFamily = FontFamily.Monospace,
-                      color = Color(0xFFC084FC),
+                      color = aboutRetro?.primary ?: Color(0xFFC084FC),
                     )
                   }
                 }
@@ -360,30 +383,33 @@ object AboutScreen : Screen {
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = cs.primary.copy(alpha = 0.14f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                    shape = aboutPillShape,
+                    color = aboutRetro?.surface ?: cs.primary.copy(alpha = 0.14f),
+                    border =
+                      if (aboutRetro != null) BorderStroke(1.5.dp, aboutRetro.border)
+                      else BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
                   ) {
                     Text(
                       text = "v$versionName",
                       modifier = Modifier.padding(horizontal = 11.dp, vertical = 3.dp),
                       style = MaterialTheme.typography.labelMedium,
                       fontWeight = FontWeight.Bold,
-                      color = cs.primary,
+                      color = aboutRetro?.ink ?: cs.primary,
                       fontFamily = FontFamily.Monospace,
                     )
                   }
 
                   Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = cs.secondaryContainer.copy(alpha = 0.75f),
+                    shape = aboutPillShape,
+                    color = aboutRetro?.primary ?: cs.secondaryContainer.copy(alpha = 0.75f),
+                    border = aboutRetro?.let { BorderStroke(1.5.dp, it.border) },
                   ) {
                     Text(
                       text = buildType.uppercase(),
                       modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                       style = MaterialTheme.typography.labelSmall,
                       fontWeight = FontWeight.SemiBold,
-                      color = cs.onSecondaryContainer,
+                      color = aboutRetro?.onPrimary ?: cs.onSecondaryContainer,
                     )
                   }
                 }
@@ -392,9 +418,11 @@ object AboutScreen : Screen {
 
                 // Developer Badge with Cosmic Glow
                 Surface(
-                  shape = RoundedCornerShape(20.dp),
-                  color = cs.surfaceContainerHighest.copy(alpha = 0.55f),
-                  border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f)),
+                  shape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
+                  color = aboutRetro?.surface ?: cs.surfaceContainerHighest.copy(alpha = 0.55f),
+                  border =
+                    if (aboutRetro != null) BorderStroke(2.dp, aboutRetro.border)
+                    else BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f)),
                 ) {
                   Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -405,13 +433,13 @@ object AboutScreen : Screen {
                       imageVector = Icons.RoundedFilled.Favorite,
                       contentDescription = null,
                       modifier = Modifier.size(18.dp),
-                      tint = Color(0xFFEC4899),
+                      tint = aboutRetro?.primary ?: Color(0xFFEC4899),
                     )
                     Text(
                       text = stringResource(R.string.ui_by_krishna),
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.Bold,
-                      color = cs.onSurface,
+                      color = aboutRetro?.ink ?: cs.onSurface,
                     )
                   }
                 }
@@ -425,8 +453,13 @@ object AboutScreen : Screen {
                 ) {
                   Button(
                     onClick = { backstack.navigateTo(LibrariesScreen) },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 2.dp) else Modifier),
+                    shape = aboutBtnShape,
+                    border = aboutRetro?.let { BorderStroke(2.dp, it.border) },
                     colors =
                       ButtonDefaults.buttonColors(
                         containerColor = cs.primary,
@@ -455,12 +488,17 @@ object AboutScreen : Screen {
                         ),
                       )
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 2.dp) else Modifier),
+                    shape = aboutBtnShape,
+                    border = aboutRetro?.let { BorderStroke(2.dp, it.border) },
                     colors =
                       ButtonDefaults.filledTonalButtonColors(
-                        containerColor = cs.surfaceContainerHighest,
-                        contentColor = cs.onSurface,
+                        containerColor = aboutRetro?.surface ?: cs.surfaceContainerHighest,
+                        contentColor = aboutRetro?.ink ?: cs.onSurface,
                       ),
                   ) {
                     Icon(
@@ -557,16 +595,18 @@ object AboutScreen : Screen {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
               ) {
+                val infoRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
                 Surface(
-                  shape = RoundedCornerShape(14.dp),
-                  color = Color(0xFF8B5CF6).copy(alpha = 0.16f),
+                  shape = if (infoRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp),
+                  color = infoRetro?.surfaceHighest ?: Color(0xFF8B5CF6).copy(alpha = 0.16f),
+                  border = infoRetro?.let { BorderStroke(1.5.dp, it.border) },
                   modifier = Modifier.size(44.dp),
                 ) {
                   Box(contentAlignment = Alignment.Center) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Info,
                       contentDescription = null,
-                      tint = Color(0xFFC084FC),
+                      tint = infoRetro?.ink ?: Color(0xFFC084FC),
                       modifier = Modifier.size(24.dp),
                     )
                   }
@@ -657,11 +697,14 @@ private fun QuantumTelemetryTile(
   value: String,
   accentColor: Color,
 ) {
+  val tileRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-    border = androidx.compose.foundation.BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+    shape = if (tileRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+    color = tileRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+    border =
+      if (tileRetro != null) BorderStroke(1.5.dp, tileRetro.border)
+      else BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -671,7 +714,7 @@ private fun QuantumTelemetryTile(
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.6.sp,
-        color = MaterialTheme.colorScheme.outline,
+        color = tileRetro?.muted ?: MaterialTheme.colorScheme.outline,
       )
       Spacer(Modifier.height(4.dp))
       Text(
@@ -679,7 +722,7 @@ private fun QuantumTelemetryTile(
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Bold,
         fontFamily = FontFamily.Monospace,
-        color = accentColor,
+        color = tileRetro?.ink ?: accentColor,
       )
     }
   }

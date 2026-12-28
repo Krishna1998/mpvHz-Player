@@ -25,7 +25,8 @@ class PlayerObserver(
 
   private fun shouldBypassUiThread(property: String): Boolean =
     isVideoGeometryProperty(property) ||
-      property == "container-fps"
+      property == "container-fps" ||
+      property == "speed"
 
   override fun eventProperty(property: String) {
     if (shouldIgnoreCallback()) return

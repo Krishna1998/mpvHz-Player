@@ -54,7 +54,7 @@ val RetroArcadePalette = RetroThemePalette(
   surfaceAlt = Color(0xFF1F2242),
   surfaceHighest = Color(0xFF282C54),
   ink = Color(0xFFF4F7FF),
-  muted = Color(0xFF98A2D6),
+  muted = Color(0xFFC2CCF5),
   primary = Color(0xFF38F2FF),
   onPrimary = Color(0xFF08101C),
   secondary = Color(0xFFFF4FD8),
@@ -62,7 +62,7 @@ val RetroArcadePalette = RetroThemePalette(
   tertiary = Color(0xFFFFD84D),
   border = Color(0xFF3D4480),
   shadow = Color(0xFF05060F),
-  scanlines = true,
+  scanlines = false,
 )
 
 val RetroGameBoyPalette = RetroThemePalette(
@@ -72,7 +72,7 @@ val RetroGameBoyPalette = RetroThemePalette(
   surfaceAlt = Color(0xFF7B9A0D),
   surfaceHighest = Color(0xFF6B8A0B),
   ink = Color(0xFF0F380F),
-  muted = Color(0xFF306230),
+  muted = Color(0xFF1E4B1E),
   primary = Color(0xFF0F380F),
   onPrimary = Color(0xFF9BBC0F),
   secondary = Color(0xFF306230),
@@ -80,7 +80,7 @@ val RetroGameBoyPalette = RetroThemePalette(
   tertiary = Color(0xFF0F380F),
   border = Color(0xFF0F380F),
   shadow = Color(0xFF0A260A),
-  scanlines = true,
+  scanlines = false,
 )
 
 val RetroSnesPalette = RetroThemePalette(
@@ -132,7 +132,7 @@ fun retroColorScheme(palette: RetroThemePalette): ColorScheme =
       surfaceContainer = palette.surface,
       surfaceContainerHigh = palette.surfaceAlt,
       surfaceContainerHighest = palette.surfaceHighest,
-      outline = palette.border,
+      outline = palette.muted,
       outlineVariant = palette.border.copy(alpha = 0.65f),
       error = Color(0xFFFF4D6D),
       onError = Color(0xFF16040A),

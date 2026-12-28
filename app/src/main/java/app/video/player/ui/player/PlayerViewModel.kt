@@ -962,14 +962,18 @@ class PlayerViewModel(
         cue.isNotEmpty() -> cue
         else -> {
           val ytChapters =
-            item?.youtubeChapters
-              .orEmpty()
-              .ifEmpty {
-                app.video.player.data.youtube.YouTubeChapterParser.parse(
-                  description = item?.youtubeDescription.orEmpty(),
-                  durationSeconds = item?.durationSeconds ?: 0,
-                )
-              }
+            if (item != null && YouTubePlaybackResolver.isYouTubeItem(item)) {
+              item.youtubeChapters
+                .orEmpty()
+                .ifEmpty {
+                  app.video.player.data.youtube.YouTubeChapterParser.parse(
+                    description = item.youtubeDescription.orEmpty(),
+                    durationSeconds = item.durationSeconds ?: 0,
+                  )
+                }
+            } else {
+              emptyList()
+            }
           ytChapters.map { dev.vivvvek.seeker.Segment(it.title, it.startMs / 1000f) }
         }
       }

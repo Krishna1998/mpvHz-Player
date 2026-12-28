@@ -21,6 +21,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -262,22 +265,35 @@ private fun UpdateHeroStatusCard(
     label = "innerRadarSpin",
   )
 
+  val updSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val updRetro = updSurfaceStyle.retroPaletteOrNull()
+  val updCardShape = if (updRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
+  val updCircleShape = if (updRetro != null) RoundedCornerShape(0.dp) else CircleShape
+  val updPillShape = if (updRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp)
   Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(28.dp),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 3.dp) else Modifier),
+    shape = updCardShape,
     colors = CardDefaults.cardColors(
-      containerColor = settingsFrostedCardColor(isAndroid17 = true),
+      containerColor = updRetro?.surfaceAlt ?: settingsFrostedCardColor(isAndroid17 = true),
     ),
-    border = BorderStroke(
-      width = 1.dp,
-      color = when {
-        isReady -> cs.primary.copy(alpha = 0.6f)
-        hasUpdate -> cs.primary.copy(alpha = 0.4f)
-        isChecking -> cs.tertiary.copy(alpha = 0.4f)
-        isError -> cs.error.copy(alpha = 0.4f)
-        else -> cs.outlineVariant.copy(alpha = 0.3f)
+    border =
+      if (updRetro != null) {
+        BorderStroke(2.5.dp, updRetro.border)
+      } else {
+        BorderStroke(
+          width = 1.dp,
+          color = when {
+            isReady -> cs.primary.copy(alpha = 0.6f)
+            hasUpdate -> cs.primary.copy(alpha = 0.4f)
+            isChecking -> cs.tertiary.copy(alpha = 0.4f)
+            isError -> cs.error.copy(alpha = 0.4f)
+            else -> cs.outlineVariant.copy(alpha = 0.3f)
+          },
+        )
       },
-    ),
   ) {
     Column(
       modifier = Modifier
@@ -304,7 +320,7 @@ private fun UpdateHeroStatusCard(
               } else {
                 Brush.linearGradient(listOf(cs.outlineVariant.copy(alpha = 0.2f), cs.outlineVariant.copy(alpha = 0.1f)))
               },
-              shape = CircleShape,
+              shape = updCircleShape,
             ),
         )
 
@@ -320,7 +336,7 @@ private fun UpdateHeroStatusCard(
               } else {
                 Brush.linearGradient(listOf(cs.outlineVariant.copy(alpha = 0.15f), Color.Transparent))
               },
-              shape = CircleShape,
+              shape = updCircleShape,
             ),
         )
 
@@ -336,8 +352,9 @@ private fun UpdateHeroStatusCard(
                 isError -> cs.errorContainer
                 else -> cs.surfaceContainerHighest
               },
-              shape = CircleShape,
-            ),
+              shape = updCircleShape,
+            )
+            .then(if (updRetro != null) Modifier.border(2.dp, updRetro.border, updCircleShape) else Modifier),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
@@ -400,9 +417,11 @@ private fun UpdateHeroStatusCard(
 
       // Version Pill Chip
       Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = cs.surfaceContainerHighest.copy(alpha = 0.6f),
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+        shape = updPillShape,
+        color = updRetro?.surface ?: cs.surfaceContainerHighest.copy(alpha = 0.6f),
+        border =
+          if (updRetro != null) BorderStroke(1.5.dp, updRetro.border)
+          else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -414,7 +433,7 @@ private fun UpdateHeroStatusCard(
               .size(8.dp)
               .background(
                 color = if (hasUpdate || isReady) cs.primary else cs.tertiary,
-                shape = CircleShape,
+                shape = updCircleShape,
               ),
           )
           Text(
@@ -461,11 +480,11 @@ private fun UpdateHeroStatusCard(
           if (updateState.progress >= 0f) {
             LinearProgressIndicator(
               progress = { (updateState.progress / 100f).coerceIn(0f, 1f) },
-              modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+              modifier = Modifier.fillMaxWidth().height(8.dp).clip(updPillShape),
             )
           } else {
             LinearProgressIndicator(
-              modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+              modifier = Modifier.fillMaxWidth().height(8.dp).clip(updPillShape),
             )
           }
           Spacer(Modifier.height(10.dp))
@@ -476,8 +495,13 @@ private fun UpdateHeroStatusCard(
       } else if (isReady) {
         Button(
           onClick = onInstall,
-          modifier = Modifier.fillMaxWidth().height(52.dp),
-          shape = RoundedCornerShape(999.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
+          shape = updPillShape,
+          border = updRetro?.let { BorderStroke(2.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.SystemUpdate, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -486,8 +510,13 @@ private fun UpdateHeroStatusCard(
       } else if (hasUpdate) {
         Button(
           onClick = onDownload,
-          modifier = Modifier.fillMaxWidth().height(52.dp),
-          shape = RoundedCornerShape(999.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
+          shape = updPillShape,
+          border = updRetro?.let { BorderStroke(2.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.Download, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -499,8 +528,13 @@ private fun UpdateHeroStatusCard(
       } else if (isError) {
         Button(
           onClick = onRetry,
-          modifier = Modifier.fillMaxWidth().height(52.dp),
-          shape = RoundedCornerShape(999.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
+          shape = updPillShape,
+          border = updRetro?.let { BorderStroke(2.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -510,8 +544,22 @@ private fun UpdateHeroStatusCard(
         FilledTonalButton(
           onClick = onCheckNow,
           enabled = !isChecking,
-          modifier = Modifier.fillMaxWidth().height(50.dp),
-          shape = RoundedCornerShape(999.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(50.dp)
+              .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
+          shape = updPillShape,
+          border = updRetro?.let { BorderStroke(2.dp, it.border) },
+          colors =
+            if (updRetro != null) {
+              ButtonDefaults.filledTonalButtonColors(
+                containerColor = updRetro.surface,
+                contentColor = updRetro.ink,
+              )
+            } else {
+              ButtonDefaults.filledTonalButtonColors()
+            },
         ) {
           Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -600,55 +648,72 @@ private fun ReleaseChangelogBentoCard(
 @Composable
 private fun PermanentStableChannelCard() {
   val cs = MaterialTheme.colorScheme
+  val chSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val chRetro = chSurfaceStyle.retroPaletteOrNull()
+  val chCardShape = if (chRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
+  val chCircleShape = if (chRetro != null) RoundedCornerShape(0.dp) else CircleShape
+  val chBadgeShape = if (chRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp)
 
   Surface(
-    shape = RoundedCornerShape(22.dp),
-    color = cs.surfaceContainerLow,
-    border = BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.5f)),
-    modifier = Modifier.fillMaxWidth(),
+    shape = chCardShape,
+    color = chRetro?.surfaceAlt ?: cs.surfaceContainerLow,
+    border =
+      if (chRetro != null) BorderStroke(2.dp, chRetro.border)
+      else BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.5f)),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .then(if (chRetro != null) Modifier.retroHardShadow(chSurfaceStyle, offset = 2.5.dp) else Modifier),
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(18.dp),
+        .padding(16.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(16.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Box(
         modifier = Modifier
-          .size(46.dp)
-          .background(cs.primaryContainer, CircleShape),
+          .size(44.dp)
+          .background(chRetro?.surface ?: cs.primaryContainer, chCircleShape)
+          .then(if (chRetro != null) Modifier.border(1.5.dp, chRetro.border, chCircleShape) else Modifier),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.Verified,
           contentDescription = null,
-          modifier = Modifier.size(24.dp),
-          tint = cs.onPrimaryContainer,
+          modifier = Modifier.size(22.dp),
+          tint = chRetro?.ink ?: cs.onPrimaryContainer,
         )
       }
 
       Column(modifier = Modifier.weight(1f)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
             text = "Stable Channel",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = cs.onSurface,
+            color = chRetro?.ink ?: cs.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.weight(1f, fill = false),
           )
           Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = cs.primary.copy(alpha = 0.15f),
+            shape = chBadgeShape,
+            color = chRetro?.primary ?: cs.primary.copy(alpha = 0.15f),
+            border = chRetro?.let { BorderStroke(1.5.dp, it.border) },
           ) {
             Text(
               text = "PERMANENT",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.ExtraBold,
-              color = cs.primary,
-              letterSpacing = 0.5.sp,
+              color = chRetro?.onPrimary ?: cs.primary,
+              letterSpacing = 0.3.sp,
+              maxLines = 1,
+              softWrap = false,
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
           }
@@ -657,14 +722,15 @@ private fun PermanentStableChannelCard() {
         Text(
           text = "Permanently selected. Receives official, verified milestone releases from GitHub.",
           style = MaterialTheme.typography.bodySmall,
-          color = cs.outline,
+          color = chRetro?.muted ?: cs.outline,
         )
       }
 
       Box(
         modifier = Modifier
           .size(24.dp)
-          .background(cs.primary, CircleShape),
+          .background(cs.primary, chCircleShape)
+          .then(if (chRetro != null) Modifier.border(1.5.dp, chRetro.border, chCircleShape) else Modifier),
         contentAlignment = Alignment.Center,
       ) {
         Icon(

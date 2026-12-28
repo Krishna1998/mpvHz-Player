@@ -1047,19 +1047,18 @@ internal fun ExpressivePillNavigationBar(
           key(tab) {
             val label = labels[index]
             val baseColor = if (isFullDockedClean) MaterialTheme.colorScheme.primary else mainTabGlowColor(tab)
-            val contentColor = if (active) {
-              if (isTabGlowStyle) {
-                androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
-              } else {
-                baseColor
+            val contentColor =
+              when {
+                retroNavPalette != null && active -> retroNavPalette.onPrimary
+                retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
+                active && isTabGlowStyle ->
+                  androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
+                active -> baseColor
+                isDarkTheme ->
+                  androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.55f), baseColor, 0.38f)
+                else ->
+                  androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
               }
-            } else {
-              if (isDarkTheme) {
-                androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.55f), baseColor, 0.38f)
-              } else {
-                androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
-              }
-            }
 
             Box(
               modifier =

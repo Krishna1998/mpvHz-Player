@@ -30,8 +30,10 @@ internal object RendererBackendPolicy {
     hardwareDecodingEnabled: Boolean,
     usesVulkan: Boolean,
     buildSupportsMediaCodecVulkan: Boolean,
+    preferredMode: HardwareDecoderMode = HardwareDecoderMode.AUTO,
   ): String {
-    if (!hardwareDecodingEnabled) return "no"
+    if (!hardwareDecodingEnabled || preferredMode == HardwareDecoderMode.SW) return "no"
+    if (preferredMode == HardwareDecoderMode.HW_COPY) return "mediacodec-copy,no"
 
     return if (canUseDirectMediaCodec(usesVulkan, buildSupportsMediaCodecVulkan)) {
       "mediacodec,mediacodec-copy,no"

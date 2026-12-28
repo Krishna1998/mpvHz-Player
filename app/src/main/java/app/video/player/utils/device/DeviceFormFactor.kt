@@ -103,7 +103,13 @@ object DeviceFormFactor {
     if (sameResModes.isEmpty()) return
 
     val targetMode =
-      if (videoFps != null && videoFps > 61f) {
+      if (
+        videoFps != null &&
+        (
+          videoFps > 61f ||
+            (videoFps > 31f && kotlin.math.abs(videoFps - 60f) > 2f && sameResModes.any { it.refreshRate > 90f })
+        )
+      ) {
         sameResModes.maxByOrNull { it.refreshRate }
       } else {
         sameResModes

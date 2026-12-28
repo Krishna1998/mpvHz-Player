@@ -71,6 +71,8 @@ class MPVView(
   private val ytdlPreferences: YtdlPreferences by inject()
   var isExiting = false
   private var lastRequestedFrameRate = Float.NaN
+  private var lastRequestedFrameRateAccelerated = false
+  private var lastContainerFps = Double.NaN
   var forceOpenGlFallback = false
   // Android may create the Surface while the core is still initializing on IO. Do not let its
   // main-thread callbacks wait on the native lock; attachSessionSurface enables them afterwards.
@@ -217,6 +219,8 @@ class MPVView(
     cancelPausedFrameRedraw()
     surfaceAttachmentGeneration++
     lastRequestedFrameRate = Float.NaN
+    lastRequestedFrameRateAccelerated = false
+    lastContainerFps = Double.NaN
     if (isSurfaceReady || PlaybackSession.state.value.surfaceAttached) {
       isSurfaceReady = false
       PlaybackSession.unbindSurface(this)
@@ -737,6 +741,8 @@ class MPVView(
     surfaceAttachmentGeneration++
     isSurfaceReady = false
     lastRequestedFrameRate = Float.NaN
+    lastRequestedFrameRateAccelerated = false
+    lastContainerFps = Double.NaN
     if (renderCallbacksEnabled) PlaybackSession.unbindSurface(this)
   }
 
@@ -750,37 +756,66 @@ class MPVView(
   internal fun currentRequestedFrameRate(): Float? =
     lastRequestedFrameRate.takeIf { it.isFinite() && it > 0f }
 
-  internal fun updateFrameRate(fps: Double? = null) {
+  internal fun updateFrameRate(
+    fps: Double? = null,
+    speed: Double? = null,
+  ) {
     if (
       android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || isExiting ||
       !surfaceBindingEnabled || !isSurfaceReady || !PlaybackSession.state.value.surfaceAttached
     ) return
+    val validFps = fps?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
+    if (validFps != null) lastContainerFps = validFps
     val content =
-      (fps ?: PlaybackSession.getPropertyDouble("container-fps"))
-        ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-    val requested = content?.toFloat() ?: return
+      validFps
+        ?: lastContainerFps.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
+        ?: PlaybackSession.getPropertyDouble("container-fps")
+          ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
+        ?: return
+
+    val effectiveSpeed =
+      (speed ?: PlaybackSession.getPropertyDouble("speed"))
+        ?.takeIf { it.isFinite() && it > 0.0 && it <= 10.0 }
+        ?: 1.0
+    val isAccelerated = effectiveSpeed > 1.05
+    val requested =
+      if (isAccelerated) {
+        (content * effectiveSpeed).toFloat().coerceAtMost(240f)
+      } else {
+        content.toFloat()
+      }
 
     val surface = renderSurface ?: return
     if (!surface.isValid) return
 
-    if (lastRequestedFrameRate.isFinite() && abs(lastRequestedFrameRate - requested) < 0.01f) return
+    val regimeChanged = isAccelerated != lastRequestedFrameRateAccelerated
+    val threshold = if (isAccelerated) 1.0f else 0.01f
+    if (!regimeChanged && lastRequestedFrameRate.isFinite() && abs(lastRequestedFrameRate - requested) < threshold) return
 
     try {
+      // At accelerated speeds (e.g. 2x), do not pin the display to the base container FPS (24/25Hz)
+      // with CHANGE_FRAME_RATE_ALWAYS; let the compositor keep a smooth high-refresh cadence.
+      val compatibility =
+        if (isAccelerated) {
+          android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+        } else {
+          android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+        }
       if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-        surface.setFrameRate(
-          requested,
-          android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-          android.view.Surface.CHANGE_FRAME_RATE_ALWAYS,
-        )
+        val strategy =
+          if (isAccelerated) {
+            android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+          } else {
+            android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
+          }
+        surface.setFrameRate(requested, compatibility, strategy)
       } else {
-        surface.setFrameRate(
-          requested,
-          android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-        )
+        surface.setFrameRate(requested, compatibility)
       }
       lastRequestedFrameRate = requested
+      lastRequestedFrameRateAccelerated = isAccelerated
       onContentFrameRateChanged?.invoke(requested)
-      Log.d(TAG, "Requested content frame rate ${"%.3f".format(requested)} Hz")
+      Log.d(TAG, "Requested content frame rate ${"%.3f".format(requested)} Hz (speed=${"%.2f".format(effectiveSpeed)}x)")
     } catch (e: Exception) {
       Log.e(TAG, "Failed to set frame rate on surface", e)
     }
@@ -814,6 +849,7 @@ class MPVView(
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/rotate" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      "speed" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "user-data/horizonplayer/show_text" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "user-data/horizonplayer/toggle_ui" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
@@ -954,6 +990,7 @@ class MPVView(
       hardwareDecodingEnabled = decoderPreferences.tryHWDecoding.get(),
       usesVulkan = usesVulkan,
       buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
+      preferredMode = decoderPreferences.hardwareDecoderMode.get(),
     )
 
   /**

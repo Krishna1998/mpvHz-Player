@@ -49,6 +49,7 @@ import app.video.player.presentation.Screen
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.player.Debanding
+import app.video.player.ui.player.HardwareDecoderMode
 import app.video.player.ui.player.HwPlusGuard
 import app.video.player.ui.player.MPVProfile
 import app.video.player.ui.player.PlaybackSession
@@ -208,27 +209,66 @@ object DecoderPreferencesScreen : Screen {
               PreferenceDivider()
 
               val tryHWDecoding by preferences.tryHWDecoding.collectAsState()
+              val hardwareDecoderMode by preferences.hardwareDecoderMode.collectAsState()
+              val effectiveDecoderMode =
+                if (!tryHWDecoding) HardwareDecoderMode.SW else hardwareDecoderMode
+              val applyHwdecLive: (Boolean, HardwareDecoderMode) -> Unit = { hwEnabled, mode ->
+                val usesVulkan =
+                  PlaybackSession.getPropertyString("gpu-api") == "vulkan" || preferences.useVulkan.get()
+                PlaybackSession.setPropertyString(
+                  "hwdec",
+                  RendererBackendPolicy.preferredHwdecMode(
+                    hardwareDecodingEnabled = hwEnabled,
+                    usesVulkan = usesVulkan,
+                    buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
+                    preferredMode = mode,
+                  ),
+                )
+              }
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_try_hw_dec_title),
                 value = tryHWDecoding,
                 enabled = !decoderConfigOwned,
-                onValueChange = {
-                  preferences.tryHWDecoding.set(it)
-                  if (embeddedInPlayer) {
-                    val usesVulkan =
-                      PlaybackSession.getPropertyString("gpu-api") == "vulkan" || preferences.useVulkan.get()
-                    PlaybackSession.setPropertyString(
-                      "hwdec",
-                      RendererBackendPolicy.preferredHwdecMode(
-                        hardwareDecodingEnabled = it,
-                        usesVulkan = usesVulkan,
-                        buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
-                      ),
-                    )
+                onValueChange = { enabled ->
+                  val nextMode =
+                    if (enabled && hardwareDecoderMode == HardwareDecoderMode.SW) {
+                      HardwareDecoderMode.AUTO
+                    } else {
+                      hardwareDecoderMode
+                    }
+                  preferences.tryHWDecoding.set(enabled)
+                  if (enabled && nextMode != hardwareDecoderMode) {
+                    preferences.hardwareDecoderMode.set(nextMode)
                   }
+                  applyHwdecLive(enabled, nextMode)
                 },
                 title = { Text(stringResource(R.string.pref_decoder_try_hw_dec_title)) },
               )
+
+              PreferenceDivider()
+
+              ExpressivePreferenceItem {
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_hw_mode_title),
+                value = effectiveDecoderMode,
+                onValueChange = { mode ->
+                  val hwEnabled = mode != HardwareDecoderMode.SW
+                  preferences.hardwareDecoderMode.set(mode)
+                  preferences.tryHWDecoding.set(hwEnabled)
+                  applyHwdecLive(hwEnabled, mode)
+                },
+                values = HardwareDecoderMode.entries,
+                enabled = !decoderConfigOwned,
+                valueToText = { AnnotatedString(it.displayName) },
+                title = { Text(stringResource(R.string.pref_decoder_hw_mode_title)) },
+                summary = {
+                  Text(
+                    "${effectiveDecoderMode.displayName} — ${effectiveDecoderMode.description}",
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+              }
 
               PreferenceDivider()
 

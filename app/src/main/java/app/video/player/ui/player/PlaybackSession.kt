@@ -1669,6 +1669,11 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               appliedHttpHeaderFields = nextHttpHeaders
             }
             MPVLib.setPropertyString("force-media-title", "")
+            // Clear any previously loaded external chapters-file (e.g., YouTube chapters) so it
+            // never leaks into subsequent local/offline tracks. PlayerActivity re-sets it for YT items.
+            if (resolvedItem.youtubeChapters.isEmpty()) {
+              MPVLib.setPropertyString("chapters-file", "")
+            }
             MPVLib.setPropertyString("user-data/horizonplayer/original-path", smbPath ?: resolvedItem.originalUri)
 
             if (!rendererOutputReady) {

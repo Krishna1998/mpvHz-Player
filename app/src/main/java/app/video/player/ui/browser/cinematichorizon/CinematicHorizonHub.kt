@@ -2008,10 +2008,14 @@ private fun HeroSpotlightBox(
     }
   }
 
+  val heroSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val heroRetro = heroSurfaceStyle.retroPaletteOrNull()
+  val heroShape = if (heroRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
   Box(
     modifier = modifier
       .height(cardHeight)
-      .clip(RoundedCornerShape(28.dp))
+      .then(if (heroRetro != null) Modifier.retroHardShadow(heroSurfaceStyle, offset = 3.dp) else Modifier)
+      .clip(heroShape)
       .combinedClickable(
         onClick = {
           if (isCurrentlyInSession && PlaybackSession.isInitialized) {
@@ -2032,11 +2036,11 @@ private fun HeroSpotlightBox(
           onVideoAction(video)
         },
       )
-      .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+      .background(heroRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest)
       .border(
-        1.dp,
-        Color.White.copy(alpha = 0.14f),
-        RoundedCornerShape(28.dp),
+        if (heroRetro != null) 2.5.dp else 1.dp,
+        heroRetro?.border ?: Color.White.copy(alpha = 0.14f),
+        heroShape,
       ),
   ) {
     // Backdrop Media Thumbnail (High definition for hero spotlight banner)

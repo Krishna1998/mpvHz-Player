@@ -37,7 +37,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -678,12 +683,19 @@ object CodecCapabilitiesScreen : Screen {
       ) {
         // Hero Diagnostics Summary Banner with Live Stat Pills
         item {
+          val bannerStyle = rememberSurfaceInterfaceStyle()
+          val bannerRetro = bannerStyle.retroPaletteOrNull()
+          val bannerShape = if (bannerRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
           Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .then(if (bannerRetro != null) Modifier.retroHardShadow(bannerStyle, offset = 2.5.dp) else Modifier),
             colors = CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+              containerColor = bannerRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
-            shape = RoundedCornerShape(20.dp),
+            border = bannerRetro?.let { BorderStroke(2.dp, it.border) },
+            shape = bannerShape,
           ) {
             Column(modifier = Modifier.padding(18.dp)) {
               Row(
@@ -692,24 +704,33 @@ object CodecCapabilitiesScreen : Screen {
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                  val infoShape = if (bannerRetro != null) RoundedCornerShape(0.dp) else CircleShape
                   Box(
                     modifier = Modifier
                       .size(42.dp)
-                      .clip(CircleShape)
-                      .background(
-                        Brush.linearGradient(
-                          colors = listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary,
+                      .clip(infoShape)
+                      .then(
+                        if (bannerRetro != null) {
+                          Modifier
+                            .background(bannerRetro.primary, infoShape)
+                            .border(2.dp, bannerRetro.border, infoShape)
+                        } else {
+                          Modifier.background(
+                            Brush.linearGradient(
+                              colors = listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.tertiary,
+                              ),
+                            ),
                           )
-                        )
+                        },
                       ),
                     contentAlignment = Alignment.Center,
                   ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Info,
                       contentDescription = null,
-                      tint = Color.White,
+                      tint = bannerRetro?.onPrimary ?: Color.White,
                       modifier = Modifier.size(24.dp),
                     )
                   }
@@ -949,10 +970,12 @@ private fun StatCounterChip(
   containerColor: Color,
   contentColor: Color,
 ) {
+  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     modifier = modifier,
     color = containerColor,
-    shape = RoundedCornerShape(12.dp),
+    border = chipRetro?.let { BorderStroke(1.5.dp, it.border) },
+    shape = if (chipRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1013,10 +1036,12 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
 
   val noDecoderText = stringResource(R.string.pref_codecs_no_decoder)
 
+  val keyRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Card(
     modifier = Modifier.fillMaxWidth(),
-    colors = CardDefaults.cardColors(containerColor = cardBg),
-    shape = rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
+    colors = CardDefaults.cardColors(containerColor = if (keyRetro != null) keyRetro.surfaceAlt else cardBg),
+    border = keyRetro?.let { BorderStroke(2.dp, it.border) },
+    shape = if (keyRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
@@ -1033,17 +1058,19 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
           )
           if (status.isHdrSupported) {
             Spacer(modifier = Modifier.width(8.dp))
+            val hdrShape = if (keyRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp)
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .clip(hdrShape)
+                .background(keyRetro?.surfaceHighest ?: MaterialTheme.colorScheme.secondaryContainer)
+                .then(if (keyRetro != null) Modifier.border(1.5.dp, keyRetro.border, hdrShape) else Modifier)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
               Text(
                 text = stringResource(R.string.pref_codecs_hdr_tag),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = keyRetro?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
               )
             }
           }
@@ -1051,7 +1078,8 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
 
         Surface(
           color = badgeBg,
-          shape = RoundedCornerShape(20.dp),
+          border = keyRetro?.let { BorderStroke(1.5.dp, it.border) },
+          shape = if (keyRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -1122,15 +1150,17 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
     label = "ArrowRotation",
   )
 
+  val detRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Card(
     modifier = Modifier
       .fillMaxWidth()
       .animateContentSize()
       .clickable { expanded = !expanded },
     colors = CardDefaults.cardColors(
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+      containerColor = detRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow,
     ),
-    shape = rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
+    border = detRetro?.let { BorderStroke(2.dp, it.border) },
+    shape = if (detRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
@@ -1150,16 +1180,20 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
               color = MaterialTheme.colorScheme.onSurface,
             )
 
+            val mediaChipShape = if (detRetro != null) RoundedCornerShape(0.dp) else CircleShape
             Box(
               modifier = Modifier
-                .clip(CircleShape)
+                .clip(mediaChipShape)
                 .background(
-                  if (codec.mediaType == CodecMediaType.VIDEO) {
+                  if (detRetro != null) {
+                    detRetro.surfaceHighest
+                  } else if (codec.mediaType == CodecMediaType.VIDEO) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                   } else {
                     MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
-                  }
+                  },
                 )
+                .then(if (detRetro != null) Modifier.border(1.dp, detRetro.border, mediaChipShape) else Modifier)
                 .padding(horizontal = 7.dp, vertical = 2.dp),
             ) {
               Text(
@@ -1167,7 +1201,9 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Black,
-                color = if (codec.mediaType == CodecMediaType.VIDEO) {
+                color = if (detRetro != null) {
+                  detRetro.ink
+                } else if (codec.mediaType == CodecMediaType.VIDEO) {
                   MaterialTheme.colorScheme.primary
                 } else {
                   MaterialTheme.colorScheme.secondary
@@ -1181,7 +1217,8 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
               } else {
                 MaterialTheme.colorScheme.tertiaryContainer
               },
-              shape = RoundedCornerShape(12.dp),
+              border = detRetro?.let { BorderStroke(1.dp, it.border) },
+              shape = if (detRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
             ) {
               Text(
                 text = if (codec.isHardware) {

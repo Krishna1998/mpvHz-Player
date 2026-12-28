@@ -95,6 +95,28 @@ enum class Decoder(
   }
 }
 
+enum class HardwareDecoderMode(
+  val displayName: String,
+  val description: String,
+) {
+  AUTO(
+    displayName = "Auto (HW+ → HW)",
+    description = "Zero-copy HW+ with automatic fallback to HW copy",
+  ),
+  HW_COPY(
+    displayName = "HW (mediacodec-copy)",
+    description = "Stable copy-back decoding; helps fix 2x speed stutter",
+  ),
+  HW_PLUS(
+    displayName = "HW+ (mediacodec)",
+    description = "Zero-copy direct decoding; lowest battery use at 1x",
+  ),
+  SW(
+    displayName = "SW (no)",
+    description = "Software CPU decoding (no hardware acceleration)",
+  ),
+}
+
 enum class Debanding(
   @StringRes val titleRes: Int,
 ) {

@@ -2695,8 +2695,21 @@ class PlayerActivity :
 
   private fun applyVideoDisplayRefreshRate() {
     if (isFinishing || isDestroyed) return
-    if (isSessionOrIntentAudioMode() || !isInPictureInPictureMode) {
+    if (isSessionOrIntentAudioMode()) {
       app.video.player.utils.device.DeviceFormFactor.preferLowestDisplayRefreshRate(this)
+    } else if (!isInPictureInPictureMode) {
+      val fps =
+        player.currentRequestedFrameRate()
+          ?: run {
+            val baseFps = PlaybackSession.getPropertyDouble("container-fps")
+            val speed = PlaybackSession.getPropertyDouble("speed") ?: 1.0
+            if (baseFps != null && baseFps.isFinite() && baseFps > 0.0) {
+              (baseFps * speed.coerceAtLeast(0.1)).toFloat()
+            } else {
+              null
+            }
+          }
+      app.video.player.utils.device.DeviceFormFactor.preferVideoDisplayRefreshRate(this, fps)
     }
   }
 
@@ -5045,7 +5058,11 @@ class PlayerActivity :
         if (!mpvInitialized || player.isExiting || isFinishing) return
         // MPVView owns display-rate negotiation so a Surface callback and the property event cannot
         // submit the same frame-rate request twice.
-        player.updateFrameRate(value)
+        player.updateFrameRate(fps = value)
+      }
+      "speed" -> {
+        if (!mpvInitialized || player.isExiting || isFinishing) return
+        player.updateFrameRate(speed = value)
       }
     }
   }

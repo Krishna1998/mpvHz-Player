@@ -12,6 +12,7 @@ package app.video.player.preferences
 import app.video.player.preferences.preference.PreferenceStore
 import app.video.player.preferences.preference.getEnum
 import app.video.player.ui.player.Debanding
+import app.video.player.ui.player.HardwareDecoderMode
 import app.video.player.ui.player.HdrScreenMode
 
 class DecoderPreferences(
@@ -19,6 +20,7 @@ class DecoderPreferences(
 ) {
   val profile = preferenceStore.getString("mpv_profile", "fast")
   val tryHWDecoding = preferenceStore.getBoolean("try_hw_dec", true)
+  val hardwareDecoderMode = preferenceStore.getEnum("hw_decoder_mode", HardwareDecoderMode.AUTO)
   val gpuNext = preferenceStore.getBoolean("gpu_next")
   val useVulkan = preferenceStore.getBoolean("use_vulkan", false)
   val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", false)
