@@ -57,11 +57,13 @@ data class AdBlockerStats(
  */
 object BrowserAdBlocker {
   private const val CACHE_FILE_NAME = "ubo_compiled_filters.json"
-  private const val MAX_DOMAINS = 90_000
-  private const val MAX_PATH_RULES = 2_500
-  private const val MAX_COSMETIC_GLOBAL = 1_500
-  private const val MAX_COSMETIC_DOMAIN_ENTRIES = 1_500
+  private const val MAX_DOMAINS = 250_000
+  private const val MAX_PATH_RULES = 4_000
+  private const val MAX_COSMETIC_GLOBAL = 2_000
+  private const val MAX_COSMETIC_DOMAIN_ENTRIES = 2_000
   const val AUTO_SYNC_INTERVAL_MS = 3L * 24L * 3600L * 1000L
+  const val DEFAULT_ENABLED_PRESET_IDS =
+    "ubo_filters,ubo_privacy,ubo_badware,easylist,easyprivacy,adguard_sdns"
 
   val PRESETS: List<FilterPreset> =
     listOf(
@@ -85,6 +87,18 @@ object BrowserAdBlocker {
         url = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
       ),
       FilterPreset(
+        id = "ubo_quick_fixes",
+        name = "uBlock Filters – Quick Fixes",
+        description = "Rapid anti-breakage & site ad fixes",
+        url = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+      ),
+      FilterPreset(
+        id = "ubo_unbreak",
+        name = "uBlock Filters – Unbreak",
+        description = "Prevents false positives on popular sites",
+        url = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+      ),
+      FilterPreset(
         id = "easylist",
         name = "EasyList",
         description = "Universal web & video ad blocking",
@@ -97,10 +111,76 @@ object BrowserAdBlocker {
         url = "https://easylist.to/easylist/easyprivacy.txt",
       ),
       FilterPreset(
+        id = "easylist_cookie",
+        name = "EasyList Cookie List",
+        description = "Hides GDPR & cookie consent banners",
+        url = "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+      ),
+      FilterPreset(
+        id = "fanboy_annoyance",
+        name = "Fanboy's Annoyance List",
+        description = "Cookie notices, social widgets & popups",
+        url = "https://secure.fanboy.co.nz/fanboy-annoyance.txt",
+      ),
+      FilterPreset(
+        id = "fanboy_indian",
+        name = "Fanboy's Indian Filter",
+        description = "Regional ads for Indian news & streaming sites",
+        url = "https://easylist-downloads.adblockplus.org/indianlist.txt",
+      ),
+      FilterPreset(
         id = "adguard_sdns",
         name = "AdGuard DNS Filter",
         description = "Clean mobile, popup & in-app ad domains",
         url = "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
+      ),
+      FilterPreset(
+        id = "adguard_base",
+        name = "AdGuard Base Filter",
+        description = "General web ads & banner blocking",
+        url = "https://adguardteam.github.io/AdguardFilters/BaseFilter/sections/adservers.txt",
+      ),
+      FilterPreset(
+        id = "adguard_mobile",
+        name = "AdGuard Mobile Ads Filter",
+        description = "Mobile web ads & sticky bottom banners",
+        url = "https://adguardteam.github.io/AdguardFilters/MobileFilter/sections/adservers.txt",
+      ),
+      FilterPreset(
+        id = "adguard_tracking",
+        name = "AdGuard Tracking Protection",
+        description = "Analytics scripts & tracking pixels",
+        url = "https://adguardteam.github.io/AdguardFilters/SpywareFilter/sections/tracking_servers.txt",
+      ),
+      FilterPreset(
+        id = "adguard_popups",
+        name = "AdGuard Popup Overlays",
+        description = "Intrusive modal popups & push prompts",
+        url = "https://adguardteam.github.io/AdguardFilters/AnnoyancesFilter/Popups/sections/popups_general.txt",
+      ),
+      FilterPreset(
+        id = "peter_lowe",
+        name = "Peter Lowe's Ad & Tracking List",
+        description = "Lightweight classic hosts blocklist",
+        url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+      ),
+      FilterPreset(
+        id = "hagezi_pro",
+        name = "HaGeZi Pro Blocklist",
+        description = "Strong multi-source ad, tracker & scam domains",
+        url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/pro.txt",
+      ),
+      FilterPreset(
+        id = "oisd_small",
+        name = "OISD Small Blocklist",
+        description = "Curated low-breakage domain list",
+        url = "https://small.oisd.nl/domainswild",
+      ),
+      FilterPreset(
+        id = "dandelion_malware",
+        name = "Dandelion Sprout's Anti-Malware",
+        description = "Malware, phishing & scam protection",
+        url = "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/Dandelion%20Sprout's%20Anti-Malware%20List.txt",
       ),
     )
 
@@ -345,10 +425,14 @@ object BrowserAdBlocker {
         PRESETS.filter { it.id in enabledPresetIds }.forEach { preset ->
           targets += preset.url to preset.fallbackUrl
         }
-        val trimmedCustom = customListUrl.trim()
-        if (trimmedCustom.startsWith("http://", true) || trimmedCustom.startsWith("https://", true)) {
-          targets += trimmedCustom to null
-        }
+        customListUrl
+          .split('\n', ',', ';')
+          .map { it.trim() }
+          .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+          .distinct()
+          .forEach { customUrl ->
+            targets += customUrl to null
+          }
         if (targets.isEmpty()) {
           clearRemoteCache(context)
           return@withContext Result.success(_stats.value)

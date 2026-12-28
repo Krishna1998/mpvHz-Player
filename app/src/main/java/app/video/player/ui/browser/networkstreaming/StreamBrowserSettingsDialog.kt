@@ -12,11 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +78,7 @@ internal fun BrowserSettingsDialog(
   initialSection: BrowserSettingsSection? = null,
   onUpdateSettings: ((StreamBrowserSettings) -> StreamBrowserSettings) -> Unit,
   onToggleHostAllowlist: () -> Unit,
+  onOpenHostsAndFilters: () -> Unit,
   onSyncFilters: () -> Unit,
   onClearCache: () -> Unit,
   onClearHistory: () -> Unit,
@@ -85,38 +92,65 @@ internal fun BrowserSettingsDialog(
   var section by remember(initialSection) { mutableStateOf(initialSection) }
   var confirmClearAll by remember { mutableStateOf(false) }
 
-  AppAlertDialog(
-    onDismissRequest = onDismiss,
-    title = {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        if (section != null) {
-          Icon(
-            Icons.RoundedFilled.ArrowBack,
-            contentDescription = "Back to categories",
-            modifier =
-              Modifier
-                .size(22.dp)
-                .clickable { section = null },
-          )
-        }
-        Text(
-          text = section?.title ?: "Browser Settings",
-          fontWeight = FontWeight.Bold,
-        )
-      }
+  val bgColor = retro?.background ?: MaterialTheme.colorScheme.background
+  val headerBg = retro?.surface ?: MaterialTheme.colorScheme.surface
+  val inkColor = retro?.ink ?: MaterialTheme.colorScheme.onBackground
+
+  Dialog(
+    onDismissRequest = {
+      if (section != null) section = null else onDismiss()
     },
-    text = {
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .heightIn(max = 470.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+  ) {
+    Surface(
+      color = bgColor,
+      modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
+    ) {
+      Column(modifier = Modifier.fillMaxSize()) {
+        // Full-screen top bar
+        Surface(
+          color = headerBg,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              Icons.RoundedFilled.ArrowBack,
+              contentDescription = if (section != null) "Back to categories" else "Close settings",
+              tint = inkColor,
+              modifier =
+                Modifier
+                  .size(26.dp)
+                  .clickable {
+                    if (section != null) section = null else onDismiss()
+                  },
+            )
+            Text(
+              text = section?.title ?: "Browser Settings",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = inkColor,
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+        HorizontalDivider(
+          thickness = if (retro != null) 1.5.dp else 0.75.dp,
+          color = retro?.border ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        )
+
+        Column(
+          modifier =
+            Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .verticalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
         when (section) {
           null -> {
             // 1DM+-style categorized settings hub
@@ -167,6 +201,45 @@ internal fun BrowserSettingsDialog(
                     modifier = Modifier.size(16.dp),
                   )
                 }
+              }
+            }
+            // Direct shortcut to full-screen Hosts & Filters manager
+            Surface(
+              onClick = onOpenHostsAndFilters,
+              shape = rowShape,
+              color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+              border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Language,
+                  contentDescription = null,
+                  tint = retro?.primary ?: MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    "Hosts & Filters",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = retro?.ink ?: MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    "${BrowserAdBlocker.PRESETS.size} filter lists, custom URLs, manual rules & whitelist",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = retro?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Icon(
+                  Icons.RoundedFilled.ArrowForward,
+                  contentDescription = null,
+                  tint = retro?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
               }
             }
           }
@@ -329,7 +402,15 @@ internal fun BrowserSettingsDialog(
                 border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
               ) {
-                Text(if (adStats.isSyncing) "Syncing…" else "Sync uBO Filters", style = MaterialTheme.typography.labelMedium)
+                Text(if (adStats.isSyncing) "Syncing…" else "Sync Filters", style = MaterialTheme.typography.labelMedium)
+              }
+              OutlinedButton(
+                onClick = onOpenHostsAndFilters,
+                shape = pillShape,
+                border = if (retro != null) BorderStroke(1.5.dp, retro.border) else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              ) {
+                Text("Hosts & Filters", style = MaterialTheme.typography.labelMedium)
               }
             }
             SettingDivider(surfaceStyle)
@@ -481,12 +562,10 @@ internal fun BrowserSettingsDialog(
             )
           }
         }
+        }
       }
-    },
-    confirmButton = {
-      AppDialogTextButton(onClick = onDismiss) { Text("Done") }
-    },
-  )
+    }
+  }
 
   if (confirmClearAll) {
     AppAlertDialog(

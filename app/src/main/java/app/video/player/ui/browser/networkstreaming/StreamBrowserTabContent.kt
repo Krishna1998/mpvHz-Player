@@ -368,6 +368,7 @@ internal fun StreamBrowserContent(
   var showHistory by remember { mutableStateOf(false) }
   var showSniffed by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
+  var showHostsAndFilters by remember { mutableStateOf(false) }
   var settingsInitialSection by remember { mutableStateOf<BrowserSettingsSection?>(null) }
   var showFindBar by remember { mutableStateOf(false) }
   var findQuery by remember { mutableStateOf("") }
@@ -1024,13 +1025,13 @@ internal fun StreamBrowserContent(
                   Modifier
                 },
               )
-              .padding(horizontal = 6.dp, vertical = 6.dp),
+              .padding(horizontal = 8.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           // Minimize / Back to app
           BrowserIconBtn(onClick = { exitBrowser() }, tint = inkColor, shape = pillShape, desc = "Return to app") {
-            Icon(Icons.RoundedFilled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.RoundedFilled.ArrowBack, contentDescription = null, modifier = Modifier.size(22.dp))
           }
 
           // Address input box
@@ -1038,14 +1039,14 @@ internal fun StreamBrowserContent(
             modifier =
               Modifier
                 .weight(1f)
-                .height(38.dp)
+                .height(46.dp)
                 .clip(pillShape)
                 .background(
                   if (activeIsIncognito) incognitoAccent.copy(alpha = 0.14f)
                   else (retro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)),
                 )
                 .border(
-                  width = if (retro != null) 1.5.dp else 0.9.dp,
+                  width = if (retro != null) 1.5.dp else 1.dp,
                   color =
                     when {
                       addressFocused -> accentColor
@@ -1055,9 +1056,9 @@ internal fun StreamBrowserContent(
                     },
                   shape = pillShape,
                 )
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Icon(
               imageVector =
@@ -1074,13 +1075,13 @@ internal fun StreamBrowserContent(
                   activeTab?.url?.startsWith("https://", true) == true -> Color(0xFF22C55E)
                   else -> mutedColor
                 },
-              modifier = Modifier.size(15.dp),
+              modifier = Modifier.size(18.dp),
             )
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
               if (addressField.text.isBlank()) {
                 Text(
                   text = if (activeIsIncognito) "Search privately…" else "Search or enter URL",
-                  style = MaterialTheme.typography.bodySmall,
+                  style = MaterialTheme.typography.bodyMedium,
                   color = mutedColor,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -1090,7 +1091,7 @@ internal fun StreamBrowserContent(
                 value = addressField,
                 onValueChange = { addressField = it },
                 singleLine = true,
-                textStyle = TextStyle(color = inkColor, fontSize = MaterialTheme.typography.bodySmall.fontSize),
+                textStyle = TextStyle(color = inkColor, fontSize = MaterialTheme.typography.bodyMedium.fontSize),
                 cursorBrush = SolidColor(accentColor),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { navigateActive(addressField.text) }),
@@ -1108,7 +1109,7 @@ internal fun StreamBrowserContent(
                 Icons.RoundedFilled.Close,
                 contentDescription = "Clear",
                 tint = mutedColor,
-                modifier = Modifier.size(16.dp).clickable { addressField = TextFieldValue("") },
+                modifier = Modifier.size(18.dp).clickable { addressField = TextFieldValue("") },
               )
             } else if (activeTab != null && activeTab.url.startsWith("http", true)) {
               Icon(
@@ -1116,7 +1117,7 @@ internal fun StreamBrowserContent(
                 contentDescription = if (isLoading) "Stop" else "Reload",
                 tint = mutedColor,
                 modifier =
-                  Modifier.size(16.dp).clickable {
+                  Modifier.size(18.dp).clickable {
                     val wv = webViews[activeTab.id]
                     if (isLoading) wv?.stopLoading() else wv?.reload()
                   },
@@ -1161,20 +1162,20 @@ internal fun StreamBrowserContent(
           Box(
             modifier =
               Modifier
-                .size(30.dp)
+                .size(34.dp)
                 .then(if (retro != null) Modifier.retroKeycapPress(tabInteraction, enabled = true, offset = 1.dp) else Modifier)
-                .clip(if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp))
+                .clip(if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(9.dp))
                 .border(
                   width = if (retro != null) 1.5.dp else 1.4.dp,
                   color = if (activeIsIncognito) incognitoAccent else inkColor,
-                  shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp),
+                  shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(9.dp),
                 )
                 .clickable(interactionSource = tabInteraction, indication = null) { showTabSwitcher = true },
             contentAlignment = Alignment.Center,
           ) {
             Text(
               text = if (tabs.size > 99) "∞" else "${tabs.size}",
-              style = MaterialTheme.typography.labelSmall,
+              style = MaterialTheme.typography.labelMedium,
               fontWeight = FontWeight.ExtraBold,
               color = if (activeIsIncognito) incognitoAccent else inkColor,
             )
@@ -1183,7 +1184,7 @@ internal fun StreamBrowserContent(
           // 1DM+-style Overflow Menu
           Box {
             BrowserIconBtn(onClick = { showMenu = true }, tint = inkColor, shape = pillShape, desc = "Menu") {
-              Icon(Icons.RoundedFilled.MoreVert, contentDescription = null, modifier = Modifier.size(19.dp))
+              Icon(Icons.RoundedFilled.MoreVert, contentDescription = null, modifier = Modifier.size(22.dp))
             }
             AppDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
               // Top quick action icon bar (Back, Forward, Star, Reload, Settings)
@@ -1283,6 +1284,11 @@ internal fun StreamBrowserContent(
                 )
               }
               AppDropdownMenuItem(
+                text = { Text("Manage AdBlock Hosts & Filters") },
+                leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
+                onClick = { showMenu = false; showHostsAndFilters = true },
+              )
+              AppDropdownMenuItem(
                 text = { Text(if (settings.captureMediaEnabled) "Capture Media: ON (${activeSniffed.size})" else "Capture Media: OFF") },
                 leadingIcon = { Icon(Icons.RoundedFilled.Download, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
@@ -1330,6 +1336,23 @@ internal fun StreamBrowserContent(
                   text = { Text("Share URL") },
                   leadingIcon = { Icon(Icons.RoundedFilled.Share, null, modifier = Modifier.size(18.dp)) },
                   onClick = { showMenu = false; shareUrl(activeTab.url) },
+                )
+                AppDropdownMenuItem(
+                  text = { Text("Open in External Browser") },
+                  leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
+                  onClick = {
+                    showMenu = false
+                    runCatching {
+                      context.startActivity(
+                        Intent.createChooser(
+                          Intent(Intent.ACTION_VIEW, Uri.parse(activeTab.url)),
+                          "Open in browser",
+                        ),
+                      )
+                    }.onFailure {
+                      AppToast.makeText(context, "No external browser found", AppToast.LENGTH_SHORT).show()
+                    }
+                  },
                 )
                 AppDropdownMenuItem(
                   text = { Text("View Page Source") },
@@ -1952,6 +1975,7 @@ internal fun StreamBrowserContent(
       initialSection = settingsInitialSection,
       onUpdateSettings = { transform -> StreamBrowserStore.updateSettings(transform) },
       onToggleHostAllowlist = ::toggleCurrentHostAllowlist,
+      onOpenHostsAndFilters = { showHostsAndFilters = true },
       onSyncFilters = {
         scope.launch {
           val presets = enabledPresetIdsRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
@@ -1984,6 +2008,13 @@ internal fun StreamBrowserContent(
       onDismiss = { showSettings = false },
     )
   }
+
+  if (showHostsAndFilters) {
+    BrowserHostsAndFiltersDialog(
+      surfaceStyle = surfaceStyle,
+      onDismiss = { showHostsAndFilters = false },
+    )
+  }
 }
 
 @Composable
@@ -1995,7 +2026,7 @@ private fun BrowserIconBtn(
   content: @Composable () -> Unit,
 ) {
   Box(
-    modifier = Modifier.size(32.dp).clip(shape).clickable(onClickLabel = desc, onClick = onClick),
+    modifier = Modifier.size(38.dp).clip(shape).clickable(onClickLabel = desc, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
     CompositionLocalProvider(LocalContentColor provides tint) {
