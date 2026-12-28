@@ -798,7 +798,6 @@ private fun MiniPlayerContent(
     }
   val progressColor = MaterialTheme.colorScheme.primary
   val playIconTint = MaterialTheme.colorScheme.onPrimary
-  val progressWashColor = progressColor.copy(alpha = if (isDarkSurface) 0.16f else 0.12f)
 
   val sendTransportAction: (String) -> Unit = { action ->
     context.startService(
@@ -818,23 +817,7 @@ private fun MiniPlayerContent(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(56.dp)
-        .drawBehind {
-          val fraction = progressFraction().coerceIn(0f, 1f)
-          if (fraction > 0f) {
-            val fillWidth = size.width * fraction
-            drawRect(
-              color = progressWashColor,
-              size = Size(fillWidth, size.height),
-            )
-            val linePx = 2.dp.toPx()
-            drawRect(
-              color = progressColor,
-              topLeft = Offset((fillWidth - linePx).coerceAtLeast(0f), 0f),
-              size = Size(linePx, size.height),
-            )
-          }
-        },
+        .height(56.dp),
     ) {
       Row(
         modifier = Modifier
@@ -923,6 +906,7 @@ private fun MiniPlayerContent(
             artistName = artistName,
             stateLabel = stateLabel,
             totalPosSec = { totalPosSec() },
+            totalDurSec = totalDurSec,
             modifier = Modifier.weight(1f),
           )
         }
@@ -1252,6 +1236,7 @@ private fun MiniPlayerStatusText(
   artistName: String?,
   stateLabel: String,
   totalPosSec: () -> Float,
+  totalDurSec: Float = 0f,
   modifier: Modifier = Modifier,
 ) {
   val statusText = when {
@@ -1260,6 +1245,12 @@ private fun MiniPlayerStatusText(
       val posText = DateUtils.formatElapsedTime(totalPosSec().toLong())
       val timeInfo = "$posText / $durText"
       if (audiobookAuthor != null) "$audiobookAuthor • $timeInfo" else timeInfo
+    }
+    isAudioOnlyItem && totalDurSec > 0f -> {
+      val posText = DateUtils.formatElapsedTime(totalPosSec().toLong().coerceAtLeast(0L))
+      val durText = DateUtils.formatElapsedTime(totalDurSec.toLong().coerceAtLeast(0L))
+      val timeInfo = "$posText / $durText"
+      if (artistName != null) "$artistName • $timeInfo" else timeInfo
     }
     !isAudioOnlyItem -> {
       val prefix = artistName ?: stringResource(R.string.btn_label_background_playback)

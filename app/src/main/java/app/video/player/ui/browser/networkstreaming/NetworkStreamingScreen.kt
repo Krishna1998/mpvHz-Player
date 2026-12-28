@@ -28,6 +28,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -966,53 +968,28 @@ object NetworkStreamingScreen : Screen {
                 subCategoryVisible = subCatAutoHide.visible,
                 subCategoryContent = {
                   Row(
+                    modifier = Modifier
+                      .horizontalScroll(rememberScrollState())
+                      .padding(horizontal = 3.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    listOf("Streaming", "Downloads").forEachIndexed { index, label ->
-                      val selected = subPagerState.currentPage == index
-                      Surface(
-                        onClick = {
-                          coroutineScope.launch { subPagerState.animateScrollToPage(index) }
-                        },
-                        shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                      ) {
-                        Row(
-                          modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                          Icon(
-                            imageVector = if (index == 0) Icons.RoundedFilled.Link else Icons.RoundedFilled.Download,
-                            contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp),
-                          )
-                          Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                          )
-                          if (index == 1 && activeDownloadsCount > 0) {
-                            Surface(
-                              shape = CircleShape,
-                              color = if (selected) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.primary,
-                            ) {
-                              Text(
-                                text = activeDownloadsCount.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                              )
-                            }
-                          }
-                        }
-                      }
-                    }
+                    app.video.player.ui.browser.components.SubCategoryTabChip(
+                      label = "Streaming",
+                      icon = Icons.RoundedFilled.Link,
+                      selected = subPagerState.currentPage == 0,
+                      onClick = {
+                        coroutineScope.launch { subPagerState.animateScrollToPage(0) }
+                      },
+                    )
+                    app.video.player.ui.browser.components.SubCategoryTabChip(
+                      label = if (activeDownloadsCount > 0) "Downloads ($activeDownloadsCount)" else "Downloads",
+                      icon = Icons.RoundedFilled.Download,
+                      selected = subPagerState.currentPage == 1,
+                      onClick = {
+                        coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                      },
+                    )
                   }
                 },
               )
