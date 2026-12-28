@@ -1415,7 +1415,7 @@ class PlayerActivity :
     fun composeControls() {
       if (isDestroyed || isFinishing) return
       binding.controls.setContent {
-        HorizonPlayerTheme {
+        HorizonPlayerTheme(showRetroOverlay = false) {
           var playerEntered by androidx.compose.runtime.remember { mutableStateOf(false) }
           LaunchedEffect(Unit) { playerEntered = true }
           val enterAlpha = androidx.compose.animation.core.animateFloatAsState(
@@ -1582,7 +1582,7 @@ class PlayerActivity :
         setVideoAmbientPresentationActive(presentationActive)
       }
 
-      HorizonPlayerTheme {
+      HorizonPlayerTheme(showRetroOverlay = false) {
         if (presentationActive && ambientFrame.frame != null) {
           VideoAmbientBackground(
             frame = ambientFrame.frame,

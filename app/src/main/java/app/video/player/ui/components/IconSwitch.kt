@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.video.player.ui.liquidglass.liquidGlassActive
@@ -42,6 +43,7 @@ import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.rememberLowEndDevice
 import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
@@ -73,11 +75,13 @@ fun IconSwitch(
     Box(
       modifier =
         modifier
+          .padding(end = 2.dp, bottom = 2.dp)
+          .retroKeycapPress(interaction, enabled = onCheckedChange != null && enabled, offset = 1.dp)
           .size(width = 50.dp, height = 28.dp)
           .alpha(if (enabled) 1f else 0.45f)
           .retroHardShadow(surfaceStyle, offset = 2.dp)
           .background(trackColor, squareShape)
-          .border(2.dp, retroPalette.border, squareShape)
+          .border(1.5.dp, retroPalette.border, squareShape)
           .then(
             if (onCheckedChange != null) {
               Modifier.clickable(
@@ -102,7 +106,7 @@ fun IconSwitch(
             .offset(x = thumbOffset)
             .size(width = 20.dp, height = 20.dp)
             .background(if (checked) retroPalette.onPrimary else retroPalette.surface, squareShape)
-            .border(2.dp, retroPalette.border, squareShape),
+            .border(1.5.dp, retroPalette.border, squareShape),
         contentAlignment = Alignment.Center,
       ) {
         Box(

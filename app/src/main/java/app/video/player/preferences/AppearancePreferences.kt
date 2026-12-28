@@ -119,6 +119,8 @@ class AppearancePreferences(
   val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")
   val dailyWallpaperCredit = preferenceStore.getString("daily_wallpaper_credit", "")
   val surfaceInterfaceStyle = preferenceStore.getEnum("surface_interface_style", SurfaceInterfaceStyle.LiquidGlass)
+  val retroScanlinesEnabled = preferenceStore.getBoolean("retro_scanlines_enabled", false)
+  val retroScanlineIntensity = preferenceStore.getEnum("retro_scanline_intensity", RetroScanlineIntensity.Light)
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
@@ -350,6 +352,11 @@ enum class DailyWallpaperCategory(@StringRes val titleRes: Int, val query: Strin
   Minimal(R.string.pref_daily_wallpaper_cat_minimal, "minimal"),
   Space(R.string.pref_daily_wallpaper_cat_space, "space"),
   Anime(R.string.pref_daily_wallpaper_cat_anime, "anime+scenery"),
+}
+
+enum class RetroScanlineIntensity(val label: String, val summary: String) {
+  Light("Light", "Subtle CRT sheen that keeps posters sharp"),
+  Classic("Classic", "Strong vintage horizontal scanlines"),
 }
 
 enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val summaryRes: Int) {

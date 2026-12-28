@@ -116,6 +116,8 @@ class UsbDacMonitor(
           pendingPromptDacName = null
           dismissDialogOnly()
           audioPreferences.bitPerfectAutoEnabled.set(false)
+          audioPreferences.bitPerfectAudio.set(false)
+          PlaybackSession.onBitPerfectToggled(false)
           cancelNotification()
         }
         ACTION_TURN_OFF -> {
@@ -141,11 +143,22 @@ class UsbDacMonitor(
         val wasConnected = _isUsbDacConnected.value
         _isUsbDacConnected.value = true
         val dacName = getConnectedDacName(appContext) ?: "USB DAC"
-        if (audioPreferences.bitPerfectAudio.get()) {
+        if (!wasConnected && audioPreferences.bitPerfectAutoEnabled.get()) {
+          // Stale auto-enabled state from an earlier plug-in: always ask for Accept / Refuse again.
+          audioPreferences.bitPerfectAutoEnabled.set(false)
+          audioPreferences.bitPerfectAudio.set(false)
+          PlaybackSession.onBitPerfectToggled(false)
+        }
+        if (audioPreferences.bitPerfectAudio.get() && wasConnected) {
           clearPrompt()
           requestUsbHostPermissionIfNeeded()
           showActiveToggleNotification(dacName)
         } else if (!wasConnected) {
+          // Fresh plug-in: never start Bit-Perfect silently before user accepts.
+          if (audioPreferences.bitPerfectAudio.get()) {
+            audioPreferences.bitPerfectAudio.set(false)
+            PlaybackSession.onBitPerfectToggled(false)
+          }
           pendingPromptDacName = dacName
           showPendingPromptIfPossible()
         }
@@ -214,6 +227,11 @@ class UsbDacMonitor(
       _isUsbDacConnected.value = connected
       if (connected) {
         val dacName = getConnectedDacName(appContext) ?: "USB DAC"
+        if (audioPreferences.bitPerfectAutoEnabled.get()) {
+          audioPreferences.bitPerfectAutoEnabled.set(false)
+          audioPreferences.bitPerfectAudio.set(false)
+          PlaybackSession.onBitPerfectToggled(false)
+        }
         if (audioPreferences.bitPerfectAudio.get()) {
           requestUsbHostPermissionIfNeeded()
           showActiveToggleNotification(dacName)
@@ -403,6 +421,8 @@ class UsbDacMonitor(
           pendingPromptDacName = null
           activePromptDialog = null
           audioPreferences.bitPerfectAutoEnabled.set(false)
+          audioPreferences.bitPerfectAudio.set(false)
+          PlaybackSession.onBitPerfectToggled(false)
           cancelNotification()
           runCatching { dialog.dismiss() }
         }

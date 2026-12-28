@@ -4,7 +4,13 @@
 
 package app.video.player.ui.theme
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
+import app.video.player.preferences.RetroScanlineIntensity
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -203,10 +209,19 @@ fun retroTypography(base: Typography): Typography = base.copy(
 )
 
 /** Ultra-lightweight GPU-tiled pixel grid + optional CRT scanline overlay (1–2 draw calls/frame). */
-fun Modifier.retroScreenOverlay(style: SurfaceInterfaceStyle): Modifier {
+fun Modifier.retroScreenOverlay(
+  style: SurfaceInterfaceStyle,
+  scanlinesEnabled: Boolean = false,
+  scanlineIntensity: RetroScanlineIntensity = RetroScanlineIntensity.Light,
+): Modifier {
   val palette = style.retroPaletteOrNull() ?: return this
   val gridColor = if (palette.isDark) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.035f)
-  val scanlineColor = if (palette.isDark) Color.Black.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.055f)
+  val scanAlpha =
+    when (scanlineIntensity) {
+      RetroScanlineIntensity.Light -> if (palette.isDark) 0.06f else 0.03f
+      RetroScanlineIntensity.Classic -> if (palette.isDark) 0.14f else 0.06f
+    }
+  val scanlineColor = Color.Black.copy(alpha = scanAlpha)
   return drawWithCache {
     val gridPx = 16.dp.toPx().roundToInt().coerceAtLeast(8)
     val gridBitmap = ImageBitmap(gridPx, gridPx)
@@ -221,7 +236,7 @@ fun Modifier.retroScreenOverlay(style: SurfaceInterfaceStyle): Modifier {
     val gridBrush = ShaderBrush(ImageShader(gridBitmap, TileMode.Repeated, TileMode.Repeated))
 
     val scanBrush =
-      if (palette.scanlines) {
+      if (scanlinesEnabled) {
         val scanPx = 3.dp.toPx().roundToInt().coerceAtLeast(2)
         val scanThickness = 1.dp.toPx().coerceAtLeast(1f)
         val scanBitmap = ImageBitmap(1, scanPx)
@@ -239,6 +254,24 @@ fun Modifier.retroScreenOverlay(style: SurfaceInterfaceStyle): Modifier {
       if (scanBrush != null) {
         drawRect(brush = scanBrush)
       }
+    }
+  }
+}
+
+/** Tactile 8-bit keycap press shift (1.5dp down-right) with zero recomposition or layout churn. */
+@Composable
+fun Modifier.retroKeycapPress(
+  interactionSource: MutableInteractionSource,
+  enabled: Boolean = true,
+  offset: Dp = 1.5.dp,
+): Modifier {
+  if (!enabled) return this
+  val pressed by interactionSource.collectIsPressedAsState()
+  return graphicsLayer {
+    if (pressed) {
+      val px = offset.toPx()
+      translationX = px
+      translationY = px
     }
   }
 }

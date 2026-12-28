@@ -476,6 +476,8 @@ object PreferencesScreen : Screen {
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
     val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
+    val retroScanlinesEnabled by appearancePreferences.retroScanlinesEnabled.collectAsState()
+    val retroScanlineIntensity by appearancePreferences.retroScanlineIntensity.collectAsState()
     val tryHwDecoding by decoderPreferences.tryHWDecoding.collectAsState()
 
     val navStyleSummary =
@@ -490,7 +492,7 @@ object PreferencesScreen : Screen {
       SettingsSection(
         title = stringResource(R.string.pref_section_appearance_theme),
         tint = colorScheme.primary,
-        items = listOf(
+        items = listOfNotNull(
           SettingsDestination(
             title = stringResource(R.string.pref_appearance_title),
             summary = "Theme, AMOLED black, fonts",
@@ -517,6 +519,40 @@ object PreferencesScreen : Screen {
             pastelColor = Color(0xFFC2DCFF),
             onCustomClick = onSurfaceStyleClick,
           ),
+          if (surfaceInterfaceStyle.isRetro) {
+            SettingsDestination(
+              title = "Retro Scanlines",
+              summary = "Classic CRT horizontal scanline overlay for retro themes",
+              icon = Icons.RoundedFilled.GraphicEq,
+              screen = PreferencesScreen,
+              gradient = listOf(Color(0xFFFF7043), Color(0xFFD84315)),
+              pastelColor = Color(0xFFFFCCBC),
+              toggleChecked = retroScanlinesEnabled,
+              onToggleChange = { appearancePreferences.retroScanlinesEnabled.set(it) },
+              onCustomClick = { appearancePreferences.retroScanlinesEnabled.set(!retroScanlinesEnabled) },
+            )
+          } else {
+            null
+          },
+          if (surfaceInterfaceStyle.isRetro && retroScanlinesEnabled) {
+            val nextIntensity =
+              if (retroScanlineIntensity == app.video.player.preferences.RetroScanlineIntensity.Light) {
+                app.video.player.preferences.RetroScanlineIntensity.Classic
+              } else {
+                app.video.player.preferences.RetroScanlineIntensity.Light
+              }
+            SettingsDestination(
+              title = "Scanline Strength",
+              summary = "${retroScanlineIntensity.label} • ${retroScanlineIntensity.summary}",
+              icon = Icons.RoundedFilled.AutoAwesome,
+              screen = PreferencesScreen,
+              gradient = listOf(Color(0xFFFFB74D), Color(0xFFF57C00)),
+              pastelColor = Color(0xFFFFE0B2),
+              onCustomClick = { appearancePreferences.retroScanlineIntensity.set(nextIntensity) },
+            )
+          } else {
+            null
+          },
           SettingsDestination(
             title = stringResource(R.string.pref_appearance_category_liquid_glass),
             summary = listOf(

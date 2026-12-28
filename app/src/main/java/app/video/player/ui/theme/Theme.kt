@@ -281,6 +281,7 @@ fun HorizonPlayerTheme(
   // The isolated :crash process registers only PreferencesModule, not domainModule.
   // It must not try to resolve GoogleFontsRepository while drawing the recovery UI.
   loadDownloadedFonts: Boolean = true,
+  showRetroOverlay: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val preferences = koinInject<AppearancePreferences>()
@@ -294,6 +295,8 @@ fun HorizonPlayerTheme(
   val googleFontRevision by preferences.googleFontRevision.collectAsState()
   val appFontScale by preferences.appFontScale.collectAsState()
   val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val retroScanlinesEnabled by preferences.retroScanlinesEnabled.collectAsState()
+  val retroScanlineIntensity by preferences.retroScanlineIntensity.collectAsState()
   val retroPalette = surfaceInterfaceStyle.retroPaletteOrNull()
   val customWallpaperUri by preferences.customWallpaperUri.collectAsState()
   val isWallpaperActive = remember(customWallpaperUri) {
@@ -423,8 +426,12 @@ fun HorizonPlayerTheme(
               app.video.player.ui.components.AppToastHost {
                 androidx.compose.foundation.layout.Box(
                   modifier =
-                    if (retroPalette != null) {
-                      androidx.compose.ui.Modifier.retroScreenOverlay(surfaceInterfaceStyle)
+                    if (retroPalette != null && showRetroOverlay) {
+                      androidx.compose.ui.Modifier.retroScreenOverlay(
+                        style = surfaceInterfaceStyle,
+                        scanlinesEnabled = retroScanlinesEnabled,
+                        scanlineIntensity = retroScanlineIntensity,
+                      )
                     } else {
                       androidx.compose.ui.Modifier
                     },

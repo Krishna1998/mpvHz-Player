@@ -157,7 +157,7 @@ import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.retroHardShadow
-import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
@@ -204,6 +204,21 @@ private fun SeasonalTitleIcon(event: SeasonalEvent, modifier: Modifier = Modifie
  * TV focus), for screens that add their own actions via `additionalActions`.
  */
 @Composable
+private fun Modifier.retroTopBarButtonChrome(): Modifier {
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull() ?: return this
+  val square = RoundedCornerShape(0.dp)
+  return this
+    .padding(horizontal = 3.dp)
+    .padding(end = 2.dp, bottom = 2.dp)
+    .retroHardShadow(style, offset = 2.dp)
+    .size(36.dp)
+    .background(retro.surfaceAlt, square)
+    .border(1.5.dp, retro.border, square)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun BrowserTopBarActionButton(
   icon: app.video.player.ui.icons.AppIcon,
   contentDescription: String?,
@@ -212,18 +227,25 @@ fun BrowserTopBarActionButton(
   tint: Color = MaterialTheme.colorScheme.secondary.onWallpaper(),
   tooltipDescription: String? = null,
 ) {
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   AppTooltipIconButton(
     tooltipTitle = contentDescription ?: "",
     tooltipDescription = tooltipDescription,
     onClick = onClick,
     anchorPosition = TooltipAnchorPosition.Below,
-    modifier = modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+    interactionSource = interactionSource,
+    modifier = modifier
+      .padding(horizontal = 2.dp)
+      .retroKeycapPress(interactionSource, enabled = retro != null)
+      .retroTopBarButtonChrome()
+      .browserTopBarFocus(),
   ) {
     Icon(
       icon,
       contentDescription = contentDescription,
-      modifier = Modifier.size(24.dp),
-      tint = tint,
+      modifier = Modifier.size(if (retro != null) 20.dp else 24.dp),
+      tint = retro?.ink ?: tint,
     )
   }
 }
@@ -407,11 +429,14 @@ fun ProvideBrowserTopBarBackdrop(
 internal fun Modifier.fullDockedTopBarSurface(
   bottomCornerRadius: Dp = 24.dp,
 ): Modifier {
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val effectiveBottomRadius = if (retroPalette != null) 0.dp else bottomCornerRadius
   val shape = RoundedCornerShape(
     topStart = 0.dp,
     topEnd = 0.dp,
-    bottomStart = bottomCornerRadius,
-    bottomEnd = bottomCornerRadius,
+    bottomStart = effectiveBottomRadius,
+    bottomEnd = effectiveBottomRadius,
   )
   val wallpaperActive = LocalAppWallpaperActive.current
   val glassActive = liquidGlassActive()
@@ -419,7 +444,6 @@ internal fun Modifier.fullDockedTopBarSurface(
   val kyantBackdrop = LocalBrowserTopBarKyantBackdrop.current
   val sceneBackdrop = rememberSceneGlassBackdrop(kyantBackdrop)
   val glassSettings = rememberLiquidGlassSettings()
-  val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
   val usesBlur = interfaceStyle.usesBlurBackdrop
@@ -462,6 +486,28 @@ internal fun Modifier.fullDockedTopBarSurface(
     }
   }
   val styledSolidBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+
+  if (retroPalette != null) {
+    // Option A — Cartridge Deck: edge-to-edge 0dp bar with 2dp bottom border and 3dp hard shadow.
+    return this
+      .padding(bottom = 3.dp)
+      .drawWithContent {
+        val shadowPx = 3.dp.toPx()
+        drawRect(
+          color = retroPalette.shadow,
+          topLeft = Offset(0f, size.height),
+          size = androidx.compose.ui.geometry.Size(size.width, shadowPx),
+        )
+        drawContent()
+        val borderPx = 2.dp.toPx()
+        drawRect(
+          color = retroPalette.border,
+          topLeft = Offset(0f, size.height - borderPx),
+          size = androidx.compose.ui.geometry.Size(size.width, borderPx),
+        )
+      }
+      .background(retroPalette.surface)
+  }
 
   return this
     .clip(shape)
@@ -890,80 +936,107 @@ private fun NormalTopBar(
     },
     navigationIcon = {
       if (onBackClick != null) {
+        val navRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+        val navInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         AppTooltipIconButton(
           tooltipTitle = stringResource(R.string.back),
           tooltipDescription = "Return to previous view",
           onClick = onBackClick,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+          interactionSource = navInteraction,
+          modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .retroKeycapPress(navInteraction, enabled = navRetro != null)
+            .retroTopBarButtonChrome()
+            .browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.ArrowBack,
             contentDescription = stringResource(R.string.back),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+            modifier = Modifier.size(if (navRetro != null) 20.dp else 24.dp),
+            tint = navRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
     },
     actions = {
+      val actionRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
       preSearchActions()
       if (onSearchClick != null && showTopBarSearch) {
         val searchLabel = stringResource(R.string.settings_search_title)
+        val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         AppTooltipIconButton(
           tooltipTitle = searchLabel,
           tooltipDescription = "Search titles in this view",
           onClick = onSearchClick,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+          interactionSource = searchInteraction,
+          modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .retroKeycapPress(searchInteraction, enabled = actionRetro != null)
+            .retroTopBarButtonChrome()
+            .browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Search,
             contentDescription = searchLabel,
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+            modifier = Modifier.size(if (actionRetro != null) 20.dp else 24.dp),
+            tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
       postSearchActions()
       if (onSortClick != null) {
+        val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         AppTooltipIconButton(
           tooltipTitle = stringResource(R.string.sort),
           tooltipDescription = "Change sorting and layout options",
           onClick = onSortClick,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+          interactionSource = sortInteraction,
+          modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .retroKeycapPress(sortInteraction, enabled = actionRetro != null)
+            .retroTopBarButtonChrome()
+            .browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.SortByAlpha,
             contentDescription = stringResource(R.string.sort),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+            modifier = Modifier.size(if (actionRetro != null) 20.dp else 24.dp),
+            tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
       additionalActions()
       if (onSettingsClick != null) {
         val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
+        val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         AppTooltipIconButton(
           tooltipTitle = settingsTitle,
           tooltipDescription = "Open settings and preferences",
           onClick = onSettingsClick,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+          interactionSource = settingsInteraction,
+          modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .retroKeycapPress(settingsInteraction, enabled = actionRetro != null)
+            .then(if (showProfilePictureInSettings && actionRetro == null) Modifier else Modifier.retroTopBarButtonChrome())
+            .browserTopBarFocus(),
         ) {
           if (showProfilePictureInSettings) {
+            val avatarShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
             Image(
               bitmap = profileAvatar,
               contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
               contentScale = ContentScale.Crop,
               modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
+                .size(if (actionRetro != null) 34.dp else 36.dp)
+                .clip(avatarShape)
                 .border(
                   width = 1.5.dp,
-                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                  shape = CircleShape,
+                  color = actionRetro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                  shape = avatarShape,
                 ),
             )
           } else {
@@ -972,8 +1045,8 @@ private fun NormalTopBar(
               contentDescription =
                 androidx.compose.ui.res
                   .stringResource(app.video.player.R.string.ui_settings),
-              modifier = Modifier.size(23.dp),
-              tint = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+              modifier = Modifier.size(if (actionRetro != null) 20.dp else 23.dp),
+              tint = actionRetro?.ink ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
             )
           }
         }
@@ -1559,54 +1632,57 @@ private fun SelectionTopBar(
 
       // Move to Secure Folder icon
       if (onMoveToSecure != null) {
+        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         AppTooltipIconButton(
           tooltipTitle = stringResource(R.string.secure_folder_move_to),
           tooltipDescription = "Move selected items to protected Secure Folder",
           onClick = onMoveToSecure,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
+          modifier = Modifier.padding(horizontal = 1.dp).retroTopBarButtonChrome().browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Lock,
             contentDescription = stringResource(R.string.secure_folder_move_to),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
+            tint = selRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
 
       // Blacklist icon
       if (onBlacklist != null) {
+        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         AppTooltipIconButton(
           tooltipTitle = stringResource(R.string.pref_folders_blacklist),
           tooltipDescription = "Hide selected folders from library scans",
           onClick = onBlacklist,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
+          modifier = Modifier.padding(horizontal = 1.dp).retroTopBarButtonChrome().browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Block,
             contentDescription = stringResource(R.string.pref_folders_blacklist),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
+            tint = selRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
 
       // Delete/Remove icon
       if (onDelete != null) {
+        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         AppTooltipIconButton(
           tooltipTitle = stringResource(R.string.delete),
           tooltipDescription = if (useRemoveIcon) "Remove selected items from list" else "Delete selected items",
           onClick = onDelete,
           anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+          modifier = Modifier.padding(horizontal = 2.dp).retroTopBarButtonChrome().browserTopBarFocus(),
         ) {
           Icon(
             imageVector = if (useRemoveIcon) Icons.RoundedFilled.RemoveCircle else Icons.RoundedFilled.Delete,
             contentDescription = stringResource(R.string.delete),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
+            tint = if (selRetro != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.error,
           )
         }
       }

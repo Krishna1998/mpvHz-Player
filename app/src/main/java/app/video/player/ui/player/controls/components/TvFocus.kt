@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.video.player.utils.device.DeviceFormFactor
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.tv.tryRequestFocus
 import kotlinx.coroutines.delay
 
@@ -50,7 +51,9 @@ fun Modifier.tvFocusHighlight(
 ): Modifier =
   composed {
     val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
-    val shapeClip = if (clipToShape) Modifier.clip(shape) else Modifier
+    val isRetro = rememberSurfaceInterfaceStyle().isRetro
+    val effectiveShape = if (isRetro) RoundedCornerShape(0.dp) else shape
+    val shapeClip = if (clipToShape && !isRetro) Modifier.clip(effectiveShape) else Modifier
     if (!isTelevision || !enabled) return@composed shapeClip
 
     var focused by remember { mutableStateOf(false) }
