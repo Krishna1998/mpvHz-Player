@@ -53,6 +53,9 @@ import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.spacing
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun ExpandableCard(
@@ -79,6 +82,9 @@ fun ExpandableCard(
   content: @Composable () -> Unit,
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
+  val cardRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val resolvedShape = if (cardRetro != null) RoundedCornerShape(0.dp) else shape
+  val resolvedBorder = if (cardRetro != null) BorderStroke(1.5.dp, cardRetro.border) else border
   val interactionSource = remember { MutableInteractionSource() }
   val actionLabel = stringResource(if (isExpanded) R.string.generic_collapse else R.string.generic_expand)
   val rotationState by animateFloatAsState(
@@ -89,8 +95,8 @@ fun ExpandableCard(
   Card(
     modifier = modifier.animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring),
     colors = colors,
-    shape = shape,
-    border = border,
+    shape = resolvedShape,
+    border = resolvedBorder,
     elevation = elevation,
   ) {
     Row(

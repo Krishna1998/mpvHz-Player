@@ -26,7 +26,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -700,12 +703,16 @@ fun LyricsView(
             .padding(horizontal = 16.dp, vertical = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val lyricsRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val lyricsBtnShape = if (lyricsRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp)
+          val lyricsBtnBorder = lyricsRetro?.let { BorderStroke(1.5.dp, it.border) }
           // Translate button on Left (40.dp square with rounded corners)
           if (!app.video.player.BuildConfig.IS_PLAY_STORE_BUILD) {
           Surface(
             onClick = { showTranslateDialog = true },
-            shape = RoundedCornerShape(12.dp),
-            color = if (state.isTranslationActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = lyricsBtnShape,
+            border = lyricsBtnBorder,
+            color = if (state.isTranslationActive) MaterialTheme.colorScheme.primaryContainer else (lyricsRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceVariant),
             modifier = Modifier.size(40.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
@@ -747,8 +754,9 @@ fun LyricsView(
                 shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = tween(180)),
             ) {
               Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                shape = lyricsBtnShape,
+                border = lyricsBtnBorder,
+                color = lyricsRetro?.surface ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(40.dp),
@@ -814,8 +822,9 @@ fun LyricsView(
             ) {
               Surface(
                 onClick = { isSyncExpanded = true },
-                shape = RoundedCornerShape(12.dp),
-                color = if (state.syncOffsetMs != 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = lyricsBtnShape,
+                border = lyricsBtnBorder,
+                color = if (state.syncOffsetMs != 0) MaterialTheme.colorScheme.primaryContainer else (lyricsRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.size(40.dp),
               ) {
                 Box(contentAlignment = Alignment.Center) {

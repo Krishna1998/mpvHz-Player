@@ -67,6 +67,7 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.spacing
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
@@ -198,18 +199,21 @@ fun ChaptersSheet(
         exit = fadeOut() + slideOutVertically { it / 2 },
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
       ) {
+        val syncRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         ElevatedButton(
           onClick = {
             if (currentIndex >= 0) {
               coroutineScope.launch { listState.animateScrollToItem(currentIndex) }
             }
           },
-          shape = CircleShape,
+          shape = if (syncRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape,
+          border = syncRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) },
           colors =
             ButtonDefaults.elevatedButtonColors(
-              containerColor = MaterialTheme.colorScheme.primaryContainer,
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              containerColor = syncRetro?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+              contentColor = syncRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
             ),
+          elevation = if (syncRetro != null) ButtonDefaults.elevatedButtonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp) else ButtonDefaults.elevatedButtonElevation(),
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
           Text(

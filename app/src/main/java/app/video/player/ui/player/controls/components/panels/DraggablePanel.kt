@@ -14,9 +14,12 @@ package app.video.player.ui.player.controls.components.panels
 import app.video.player.ui.components.AppTooltipFilledTonalIconButton
 
 import app.video.player.ui.liquidglass.liquidGlassActive
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -120,6 +123,9 @@ fun DraggablePanel(
     val panelColor = containerColor ?: colors.containerColor
     // Translucent over video in normal mode; keep any more-transparent caller override.
     val expressivePanelColor = panelColor.copy(alpha = panelColor.alpha.coerceAtMost(0.78f))
+    val panelRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+    val resolvedPanelShape = if (panelRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else panelShape
+    val useGlass = liquidGlassEnabled && panelRetro == null
     Surface(
       modifier =
         Modifier
@@ -137,17 +143,17 @@ fun DraggablePanel(
           .height(panelHeight)
           // A hit-test boundary, not a gesture consumer: child lists and sliders own their events.
           .pointerInput(Unit) {}
-          .playerGlassSurface(backdrop, panelShape, panelColor, enabled = liquidGlassEnabled),
-      shape = panelShape,
-      color = if (liquidGlassEnabled) Color.Transparent else expressivePanelColor,
-      contentColor = colors.contentColor,
-      tonalElevation = if (liquidGlassEnabled) 0.dp else tonalElevation,
-      shadowElevation = if (liquidGlassEnabled) 0.dp else shadowElevation,
+          .playerGlassSurface(backdrop, resolvedPanelShape, panelColor, enabled = useGlass),
+      shape = resolvedPanelShape,
+      color = if (useGlass) Color.Transparent else (panelRetro?.surface ?: expressivePanelColor),
+      contentColor = panelRetro?.ink ?: colors.contentColor,
+      tonalElevation = if (useGlass || panelRetro != null) 0.dp else tonalElevation,
+      shadowElevation = if (useGlass || panelRetro != null) 0.dp else shadowElevation,
       border =
-        if (liquidGlassEnabled) {
-          null
-        } else {
-          border ?: BorderStroke(
+        when {
+          useGlass -> null
+          panelRetro != null -> BorderStroke(2.dp, panelRetro.border)
+          else -> border ?: BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
           )
@@ -221,10 +227,24 @@ fun DraggablePanelHeader(
       modifier = Modifier.weight(1f),
       maxLines = 2,
     )
+    val closeRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
     AppTooltipFilledTonalIconButton(
       tooltipTitle = stringResource(R.string.generic_cancel),
       tooltipDescription = "Close this panel",
       onClick = onDismissRequest,
+      shapes = if (closeRetro != null) {
+        androidx.compose.material3.IconButtonDefaults.shapes(
+          shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+          pressedShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+        )
+      } else {
+        androidx.compose.material3.IconButtonDefaults.shapes()
+      },
+      modifier = if (closeRetro != null) {
+        Modifier.border(BorderStroke(1.5.dp, closeRetro.border), androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
+      } else {
+        Modifier
+      },
     ) {
       Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
     }

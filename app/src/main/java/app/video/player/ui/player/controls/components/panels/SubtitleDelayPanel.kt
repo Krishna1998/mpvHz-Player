@@ -12,6 +12,7 @@ package app.video.player.ui.player.controls.components.panels
 import app.video.player.ui.components.AppActionTooltipBox
 
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.ui.theme.retroPaletteOrNull
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -215,12 +216,15 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
           delay(20)
         }
       }
+      val delayRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val delayBorder = delayRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) }
       Button(
         onClick = {
           isDirectionPositive = if (isDirectionPositive == null) delayType == DelayType.Audio else null
         },
         modifier = Modifier.weight(1f).heightIn(min = 64.dp),
         shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+        border = delayBorder,
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Audio),
       ) {
         Text(
@@ -239,6 +243,7 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         },
         modifier = Modifier.weight(1f).heightIn(min = 64.dp),
         shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+        border = delayBorder,
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Subtitle),
       ) {
         Text(
@@ -252,6 +257,8 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         )
       }
     }
+    val delayRetroBottom = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+    val delayBorderBottom = delayRetroBottom?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) }
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
@@ -261,6 +268,7 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         onClick = onApply,
         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+        border = delayBorderBottom,
         enabled = actionsEnabled && isDirectionPositive == null,
       ) {
         Text(stringResource(R.string.player_sheets_delay_set_as_default))

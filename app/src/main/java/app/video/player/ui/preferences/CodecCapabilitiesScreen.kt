@@ -694,7 +694,7 @@ object CodecCapabilitiesScreen : Screen {
             colors = CardDefaults.cardColors(
               containerColor = bannerRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
-            border = bannerRetro?.let { BorderStroke(2.dp, it.border) },
+            border = bannerRetro?.let { BorderStroke(1.5.dp, it.border) },
             shape = bannerShape,
           ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -1040,7 +1040,7 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
   Card(
     modifier = Modifier.fillMaxWidth(),
     colors = CardDefaults.cardColors(containerColor = if (keyRetro != null) keyRetro.surfaceAlt else cardBg),
-    border = keyRetro?.let { BorderStroke(2.dp, it.border) },
+    border = keyRetro?.let { BorderStroke(1.5.dp, it.border) },
     shape = if (keyRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -1159,7 +1159,7 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
     colors = CardDefaults.cardColors(
       containerColor = detRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow,
     ),
-    border = detRetro?.let { BorderStroke(2.dp, it.border) },
+    border = detRetro?.let { BorderStroke(1.5.dp, it.border) },
     shape = if (detRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {

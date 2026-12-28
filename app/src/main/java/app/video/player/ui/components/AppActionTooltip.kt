@@ -40,6 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 
 /** Controls whether press-and-hold tooltip wrappers are active in the current composition tree. */
 val LocalAppTooltipsEnabled = staticCompositionLocalOf { true }
@@ -90,11 +94,17 @@ fun AppActionTooltipBox(
       positionProvider = TooltipDefaults.rememberTooltipPositionProvider(anchorPosition),
       state = rememberTooltipState(),
       tooltip = {
+        val tooltipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         PlainTooltip(
-          shape = RoundedCornerShape(14.dp),
-          containerColor = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f),
-          contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-          shadowElevation = 6.dp,
+          shape = if (tooltipRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp),
+          containerColor = tooltipRetro?.surface ?: MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f),
+          contentColor = tooltipRetro?.ink ?: MaterialTheme.colorScheme.inverseOnSurface,
+          shadowElevation = if (tooltipRetro != null) 0.dp else 6.dp,
+          modifier = if (tooltipRetro != null) {
+            Modifier.border(BorderStroke(1.5.dp, tooltipRetro.border), RoundedCornerShape(0.dp))
+          } else {
+            Modifier
+          },
         ) {
           Column(
             modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 4.dp, vertical = 2.dp),
@@ -111,7 +121,7 @@ fun AppActionTooltipBox(
               Text(
                 text = cleanDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.88f),
+                color = (tooltipRetro?.muted ?: MaterialTheme.colorScheme.inverseOnSurface).copy(alpha = if (tooltipRetro != null) 1f else 0.88f),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -124,6 +134,16 @@ fun AppActionTooltipBox(
     }
   }
 }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun retroIconButtonShapes(fallback: IconButtonShapes): IconButtonShapes =
+  if (rememberSurfaceInterfaceStyle().isRetro) {
+    val square = RoundedCornerShape(0.dp)
+    IconButtonDefaults.shapes(shape = square, pressedShape = square)
+  } else {
+    fallback
+  }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -141,6 +161,7 @@ fun AppTooltipIconButton(
   interactionSource: MutableInteractionSource? = null,
   content: @Composable () -> Unit,
 ) {
+  val resolvedShapes = retroIconButtonShapes(shapes)
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -153,7 +174,7 @@ fun AppTooltipIconButton(
       modifier = modifier,
       enabled = enabled,
       colors = colors,
-      shapes = shapes,
+      shapes = resolvedShapes,
       interactionSource = interactionSource,
       content = content,
     )
@@ -176,6 +197,7 @@ fun AppTooltipFilledTonalIconButton(
   interactionSource: MutableInteractionSource? = null,
   content: @Composable () -> Unit,
 ) {
+  val resolvedShapes = retroIconButtonShapes(shapes)
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -188,7 +210,7 @@ fun AppTooltipFilledTonalIconButton(
       modifier = modifier,
       enabled = enabled,
       colors = colors,
-      shapes = shapes,
+      shapes = resolvedShapes,
       interactionSource = interactionSource,
       content = content,
     )
@@ -211,6 +233,7 @@ fun AppTooltipFilledIconButton(
   interactionSource: MutableInteractionSource? = null,
   content: @Composable () -> Unit,
 ) {
+  val resolvedShapes = retroIconButtonShapes(shapes)
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -223,7 +246,7 @@ fun AppTooltipFilledIconButton(
       modifier = modifier,
       enabled = enabled,
       colors = colors,
-      shapes = shapes,
+      shapes = resolvedShapes,
       interactionSource = interactionSource,
       content = content,
     )
@@ -246,6 +269,7 @@ fun AppTooltipOutlinedIconButton(
   interactionSource: MutableInteractionSource? = null,
   content: @Composable () -> Unit,
 ) {
+  val resolvedShapes = retroIconButtonShapes(shapes)
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -258,7 +282,7 @@ fun AppTooltipOutlinedIconButton(
       modifier = modifier,
       enabled = enabled,
       colors = colors,
-      shapes = shapes,
+      shapes = resolvedShapes,
       interactionSource = interactionSource,
       content = content,
     )

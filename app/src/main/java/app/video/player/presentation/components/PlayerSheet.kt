@@ -103,6 +103,8 @@ import app.video.player.ui.liquidglass.LocalPlayerGlassSurfaceActive
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalMotionPolicy
 import app.video.player.ui.theme.MotionPolicy
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.tv.TvSafeArea
 import kotlinx.coroutines.flow.collectLatest
@@ -239,12 +241,16 @@ fun PlayerSheet(
         },
     contentAlignment = Alignment.BottomCenter,
   ) {
+    val sheetRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
     val sheetShape =
-      if (television) MaterialTheme.shapes.extraLargeIncreased
-      else MaterialTheme.shapes.extraLargeIncreased.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+      when {
+        sheetRetro != null -> RoundedCornerShape(0.dp)
+        television -> MaterialTheme.shapes.extraLargeIncreased
+        else -> MaterialTheme.shapes.extraLargeIncreased.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+      }
     val baseContainerColor = surfaceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val expressiveContainerColor =
-      baseContainerColor.copy(alpha = 1f)
+      sheetRetro?.surface ?: baseContainerColor.copy(alpha = 1f)
     val glassModifier = Modifier.playerGlassSurface(
       backdrop = playerBackdrop.takeIf { isFrosted },
       shape = sheetShape,
@@ -290,12 +296,12 @@ fun PlayerSheet(
           .then(glassModifier),
       shape = sheetShape,
       color = if (isFrosted) Color.Transparent else expressiveContainerColor,
-      tonalElevation = if (isFrosted) 0.dp else tonalElevation,
+      tonalElevation = if (isFrosted || sheetRetro != null) 0.dp else tonalElevation,
       border =
-        if (isFrosted) {
-          null
-        } else {
-          BorderStroke(
+        when {
+          isFrosted -> null
+          sheetRetro != null -> BorderStroke(2.dp, sheetRetro.border)
+          else -> BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
           )
@@ -394,10 +400,14 @@ fun PlayerSheet(
 
 @Composable
 fun PlayerSheetDragHandle() {
+  val handleRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
     Box(
-      Modifier.size(width = 34.dp, height = 4.dp)
-        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(2.dp)),
+      Modifier.size(width = 36.dp, height = 4.dp)
+        .background(
+          handleRetro?.border ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+          if (handleRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(2.dp),
+        ),
     )
   }
 }

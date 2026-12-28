@@ -256,7 +256,7 @@ fun PreferenceCard(
   val selectedOutlineColor = colors.primary.copy(alpha = 0.55f)
   val borderStrokePx =
     with(LocalDensity.current) {
-      if (cardRetroPalette != null) 2.dp.toPx() else (cardBorder?.width ?: 0.dp).toPx()
+      if (cardRetroPalette != null) 1.5.dp.toPx() else (cardBorder?.width ?: 0.dp).toPx()
     }
   val borderBrush = cardBorder?.brush
 
@@ -273,6 +273,7 @@ fun PreferenceCard(
         .fillMaxWidth()
         .clip(RoundedCornerShape(outerRadius))
         .drawWithCache {
+          val halfStroke = if (cardRetroPalette != null) borderStrokePx / 2f else 0f
           val connectedPaths = frames.mapIndexedNotNull { index, frame ->
             val top = frame.top.toFloat()
             val bottom = frame.bottom.toFloat()
@@ -283,7 +284,8 @@ fun PreferenceCard(
             val path = Path().apply {
               addRoundRect(
                 RoundRect(
-                  left = 0f, top = top, right = size.width, bottom = bottom,
+                  left = halfStroke, top = top + halfStroke,
+                  right = size.width - halfStroke, bottom = bottom - halfStroke,
                   topLeftCornerRadius = CornerRadius(topRadius),
                   topRightCornerRadius = CornerRadius(topRadius),
                   bottomRightCornerRadius = CornerRadius(bottomRadius),
@@ -384,22 +386,33 @@ fun ExpressivePreferenceTile(
 ) {
   val isAndroid17 = isAndroid17SettingsStyle()
   val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val tileRetro = interfaceStyle.retroPaletteOrNull()
   val glassEnabled = isAndroid17 && liquidGlassActive()
   val containerColor by animateColorAsState(
-    targetValue = settingsFrostedCardColor(selected = selected, isAndroid17 = isAndroid17),
+    targetValue =
+      if (tileRetro != null) {
+        if (selected) tileRetro.surfaceHighest else tileRetro.surfaceAlt
+      } else {
+        settingsFrostedCardColor(selected = selected, isAndroid17 = isAndroid17)
+      },
     animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
     label = "expressivePreferenceTileColor",
   )
   val tileShape =
-    shape ?: rememberConnectedShape(
-      index = index,
-      itemCount = itemCount,
-      layout = ConnectedLayout.Vertical,
-    )
-  val tileBorder = if (selected && interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) {
-    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-  } else {
-    settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+    when {
+      tileRetro != null -> RoundedCornerShape(0.dp)
+      shape != null -> shape
+      else -> rememberConnectedShape(
+        index = index,
+        itemCount = itemCount,
+        layout = ConnectedLayout.Vertical,
+      )
+    }
+  val tileBorder = when {
+    tileRetro != null -> BorderStroke(1.5.dp, if (selected) tileRetro.primary else tileRetro.border)
+    selected && interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
+      BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+    else -> settingsFrostedCardBorder(isAndroid17 = isAndroid17)
   }
   Surface(
     modifier = modifier
@@ -433,9 +446,11 @@ fun ExpressivePreferenceItem(
   content: @Composable () -> Unit,
 ) {
   val isAndroid17 = isAndroid17SettingsStyle()
+  val itemRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   val insideGroup = LocalInsidePreferenceCard.current
   val glassEnabled = isAndroid17 && !insideGroup && liquidGlassActive()
   val shape = when {
+    itemRetro != null -> RoundedCornerShape(0.dp)
     insideGroup && !standalone -> MaterialTheme.shapes.small
     isAndroid17 -> RoundedCornerShape(22.dp)
     else -> MaterialTheme.shapes.large
@@ -446,6 +461,7 @@ fun ExpressivePreferenceItem(
     // corners; a child surface must not override that geometry.
     targetValue = when {
       insideGroup -> Color.Transparent
+      itemRetro != null -> if (selected) itemRetro.surfaceHighest else itemRetro.surfaceAlt
       else -> settingsFrostedCardColor(selected = selected, isAndroid17 = isAndroid17)
     },
     animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
@@ -460,7 +476,11 @@ fun ExpressivePreferenceItem(
       .appGlassSurface(shape = shape, containerColor = color, enabled = glassEnabled),
     shape = shape,
     color = if (glassEnabled) Color.Transparent else color,
-    border = if (!insideGroup) settingsFrostedCardBorder(isAndroid17 = isAndroid17) else null,
+    border = when {
+      insideGroup -> null
+      itemRetro != null -> BorderStroke(1.5.dp, if (selected) itemRetro.primary else itemRetro.border)
+      else -> settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+    },
   ) {
     content()
   }

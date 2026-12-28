@@ -14,7 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.player.controls.components.tvFocusHighlight
+import app.video.player.ui.theme.retroPaletteOrNull
 
 /** Filled, morphing actions inside app dialogs; ordinary text buttons elsewhere. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -32,25 +35,38 @@ fun AppDialogTextButton(
   shapes: ButtonShapes? = null,
   content: @Composable RowScope.() -> Unit,
 ) {
-  val focusModifier = modifier.tvFocusHighlight(shape, clipToShape = false)
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val resolvedShape = if (retro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else shape
+  val focusModifier = modifier.tvFocusHighlight(resolvedShape, clipToShape = false)
   val emphasis = LocalDialogActionEmphasis.current
   val scheme = MaterialTheme.colorScheme
   val resolvedColors = colors ?: when (emphasis) {
-    DialogActionEmphasis.Primary -> ButtonDefaults.textButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary)
-    DialogActionEmphasis.Secondary -> ButtonDefaults.textButtonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer)
-    DialogActionEmphasis.None -> ButtonDefaults.textButtonColors()
+    DialogActionEmphasis.Primary -> ButtonDefaults.textButtonColors(
+      containerColor = retro?.primary ?: scheme.primary,
+      contentColor = retro?.onPrimary ?: scheme.onPrimary,
+    )
+    DialogActionEmphasis.Secondary -> ButtonDefaults.textButtonColors(
+      containerColor = retro?.surfaceAlt ?: scheme.secondaryContainer,
+      contentColor = retro?.ink ?: scheme.onSecondaryContainer,
+    )
+    DialogActionEmphasis.None -> ButtonDefaults.textButtonColors(
+      contentColor = retro?.primary ?: scheme.primary,
+    )
   }
-  val resolvedShapes = shapes ?: if (emphasis != DialogActionEmphasis.None) ButtonDefaults.shapes() else null
+  val resolvedBorder = border ?: if (retro != null && emphasis != DialogActionEmphasis.None) {
+    BorderStroke(1.5.dp, retro.border)
+  } else null
+  val resolvedShapes = if (retro != null) null else (shapes ?: if (emphasis != DialogActionEmphasis.None) ButtonDefaults.shapes() else null)
   if (resolvedShapes != null) {
     androidx.compose.material3.TextButton(
       onClick = onClick, modifier = focusModifier, enabled = enabled, shapes = resolvedShapes,
-      colors = resolvedColors, elevation = elevation, border = border,
+      colors = resolvedColors, elevation = elevation, border = resolvedBorder,
       contentPadding = contentPadding, interactionSource = interactionSource, content = content,
     )
   } else {
     androidx.compose.material3.TextButton(
-      onClick = onClick, modifier = focusModifier, enabled = enabled, shape = shape,
-      colors = resolvedColors, elevation = elevation, border = border,
+      onClick = onClick, modifier = focusModifier, enabled = enabled, shape = resolvedShape,
+      colors = resolvedColors, elevation = elevation, border = resolvedBorder,
       contentPadding = contentPadding, interactionSource = interactionSource, content = content,
     )
   }

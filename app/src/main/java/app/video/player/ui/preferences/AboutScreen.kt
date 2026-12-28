@@ -421,7 +421,7 @@ object AboutScreen : Screen {
                   shape = if (aboutRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
                   color = aboutRetro?.surface ?: cs.surfaceContainerHighest.copy(alpha = 0.55f),
                   border =
-                    if (aboutRetro != null) BorderStroke(2.dp, aboutRetro.border)
+                    if (aboutRetro != null) BorderStroke(1.5.dp, aboutRetro.border)
                     else BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f)),
                 ) {
                   Row(
@@ -459,7 +459,7 @@ object AboutScreen : Screen {
                         .height(48.dp)
                         .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 2.dp) else Modifier),
                     shape = aboutBtnShape,
-                    border = aboutRetro?.let { BorderStroke(2.dp, it.border) },
+                    border = aboutRetro?.let { BorderStroke(1.5.dp, it.border) },
                     colors =
                       ButtonDefaults.buttonColors(
                         containerColor = cs.primary,
@@ -494,7 +494,7 @@ object AboutScreen : Screen {
                         .height(48.dp)
                         .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 2.dp) else Modifier),
                     shape = aboutBtnShape,
-                    border = aboutRetro?.let { BorderStroke(2.dp, it.border) },
+                    border = aboutRetro?.let { BorderStroke(1.5.dp, it.border) },
                     colors =
                       ButtonDefaults.filledTonalButtonColors(
                         containerColor = aboutRetro?.surface ?: cs.surfaceContainerHighest,

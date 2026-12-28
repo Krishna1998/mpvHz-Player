@@ -11,6 +11,7 @@ package app.video.player.ui.player.controls.components.sheets
 
 import app.video.player.ui.player.PlaybackSession
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import app.video.player.ui.icons.Icons
 import app.video.player.ui.preferences.components.SwitchPreference
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.spacing
+import app.video.player.ui.theme.retroPaletteOrNull
 import org.koin.compose.koinInject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -79,6 +81,9 @@ fun PlaybackSpeedSheet(
     onDismissRequest = onDismissRequest,
     title = stringResource(R.string.btn_label_speed),
     bottomBar = {
+      val speedSheetRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val actionShape = if (speedSheetRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.material3.ButtonDefaults.shape
+      val actionBorder = speedSheetRetro?.let { BorderStroke(1.5.dp, it.border) }
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -87,6 +92,8 @@ fun PlaybackSpeedSheet(
           modifier = Modifier.weight(1f),
           onClick = { onMakeDefault(speed) },
           enabled = speedControlEnabled,
+          shape = actionShape,
+          border = actionBorder,
         ) {
           Text(text = stringResource(id = R.string.player_sheets_speed_make_default))
         }
@@ -97,6 +104,8 @@ fun PlaybackSpeedSheet(
             onSpeedChange(1.0f)
           },
           enabled = speedControlEnabled,
+          shape = actionShape,
+          border = actionBorder,
         ) {
           Text(text = stringResource(id = R.string.generic_reset))
         }

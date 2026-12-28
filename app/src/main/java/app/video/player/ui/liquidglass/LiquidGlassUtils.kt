@@ -185,7 +185,7 @@ fun SurfaceInterfaceStyle.styledBorderStroke(
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
-    -> this.retroPaletteOrNull()?.let { BorderStroke(2.dp, it.border) }
+    -> this.retroPaletteOrNull()?.let { BorderStroke(1.5.dp, it.border) }
 }
 
 /**

@@ -2,6 +2,8 @@ package app.video.player.ui.browser.cards
 
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +92,9 @@ internal fun rememberMediaSelectionShape(
   grid: Boolean,
   neighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
 ): Shape {
+  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) {
+    return RoundedCornerShape(0.dp)
+  }
   val outer = if (grid) 18.dp else 18.dp
   val inner = 5.dp
   val regular = 16.dp
@@ -161,6 +166,7 @@ internal fun SelectionIndicator(
     Box(modifier = modifier.size(24.dp))
     return
   }
+  val indRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Box(
     modifier =
       modifier.size(24.dp).clearAndSetSemantics { }
@@ -169,7 +175,17 @@ internal fun SelectionIndicator(
           val scale = scaleState.value
           scaleX = scale
           scaleY = scale
-        }.background(MaterialTheme.colorScheme.tertiary, CircleShape)
+        }.background(
+          indRetro?.primary ?: MaterialTheme.colorScheme.tertiary,
+          if (indRetro != null) RoundedCornerShape(0.dp) else CircleShape,
+        )
+        .then(
+          if (indRetro != null) {
+            Modifier.border(androidx.compose.foundation.BorderStroke(1.dp, indRetro.border), RoundedCornerShape(0.dp))
+          } else {
+            Modifier
+          },
+        )
         .padding(4.dp),
   ) {
     Icon(Icons.RoundedFilled.Check, null, tint = MaterialTheme.colorScheme.onTertiary)

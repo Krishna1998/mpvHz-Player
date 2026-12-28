@@ -1692,18 +1692,13 @@ private fun BentoHorizonVideoCard(
           overflow = TextOverflow.Ellipsis,
         )
 
-        if (progress != null && progress > 0f) {
-          val statusText = if (item.isWatched) "Completed" else "Watched ${(progress * 100).toInt()}%"
+        if (progress != null && progress > 0f && item.isWatched) {
           Text(
-            text = statusText,
+            text = "Completed",
             style = MaterialTheme.typography.bodySmall.copy(
               fontSize = 10.5.sp,
             ),
-            color = if (!item.isWatched) {
-              MaterialTheme.colorScheme.primary
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -2814,11 +2809,12 @@ private fun HeroSpotlightCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
+                    val controlHeight = if (isLandscapeCard) 34.dp else 32.dp
                     val waveShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
                     Box(
                       modifier = Modifier
                         .weight(1f)
-                        .height(if (isLandscapeCard) 34.dp else 28.dp)
+                        .height(controlHeight)
                         .clip(waveShape)
                         .background(cardRetro?.surfaceHighest ?: Color.Black.copy(alpha = 0.28f))
                         .then(
@@ -2836,27 +2832,42 @@ private fun HeroSpotlightCard(
                       )
                     }
                     val playShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp)
-                    Surface(
-                      onClick = onPlayPause,
-                      shape = playShape,
-                      color = cardRetro?.primary ?: MaterialTheme.colorScheme.primary,
-                      border = cardRetro?.let { BorderStroke(2.dp, it.border) },
-                      shadowElevation = if (cardRetro != null) 0.dp else 4.dp,
-                      modifier =
-                        Modifier
-                          .size(36.dp)
-                          .then(
-                            if (cardRetro != null) Modifier.retroHardShadow(cardStyle, offset = 2.dp)
-                            else Modifier,
-                          ),
-                    ) {
-                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    if (cardRetro != null) {
+                      // Use Box instead of Surface(onClick) so M3's 48dp minimum touch box
+                      // never inflates the hard shadow beyond the crisp button frame.
+                      Box(
+                        modifier = Modifier
+                          .padding(end = 2.dp, bottom = 2.dp)
+                          .size(controlHeight)
+                          .retroHardShadow(cardStyle, offset = 2.dp)
+                          .background(cardRetro.primary, playShape)
+                          .border(2.dp, cardRetro.border, playShape)
+                          .clickable(onClick = onPlayPause),
+                        contentAlignment = Alignment.Center,
+                      ) {
                         Icon(
                           imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
                           contentDescription = if (isPlaying) "Pause" else "Play",
-                          tint = cardRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
-                          modifier = Modifier.size(20.dp),
+                          tint = cardRetro.onPrimary,
+                          modifier = Modifier.size(18.dp),
                         )
+                      }
+                    } else {
+                      Surface(
+                        onClick = onPlayPause,
+                        shape = playShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(36.dp),
+                      ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                          Icon(
+                            imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                          )
+                        }
                       }
                     }
                   }

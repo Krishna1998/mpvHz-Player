@@ -9,11 +9,14 @@
 
 package app.video.player.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.SearchBarDefaults
@@ -30,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 
 /**
  * Material 3 Expressive search field used inline at the top of list screens.
@@ -80,12 +87,52 @@ fun InlineSearchBar(
     if (!focused && searchBarState.currentValue != SearchBarValue.Collapsed) searchBarState.snapTo(0f)
   }
 
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retro = surfaceStyle.retroPaletteOrNull()
+  val resolvedShape = if (retro != null) RoundedCornerShape(0.dp) else shape
+  val resolvedColors = if (retro != null) {
+    SearchBarDefaults.colors(
+      containerColor = retro.surface,
+      dividerColor = retro.border,
+    )
+  } else {
+    SearchBarDefaults.colors()
+  }
+  val resolvedInputColors = if (retro != null) {
+    SearchBarDefaults.inputFieldColors(
+      focusedTextColor = retro.ink,
+      unfocusedTextColor = retro.ink,
+      cursorColor = retro.primary,
+      focusedLeadingIconColor = retro.primary,
+      unfocusedLeadingIconColor = retro.muted,
+      focusedTrailingIconColor = retro.ink,
+      unfocusedTrailingIconColor = retro.muted,
+      focusedPlaceholderColor = retro.muted,
+      unfocusedPlaceholderColor = retro.muted,
+      focusedContainerColor = retro.surface,
+      unfocusedContainerColor = retro.surface,
+    )
+  } else {
+    SearchBarDefaults.inputFieldColors()
+  }
+
   Surface(
-    modifier = Modifier.windowInsetsPadding(windowInsets).then(modifier),
-    shape = shape,
-    color = SearchBarDefaults.colors().containerColor,
-    tonalElevation = tonalElevation,
-    shadowElevation = shadowElevation,
+    modifier = Modifier
+      .windowInsetsPadding(windowInsets)
+      .then(modifier)
+      .then(
+        if (retro != null) {
+          Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(style = surfaceStyle, offset = 2.dp)
+        } else {
+          Modifier
+        },
+      ),
+    shape = resolvedShape,
+    color = resolvedColors.containerColor,
+    contentColor = retro?.ink ?: androidx.compose.material3.contentColorFor(resolvedColors.containerColor),
+    border = retro?.let { BorderStroke(if (focused) 2.dp else 1.5.dp, if (focused) it.primary else it.border) },
+    tonalElevation = if (retro != null) 0.dp else tonalElevation,
+    shadowElevation = if (retro != null) 0.dp else shadowElevation,
   ) {
     SearchBarDefaults.InputField(
       textFieldState = textFieldState,
@@ -98,7 +145,8 @@ fun InlineSearchBar(
       placeholder = placeholder,
       leadingIcon = leadingIcon,
       trailingIcon = trailingIcon,
-      shape = shape,
+      shape = resolvedShape,
+      colors = resolvedInputColors,
       interactionSource = interactionSource,
     )
   }

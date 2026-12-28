@@ -19,6 +19,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +86,7 @@ import app.video.player.ui.theme.spacing
 import app.video.player.ui.theme.AppConnectedShapeTokens
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.connectedShape
+import app.video.player.ui.theme.retroPaletteOrNull
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -630,15 +632,30 @@ private fun DragHandle(
   onDragStart: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val handleRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Box(
     modifier =
       with(scope) {
         modifier
           .size(40.dp)
-          .clip(RoundedCornerShape(14.dp))
+          .clip(if (handleRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp))
           .background(
-            if (isDragging) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerHighest,
+            when {
+              handleRetro != null && isDragging -> handleRetro.primary.copy(alpha = 0.2f)
+              handleRetro != null -> handleRetro.surfaceAlt
+              isDragging -> MaterialTheme.colorScheme.primaryContainer
+              else -> MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+          )
+          .then(
+            if (handleRetro != null) {
+              Modifier.border(
+                androidx.compose.foundation.BorderStroke(1.5.dp, if (isDragging) handleRetro.primary else handleRetro.border),
+                RoundedCornerShape(0.dp),
+              )
+            } else {
+              Modifier
+            },
           )
           .draggableHandle(
             interactionSource = feedback.interactions,
@@ -683,6 +700,8 @@ fun PlaylistTrackListItem(
       if (item.isAudio != isAudioItem) item.copy(isAudio = isAudioItem) else item
     }
 
+  val plRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val resolvedShape = if (plRetro != null) RoundedCornerShape(0.dp) else shape
   Surface(
     modifier =
       modifier
@@ -690,14 +709,16 @@ fun PlaylistTrackListItem(
         .padding(
           horizontal = MaterialTheme.spacing.medium,
           vertical = 0.dp,
-        ).clip(shape)
+        ).clip(resolvedShape)
         .clickable(onClick = onClick),
-    color = if (effectiveItem.isPlaying) {
-      animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
-    } else {
-      MaterialTheme.colorScheme.surfaceContainerLow
+    color = when {
+      plRetro != null && effectiveItem.isPlaying -> plRetro.surfaceAlt
+      plRetro != null -> plRetro.surface
+      effectiveItem.isPlaying -> animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
+      else -> MaterialTheme.colorScheme.surfaceContainerLow
     },
-    shape = shape,
+    border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, if (effectiveItem.isPlaying) it.primary else it.border) },
+    shape = resolvedShape,
   ) {
     Row(
       modifier =
@@ -717,7 +738,7 @@ fun PlaylistTrackListItem(
               } else {
                 Modifier.width(100.dp).height(56.dp)
               },
-            ).clip(RoundedCornerShape(8.dp))
+            ).clip(if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
       ) {
@@ -747,7 +768,7 @@ fun PlaylistTrackListItem(
               .padding(6.dp)
               .background(
                 color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(6.dp),
+                shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp),
               ).padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
           Text(
@@ -810,7 +831,8 @@ fun PlaylistTrackListItem(
                 } else {
                   MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-              shape = RoundedCornerShape(4.dp),
+              shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
+              border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.dp, if (item.isPlaying) accentColor else it.border) },
             ) {
               Text(
                 text = item.duration,
@@ -837,7 +859,8 @@ fun PlaylistTrackListItem(
                 } else {
                   MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-              shape = RoundedCornerShape(4.dp),
+              shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
+              border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.dp, if (item.isPlaying) accentColor else it.border) },
             ) {
               Text(
                 text = item.resolution,
@@ -862,7 +885,8 @@ fun PlaylistTrackListItem(
           val isPlaybackActive = paused != true
           Surface(
             color = accentColor.copy(alpha = 0.15f),
-            shape = RoundedCornerShape(16.dp),
+            shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+            border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.dp, accentColor) },
           ) {
             Box(
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -899,6 +923,8 @@ fun PlaylistTrackGridItem(
       if (item.isAudio != isAudioItem) item.copy(isAudio = isAudioItem) else item
     }
 
+  val plRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val resolvedGridShape = if (plRetro != null) RoundedCornerShape(0.dp) else shape
   val accentColor = MaterialTheme.colorScheme.primary
 
   // YouTube-style vertical card
@@ -906,14 +932,16 @@ fun PlaylistTrackGridItem(
     modifier =
       modifier
         .width(200.dp)
-        .clip(shape)
+        .clip(resolvedGridShape)
         .clickable(onClick = onClick),
-    color = if (effectiveItem.isPlaying) {
-      animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
-    } else {
-      MaterialTheme.colorScheme.surfaceContainerLow
+    color = when {
+      plRetro != null && effectiveItem.isPlaying -> plRetro.surfaceAlt
+      plRetro != null -> plRetro.surface
+      effectiveItem.isPlaying -> animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
+      else -> MaterialTheme.colorScheme.surfaceContainerLow
     },
-    shape = shape,
+    border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, if (effectiveItem.isPlaying) it.primary else it.border) },
+    shape = resolvedGridShape,
   ) {
     Column(
       modifier = Modifier.padding(MaterialTheme.spacing.smaller),
@@ -930,7 +958,7 @@ fun PlaylistTrackGridItem(
               } else {
                 Modifier.height(112.dp)
               },
-            ).clip(RoundedCornerShape(8.dp))
+            ).clip(if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
       ) {
@@ -960,7 +988,7 @@ fun PlaylistTrackGridItem(
               .padding(6.dp)
               .background(
                 color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(6.dp),
+                shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp),
               ).padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
           Text(
@@ -983,7 +1011,7 @@ fun PlaylistTrackGridItem(
                 .padding(6.dp)
                 .background(
                   color = Color.Black.copy(alpha = 0.8f),
-                  shape = RoundedCornerShape(4.dp),
+                  shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
                 ).padding(horizontal = 6.dp, vertical = 2.dp),
           ) {
             Text(
@@ -1078,7 +1106,8 @@ fun PlaylistTrackGridItem(
                 } else {
                   MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-              shape = RoundedCornerShape(4.dp),
+              shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
+              border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.dp, if (item.isPlaying) accentColor else it.border) },
             ) {
               Text(
                 text = item.resolution,
@@ -1099,7 +1128,8 @@ fun PlaylistTrackGridItem(
             val isPlaybackActive = paused != true
             Surface(
               color = accentColor.copy(alpha = 0.15f),
-              shape = RoundedCornerShape(4.dp),
+              shape = if (plRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
+              border = plRetro?.let { androidx.compose.foundation.BorderStroke(1.dp, accentColor) },
             ) {
               Box(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),

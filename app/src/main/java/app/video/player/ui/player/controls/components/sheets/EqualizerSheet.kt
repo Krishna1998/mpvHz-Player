@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.video.player.R
 import app.video.player.ui.components.themedSegmentedButtonColors
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.video.player.ui.player.controls.components.tvFocusGroup
@@ -195,14 +197,21 @@ fun EqualizerSheet(
         )
       }
 
+      val eqRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
       SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         listOf(R.string.equalizer_tab_tone, R.string.equalizer_tab_bands).forEachIndexed { index, title ->
+          val isSelected = selectedTab == index
           SegmentedButton(
-            selected = selectedTab == index,
+            selected = isSelected,
             onClick = {
               onModeChanged(EqualizerMode.entries[index])
             },
-            shape = SegmentedButtonDefaults.itemShape(index, 2),
+            shape = if (eqRetro != null) RoundedCornerShape(0.dp) else SegmentedButtonDefaults.itemShape(index, 2),
+            border = if (eqRetro != null) {
+              BorderStroke(1.5.dp, if (isSelected) eqRetro.primary else eqRetro.border)
+            } else {
+              SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
+            },
             colors = themedSegmentedButtonColors(),
           ) {
             Text(stringResource(title))
@@ -429,13 +438,20 @@ private fun DynamicEqualizerContent(
       modifier = Modifier.fillMaxWidth(),
     )
     Spacer(modifier = Modifier.height(16.dp))
+    val bwRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       listOf(false, true).forEachIndexed { index, focused ->
+        val isSelected = state.toneFocused == focused
         SegmentedButton(
-          selected = state.toneFocused == focused,
+          selected = isSelected,
           onClick = { onToneFocusChanged(focused) },
           enabled = state.isEnabled,
-          shape = SegmentedButtonDefaults.itemShape(index, 2),
+          shape = if (bwRetro != null) RoundedCornerShape(0.dp) else SegmentedButtonDefaults.itemShape(index, 2),
+          border = if (bwRetro != null) {
+            BorderStroke(1.5.dp, if (isSelected && state.isEnabled) bwRetro.primary else bwRetro.border)
+          } else {
+            SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
+          },
           colors = themedSegmentedButtonColors(),
         ) {
           Text(stringResource(if (focused) R.string.equalizer_bandwidth_focused else R.string.equalizer_bandwidth_broad))
@@ -469,14 +485,17 @@ private fun TonePad(
   val puckMarkColor = MaterialTheme.colorScheme.onPrimary
   val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
+  val padRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val padShape = if (padRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
   Canvas(
     modifier =
       Modifier
         .fillMaxWidth()
         .height(190.dp)
         .padding(horizontal = 12.dp, vertical = 14.dp)
-        .clip(RoundedCornerShape(16.dp))
-        .background(surfaceColor.copy(alpha = if (enabled) 0.55f else 0.25f))
+        .clip(padShape)
+        .background(if (padRetro != null) padRetro.surfaceAlt else surfaceColor.copy(alpha = if (enabled) 0.55f else 0.25f))
+        .then(if (padRetro != null) Modifier.border(BorderStroke(1.5.dp, padRetro.border), padShape) else Modifier)
         .pointerInput(enabled) {
           if (!enabled) return@pointerInput
           awaitEachGesture {
@@ -549,29 +568,33 @@ private fun PresetChip(
   isEnabled: Boolean,
   onClick: (() -> Unit)?,
 ) {
+  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val chipShape = if (chipRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(50)
   Box(
     contentAlignment = Alignment.Center,
     modifier =
       Modifier
         .alpha(if (isEnabled) 1f else 0.38f)
-        .tvFocusHighlight(RoundedCornerShape(50), enabled = isEnabled, focusedScale = 1.03f)
-        .clip(RoundedCornerShape(50))
+        .tvFocusHighlight(chipShape, enabled = isEnabled, focusedScale = 1.03f)
+        .clip(chipShape)
         .background(
-          if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer
-          } else {
-            Color.Transparent
+          when {
+            chipRetro != null && isSelected -> chipRetro.primary.copy(alpha = 0.2f)
+            chipRetro != null -> chipRetro.surface
+            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            else -> Color.Transparent
           },
         ).border(
           BorderStroke(
-            1.dp,
-            if (isSelected) {
-              Color.Transparent
-            } else {
-              MaterialTheme.colorScheme.outlineVariant
+            if (chipRetro != null) 1.5.dp else 1.dp,
+            when {
+              chipRetro != null && isSelected -> chipRetro.primary
+              chipRetro != null -> chipRetro.border
+              isSelected -> Color.Transparent
+              else -> MaterialTheme.colorScheme.outlineVariant
             },
           ),
-          RoundedCornerShape(50),
+          chipShape,
         ).then(if (isEnabled && onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(horizontal = 16.dp, vertical = 8.dp),
   ) {

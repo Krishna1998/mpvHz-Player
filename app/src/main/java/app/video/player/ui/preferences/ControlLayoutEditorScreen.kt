@@ -12,6 +12,9 @@ package app.video.player.ui.preferences
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -247,6 +250,9 @@ data class ControlLayoutEditorScreen(
             onExpandedChange = if (collapsible) ({ portraitPreviewExpanded = !portraitPreviewExpanded }) else null,
           )
         }
+        val editorRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+        val editorCardShape = if (editorRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp)
+        val editorCardBorder = editorRetro?.let { BorderStroke(1.5.dp, it.border) }
         val editorContent: @Composable (Modifier, androidx.compose.ui.unit.Dp?) -> Unit = { gridModifier, portraitPreviewHeight ->
           LazyVerticalGrid(
             state = gridState,
@@ -254,8 +260,8 @@ data class ControlLayoutEditorScreen(
             contentPadding =
               androidx.compose.foundation.layout
                 .PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (editorRetro != null) 8.dp else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (editorRetro != null) 8.dp else 4.dp),
             modifier = gridModifier,
           ) {
             if (portraitPreviewHeight != null) {
@@ -265,8 +271,9 @@ data class ControlLayoutEditorScreen(
             }
             item(key = "layout-preset", span = { GridItemSpan(maxLineSpan) }) {
               androidx.compose.material3.Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = if (editorRetro != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.large,
+                color = editorRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                border = editorCardBorder,
               ) {
                 AppListPreference(
                   modifier = Modifier.settingsSearchTarget(seekbarTitle),
@@ -281,8 +288,9 @@ data class ControlLayoutEditorScreen(
             }
             item(key = "playback-placement", span = { GridItemSpan(maxLineSpan) }) {
               androidx.compose.material3.Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = if (editorRetro != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.large,
+                color = editorRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                border = editorCardBorder,
               ) {
                 AppListPreference(
                   modifier = Modifier.settingsSearchTarget(playbackTitle),
@@ -316,14 +324,12 @@ data class ControlLayoutEditorScreen(
                     Modifier
                       .fillMaxWidth()
                       .height(120.dp),
-                  shape =
-                    androidx.compose.foundation.shape
-                      .RoundedCornerShape(24.dp),
-                  color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                  shape = editorCardShape,
+                  color = editorRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLowest,
                   border =
                     BorderStroke(
-                      1.dp,
-                      MaterialTheme.colorScheme.outlineVariant,
+                      if (editorRetro != null) 1.5.dp else 1.dp,
+                      editorRetro?.border ?: MaterialTheme.colorScheme.outlineVariant,
                     ),
                 ) {
                   androidx.compose.foundation.layout.Column(
@@ -392,12 +398,10 @@ data class ControlLayoutEditorScreen(
                             Modifier
                           },
                         ).outsideShadow(
-                          androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                          radius = elevation.dp,
+                          editorCardShape,
+                          radius = if (editorRetro != null) 0.dp else elevation.dp,
                         ),
-                    shape =
-                      androidx.compose.foundation.shape
-                        .RoundedCornerShape(24.dp),
+                    shape = editorCardShape,
                     // Match chip border radius
                     color = Color.Transparent,
                   ) {
@@ -422,12 +426,11 @@ data class ControlLayoutEditorScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
               androidx.compose.material3.Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape =
-                  androidx.compose.foundation.shape
-                    .RoundedCornerShape(24.dp),
+                shape = editorCardShape,
+                border = editorCardBorder,
                 colors =
                   androidx.compose.material3.CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = editorRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainer,
                   ),
               ) {
                 FlowRow(
@@ -514,17 +517,17 @@ data class ControlLayoutEditorScreen(
 
 @Composable
 private fun IconsLegend() {
+  val legendRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   androidx.compose.material3.Card(
     modifier =
       Modifier
         .fillMaxWidth()
         .padding(top = 24.dp, bottom = 8.dp),
-    shape =
-      androidx.compose.foundation.shape
-        .RoundedCornerShape(24.dp),
+    shape = if (legendRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp),
+    border = legendRetro?.let { BorderStroke(1.5.dp, it.border) },
     colors =
       androidx.compose.material3.CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = legendRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
       ),
   ) {
     androidx.compose.foundation.layout.Column(

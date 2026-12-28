@@ -63,7 +63,10 @@ internal fun ReorderableTabPreferences(
       targetValue = if (isDragging) 8.dp else 0.dp,
       label = "reorderElevation",
     )
-    val tileShape = if (isDragging) {
+    val isRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+    val tileShape = if (isRetro) {
+      RoundedCornerShape(0.dp)
+    } else if (isDragging) {
       RoundedCornerShape(AppConnectedShapeTokens.outerCorner)
     } else {
       rememberConnectedShape(

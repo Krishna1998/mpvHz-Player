@@ -281,7 +281,7 @@ private fun UpdateHeroStatusCard(
     ),
     border =
       if (updRetro != null) {
-        BorderStroke(2.5.dp, updRetro.border)
+        BorderStroke(1.5.dp, updRetro.border)
       } else {
         BorderStroke(
           width = 1.dp,
@@ -501,7 +501,7 @@ private fun UpdateHeroStatusCard(
               .height(52.dp)
               .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
           shape = updPillShape,
-          border = updRetro?.let { BorderStroke(2.dp, it.border) },
+          border = updRetro?.let { BorderStroke(1.5.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.SystemUpdate, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -516,7 +516,7 @@ private fun UpdateHeroStatusCard(
               .height(52.dp)
               .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
           shape = updPillShape,
-          border = updRetro?.let { BorderStroke(2.dp, it.border) },
+          border = updRetro?.let { BorderStroke(1.5.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.Download, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -534,7 +534,7 @@ private fun UpdateHeroStatusCard(
               .height(52.dp)
               .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
           shape = updPillShape,
-          border = updRetro?.let { BorderStroke(2.dp, it.border) },
+          border = updRetro?.let { BorderStroke(1.5.dp, it.border) },
         ) {
           Icon(imageVector = Icons.RoundedFilled.Refresh, contentDescription = null)
           Spacer(Modifier.width(8.dp))
@@ -550,7 +550,7 @@ private fun UpdateHeroStatusCard(
               .height(50.dp)
               .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 2.dp) else Modifier),
           shape = updPillShape,
-          border = updRetro?.let { BorderStroke(2.dp, it.border) },
+          border = updRetro?.let { BorderStroke(1.5.dp, it.border) },
           colors =
             if (updRetro != null) {
               ButtonDefaults.filledTonalButtonColors(
@@ -658,7 +658,7 @@ private fun PermanentStableChannelCard() {
     shape = chCardShape,
     color = chRetro?.surfaceAlt ?: cs.surfaceContainerLow,
     border =
-      if (chRetro != null) BorderStroke(2.dp, chRetro.border)
+      if (chRetro != null) BorderStroke(1.5.dp, chRetro.border)
       else BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.5f)),
     modifier =
       Modifier

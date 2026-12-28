@@ -82,6 +82,7 @@ import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.liquidglass.LiquidIconButton
 import app.video.player.ui.liquidglass.LiquidPillButton
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.player.AudiobookPlayback
 import app.video.player.ui.player.Panels
@@ -413,15 +414,20 @@ fun RenderPlayerButton(
               description = speedDesc,
               enabled = !configOwned,
             ) {
+            val speedRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+            val speedShape = if (speedRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
             Box(
               modifier =
                 speedAnimModifier
                   .height(buttonSize)
-                  .outsideShadow(CircleShape, radius = 4.dp)
-                  .clip(CircleShape)
                   .then(
-                    if (borderless) Modifier
-                    else Modifier.background(speedGlassFill, CircleShape).border(1.dp, speedSpecularBorder, CircleShape),
+                    if (speedRetro != null) Modifier.background(speedRetro.surface, speedShape).border(2.dp, speedRetro.border, speedShape)
+                    else Modifier.outsideShadow(speedShape, radius = 4.dp),
+                  )
+                  .clip(speedShape)
+                  .then(
+                    if (borderless || speedRetro != null) Modifier
+                    else Modifier.background(speedGlassFill, speedShape).border(1.dp, speedSpecularBorder, speedShape),
                   )
                   .combinedClickable(
                     enabled = !configOwned,

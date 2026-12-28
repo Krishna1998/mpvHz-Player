@@ -163,6 +163,8 @@ fun rememberConnectedShape(
   selected: Boolean = false,
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
 ): Shape {
+  val isRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+  if (isRetro) return AppShapeScale.none
   val layoutDirection = LocalLayoutDirection.current
   val target = remember(index, itemCount, layout, columns, tokens, pressed, selected) {
     connectedCornerRadii(

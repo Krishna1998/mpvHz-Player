@@ -10,12 +10,15 @@
 package app.video.player.ui.player.controls.components.sheets
 
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.components.AppSlider as Slider
 import kotlin.math.roundToInt
 
 import android.content.res.Configuration
 import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -299,8 +302,11 @@ fun MoreSheet(
         )
       }
       if (onOpenCastDialog != null) {
+        val moreRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
         androidx.compose.material3.OutlinedButton(
           onClick = onOpenCastDialog,
+          shape = if (moreRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.material3.ButtonDefaults.outlinedShape,
+          border = moreRetro?.let { BorderStroke(1.5.dp, it.border) },
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA")
@@ -500,9 +506,11 @@ fun TimePickerDialog(
       ) {
         // Active Timer Banner (if running)
         if (remainingTime > 0) {
+          val bannerRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
           Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+            shape = if (bannerRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+            border = bannerRetro?.let { BorderStroke(1.5.dp, it.border) },
+            color = bannerRetro?.surfaceAlt ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(

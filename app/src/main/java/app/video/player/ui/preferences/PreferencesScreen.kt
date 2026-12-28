@@ -95,6 +95,8 @@ import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.LocalEmphasizedTypography
 import app.video.player.ui.theme.rememberConnectedShape
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import app.video.player.ui.tv.TvFocusMemory
 import app.video.player.ui.tv.isTelevision
@@ -696,16 +698,18 @@ private fun SettingsSearchPillBar(
     isAndroid17 = settingsStyle != SettingsScreenStyle.MatteExpressive,
   )
 
+  val searchRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val searchShape = if (searchRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
   Surface(
     modifier = modifier
       .fillMaxWidth()
-      .tvFocusHighlight(CircleShape, focusedScale = 1.01f)
-      .appGlassSurface(shape = CircleShape, containerColor = bg, enabled = glassEnabled)
-      .clip(CircleShape)
+      .tvFocusHighlight(searchShape, focusedScale = 1.01f)
+      .appGlassSurface(shape = searchShape, containerColor = bg, enabled = glassEnabled && searchRetro == null)
+      .clip(searchShape)
       .clickable(onClick = onClick),
-    shape = CircleShape,
-    color = if (glassEnabled) Color.Transparent else bg,
-    border = border,
+    shape = searchShape,
+    color = if (glassEnabled && searchRetro == null) Color.Transparent else (searchRetro?.surface ?: bg),
+    border = searchRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) } ?: border,
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -920,10 +924,11 @@ private fun AuroraHubTile(
   bottomContent: (@Composable () -> Unit)? = null,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val glassEnabled = liquidGlassActive()
-  val shape = RoundedCornerShape(20.dp)
-  val cardBg = settingsFrostedCardColor(isAndroid17 = true)
-  val cardBorder = settingsFrostedCardBorder(isAndroid17 = true)
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val glassEnabled = retro == null && liquidGlassActive()
+  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
+  val cardBg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
+  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = true)
 
   Surface(
     modifier = modifier
@@ -934,7 +939,7 @@ private fun AuroraHubTile(
     shape = shape,
     color = if (glassEnabled) Color.Transparent else cardBg,
     border = cardBorder,
-    tonalElevation = 1.dp,
+    tonalElevation = if (retro != null) 0.dp else 1.dp,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -963,9 +968,9 @@ private fun AuroraHubTile(
         }
 
         Surface(
-          shape = CircleShape,
+          shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape,
           color = badgeColor.copy(alpha = 0.16f),
-          border = BorderStroke(0.8.dp, badgeColor.copy(alpha = 0.40f)),
+          border = BorderStroke(if (retro != null) 1.dp else 0.8.dp, if (retro != null) retro.border else badgeColor.copy(alpha = 0.40f)),
         ) {
           Text(
             text = statusBadge,
@@ -1047,22 +1052,34 @@ private fun QuickPillChip(
   active: Boolean,
   onClick: () -> Unit,
 ) {
-  val chipBg = if (active) accent.copy(alpha = 0.16f) else settingsFrostedCardColor(isAndroid17 = true)
-  val chipBorder = if (active) {
-    BorderStroke(1.dp, accent.copy(alpha = 0.65f))
-  } else {
-    settingsFrostedCardBorder(isAndroid17 = true)
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val chipShape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape
+  val chipBg = when {
+    retro != null && active -> retro.primary
+    retro != null -> retro.surface
+    active -> accent.copy(alpha = 0.16f)
+    else -> settingsFrostedCardColor(isAndroid17 = true)
+  }
+  val chipBorder = when {
+    retro != null -> BorderStroke(1.5.dp, if (active) retro.border else retro.border.copy(alpha = 0.85f))
+    active -> BorderStroke(1.dp, accent.copy(alpha = 0.65f))
+    else -> settingsFrostedCardBorder(isAndroid17 = true)
   }
   Surface(
-    modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
-    shape = CircleShape,
+    modifier = Modifier.clip(chipShape).clickable(onClick = onClick),
+    shape = chipShape,
     color = chipBg,
     border = chipBorder,
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-      color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+      color = when {
+        retro != null && active -> retro.onPrimary
+        retro != null -> retro.ink
+        active -> Color.White
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+      },
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
     )
   }
@@ -1075,18 +1092,23 @@ private fun EngineSpotlightBanner(
   onStatsClick: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val shape = RoundedCornerShape(20.dp)
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
   Surface(
     modifier = Modifier
       .fillMaxWidth()
       .clip(shape)
       .clickable(onClick = onEngineClick),
     shape = shape,
-    color = colorScheme.surfaceContainerLow,
-    border = BorderStroke(
-      1.dp,
-      Brush.horizontalGradient(listOf(colorScheme.primary.copy(alpha = 0.5f), Color(0xFF38BDF8).copy(alpha = 0.55f))),
-    ),
+    color = retro?.surface ?: colorScheme.surfaceContainerLow,
+    border = if (retro != null) {
+      BorderStroke(1.5.dp, retro.border)
+    } else {
+      BorderStroke(
+        1.dp,
+        Brush.horizontalGradient(listOf(colorScheme.primary.copy(alpha = 0.5f), Color(0xFF38BDF8).copy(alpha = 0.55f))),
+      )
+    },
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
@@ -1122,9 +1144,10 @@ private fun EngineSpotlightBanner(
         )
       }
       Surface(
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onStatsClick),
-        shape = CircleShape,
-        color = Color(0xFF67E8F9),
+        modifier = Modifier.clip(if (retro != null) RoundedCornerShape(0.dp) else CircleShape).clickable(onClick = onStatsClick),
+        shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape,
+        color = retro?.primary ?: Color(0xFF67E8F9),
+        border = retro?.let { BorderStroke(1.dp, it.border) },
       ) {
         Text(
           text = "VIEW STATS",
@@ -1148,10 +1171,11 @@ private fun ExpressiveProfileSummaryCard(
   onClick: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val glassEnabled = isAndroid17 && liquidGlassActive()
-  val shape = RoundedCornerShape(24.dp)
-  val bg = settingsFrostedCardColor(isAndroid17 = isAndroid17)
-  val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val glassEnabled = retro == null && isAndroid17 && liquidGlassActive()
+  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp)
+  val bg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = isAndroid17)
+  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = isAndroid17)
   val displayName = profileName.ifBlank { stringResource(R.string.ui_profile) }
 
   Surface(
@@ -1449,7 +1473,12 @@ private fun SettingsDestinationRowContent(
           overflow = TextOverflow.Ellipsis,
         )
         if (destination.experimental) {
-          Surface(color = colorScheme.tertiaryContainer, shape = CircleShape) {
+          val expRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          Surface(
+            color = colorScheme.tertiaryContainer,
+            shape = if (expRetro != null) RoundedCornerShape(0.dp) else CircleShape,
+            border = expRetro?.let { BorderStroke(1.dp, it.border) },
+          ) {
             Text(
               text = stringResource(R.string.pref_experimental_badge),
               style = MaterialTheme.typography.labelSmall,

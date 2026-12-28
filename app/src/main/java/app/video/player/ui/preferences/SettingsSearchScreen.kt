@@ -70,6 +70,7 @@ import app.video.player.preferences.SecureFolderPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
 import app.video.player.ui.components.InlineSearchBar
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.theme.LocalEmphasizedTypography
@@ -238,11 +239,13 @@ object SettingsSearchScreen : Screen {
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  searchHistory.forEach { historyQuery ->
+                val histRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+                searchHistory.forEach { historyQuery ->
                     Surface(
                       onClick = { searchQuery = historyQuery },
-                      shape = androidx.compose.foundation.shape.CircleShape,
-                      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                      shape = if (histRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.foundation.shape.CircleShape,
+                      color = histRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                      border = histRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) },
                     ) {
                       Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -304,10 +307,12 @@ object SettingsSearchScreen : Screen {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
+                val sugRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
                 suggestions.forEach { suggestion ->
                   Surface(
                     onClick = { searchQuery = suggestion },
-                    shape = androidx.compose.foundation.shape.CircleShape,
+                    shape = if (sugRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.foundation.shape.CircleShape,
+                    border = sugRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) },
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                   ) {
                     Text(
@@ -428,17 +433,20 @@ private fun SearchResultItem(
       preference.summary
     }
 
+  val resRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val resShape = if (resRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else MaterialTheme.shapes.largeIncreased
   Surface(
     modifier =
       modifier
         .fillMaxWidth()
         .tvFocusMemory(preference.screen to preference.searchTargetKey)
-        .tvFocusHighlight(MaterialTheme.shapes.largeIncreased)
-        .clip(MaterialTheme.shapes.largeIncreased)
+        .tvFocusHighlight(resShape)
+        .clip(resShape)
         .clickable(onClick = onClick),
-    shape = MaterialTheme.shapes.largeIncreased,
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    tonalElevation = 1.dp,
+    shape = resShape,
+    color = resRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
+    border = resRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) },
+    tonalElevation = if (resRetro != null) 0.dp else 1.dp,
   ) {
     Row(
       modifier =
@@ -448,8 +456,9 @@ private fun SearchResultItem(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = if (resRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else MaterialTheme.shapes.medium,
+        color = resRetro?.surfaceAlt ?: MaterialTheme.colorScheme.primaryContainer,
+        border = resRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) },
       ) {
         Box(
           modifier = Modifier.size(44.dp),

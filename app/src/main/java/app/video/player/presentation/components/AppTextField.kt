@@ -44,6 +44,7 @@ object AppTextFieldDefaults {
 
 @Composable
 private fun appInputShape(interactionSource: MutableInteractionSource, shape: Shape?): Shape {
+  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) return RoundedCornerShape(0.dp)
   if (shape != null) return shape
   LocalAppInputShape.current?.let { return it }
   val focused by interactionSource.collectIsFocusedAsState()

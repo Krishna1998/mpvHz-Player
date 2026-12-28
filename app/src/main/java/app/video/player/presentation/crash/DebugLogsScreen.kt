@@ -40,6 +40,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.presentation.components.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -377,7 +381,13 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
           title = "Jump to latest log",
           description = "Scroll down to newest log entries",
         ) {
+          val fabRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
           SmallFloatingActionButton(
+            shape = if (fabRetro != null) RoundedCornerShape(0.dp) else androidx.compose.material3.FloatingActionButtonDefaults.smallShape,
+            containerColor = fabRetro?.surfaceAlt ?: androidx.compose.material3.FloatingActionButtonDefaults.containerColor,
+            contentColor = fabRetro?.ink ?: androidx.compose.material3.contentColorFor(androidx.compose.material3.FloatingActionButtonDefaults.containerColor),
+            elevation = if (fabRetro != null) androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else androidx.compose.material3.FloatingActionButtonDefaults.elevation(),
+            modifier = if (fabRetro != null) Modifier.border(BorderStroke(2.dp, fabRetro.border), RoundedCornerShape(0.dp)) else Modifier,
             onClick = {
               autoScrollEnabled = true
               scope.launch {
@@ -429,6 +439,8 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
 
         Spacer(Modifier.height(8.dp))
 
+        val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+        val filterChipShape = if (chipRetro != null) RoundedCornerShape(0.dp) else androidx.compose.material3.FilterChipDefaults.shape
         Row(
           modifier =
             Modifier
@@ -436,14 +448,22 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
               .horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          val allSelected = selectedLevels.size == DebugLogLevel.entries.size
           FilterChip(
-            selected = selectedLevels.size == DebugLogLevel.entries.size,
+            selected = allSelected,
             onClick = { selectedLevels = DebugLogLevel.entries.toSet() },
+            shape = filterChipShape,
+            border = if (chipRetro != null) {
+              BorderStroke(1.5.dp, if (allSelected) chipRetro.primary else chipRetro.border)
+            } else {
+              androidx.compose.material3.FilterChipDefaults.filterChipBorder(enabled = true, selected = allSelected)
+            },
             label = { Text("All ${sourceEntries.size}") },
           )
           DebugLogLevel.entries.forEach { level ->
+            val levelSelected = level in selectedLevels
             FilterChip(
-              selected = level in selectedLevels,
+              selected = levelSelected,
               onClick = {
                 selectedLevels =
                   if (level in selectedLevels) {
@@ -452,6 +472,12 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                     selectedLevels + level
                   }
               },
+              shape = filterChipShape,
+              border = if (chipRetro != null) {
+                BorderStroke(1.5.dp, if (levelSelected) chipRetro.primary else chipRetro.border)
+              } else {
+                androidx.compose.material3.FilterChipDefaults.filterChipBorder(enabled = true, selected = levelSelected)
+              },
               label = { Text("${level.label} ${levelCounts[level] ?: 0}") },
               leadingIcon = { DebugLogLevelBadge(level, compact = true) },
             )
@@ -459,12 +485,14 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
         }
 
         AnimatedVisibility(visible = readError != null && sourceEntries.isNotEmpty()) {
+          val errRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
           Surface(
             modifier =
               Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = if (errRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+            border = errRetro?.let { BorderStroke(1.5.dp, it.border) },
             color = MaterialTheme.colorScheme.errorContainer,
           ) {
             Text(
@@ -582,18 +610,21 @@ private fun DebugLogEntryCard(
   onCopy: () -> Unit,
 ) {
   val levelColor = debugLogLevelColor(entry.level)
+  val logRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val cardShape = if (logRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
   Surface(
     modifier =
       Modifier
         .fillMaxWidth()
         .animateContentSize()
-        .clip(RoundedCornerShape(18.dp))
+        .clip(cardShape)
         .combinedClickable(
           onClick = onToggleExpanded,
           onLongClick = onCopy,
         ),
-    shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = cardShape,
+    color = logRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
+    border = logRetro?.let { BorderStroke(1.5.dp, it.border) },
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -657,9 +688,11 @@ private fun DebugLogLevelBadge(
   compact: Boolean = false,
 ) {
   val size = if (compact) 22.dp else 28.dp
+  val badgeRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     modifier = Modifier.size(size),
-    shape = RoundedCornerShape(if (compact) 6.dp else 8.dp),
+    shape = if (badgeRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(if (compact) 6.dp else 8.dp),
+    border = badgeRetro?.let { BorderStroke(1.dp, it.border) },
     color = debugLogLevelColor(level),
   ) {
     Box(contentAlignment = Alignment.Center) {

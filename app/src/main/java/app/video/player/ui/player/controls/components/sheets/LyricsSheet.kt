@@ -9,11 +9,14 @@ import kotlinx.coroutines.launch
 
 import app.video.player.ui.player.PlaybackSession
 import app.video.player.ui.player.Sheets
+import app.video.player.ui.theme.retroPaletteOrNull
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -224,12 +227,15 @@ fun LyricsSheet(
       Spacer(modifier = Modifier.height(12.dp))
 
       // Lyrics Content
+      val lyricsBoxRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val lyricsBoxShape = if (lyricsBoxRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(340.dp)
-          .clip(RoundedCornerShape(16.dp))
-          .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f))
+          .clip(lyricsBoxShape)
+          .background(lyricsBoxRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f))
+          .then(if (lyricsBoxRetro != null) Modifier.border(BorderStroke(1.5.dp, lyricsBoxRetro.border), lyricsBoxShape) else Modifier)
           .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
       ) {

@@ -3583,6 +3583,9 @@ fun restartFromBeginning() {
     const val AUTO_SHOW_SKIP_CHIP_DURATION = 10.0
     // mpv-android's seekbar step (SEEK_BAR_PRECISION = 2). Finer moves only re-decode the same frame.
     const val SCRUB_SEEK_STEP_SECONDS = 0.5
+    const val GESTURE_SEEK_STEP_SECONDS = 1.0
+    const val SCRUB_SEEK_THROTTLE_MS = 120L
+    const val GESTURE_SEEK_THROTTLE_MS = 180L
     const val FRAME_SEEK_POLL_INTERVAL_MS = 10L
     const val FRAME_SEEK_MIN_SETTLE_POLLS = 8
     const val FRAME_SEEK_MAX_SETTLE_POLLS = 75
@@ -5058,14 +5061,14 @@ fun restartFromBeginning() {
     isScrubbingSeekbar = true
     _precisePosition.value = target.toFloat()
     val nowMs = android.os.SystemClock.elapsedRealtime()
-    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < 90L) return
+    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < SCRUB_SEEK_THROTTLE_MS) return
     cancelFrameSeek()
     lastScrubTarget = target
     lastScrubSeekElapsedMs = nowMs
     PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
   }
 
-  /** Ends a seekbar drag and lands cleanly on the exact final position. */
+  /** Ends a seekbar drag and lands cleanly on the target position. */
   fun seekFromScrub(position: Float) {
     isScrubbingSeekbar = false
     lastScrubTarget = Double.NaN
@@ -5073,33 +5076,35 @@ fun restartFromBeginning() {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
     cancelFrameSeek()
-    val useExact = shouldUseExactSeek()
+    val hasExternalAudio = !PlaybackSession.state.value.currentItem?.externalAudioUrl.isNullOrBlank()
+    val useExact = playerPreferences.usePreciseSeeking.get() || hasExternalAudio
     PlaybackSession.command("seek", target.toString(), if (useExact) "absolute+exact" else "absolute+keyframes")
     _precisePosition.value = target.toFloat()
   }
 
-  /** Horizontal swipe, as mpv-android's seek gesture: throttled fast keyframe seeks as the finger moves. */
+  /** Horizontal swipe: throttled fast keyframe seeks so HEVC decoders avoid flush storms while dragging. */
   fun gestureSeekTo(position: Float) {
     if (!position.isFinite()) return
     val target = clampSeekTarget(position.toDouble())
     isGestureSeeking = true
     _precisePosition.value = target.toFloat()
     val nowMs = android.os.SystemClock.elapsedRealtime()
-    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < 90L) return
+    if (abs(target - lastScrubTarget) < GESTURE_SEEK_STEP_SECONDS || (nowMs - lastScrubSeekElapsedMs) < GESTURE_SEEK_THROTTLE_MS) return
     cancelFrameSeek()
     lastScrubTarget = target
     lastScrubSeekElapsedMs = nowMs
     PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
   }
 
-  /** Ends a swipe (null cancels it). Lands cleanly at the user's swiped target time. */
+  /** Ends a swipe (null cancels it). Lands cleanly at the user's swiped target time without unnecessary exact decode stalls. */
   fun finishGestureSeek(position: Float?) {
     isGestureSeeking = false
     lastScrubTarget = Double.NaN
     lastScrubSeekElapsedMs = 0L
     val target = position?.takeIf { it.isFinite() }?.let { clampSeekTarget(it.toDouble()) }
     if (target != null) {
-      val useExact = shouldUseExactSeek()
+      val hasExternalAudio = !PlaybackSession.state.value.currentItem?.externalAudioUrl.isNullOrBlank()
+      val useExact = playerPreferences.usePreciseSeeking.get() || hasExternalAudio
       PlaybackSession.command("seek", target.toString(), if (useExact) "absolute+exact" else "absolute+keyframes")
       _precisePosition.value = target.toFloat()
     } else {

@@ -43,7 +43,10 @@ import app.video.player.ui.theme.AppShapeScale
 import app.video.player.ui.theme.AppConnectedShapeTokens
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.spacing
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun HdrScreenOutputPanel(
@@ -94,12 +97,13 @@ private fun HdrPipelineUnavailableStatus(modifier: Modifier = Modifier) {
   val containerColor = colors.errorContainer.copy(alpha = 0.72f)
   val contentColor = colors.onErrorContainer
 
+  val hdrRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = AppShapeScale.largeIncreased,
-    color = containerColor,
+    shape = if (hdrRetro != null) RoundedCornerShape(0.dp) else AppShapeScale.largeIncreased,
+    color = hdrRetro?.surfaceAlt ?: containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.16f)),
+    border = BorderStroke(if (hdrRetro != null) 1.5.dp else 1.dp, hdrRetro?.border ?: contentColor.copy(alpha = 0.16f)),
   ) {
     Row(
       modifier =
@@ -113,7 +117,7 @@ private fun HdrPipelineUnavailableStatus(modifier: Modifier = Modifier) {
         modifier =
           Modifier
             .size(38.dp)
-            .clip(CircleShape)
+            .clip(if (hdrRetro != null) RoundedCornerShape(0.dp) else CircleShape)
             .background(contentColor.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
       ) {
@@ -172,16 +176,20 @@ private fun HdrModeOption(
       else -> colors.outlineVariant.copy(alpha = 0.28f)
     }
 
+  val modeRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   Surface(
     modifier =
       modifier
         .fillMaxWidth()
         .clip(shape)
         .clickable(enabled = enabled, onClick = onClick),
-      shape = shape,
-    color = containerColor,
+    shape = shape,
+    color = modeRetro?.let { if (selected) it.surfaceAlt else it.surface } ?: containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.dp, borderColor),
+    border = BorderStroke(
+      if (modeRetro != null) 1.5.dp else 1.dp,
+      modeRetro?.let { if (selected) it.primary else it.border } ?: borderColor,
+    ),
   ) {
     Row(
       modifier =
@@ -195,7 +203,7 @@ private fun HdrModeOption(
         modifier =
           Modifier
             .size(42.dp)
-            .clip(CircleShape)
+            .clip(if (modeRetro != null) RoundedCornerShape(0.dp) else CircleShape)
             .background(
               if (selected) {
                 colors.primary.copy(alpha = 0.14f)

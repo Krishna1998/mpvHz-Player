@@ -9,7 +9,11 @@
 
 package app.video.player.ui.preferences.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -48,21 +52,24 @@ fun PlayerButtonChip(
   badgeColor: Color? = null,
 ) {
   val label = getPlayerButtonLabel(button) // Kept for accessibility
+  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
 
   Box(
     modifier = Modifier.padding(4.dp), // Padding for the badge
   ) {
     Card(
       modifier = Modifier, // Let the card wrap its content
-      shape = MaterialTheme.shapes.medium,
-      elevation = CardDefaults.cardElevation(defaultElevation = if (enabled) 1.dp else 0.dp),
+      shape = if (chipRetro != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.medium,
+      border = chipRetro?.let { BorderStroke(1.5.dp, it.border) },
+      elevation = CardDefaults.cardElevation(defaultElevation = if (chipRetro != null || !enabled) 0.dp else 1.dp),
       colors =
         CardDefaults.cardColors(
           containerColor =
-            if (enabled) {
-              MaterialTheme.colorScheme.surfaceVariant
-            } else {
-              MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            when {
+              chipRetro != null && enabled -> chipRetro.surfaceAlt
+              chipRetro != null -> chipRetro.surface
+              enabled -> MaterialTheme.colorScheme.surfaceVariant
+              else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             },
           contentColor =
             if (enabled) {
@@ -147,7 +154,10 @@ fun PlayerButtonChip(
           Modifier
             .size(20.dp)
             .align(Alignment.BottomEnd)
-            .background(MaterialTheme.colorScheme.surface, CircleShape),
+            .background(
+              chipRetro?.surface ?: MaterialTheme.colorScheme.surface,
+              if (chipRetro != null) RoundedCornerShape(0.dp) else CircleShape,
+            ),
       )
     }
   }

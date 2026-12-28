@@ -43,6 +43,8 @@ import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 
 internal enum class DialogActionEmphasis { None, Primary, Secondary }
 internal val LocalDialogActionEmphasis = staticCompositionLocalOf { DialogActionEmphasis.None }
@@ -70,11 +72,14 @@ fun AppAlertDialog(
   val colors = MaterialTheme.colorScheme
   val glassActive = liquidGlassActive()
   val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retro = interfaceStyle.retroPaletteOrNull()
   val isDark = rememberSurfaceIsDark()
   val borderScale = rememberSurfaceBorderScale()
-  val styledBg = interfaceStyle.styledSolidBackground(isDark, containerColor)
+  val resolvedShape = if (retro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else shape
+  val styledBg = retro?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
   val styledBorder = if (glassActive) null else {
-    interfaceStyle.styledBorderStroke(isDark, borderScale)
+    retro?.let { BorderStroke(2.dp, it.border) }
+      ?: interfaceStyle.styledBorderStroke(isDark, borderScale)
       ?: if (interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive) {
         BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
       } else {
@@ -89,15 +94,16 @@ fun AppAlertDialog(
     Surface(
       modifier = Modifier
         .appDialogEnter()
+        .then(if (retro != null) Modifier.retroHardShadow(interfaceStyle, offset = 4.dp) else Modifier)
         .appGlassSurface(
-          shape = shape,
+          shape = resolvedShape,
           containerColor = containerColor,
           enabled = glassActive,
         ),
-      shape = shape,
+      shape = resolvedShape,
       color = if (glassActive) Color.Transparent else styledBg,
       border = styledBorder,
-      tonalElevation = if (glassActive) 0.dp else tonalElevation,
+      tonalElevation = if (glassActive || retro != null) 0.dp else tonalElevation,
     ) {
       Column(
         modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maximumHeight).padding(8.dp),

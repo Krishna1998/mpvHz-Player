@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import app.video.player.ui.theme.AppConnectedControlShapeTokens
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import androidx.compose.ui.window.PopupProperties
 
 @Composable
@@ -41,11 +44,20 @@ fun AppDropdownMenu(
   border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  val menuStyle = rememberSurfaceInterfaceStyle()
+  val menuRetro = menuStyle.retroPaletteOrNull()
+  val resolvedShape = if (menuRetro != null) RoundedCornerShape(0.dp) else shape
+  val resolvedColor = menuRetro?.surface ?: containerColor
+  val resolvedBorder = menuRetro?.let { BorderStroke(2.dp, it.border) } ?: border
   androidx.compose.material3.DropdownMenu(
-    expanded = expanded, onDismissRequest = onDismissRequest, modifier = modifier.widthIn(min = 200.dp, max = 320.dp),
-    offset = offset, scrollState = scrollState, properties = properties, shape = shape,
-    containerColor = containerColor, tonalElevation = tonalElevation, shadowElevation = shadowElevation,
-    border = border, content = content,
+    expanded = expanded, onDismissRequest = onDismissRequest,
+    modifier = modifier
+      .widthIn(min = 200.dp, max = 320.dp)
+      .then(if (menuRetro != null) Modifier.retroHardShadow(menuStyle, offset = 3.dp) else Modifier),
+    offset = offset, scrollState = scrollState, properties = properties, shape = resolvedShape,
+    containerColor = resolvedColor, tonalElevation = if (menuRetro != null) 0.dp else tonalElevation,
+    shadowElevation = if (menuRetro != null) 0.dp else shadowElevation,
+    border = resolvedBorder, content = content,
   )
 }
 
@@ -67,17 +79,24 @@ fun AppDropdownMenuItem(
 ) {
   // A popup has one rounded outer shell. Its inner rows use small shared corners;
   // when the item positions are known the exposed group corners stay expressive.
-  val rowShape = if (index != null && itemCount != null && itemCount > 0 && index in 0 until itemCount) {
-    rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical, tokens = AppConnectedControlShapeTokens)
-  } else {
-    RoundedCornerShape(6.dp)
+  val itemRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val rowShape = when {
+    itemRetro != null -> RoundedCornerShape(0.dp)
+    index != null && itemCount != null && itemCount > 0 && index in 0 until itemCount ->
+      rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical, tokens = AppConnectedControlShapeTokens)
+    else -> RoundedCornerShape(6.dp)
   }
-  val rowColor =
-    if (selected) MaterialTheme.colorScheme.secondaryContainer
-    else MaterialTheme.colorScheme.surfaceContainerHighest
-  val contentColor =
-    if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-    else MaterialTheme.colorScheme.onSurface
+  val rowColor = when {
+    itemRetro != null && selected -> itemRetro.primary.copy(alpha = 0.22f)
+    itemRetro != null -> itemRetro.surfaceAlt
+    selected -> MaterialTheme.colorScheme.secondaryContainer
+    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+  }
+  val contentColor = when {
+    itemRetro != null -> itemRetro.ink
+    selected -> MaterialTheme.colorScheme.onSecondaryContainer
+    else -> MaterialTheme.colorScheme.onSurface
+  }
 
   DropdownMenuItem(
     text = text,
