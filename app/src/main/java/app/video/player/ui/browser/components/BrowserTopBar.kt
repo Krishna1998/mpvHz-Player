@@ -156,6 +156,8 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
@@ -626,10 +628,15 @@ internal fun Modifier.subCategoryGlassSurface(
 
   return when {
     !usesBlur -> {
+      val retroPal = interfaceStyle.retroPaletteOrNull()
+      val effectiveShape = if (retroPal != null) RoundedCornerShape(0.dp) else shape
+      val effectiveBg = retroPal?.surfaceAlt ?: frostedTint
+      val effectiveBorder = if (retroPal != null) BorderStroke(2.dp, retroPal.border) else styledSolidBorder
       this
-        .clip(shape)
-        .background(frostedTint, shape)
-        .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, shape) else Modifier)
+        .then(if (retroPal != null) Modifier.retroHardShadow(interfaceStyle, offset = 2.dp) else Modifier)
+        .clip(effectiveShape)
+        .background(effectiveBg, effectiveShape)
+        .then(if (effectiveBorder != null) Modifier.border(effectiveBorder, effectiveShape) else Modifier)
     }
     (glassActive || isSatin) && sceneBackdrop != null -> {
       this.drawBackdrop(
@@ -1220,7 +1227,7 @@ fun SubCategoryTabChip(
     }
 
     SubCategoryBarStyle.SlimChips -> {
-      val shape = RoundedCornerShape(9.dp)
+      val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(9.dp)
       val bg by animateColorAsState(
         targetValue = if (selected) primary else unselectedChipBg,
         animationSpec = AppMotion.Effect.Color,

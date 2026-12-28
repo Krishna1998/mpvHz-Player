@@ -214,9 +214,11 @@ fun RenderPlayerButton(
         }
       } else {
         val titleInteractionSource = remember { MutableInteractionSource() }
+        val isRetroTitle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+        val titleShape = if (isRetroTitle) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
 
         Surface(
-          shape = CircleShape,
+          shape = titleShape,
           color =
             if (borderless) {
               Color.Transparent
@@ -231,14 +233,14 @@ fun RenderPlayerButton(
               null
             } else {
               BorderStroke(
-                1.dp,
-                playerButtonBorderColor(),
+                if (isRetroTitle) 2.dp else 1.dp,
+                if (isRetroTitle) MaterialTheme.colorScheme.outline else playerButtonBorderColor(),
               )
             },
           modifier =
             Modifier
               .heightIn(min = titleHeight)
-              .clip(CircleShape)
+              .clip(titleShape)
               .clickable(
                 interactionSource = titleInteractionSource,
                 indication =

@@ -2148,10 +2148,12 @@ fun PlayerControls(
                   )
                 }
               } else {
+                val bufferRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+                val bufferShape = if (bufferRetro) RoundedCornerShape(0.dp) else CircleShape
                 Surface(
-                  shape = CircleShape,
-                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                  shape = bufferShape,
+                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (bufferRetro) 1f else 0.9f),
+                  border = BorderStroke(if (bufferRetro) 2.dp else 1.dp, if (bufferRetro) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                 ) {
                   Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

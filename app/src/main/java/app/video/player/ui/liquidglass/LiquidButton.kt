@@ -48,6 +48,9 @@ import androidx.compose.ui.util.lerp
 import app.video.player.ui.player.controls.PlayerButtonAlpha
 import app.video.player.ui.player.controls.components.LocalPlayerButtonsOpacity
 import app.video.player.ui.theme.AppMotion
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
@@ -132,22 +135,31 @@ fun LiquidButton(
       translationY = verticalRoom * tanh(0.12f * offset.y / maxOffset)
     }
   }
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val effectiveShape = if (retroPalette != null) RoundedCornerShape(0.dp) else shape
   val glassAllowed = interfaceStyle.usesBlurBackdrop && LocalPlayerLiquidGlassActive.current != false
   val glassModifier =
     if (!glassAllowed) {
       val baseColor = when {
+        retroPalette != null && tint.isSpecified -> tint
+        retroPalette != null -> retroPalette.surfaceAlt
         surfaceColor.isSpecified -> surfaceColor
         tint.isSpecified -> tint
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
       }
-      val styledBg = interfaceStyle.styledSolidBackground(isDark, baseColor)
-      val styledBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+      val styledBg = if (retroPalette != null) baseColor else interfaceStyle.styledSolidBackground(isDark, baseColor)
+      val styledBorder = if (retroPalette != null) {
+        androidx.compose.foundation.BorderStroke(2.5.dp, retroPalette.border)
+      } else {
+        interfaceStyle.styledBorderStroke(isDark, borderScale)
+      }
       Modifier
         .graphicsLayer(pressTransform)
-        .then(if (interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) Modifier.outsideShadow(shape, radius = 4.dp) else Modifier)
-        .clip(shape)
-        .background(styledBg, shape)
-        .then(if (styledBorder != null) Modifier.border(styledBorder, shape) else Modifier)
+        .then(if (retroPalette != null) Modifier.retroHardShadow(interfaceStyle, offset = 2.5.dp) else Modifier)
+        .then(if (interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) Modifier.outsideShadow(effectiveShape, radius = 4.dp) else Modifier)
+        .clip(effectiveShape)
+        .background(styledBg, effectiveShape)
+        .then(if (styledBorder != null) Modifier.border(styledBorder, effectiveShape) else Modifier)
     } else if (backdrop != null) {
       Modifier.drawBackdrop(
         backdrop = backdrop,

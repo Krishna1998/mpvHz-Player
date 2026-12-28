@@ -1411,7 +1411,7 @@ class YouTubeViewModel(
       }
 
     val inMemoryCachedSubsFeed =
-      if (singleSub == null) cachedSubscriptionVideos else emptyList()
+      if (singleSub == null) normalizeAndSortSubscriptions(cachedSubscriptionVideos, emptyList(), allSubs) else emptyList()
 
     if (singleSub == null && inMemoryCachedSubsFeed.isNotEmpty()) {
       rawFeedVideos = inMemoryCachedSubsFeed
@@ -1470,11 +1470,12 @@ class YouTubeViewModel(
           if (inMemoryCachedSubsFeed.isEmpty()) {
             val diskCached = store.loadCachedSubscriptionsFeedAsync()
             if (diskCached.isNotEmpty()) {
-              cachedSubscriptionVideos = diskCached
-              rawFeedVideos = diskCached
+              val sortedDisk = normalizeAndSortSubscriptions(diskCached, emptyList(), allSubs)
+              cachedSubscriptionVideos = sortedDisk
+              rawFeedVideos = sortedDisk
               _uiState.update {
                 it.copy(
-                  videos = filterShorts(diskCached),
+                  videos = filterShorts(sortedDisk),
                   isLoading = false,
                   errorMessage = null,
                   channelContinuationToken = null,
@@ -1486,10 +1487,11 @@ class YouTubeViewModel(
           repository
             .fetchSubscriptionsFeed(allSubs)
             .onSuccess { items ->
-              cachedSubscriptionVideos = items
-              rawFeedVideos = items
-              store.saveCachedSubscriptionsFeed(items)
-              val filtered = filterShorts(items)
+              val stabilized = normalizeAndSortSubscriptions(items, cachedSubscriptionVideos, allSubs)
+              cachedSubscriptionVideos = stabilized
+              rawFeedVideos = stabilized
+              store.saveCachedSubscriptionsFeed(stabilized)
+              val filtered = filterShorts(stabilized)
               _uiState.update {
                 it.copy(
                   videos = filtered,
@@ -1497,7 +1499,7 @@ class YouTubeViewModel(
                   channelContinuationToken = null,
                   errorMessage =
                     when {
-                      items.isEmpty() -> "No recent uploads found for subscribed channels"
+                      stabilized.isEmpty() -> "No recent uploads found for subscribed channels"
                       filtered.isEmpty() -> "No full-length videos found (Shorts are hidden in YouTube Options)"
                       else -> null
                     },
@@ -1515,6 +1517,118 @@ class YouTubeViewModel(
             }
         }
       }
+  }
+
+  /**
+   * Parses both abbreviated relative ("13h ago", "2d ago", "3mo ago") and absolute date strings
+   * ("Nov 27, 2026", "27 Nov 2026", "Streamed live on Nov 27, 2026") so subscription sorting
+   * never collapses items to epoch 0L.
+   */
+  private fun parseUploadEpochMs(
+    uploadedText: String,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Long {
+    val clean =
+      uploadedText
+        .replace('\u202F', ' ')
+        .replace('\u00A0', ' ')
+        .replace(Regex("^(premiered|streamed live on|streamed|uploaded|published)\\s+", RegexOption.IGNORE_CASE), "")
+        .trim()
+    if (clean.isBlank()) return 0L
+    if (clean.contains("just now", ignoreCase = true) || clean.contains("live now", ignoreCase = true)) {
+      return nowMs
+    }
+    val relMatch =
+      Regex("""(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mos?|mo|years?|yrs?|y)\s*ago""", RegexOption.IGNORE_CASE)
+        .find(clean)
+    if (relMatch != null) {
+      val amount = relMatch.groupValues[1].toLongOrNull() ?: return 0L
+      val unit = relMatch.groupValues[2].lowercase(java.util.Locale.ROOT)
+      val unitMs =
+        when {
+          unit == "s" || unit.startsWith("sec") -> 1_000L
+          unit == "m" || unit.startsWith("min") -> 60_000L
+          unit == "h" || unit.startsWith("hr") || unit.startsWith("hour") -> 3_600_000L
+          unit == "d" || unit.startsWith("day") -> 86_400_000L
+          unit == "w" || unit.startsWith("wk") || unit.startsWith("week") -> 7L * 86_400_000L
+          unit == "mo" || unit.startsWith("month") -> 30L * 86_400_000L
+          unit == "y" || unit.startsWith("yr") || unit.startsWith("year") -> 365L * 86_400_000L
+          else -> 0L
+        }
+      if (unitMs > 0L) return (nowMs - amount * unitMs).coerceAtLeast(1L)
+    }
+    val datePatterns = listOf("MMM d, yyyy", "MMMM d, yyyy", "d MMM yyyy", "d MMMM yyyy", "yyyy-MM-dd")
+    for (pattern in datePatterns) {
+      val parsed =
+        runCatching {
+          val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { isLenient = true }
+          sdf.parse(clean)?.time
+        }.getOrNull()
+      if (parsed != null && parsed > 0L) return parsed
+    }
+    return 0L
+  }
+
+  /**
+   * Stabilizes the subscriptions feed across refreshes:
+   * - Backfills missing publishedEpochMs from relative/absolute date strings or previous exact RSS timestamps.
+   * - Merges previous items from subscribed channels so a partial/transient refresh never drops channels randomly.
+   * - Sorts deterministically (upcoming soonest first, then strictly newest-first, with videoId tie-breaker).
+   */
+  private fun normalizeAndSortSubscriptions(
+    incoming: List<YouTubeVideoItem>,
+    existing: List<YouTubeVideoItem>,
+    allSubs: List<YouTubeChannelSubscription>,
+  ): List<YouTubeVideoItem> {
+    val nowMs = System.currentTimeMillis()
+    val allowedChannelIds = allSubs.map { it.channelId }.toSet()
+    val existingById = existing.associateBy { it.videoId }
+    val merged = linkedMapOf<String, YouTubeVideoItem>()
+
+    fun enrich(item: YouTubeVideoItem): YouTubeVideoItem {
+      val prev = existingById[item.videoId]
+      val parsedNow = parseUploadEpochMs(item.uploadedText, nowMs)
+      val bestEpoch =
+        when {
+          item.publishedEpochMs > 0L -> item.publishedEpochMs
+          prev != null && prev.publishedEpochMs > 0L -> prev.publishedEpochMs
+          parsedNow > 0L -> parsedNow
+          else -> 0L
+        }
+      val bestAvatar = item.channelAvatarUrl.ifBlank { prev?.channelAvatarUrl.orEmpty() }
+      return if (bestEpoch != item.publishedEpochMs || bestAvatar != item.channelAvatarUrl) {
+        item.copy(publishedEpochMs = bestEpoch, channelAvatarUrl = bestAvatar)
+      } else {
+        item
+      }
+    }
+
+    incoming.forEach { item ->
+      val enriched = enrich(item)
+      merged[enriched.videoId] = enriched
+    }
+    // Preserve recent known uploads from subscribed channels if a transient refresh returned a smaller subset.
+    if (incoming.size < 40 && existing.isNotEmpty()) {
+      existing.forEach { old ->
+        if (old.videoId !in merged && (old.channelId.isBlank() || old.channelId in allowedChannelIds)) {
+          merged[old.videoId] = enrich(old)
+        }
+      }
+    }
+
+    return merged.values
+      .sortedWith(
+        compareByDescending<YouTubeVideoItem> { it.isUpcoming }
+          .thenBy { item ->
+            when {
+              !item.isUpcoming -> 0L
+              item.publishedEpochMs > 0L -> item.publishedEpochMs
+              else -> Long.MAX_VALUE
+            }
+          }.thenByDescending { item ->
+            if (item.isUpcoming) 0L else item.publishedEpochMs
+          }.thenBy { it.videoId },
+      ).take(150)
   }
 
   fun loadMoreChannelVideos() {

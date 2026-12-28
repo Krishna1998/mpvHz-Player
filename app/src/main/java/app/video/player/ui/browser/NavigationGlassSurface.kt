@@ -26,6 +26,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import app.video.player.ui.liquidglass.connectedGlassRim
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -41,6 +47,19 @@ internal fun NavigationGlassSurface(
   shape: Shape = CircleShape,
   connectionProgress: Float = 0f,
 ) {
+  val navStyle = rememberSurfaceInterfaceStyle()
+  val retroPal = navStyle.retroPaletteOrNull()
+  if (retroPal != null) {
+    val sqShape = RoundedCornerShape(0.dp)
+    Box(
+      modifier
+        .retroHardShadow(navStyle, offset = 3.dp)
+        .clip(sqShape)
+        .background(retroPal.surfaceAlt, sqShape)
+        .border(BorderStroke(2.5.dp, retroPal.border), sqShape),
+    )
+    return
+  }
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
     Box(
       modifier.clip(shape)

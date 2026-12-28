@@ -98,11 +98,12 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
   val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
   val darkMode by preferences.darkMode.collectAsState()
   val systemDark = isSystemInDarkTheme()
-  val surfaceIsDark = when (darkMode) {
-    DarkMode.System -> systemDark
-    DarkMode.Dark -> true
-    DarkMode.Light -> false
-  }
+  val surfaceIsDark =
+    surfaceInterfaceStyle.retroPaletteOrNull()?.isDark ?: when (darkMode) {
+      DarkMode.System -> systemDark
+      DarkMode.Dark -> true
+      DarkMode.Light -> false
+    }
   val lowEnd = rememberLowEndDevice()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val backgroundBackdrop =

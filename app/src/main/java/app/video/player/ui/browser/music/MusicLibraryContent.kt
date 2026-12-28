@@ -22,10 +22,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1708,10 +1711,14 @@ internal fun ArtistAvatarImage(
 
   val url = imageUrl
   val reduceMotion = AppMotion.shouldReduceMotion()
+  val avatarStyle = rememberSurfaceInterfaceStyle()
+  val avatarRetro = avatarStyle.retroPaletteOrNull()
+  val avatarShape = if (avatarRetro != null) RoundedCornerShape(0.dp) else CircleShape
   BoxWithConstraints(
     modifier = modifier
-      .clip(CircleShape)
-      .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg),
+      .clip(avatarShape)
+      .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg)
+      .then(if (avatarRetro != null) Modifier.border(2.dp, avatarRetro.border, avatarShape) else Modifier),
     contentAlignment = Alignment.Center
   ) {
     val maxWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() * 2 }

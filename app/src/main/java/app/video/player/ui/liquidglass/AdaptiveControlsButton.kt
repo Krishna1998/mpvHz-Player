@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import com.kyant.shapes.Capsule
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -154,13 +157,16 @@ fun AdaptiveControlsContainer(
   tooltipAnchorPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
   content: @Composable RowScope.() -> Unit,
 ) {
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
   val liquidGlassEnabled = liquidGlassActive()
   val clickEvent = LocalPlayerButtonsClickEvent.current
   val interactionSource = remember { MutableInteractionSource() }
   val reduceMotion = AppMotion.playerReducedMotion()
   val resolvedTint =
     color.takeUnless { it == Color.Unspecified }
-      ?: if (borderless) LocalContentColor.current
+      ?: if (retroPalette != null) retroPalette.ink
+      else if (borderless) LocalContentColor.current
       else if (liquidGlassEnabled) PlayerLiquidTokens.contentColor else playerButtonContentColor()
   val backgroundLevel = LocalPlayerButtonsOpacity.current
   val resolvedSurface =
@@ -182,10 +188,10 @@ fun AdaptiveControlsContainer(
     if (enabled) resolvedTint else resolvedTint.copy(alpha = resolvedTint.alpha * PlayerButtonAlpha.DISABLED_CONTENT)
   val renderLiquidGlass = liquidGlassEnabled && useGlass && !borderless
   val buttonShape =
-    if (horizontalPadding != null && horizontalPadding > 0.dp) {
-      Capsule()
-    } else {
-      CircleShape
+    when {
+      retroPalette != null -> RoundedCornerShape(0.dp)
+      horizontalPadding != null && horizontalPadding > 0.dp -> Capsule()
+      else -> CircleShape
     }
   // Above the default level the glass tint thickens toward opaque; below it the whole glass fades.
   val glassLayerAlpha =
@@ -260,14 +266,21 @@ fun AdaptiveControlsContainer(
           controlModifier
             .heightIn(min = buttonSize)
             .then(
-              if (useGlassSurface) {
-                Modifier
-                  .outsideShadow(fallbackShape, radius = 4.dp)
-                  .clip(fallbackShape)
-                  .background(glassFill, fallbackShape)
-                  .border(1.dp, specularBorder, fallbackShape)
-              } else {
-                Modifier.clip(fallbackShape)
+              when {
+                retroPalette != null && useGlassSurface ->
+                  Modifier
+                    .retroHardShadow(interfaceStyle, offset = 2.5.dp)
+                    .clip(fallbackShape)
+                    .background(retroPalette.surfaceAlt.copy(alpha = 0.92f), fallbackShape)
+                    .border(2.5.dp, retroPalette.border, fallbackShape)
+                useGlassSurface ->
+                  Modifier
+                    .outsideShadow(fallbackShape, radius = 4.dp)
+                    .clip(fallbackShape)
+                    .background(glassFill, fallbackShape)
+                    .border(1.dp, specularBorder, fallbackShape)
+                else ->
+                  Modifier.clip(fallbackShape)
               },
             )
             .appPressFeedback(

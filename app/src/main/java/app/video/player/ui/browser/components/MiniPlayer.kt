@@ -1053,6 +1053,7 @@ private fun MiniPlayerContent(
       val prevFraction = (dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
       val nextFraction = (-dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
       val closeFraction = (dismissOffsetY / dismissDownThresholdPx).coerceIn(0f, 1f)
+      val hintShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
       if (prevFraction > 0f) {
         val armed = prevFraction >= 1f
         Box(
@@ -1066,7 +1067,7 @@ private fun MiniPlayerContent(
               scaleX = s
               scaleY = s
             }
-            .clip(CircleShape)
+            .clip(hintShape)
             .background(if (armed) progressColor else deckFg.copy(alpha = 0.14f)),
           contentAlignment = Alignment.Center,
         ) {
@@ -1091,7 +1092,7 @@ private fun MiniPlayerContent(
               scaleX = s
               scaleY = s
             }
-            .clip(CircleShape)
+            .clip(hintShape)
             .background(if (armed) progressColor else deckFg.copy(alpha = 0.14f)),
           contentAlignment = Alignment.Center,
         ) {
@@ -1116,7 +1117,7 @@ private fun MiniPlayerContent(
               scaleX = s
               scaleY = s
             }
-            .clip(CircleShape)
+            .clip(hintShape)
             .background(if (armed) MaterialTheme.colorScheme.error else deckFg.copy(alpha = 0.16f)),
           contentAlignment = Alignment.Center,
         ) {
@@ -1258,6 +1259,7 @@ private fun MiniPlayerContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        val playShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
         val playInteraction = remember { MutableInteractionSource() }
         val playToggleScale by animateFloatAsState(
@@ -1274,31 +1276,52 @@ private fun MiniPlayerContent(
             }
             .appPressFeedback(playInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
             .drawBehind {
-              val strokePx = 2.6.dp.toPx()
-              val inset = strokePx / 2f
-              val arcTopLeft = Offset(inset, inset)
-              val arcSize = Size(size.width - strokePx, size.height - strokePx)
-              val ringStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
-              drawArc(
-                color = progressTrackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = ringStroke,
-              )
-              val fraction = progressFraction().coerceIn(0f, 1f)
-              if (fraction > 0f) {
+              if (retroPalette != null) {
+                // Crisp square retro frame track + bottom-to-top fill bar
+                val strokePx = 2.5.dp.toPx()
+                val inset = strokePx / 2f
+                drawRect(
+                  color = progressTrackColor,
+                  topLeft = Offset(inset, inset),
+                  size = Size(size.width - strokePx, size.height - strokePx),
+                  style = Stroke(width = strokePx),
+                )
+                val fraction = progressFraction().coerceIn(0f, 1f)
+                if (fraction > 0f) {
+                  val barH = 3.5.dp.toPx()
+                  drawRect(
+                    color = progressColor,
+                    topLeft = Offset(0f, size.height - barH),
+                    size = Size(size.width * fraction, barH),
+                  )
+                }
+              } else {
+                val strokePx = 2.6.dp.toPx()
+                val inset = strokePx / 2f
+                val arcTopLeft = Offset(inset, inset)
+                val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                val ringStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
                 drawArc(
-                  color = progressColor,
-                  startAngle = -90f,
-                  sweepAngle = 360f * fraction,
+                  color = progressTrackColor,
+                  startAngle = 0f,
+                  sweepAngle = 360f,
                   useCenter = false,
                   topLeft = arcTopLeft,
                   size = arcSize,
                   style = ringStroke,
                 )
+                val fraction = progressFraction().coerceIn(0f, 1f)
+                if (fraction > 0f) {
+                  drawArc(
+                    color = progressColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = ringStroke,
+                  )
+                }
               }
             }
             .clickable(interactionSource = playInteraction, indication = null) {
@@ -1311,8 +1334,9 @@ private fun MiniPlayerContent(
           Box(
             modifier = Modifier
               .size(38.dp)
-              .clip(CircleShape)
-              .background(progressColor),
+              .clip(playShape)
+              .background(progressColor)
+              .then(if (retroPalette != null) Modifier.border(2.dp, retroPalette.border, playShape) else Modifier),
             contentAlignment = Alignment.Center,
           ) {
             AnimatedIcon(
@@ -1325,15 +1349,16 @@ private fun MiniPlayerContent(
           }
         }
 
+        val nextShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
         val nextInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
             .size(36.dp)
             .appPressFeedback(nextInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
-            .clip(CircleShape)
+            .clip(nextShape)
             .background(controlBg)
-            .then(if (controlBorder != null) Modifier.border(controlBorder, CircleShape) else Modifier)
+            .then(if (controlBorder != null) Modifier.border(controlBorder, nextShape) else Modifier)
             .clickable(interactionSource = nextInteraction, indication = null) {
               actionHaptics.tick()
               trackSlideDirection = -1

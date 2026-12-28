@@ -29,6 +29,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -179,6 +180,8 @@ import kotlinx.coroutines.launch
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppBackgroundBackdrop
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -991,7 +994,10 @@ internal fun ExpressivePillNavigationBar(
   val standaloneCorner = (48.dp + labelHeight * effectiveLabelFraction) / 2f
   val joiningCorner = standaloneCorner * (1f - dockProgress) + NavigationBarState.connectedDockCorner * dockProgress
   val outsideCorner = standaloneCorner * (1f - dockProgress) + 20.dp * dockProgress
+  val navInterfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroNavPalette = navInterfaceStyle.retroPaletteOrNull()
   val navigationShape = when {
+    retroNavPalette != null -> RoundedCornerShape(0.dp)
     isFullDocked -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     dockProgress <= 0f -> CircleShape
     else -> RoundedCornerShape(
@@ -1142,24 +1148,34 @@ internal fun ExpressivePillNavigationBar(
   val styledSolidBorder = interfaceStyle.styledBorderStroke(isDarkTheme, borderScale)
   val barBackdrop: @Composable (Modifier) -> Unit = { backdropModifier ->
     if (!usesBlur) {
-      val styledBg = if (isFullDocked) fullDockedSurface else interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
+      val styledBg =
+        when {
+          retroNavPalette != null -> retroNavPalette.surfaceAlt
+          isFullDocked -> fullDockedSurface
+          else -> interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
+        }
+      val effectiveNavBorder =
+        if (retroNavPalette != null) BorderStroke(2.5.dp, retroNavPalette.border) else styledSolidBorder
       Box(
         modifier = backdropModifier
+          .then(if (retroNavPalette != null) Modifier.retroHardShadow(interfaceStyle, offset = 3.dp) else Modifier)
           .clip(navigationShape)
           .background(styledBg, navigationShape)
-          .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, navigationShape) else Modifier)
+          .then(if (effectiveNavBorder != null) Modifier.border(effectiveNavBorder, navigationShape) else Modifier)
           .drawWithContent {
             drawContent()
-            if (isFullDocked) {
-              drawNavigationDockedHeaderTopAccent(
-                motion.frame,
-                visibleTabs.size,
-                activeTabGlowColor,
-                isDarkTheme,
-                drawAccentBar = isTabGlowStyle,
-              )
-            } else {
-              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+            if (retroNavPalette == null) {
+              if (isFullDocked) {
+                drawNavigationDockedHeaderTopAccent(
+                  motion.frame,
+                  visibleTabs.size,
+                  activeTabGlowColor,
+                  isDarkTheme,
+                  drawAccentBar = isTabGlowStyle,
+                )
+              } else {
+                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+              }
             }
           },
       )
@@ -1407,34 +1423,39 @@ internal fun ExpressivePillNavigationBar(
           },
         )
       }
+      val isRetroNav = retroNavPalette != null
       Box(Modifier.matchParentSize().drawWithContent {
-        clipPath(navigationJellyPath(motion.frame, visibleTabs.size), ClipOp.Difference) {
+        clipPath(navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isRetroNav), ClipOp.Difference) {
           this@drawWithContent.drawContent()
         }
       }) { tabRow(false) }
       Box(Modifier.matchParentSize().drawWithContent {
-        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size)
-        // Outer pill frosted highlight
-        drawPath(pillPath, selectedSurface)
-        if (isTabGlowStyle) {
-          clipPath(pillPath) {
-            drawNavigationInnerTabGlow(
-              motion.frame,
-              visibleTabs.size,
-              activeTabGlowColor,
-              isDarkTheme,
-              intensity = if (isFullDocked) 0.90f else 1f,
-            )
+        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isRetroNav)
+        // Outer pill fill (solid sharp retro block when in Retro theme)
+        drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
+        if (retroNavPalette != null) {
+          drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 2.dp.toPx()))
+        } else {
+          if (isTabGlowStyle) {
+            clipPath(pillPath) {
+              drawNavigationInnerTabGlow(
+                motion.frame,
+                visibleTabs.size,
+                activeTabGlowColor,
+                isDarkTheme,
+                intensity = if (isFullDocked) 0.90f else 1f,
+              )
+            }
+          }
+          if (!isFullDockedClean) {
+            // Specular inner glass border on active floating pill
+            drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
+            // Liquid bubble highlight with convex upper-left reflection and soft inset shade
+            drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
           }
         }
-        if (!isFullDockedClean) {
-          // Specular inner glass border on active floating pill
-          drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
-          // Liquid bubble highlight with convex upper-left reflection and soft inset shade
-          drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
-        }
         clipPath(pillPath) {
-          if (!isFullDockedClean) {
+          if (!isFullDockedClean && retroNavPalette == null) {
             drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
           }
           this@drawWithContent.drawContent()

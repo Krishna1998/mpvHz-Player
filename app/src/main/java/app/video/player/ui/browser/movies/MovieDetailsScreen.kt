@@ -407,7 +407,10 @@ data class MovieDetailsScreen(
               anchorPosition = TooltipAnchorPosition.Below,
               modifier = Modifier
                 .size(40.dp)
-                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.ArrowBack,
@@ -551,16 +554,19 @@ data class MovieDetailsScreen(
                   }
                 }
 
+                val isRetroDetails = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+                val movieChipShape = if (isRetroDetails) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
                 // In Movies / Mark as Movie toggle chip
                 Surface(
-                  shape = RoundedCornerShape(8.dp),
+                  shape = movieChipShape,
                   color = if (isClassifiedAsMovie) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                   } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
                   },
+                  border = if (isRetroDetails) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null,
                   modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(movieChipShape)
                     .clickable {
                       val nextState = !isClassifiedAsMovie
                       coroutineScope.launch {
@@ -680,7 +686,8 @@ data class MovieDetailsScreen(
                     launchSource = "movie_details",
                   )
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+                border = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null,
                 colors = ButtonDefaults.buttonColors(
                   containerColor = if (allEpisodesWatched) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
                   contentColor = if (allEpisodesWatched) Color.White else MaterialTheme.colorScheme.onPrimary,
@@ -800,7 +807,8 @@ data class MovieDetailsScreen(
                             launchSource = "movie_details_episode",
                           )
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+                border = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null,
                         colors = CardDefaults.cardColors(
                           containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         ),
@@ -917,7 +925,10 @@ data class MovieDetailsScreen(
               anchorPosition = TooltipAnchorPosition.Below,
               modifier = Modifier
                 .size(40.dp)
-                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
             ) {
               Icon(
                 imageVector = Icons.RoundedFilled.ArrowBack,
@@ -951,7 +962,10 @@ data class MovieDetailsScreen(
                 },
                 modifier = Modifier
                   .size(40.dp)
-                  .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                  .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Refresh,
@@ -969,7 +983,10 @@ data class MovieDetailsScreen(
                 onClick = { showEditDialog = true },
                 modifier = Modifier
                   .size(40.dp)
-                  .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                  .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Edit,
@@ -1002,7 +1019,10 @@ data class MovieDetailsScreen(
                 },
                 modifier = Modifier
                   .size(40.dp)
-                  .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                  .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.CheckCircle,
@@ -1019,7 +1039,10 @@ data class MovieDetailsScreen(
                 onClick = { showDeleteDialog = true },
                 modifier = Modifier
                   .size(40.dp)
-                  .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                  .background(
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) MaterialTheme.colorScheme.surfaceVariant else Color.Black.copy(alpha = 0.35f),
+                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape,
+                ),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Delete,
@@ -1270,12 +1293,13 @@ private fun MovieMetaBadge(
   text: String,
   modifier: Modifier = Modifier,
 ) {
+  val isRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
   Surface(
-    shape = RoundedCornerShape(8.dp),
+    shape = if (isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     border = BorderStroke(
-      0.8.dp,
-      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+      if (isRetro) 2.dp else 0.8.dp,
+      if (isRetro) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
     ),
     modifier = modifier,
   ) {

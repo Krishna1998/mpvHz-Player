@@ -30,6 +30,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.retroPaletteOrNull
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -182,10 +183,12 @@ internal fun Modifier.youtubeCardSurface(
       if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale)) else null
     else -> style.styledBorderStroke(isDark, borderScale)
   }
+  val retroPal = style.retroPaletteOrNull()
+  val effectiveShape = if (retroPal != null) RoundedCornerShape(0.dp) else shape
   return this
-    .clip(shape)
-    .background(bg, shape)
-    .then(if (border != null) Modifier.border(border, shape) else Modifier)
+    .clip(effectiveShape)
+    .background(bg, effectiveShape)
+    .then(if (border != null) Modifier.border(border, effectiveShape) else Modifier)
 }
 
 @Composable
@@ -382,17 +385,22 @@ internal fun YouTubeChannelAvatar(
     }
   val gradientBrush = remember(palette) { Brush.linearGradient(palette) }
   val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+  val avatarRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val avatarShape = if (avatarRetro != null) RoundedCornerShape(0.dp) else CircleShape
   Box(
     modifier =
       Modifier
         .size(size)
-        .clip(CircleShape)
+        .clip(avatarShape)
         .background(gradientBrush)
         .then(
-          if (highlighted) {
-            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-          } else {
-            Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+          when {
+            avatarRetro != null ->
+              Modifier.border(2.dp, if (highlighted) MaterialTheme.colorScheme.primary else avatarRetro.border, avatarShape)
+            highlighted ->
+              Modifier.border(2.dp, MaterialTheme.colorScheme.primary, avatarShape)
+            else ->
+              Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), avatarShape)
           },
         ),
     contentAlignment = Alignment.Center,
@@ -1154,7 +1162,10 @@ internal fun YouTubeGlassPillButton(
       !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
       else -> MaterialTheme.colorScheme.onSurface
     }
+  val retroPal = style.retroPaletteOrNull()
+  val pillShape = if (retroPal != null) RoundedCornerShape(0.dp) else Capsule()
   val border = when {
+    retroPal != null -> BorderStroke(2.dp, retroPal.border)
     highlighted -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
     style == SurfaceInterfaceStyle.LiquidGlass ->
       if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)) else null
@@ -1164,9 +1175,9 @@ internal fun YouTubeGlassPillButton(
     modifier =
       modifier
         .height(38.dp)
-        .clip(Capsule())
+        .clip(pillShape)
         .background(bg)
-        .then(if (border != null) Modifier.border(border, Capsule()) else Modifier)
+        .then(if (border != null) Modifier.border(border, pillShape) else Modifier)
         .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1540,6 +1551,8 @@ internal fun YouTubeWatchSheet(
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.error,
                 )
+                val sheetRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+                val sheetBtnShape = if (sheetRetro != null) RoundedCornerShape(0.dp) else Capsule()
                 if (requiresBotVerification) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1547,7 +1560,7 @@ internal fun YouTubeWatchSheet(
                   ) {
                     Button(
                       onClick = onVerifyClick,
-                      shape = Capsule(),
+                      shape = sheetBtnShape,
                       colors =
                         ButtonDefaults.buttonColors(
                           containerColor = MaterialTheme.colorScheme.primary,
@@ -1561,7 +1574,7 @@ internal fun YouTubeWatchSheet(
                     }
                     OutlinedButton(
                       onClick = onRetry,
-                      shape = Capsule(),
+                      shape = sheetBtnShape,
                       modifier = Modifier.height(44.dp),
                     ) {
                       Text(stringResource(R.string.youtube_retry))
@@ -1570,7 +1583,7 @@ internal fun YouTubeWatchSheet(
                 } else {
                   Button(
                     onClick = onRetry,
-                    shape = Capsule(),
+                    shape = sheetBtnShape,
                     modifier = Modifier.fillMaxWidth(),
                   ) {
                     Text(stringResource(R.string.youtube_retry))
@@ -1584,9 +1597,11 @@ internal fun YouTubeWatchSheet(
                     resolveAutoQualityOption(activeStream.qualities)
                   }
                 if (autoOption != null) {
+                  val playRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
                   Button(
                     onClick = { onPlayQuality(activeStream.video, autoOption) },
-                    shape = Capsule(),
+                    shape = if (playRetro != null) RoundedCornerShape(0.dp) else Capsule(),
+                    border = playRetro?.let { BorderStroke(2.dp, it.border) },
                     colors =
                       ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,

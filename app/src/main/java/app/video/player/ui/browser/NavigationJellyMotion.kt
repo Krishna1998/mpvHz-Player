@@ -263,14 +263,18 @@ private fun navigationPanelOffset(rawOffset: Double, width: Double): Float {
   return ((if (fraction < 0) -4 else 4) * eased).toFloat()
 }
 
-internal fun DrawScope.navigationJellyPath(frame: NavigationJellyFrame, count: Int): Path {
+internal fun DrawScope.navigationJellyPath(
+  frame: NavigationJellyFrame,
+  count: Int,
+  sharpCorners: Boolean = false,
+): Path {
   val inset = 4.dp.toPx()
   val tabWidth = ((size.width - 2 * inset) / count).coerceAtLeast(0f)
   val itemHeight = (size.height - 2 * inset).coerceAtLeast(0f)
   val centerX = inset + (frame.position + 0.5f) * tabWidth
   val halfWidth = tabWidth * frame.pillScaleX / 2
   val halfHeight = itemHeight * frame.pillScaleY / 2
-  val radius = min(tabWidth, itemHeight) / 2
+  val radius = if (sharpCorners) 0f else min(tabWidth, itemHeight) / 2
   return Path().apply {
     addRoundRect(RoundRect(centerX - halfWidth, size.height / 2 - halfHeight, centerX + halfWidth,
       size.height / 2 + halfHeight, CornerRadius(radius * frame.pillScaleX, radius * frame.pillScaleY)))

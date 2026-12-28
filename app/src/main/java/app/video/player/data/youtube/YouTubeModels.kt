@@ -942,8 +942,8 @@ class YouTubeTabStore(
             byId[cid] = entry.copy(channelId = cid, name = entry.name.ifBlank { cid })
             addedCount++
           } else {
-            val resolvedAvatar = existing.avatarUrl.ifBlank { entry.avatarUrl }
-            val resolvedName = if (existing.name == cid && entry.name.isNotBlank()) entry.name else existing.name
+            val resolvedAvatar = entry.avatarUrl.ifBlank { existing.avatarUrl }
+            val resolvedName = entry.name.takeIf { it.isNotBlank() && it != cid } ?: existing.name
             if (resolvedAvatar != existing.avatarUrl || resolvedName != existing.name) {
               byId[cid] = existing.copy(name = resolvedName, avatarUrl = resolvedAvatar)
             }

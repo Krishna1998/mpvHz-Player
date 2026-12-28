@@ -411,12 +411,14 @@ internal fun UnifiedMusicHomeContent(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              val isRetroMusic = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+              val musicBtnShape = if (isRetroMusic) RoundedCornerShape(0.dp) else CircleShape
               Surface(
                 modifier = Modifier
                   .size(38.dp)
-                  .clip(CircleShape)
+                  .clip(musicBtnShape)
                   .clickable { onShuffleAll() },
-                shape = CircleShape,
+                shape = musicBtnShape,
                 color = cardPalette.containerColor,
                 border = cardPalette.border,
               ) {
@@ -431,7 +433,7 @@ internal fun UnifiedMusicHomeContent(
               }
               Button(
                 onClick = onPlayAll,
-                shape = CircleShape,
+                shape = musicBtnShape,
                 colors = ButtonDefaults.buttonColors(
                   containerColor = MaterialTheme.colorScheme.primary,
                   contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -611,12 +613,13 @@ private fun SwipeablePosterSpineDeck(
           else -> null
         }
 
+        val spineShape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
         Surface(
           modifier = Modifier
             .width(width)
             .height(166.dp)
             .appPressFeedback(interactionSource, pressedScale = 0.96f, reduceMotion = reduceMotion)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(spineShape)
             .clickable(interactionSource = interactionSource, indication = null) {
               if (isActive) {
                 onTogglePlaySong(song)
@@ -625,7 +628,7 @@ private fun SwipeablePosterSpineDeck(
                 selectedPath = song.path
               }
             },
-          shape = RoundedCornerShape(16.dp),
+          shape = spineShape,
           color = MaterialTheme.colorScheme.surfaceVariant,
           border = borderStroke,
         ) {
@@ -665,8 +668,9 @@ private fun SwipeablePosterSpineDeck(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
+                  val pillShape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape
                   Surface(
-                    shape = CircleShape,
+                    shape = pillShape,
                     color = Color.Black.copy(alpha = 0.58f),
                   ) {
                     Text(
@@ -679,7 +683,7 @@ private fun SwipeablePosterSpineDeck(
                   }
                   if (song.durationMs > 0L) {
                     Surface(
-                      shape = CircleShape,
+                      shape = pillShape,
                       color = Color.Black.copy(alpha = 0.58f),
                     ) {
                       Text(
@@ -791,13 +795,14 @@ private fun QuickLibraryTile(
   val palette = rememberUnifiedMediaCardPalette()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val interactionSource = remember { MutableInteractionSource() }
+  val tileCardShape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else AppShapeScale.medium
   Surface(
     modifier = modifier
       .height(56.dp)
       .appPressFeedback(interactionSource, pressedScale = 0.96f, reduceMotion = reduceMotion)
-      .clip(AppShapeScale.medium)
+      .clip(tileCardShape)
       .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-    shape = AppShapeScale.medium,
+    shape = tileCardShape,
     color = palette.containerColor,
     border = palette.border,
   ) {
@@ -808,10 +813,11 @@ private fun QuickLibraryTile(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      val tileShape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
       Box(
         modifier = Modifier
           .size(40.dp)
-          .clip(RoundedCornerShape(10.dp))
+          .clip(tileShape)
           .background(iconBg),
         contentAlignment = Alignment.Center,
       ) {
@@ -896,11 +902,12 @@ internal fun InlineMusicBackStrip(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
+    val backShape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else CircleShape
     Surface(
       modifier = Modifier
-        .clip(CircleShape)
+        .clip(backShape)
         .clickable(onClick = onBackClick),
-      shape = CircleShape,
+      shape = backShape,
       color = palette.containerColor,
       border = palette.border,
     ) {

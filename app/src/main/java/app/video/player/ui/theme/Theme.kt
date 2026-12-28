@@ -396,15 +396,21 @@ fun HorizonPlayerTheme(
     }
 
   // Provide theme transition state first, OUTSIDE MaterialExpressiveTheme
-  CompositionLocalProvider(
-    LocalDensity provides customDensity,
-    LocalSpacing provides Spacing(),
-    LocalThemeTransitionState provides transitionState,
-    LocalMotionPolicy provides rememberMotionPolicy(),
-    LocalAppFontFamily provides resolvedFontFamily,
-    LocalEmphasizedTypography provides emphasizedTypography,
-    LocalDarkAppColorScheme provides darkColorScheme,
-  ) {
+  val baseProviders =
+    buildList {
+      add(LocalDensity provides customDensity)
+      add(LocalSpacing provides Spacing())
+      add(LocalThemeTransitionState provides transitionState)
+      add(LocalMotionPolicy provides rememberMotionPolicy())
+      add(LocalAppFontFamily provides resolvedFontFamily)
+      add(LocalEmphasizedTypography provides emphasizedTypography)
+      add(LocalDarkAppColorScheme provides darkColorScheme)
+      if (retroPalette != null) {
+        add(app.video.player.ui.liquidglass.LocalSurfaceInterfaceStyle provides surfaceInterfaceStyle)
+        add(app.video.player.ui.liquidglass.LocalSurfaceIsDark provides retroPalette.isDark)
+      }
+    }
+  CompositionLocalProvider(*baseProviders.toTypedArray()) {
     ThemeTransitionContent {
       MaterialExpressiveTheme(
         colorScheme = colorScheme,

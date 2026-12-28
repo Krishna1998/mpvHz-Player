@@ -99,6 +99,7 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.ui.player.visualizer.resolveWaveformColors
 import app.video.player.ui.theme.AppTheme
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
@@ -1489,25 +1490,29 @@ private fun HorizonRailSection(
       }
       }
       if (onSeeAllClick != null && style != DualHorizonHeaderStyle.BentoStrip) {
+        val seeAllRetro = surfaceStyle.retroPaletteOrNull()
+        val seeAllShape = if (seeAllRetro != null) RoundedCornerShape(0.dp) else CircleShape
         Surface(
           onClick = onSeeAllClick,
-          shape = CircleShape,
-          color = seeAllBg,
-          border = if (borderScale > 0f || wallpaperActive) {
+          shape = seeAllShape,
+          color = if (seeAllRetro != null) seeAllRetro.surfaceAlt else seeAllBg,
+          border = if (seeAllRetro != null) {
+            BorderStroke(2.dp, seeAllRetro.border)
+          } else if (borderScale > 0f || wallpaperActive) {
             BorderStroke(0.85.dp, accentColor.copy(alpha = if (wallpaperActive) 0.72f else 0.45f))
           } else {
             null
           },
-          shadowElevation = if (wallpaperActive && surfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 2.dp else 0.dp,
+          shadowElevation = if (seeAllRetro == null && wallpaperActive && surfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 2.dp else 0.dp,
         ) {
           Text(
             text = "See all ›",
             style = MaterialTheme.typography.labelMedium.copy(
               fontWeight = FontWeight.Bold,
               fontSize = 12.sp,
-              shadow = headingShadow,
+              shadow = if (seeAllRetro != null) null else headingShadow,
             ),
-            color = seeAllTextColor,
+            color = if (seeAllRetro != null) seeAllRetro.ink else seeAllTextColor,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
           )
         }
@@ -2434,21 +2439,31 @@ private fun HeroSpotlightCard(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isLandscapeCard = cardHeight != null || isLandscape
 
+    val cardStyle = rememberSurfaceInterfaceStyle()
+    val cardRetro = cardStyle.retroPaletteOrNull()
     val cardIsDark = rememberSurfaceIsDark()
+    val spotlightShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp)
+    val spotlightBg = when {
+      cardRetro != null -> cardRetro.surface
+      cardIsDark -> Color(0xFF0D0D10)
+      else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
     Card(
       modifier = Modifier
         .fillMaxWidth()
         .then(if (cardHeight != null) Modifier.height(cardHeight) else if (isLandscapeCard) Modifier.height(236.dp) else Modifier)
         .graphicsLayer { translationX = swipeOffset.value }
-        .clip(RoundedCornerShape(24.dp))
+        .clip(spotlightShape)
         .then(gestureModifier),
-      shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(
-        containerColor = if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow,
-      ),
+      shape = spotlightShape,
+      colors = CardDefaults.cardColors(containerColor = spotlightBg),
       border = BorderStroke(
-        width = 1.dp,
-        color = if (cardIsDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        width = if (cardRetro != null) 2.5.dp else 1.dp,
+        color = when {
+          cardRetro != null -> cardRetro.border
+          cardIsDark -> Color.White.copy(alpha = 0.10f)
+          else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        },
       ),
     ) {
       Box(
@@ -2456,10 +2471,10 @@ private fun HeroSpotlightCard(
           .fillMaxWidth()
           .then(if (cardHeight != null) Modifier.fillMaxHeight() else if (isLandscapeCard) Modifier.height(236.dp) else Modifier)
           .then(
-            if (isLandscapeCard) {
-              Modifier.clip(RoundedCornerShape(24.dp))
+            if (isLandscapeCard && cardRetro == null) {
+              Modifier.clip(spotlightShape)
             } else {
-              Modifier.background(if (cardIsDark) Color(0xFF0D0D10) else MaterialTheme.colorScheme.surfaceContainerLow)
+              Modifier.background(spotlightBg)
             }
           ),
       ) {
@@ -2543,13 +2558,21 @@ private fun HeroSpotlightCard(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (isLandscapeCard) Color.Black.copy(alpha = 0.50f) else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                shape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp),
+                color = when {
+                  cardRetro != null -> cardRetro.surfaceAlt
+                  isLandscapeCard -> Color.Black.copy(alpha = 0.50f)
+                  else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                },
                 border = BorderStroke(
-                  width = 1.dp,
-                  color = (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.32f),
+                  width = if (cardRetro != null) 2.dp else 1.dp,
+                  color = if (cardRetro != null) {
+                    cardRetro.border
+                  } else {
+                    (if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).copy(alpha = 0.32f)
+                  },
                 ),
-                shadowElevation = 2.dp,
+                shadowElevation = if (cardRetro != null) 0.dp else 2.dp,
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
@@ -2648,7 +2671,11 @@ private fun HeroSpotlightCard(
                 Text(
                   text = title,
                   style = if (isLandscapeCard) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  color = if (isLandscapeCard) Color.White else MaterialTheme.colorScheme.onSurface,
+                  color = when {
+                    cardRetro != null -> cardRetro.ink
+                    isLandscapeCard -> Color.White
+                    else -> MaterialTheme.colorScheme.onSurface
+                  },
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -2664,7 +2691,11 @@ private fun HeroSpotlightCard(
                     "${item.video.sizeFormatted} • ${item.video.bucketDisplayName}"
                   },
                   style = MaterialTheme.typography.bodySmall,
-                  color = if (isLandscapeCard) Color.White.copy(alpha = 0.80f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                  color = when {
+                    cardRetro != null -> cardRetro.muted
+                    isLandscapeCard -> Color.White.copy(alpha = 0.80f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
