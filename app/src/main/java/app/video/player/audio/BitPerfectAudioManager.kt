@@ -175,10 +175,12 @@ class BitPerfectAudioManager(
     val ctx = context ?: return false
     val usbAudio = UsbAudioDevice.getInstance(ctx)
     val usbDev = usbAudio.findUsbAudioDevice() ?: run {
+      BitPerfectFlightRecorder.record("usb:skip reason=no_device")
       closeUsbOnly()
       return false
     }
     if (!usbAudio.hasPermission(usbDev)) {
+      BitPerfectFlightRecorder.record("usb:skip reason=no_permission devId=${usbDev.deviceId}")
       closeUsbOnly()
       return false
     }

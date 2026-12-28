@@ -297,9 +297,13 @@ class BitPerfectLocalAudioPlayer(
             directEncoding = newEncoding
             syncSystemVolume()
             var opened = bitPerfectManager.open(sampleRate, channelCount, directEncoding)
-            if (!opened) {
-              // USB host permission / kernel interface handoff can lag briefly right after OK.
-              try { Thread.sleep(300L) } catch (_: InterruptedException) {}
+            val retryDelaysMs = longArrayOf(300L, 500L)
+            for ((idx, delayMs) in retryDelaysMs.withIndex()) {
+              if (opened || !isActive) break
+              // USB DAC re-enumeration / kernel interface handoff after disconnect or rapid resume
+              // can lag up to ~800ms; retry cleanly without delaying the happy path.
+              BitPerfectFlightRecorder.record("open:retry attempt=${idx + 1} delayMs=$delayMs rate=$sampleRate ch=$channelCount")
+              try { Thread.sleep(delayMs) } catch (_: InterruptedException) { break }
               if (isActive) {
                 opened = bitPerfectManager.open(sampleRate, channelCount, directEncoding)
               }

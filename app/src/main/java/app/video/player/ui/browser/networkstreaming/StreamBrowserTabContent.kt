@@ -261,14 +261,16 @@ internal fun StreamBrowserDialog(
   onStreamUrl: (SniffedMediaUrl, List<SniffedMediaUrl>) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
 ) {
+  var exitHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
   Dialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { (exitHandler ?: onDismiss).invoke() },
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
     StreamBrowserContent(
       initialUrl = initialUrl,
       refreshTargetTitle = refreshTargetTitle,
       onCloseDialog = onDismiss,
+      onRegisterExit = { handler -> exitHandler = handler },
       onStreamUrl = onStreamUrl,
       onDownloadUrl = onDownloadUrl,
     )
@@ -282,6 +284,7 @@ internal fun StreamBrowserContent(
   initialUrl: String,
   refreshTargetTitle: String? = null,
   onCloseDialog: () -> Unit,
+  onRegisterExit: ((() -> Unit) -> Unit)? = null,
   onStreamUrl: (SniffedMediaUrl, List<SniffedMediaUrl>) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
 ) {
@@ -374,6 +377,7 @@ internal fun StreamBrowserContent(
   var editingDial by remember { mutableStateOf<SpeedDialShortcut?>(null) }
   var showDialEditor by remember { mutableStateOf(false) }
   var pageSourceText by remember { mutableStateOf<String?>(null) }
+  var pendingExternalAppUri by remember { mutableStateOf<String?>(null) }
   var customFullscreenView by remember { mutableStateOf<View?>(null) }
   var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
   var refreshBannerTitle by remember { mutableStateOf(refreshTargetTitle) }
@@ -397,12 +401,37 @@ internal fun StreamBrowserContent(
     runCatching { WebView.setWebContentsDebuggingEnabled(settings.webViewDebugging) }
   }
 
-  // Handle initialUrl passed from Streaming / Downloads "Page" refresh
+  // Apply real status bar hide/show when Browser Fullscreen Mode is toggled
+  val dialogView = androidx.compose.ui.platform.LocalView.current
+  DisposableEffect(settings.fullscreenMode, dialogView, activity) {
+    val window = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: activity?.window
+    val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, dialogView) }
+    if (settings.fullscreenMode && controller != null) {
+      controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    } else {
+      controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
+    onDispose {
+      controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
+  }
+
+  // Handle initialUrl passed from Streaming / Downloads "Page" refresh without duplicating tabs
   LaunchedEffect(initialUrl) {
     StreamBrowserStore.ensureInitialized(context)
     if (initialUrl.isNotBlank()) {
       val clean = StreamBrowserStore.normalizeInputUrl(initialUrl) ?: initialUrl
-      StreamBrowserStore.createTab(url = clean, incognito = false, switchTo = true)
+      val normalized = clean.trimEnd('/').lowercase()
+      val existingMatch = StreamBrowserStore.tabs.value.firstOrNull {
+        it.url.trimEnd('/').lowercase() == normalized
+      }
+      val cur = StreamBrowserStore.tabs.value.firstOrNull { it.id == StreamBrowserStore.activeTabId.value }
+      when {
+        existingMatch != null -> StreamBrowserStore.selectTab(existingMatch.id)
+        cur != null && cur.url.isBlank() && !cur.isIncognito -> StreamBrowserStore.updateTab(cur.id, url = clean)
+        else -> StreamBrowserStore.createTab(url = clean, incognito = false, switchTo = true)
+      }
     }
   }
 
@@ -440,6 +469,11 @@ internal fun StreamBrowserContent(
       applyClearData(s.clearCacheOnExit, s.clearHistoryOnExit, s.clearCookiesOnExit, s.clearStorageOnExit)
     }
     onCloseDialog()
+  }
+
+  DisposableEffect(onRegisterExit) {
+    onRegisterExit?.invoke(::exitBrowser)
+    onDispose { onRegisterExit?.invoke { onCloseDialog() } }
   }
 
   fun recordSniffedForTab(tabId: String, rawUrl: String, pageUrl: String, titleHint: String) {
@@ -522,6 +556,8 @@ internal fun StreamBrowserContent(
   fun createWebViewForTab(tab: BrowserTabState): WebView {
     val tabId = tab.id
     val isIncognito = tab.isIncognito
+    val tabUrlRef = java.util.concurrent.atomic.AtomicReference(tab.url)
+    val tabTitleRef = java.util.concurrent.atomic.AtomicReference(tab.title)
     return WebView(context).apply {
       layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
       this@apply.settings.apply {
@@ -591,6 +627,7 @@ internal fun StreamBrowserContent(
 
           override fun onReceivedTitle(view: WebView?, title: String?) {
             if (!title.isNullOrBlank()) {
+              tabTitleRef.set(title)
               StreamBrowserStore.updateTab(tabId, title = title)
             }
           }
@@ -680,7 +717,7 @@ internal fun StreamBrowserContent(
                   runCatching {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(reqUrl))
                     if (intent.resolveActivity(context.packageManager) != null) {
-                      AppToast.makeText(context, "Blocked external app launch (change in Permissions)", AppToast.LENGTH_SHORT).show()
+                      pendingExternalAppUri = reqUrl
                     }
                   }
                   true
@@ -699,6 +736,7 @@ internal fun StreamBrowserContent(
             val clean = url.orEmpty()
             val s = latestSettings
             if (clean.startsWith("http", true)) {
+              tabUrlRef.set(clean)
               StreamBrowserStore.updateTab(tabId, url = clean)
               if (tabId == latestActiveTabId && !addressFocused) {
                 addressField = TextFieldValue(clean, TextRange(clean.length))
@@ -716,6 +754,8 @@ internal fun StreamBrowserContent(
           override fun onPageFinished(view: WebView?, url: String?) {
             val page = url ?: view?.url.orEmpty()
             val pageTitle = view?.title.orEmpty()
+            if (page.isNotBlank()) tabUrlRef.set(page)
+            if (pageTitle.isNotBlank()) tabTitleRef.set(pageTitle)
             val s = latestSettings
             canBackByTab[tabId] = view?.canGoBack() == true
             canFwdByTab[tabId] = view?.canGoForward() == true
@@ -753,9 +793,10 @@ internal fun StreamBrowserContent(
             view: WebView?,
             request: WebResourceRequest?,
           ): WebResourceResponse? {
+            // Runs on Chromium's ThreadPoolForeg background thread — never call WebView getters here!
             val reqUrl = request?.url?.toString().orEmpty()
-            val pageNow = view?.url.orEmpty()
-            val s = latestSettings
+            val pageNow = tabUrlRef.get().orEmpty()
+            val s = StreamBrowserStore.settings.value
             val skipCf = s.skipAdblockInCloudflare && (isCloudflareChallenge(pageNow) || isCloudflareChallenge(reqUrl))
             if (!skipCf && BrowserAdBlocker.shouldBlockRequest(reqUrl, pageNow, s.adBlockEnabled)) {
               post { blockedCount++ }
@@ -764,10 +805,10 @@ internal fun StreamBrowserContent(
             if (s.captureMediaEnabled && MediaUrlClassifier.isMediaAssetUrl(reqUrl)) {
               val ref = request?.requestHeaders?.entries?.firstOrNull { it.key.equals("Referer", true) }?.value
               val bestPage = if (pageNow.startsWith("http", true)) pageNow else ref.orEmpty()
-              val titleNow = view?.title.orEmpty()
+              val titleNow = tabTitleRef.get().orEmpty()
               post { recordSniffedForTab(tabId, reqUrl, bestPage, titleNow) }
             }
-            return super.shouldInterceptRequest(view, request)
+            return null
           }
         }
 
@@ -1716,7 +1757,7 @@ internal fun StreamBrowserContent(
     }
   }
 
-  // Fullscreen HTML5 Video Container
+  // Fullscreen HTML5 Video Container (hides system bars cleanly in immersive mode)
   customFullscreenView?.let { fsView ->
     Dialog(
       onDismissRequest = {
@@ -1727,11 +1768,52 @@ internal fun StreamBrowserContent(
       },
       properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+      val fsComposeView = androidx.compose.ui.platform.LocalView.current
+      DisposableEffect(fsComposeView) {
+        val win = (fsComposeView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: activity?.window
+        val ctrl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, fsComposeView) }
+        ctrl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctrl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose {
+          ctrl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+      }
       AndroidView(
         modifier = Modifier.fillMaxSize().background(Color.Black),
         factory = { (fsView.parent as? ViewGroup)?.removeView(fsView); fsView },
       )
     }
+  }
+
+  // External App Launch Confirmation Dialog (ASK mode)
+  pendingExternalAppUri?.let { extUri ->
+    AppAlertDialog(
+      onDismissRequest = { pendingExternalAppUri = null },
+      title = { Text("Open external app?") },
+      text = {
+        Text(
+          text = "This website wants to open another app:\n$extUri",
+          style = MaterialTheme.typography.bodySmall,
+          maxLines = 4,
+          overflow = TextOverflow.Ellipsis,
+        )
+      },
+      confirmButton = {
+        AppDialogTextButton(
+          onClick = {
+            pendingExternalAppUri = null
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(extUri))) }
+          },
+        ) {
+          Text("Open")
+        }
+      },
+      dismissButton = {
+        AppDialogTextButton(onClick = { pendingExternalAppUri = null }) {
+          Text("Cancel")
+        }
+      },
+    )
   }
 
   // View Page Source Dialog

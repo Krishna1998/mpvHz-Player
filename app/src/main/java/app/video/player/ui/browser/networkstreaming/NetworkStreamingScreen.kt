@@ -1377,7 +1377,10 @@ object NetworkStreamingScreen : Screen {
             )
           },
           onDownloadUrl = { sniffed ->
-            showWebSniffer = false
+            val closeAndShowDownloads = target != null || StreamBrowserStore.settings.value.openDownloadsOnStart
+            if (closeAndShowDownloads) {
+              showWebSniffer = false
+            }
             if (target != null) {
               appDownloadManager.replaceUrlAndResume(
                 id = target.entity.id,
@@ -1387,6 +1390,7 @@ object NetworkStreamingScreen : Screen {
               )
               showToast("Fresh link captured — resuming!")
               webSnifferRefreshTarget = null
+              coroutineScope.launch { subPagerState.animateScrollToPage(1) }
             } else if (!sniffed.pairedAudioUrl.isNullOrBlank()) {
               val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
               appDownloadManager.enqueueMuxedVideoAndAudio(
@@ -1404,7 +1408,9 @@ object NetworkStreamingScreen : Screen {
                 alternateVideoUrls = sniffed.alternateVideoUrls,
               )
               showToast("Downloading video + audio — auto-mixing to MP4!")
-              coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              if (closeAndShowDownloads) {
+                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              }
             } else if (sniffed.isManifest) {
               if (isPluginReady()) {
                 val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
@@ -1433,7 +1439,9 @@ object NetworkStreamingScreen : Screen {
                   },
                 )
                 showToast("Downloading HLS/DASH via Media Plugin (yt-dlp + FFmpeg)...")
-                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                if (closeAndShowDownloads) {
+                  coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                }
               } else {
                 showToast("HLS/DASH playlist — tap Stream to play with audio, or install Media Plugin")
               }
@@ -1452,7 +1460,9 @@ object NetworkStreamingScreen : Screen {
                 headers = sniffed.headers,
               )
               showToast("Download started!")
-              coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              if (closeAndShowDownloads) {
+                coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+              }
             }
           },
         )
