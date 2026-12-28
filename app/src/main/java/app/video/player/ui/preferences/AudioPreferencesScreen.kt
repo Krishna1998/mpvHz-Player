@@ -31,6 +31,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import app.video.player.presentation.components.AppAlertDialog
+import app.video.player.presentation.components.AppDialogTextButton
 import app.video.player.presentation.components.AppTextField as TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -383,34 +385,101 @@ object AudioPreferencesScreen : Screen {
 
               PreferenceDivider()
               val volumeNormalization by preferences.volumeNormalization.collectAsState()
+              var showVolumeNormWarning by remember { mutableStateOf(false) }
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_volume_normalization_title),
                 value = volumeNormalization,
                 enabled = "af" !in configOwnedOptions,
-                onValueChange = { preferences.volumeNormalization.set(it) },
+                onValueChange = { enable ->
+                  if (enable) {
+                    showVolumeNormWarning = true
+                  } else {
+                    preferences.volumeNormalization.set(false)
+                  }
+                },
                 title = { Text(stringResource(R.string.pref_audio_volume_normalization_title)) },
                 summary = {
                   Text(
-                    stringResource(R.string.pref_audio_volume_normalization_summary),
+                    stringResource(R.string.pref_audio_volume_normalization_summary) +
+                      " (May cause stutter at >1.25x speed on 5.1 movies)",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
               )
+              if (showVolumeNormWarning) {
+                AppAlertDialog(
+                  onDismissRequest = { showVolumeNormWarning = false },
+                  title = { Text("Enable Volume Normalization?") },
+                  text = {
+                    Text(
+                      "Volume normalization (dynaudnorm) processes audio in real time and may cause stutter or lag during sped-up playback (>1.25x), especially on 5.1 surround movies or when combined with EBU R128 loudness normalization.",
+                    )
+                  },
+                  confirmButton = {
+                    AppDialogTextButton(
+                      onClick = {
+                        preferences.volumeNormalization.set(true)
+                        showVolumeNormWarning = false
+                      },
+                    ) {
+                      Text("Accept & Enable")
+                    }
+                  },
+                  dismissButton = {
+                    AppDialogTextButton(onClick = { showVolumeNormWarning = false }) {
+                      Text("Refuse")
+                    }
+                  },
+                )
+              }
 
               PreferenceDivider()
               val loudnormEnabled by preferences.loudnormEnabled.collectAsState()
+              var showLoudnormWarning by remember { mutableStateOf(false) }
               SwitchPreference(
                 value = loudnormEnabled,
                 enabled = "af" !in configOwnedOptions,
-                onValueChange = { preferences.loudnormEnabled.set(it) },
+                onValueChange = { enable ->
+                  if (enable) {
+                    showLoudnormWarning = true
+                  } else {
+                    preferences.loudnormEnabled.set(false)
+                  }
+                },
                 title = { Text("EBU R128 Loudness Normalization") },
                 summary = {
                   Text(
-                    "Normalize perceived loudness across tracks, podcasts, and YouTube using FFmpeg loudnorm",
+                    "Normalize perceived loudness across tracks, podcasts, and YouTube using FFmpeg loudnorm (Heavy CPU filter — may stutter at >1.25x speed)",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
               )
+              if (showLoudnormWarning) {
+                AppAlertDialog(
+                  onDismissRequest = { showLoudnormWarning = false },
+                  title = { Text("Enable EBU R128 Loudness Normalization?") },
+                  text = {
+                    Text(
+                      "FFmpeg loudnorm is a heavy real-time audio filter that buffers several seconds of audio. Enabling it can cause video lag or audio stutter on 5.1 surround movies and during sped-up playback (>1.25x).",
+                    )
+                  },
+                  confirmButton = {
+                    AppDialogTextButton(
+                      onClick = {
+                        preferences.loudnormEnabled.set(true)
+                        showLoudnormWarning = false
+                      },
+                    ) {
+                      Text("Accept & Enable")
+                    }
+                  },
+                  dismissButton = {
+                    AppDialogTextButton(onClick = { showLoudnormWarning = false }) {
+                      Text("Refuse")
+                    }
+                  },
+                )
+              }
 
               PreferenceDivider()
               val replayGainMode by preferences.replayGainMode.collectAsState()

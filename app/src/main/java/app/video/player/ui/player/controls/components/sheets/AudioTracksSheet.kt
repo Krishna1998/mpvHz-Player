@@ -32,7 +32,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,8 @@ import app.video.player.preferences.AudioChannels
 import app.video.player.preferences.AudioPreferences
 import app.video.player.ui.liquidglass.LocalPlayerGlassSurfaceActive
 import app.video.player.preferences.preference.collectAsState
+import app.video.player.presentation.components.AppAlertDialog
+import app.video.player.presentation.components.AppDialogTextButton
 import app.video.player.presentation.components.PlayerSheet
 import app.video.player.presentation.components.PlayerSheetAction
 import app.video.player.presentation.components.PlayerSheetSectionHeader
@@ -180,6 +184,7 @@ fun AudioTracksSheet(
             }
 
             val volumeNormalization by audioPreferences.volumeNormalization.collectAsState()
+            var showVolumeNormWarning by remember { mutableStateOf(false) }
             val drcEnabled by audioPreferences.drcEnabled.collectAsState()
             val clearVoicePref = if (isAudioOnly) audioPreferences.clearVoiceEnabled else audioPreferences.videoClearVoiceEnabled
             val clearVoiceEnabled by clearVoicePref.collectAsState()
@@ -188,8 +193,18 @@ fun AudioTracksSheet(
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)
                 .animatedPlayerSheetBackground(volumeNormalization, MaterialTheme.shapes.medium)
-                .toggleable(value = volumeNormalization, enabled = audioEffectsEnabled, role = Role.Switch,
-                  onValueChange = audioPreferences.volumeNormalization::set)
+                .toggleable(
+                  value = volumeNormalization,
+                  enabled = audioEffectsEnabled,
+                  role = Role.Switch,
+                  onValueChange = { enable ->
+                    if (enable) {
+                      showVolumeNormWarning = true
+                    } else {
+                      audioPreferences.volumeNormalization.set(false)
+                    }
+                  },
+                )
                 .padding(horizontal = 20.dp, vertical = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(16.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -197,6 +212,32 @@ fun AudioTracksSheet(
               Text(stringResource(R.string.pref_audio_volume_normalization_title), modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge)
               IconSwitch(checked = volumeNormalization, onCheckedChange = null, enabled = audioEffectsEnabled)
+            }
+            if (showVolumeNormWarning) {
+              AppAlertDialog(
+                onDismissRequest = { showVolumeNormWarning = false },
+                title = { Text("Enable Volume Normalization?") },
+                text = {
+                  Text(
+                    "Volume normalization (dynaudnorm) processes audio in real time and may cause stutter or lag during sped-up playback (>1.25x), especially on 5.1 surround movies or when combined with EBU R128 loudness normalization.",
+                  )
+                },
+                confirmButton = {
+                  AppDialogTextButton(
+                    onClick = {
+                      audioPreferences.volumeNormalization.set(true)
+                      showVolumeNormWarning = false
+                    },
+                  ) {
+                    Text("Accept & Enable")
+                  }
+                },
+                dismissButton = {
+                  AppDialogTextButton(onClick = { showVolumeNormWarning = false }) {
+                    Text("Refuse")
+                  }
+                },
+              )
             }
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).heightIn(min = 56.dp)

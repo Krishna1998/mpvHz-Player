@@ -462,17 +462,13 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
           pagerState.settledPage == targetIndex &&
           !pagerState.isScrollInProgress &&
           pagerState.currentPageOffsetFraction == 0f
-      val isAlreadyNavigatingHere = tabNavigationJob?.isActive == true && activeAnimationTargetTab == tab
-      if (targetIndex >= 0 && !isAlreadySettled && !isAlreadyNavigatingHere) {
+      if (targetIndex >= 0 && !isAlreadySettled) {
         // Bottom-nav taps switch between independent full-screen tabs cleanly using fade + instant
         // pager switch instead of sliding two full-screen blurred Scaffolds side-by-side.
-        val previousJob = tabNavigationJob
-        previousJob?.cancel()
+        tabNavigationJob?.cancel()
         activeAnimationTargetTab = tab
         tabNavigationJob =
           coroutineScope.launch {
-            previousJob?.join()
-
             tabContentAlpha.stop()
 
             if (navStyle == NavigationAnimStyle.None || reduceMotion) {
@@ -482,6 +478,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               } finally {
                 tabContentAlpha.snapTo(1f)
                 isDirectTabJumpInProgress = false
+                if (activeAnimationTargetTab == tab) activeAnimationTargetTab = null
               }
             } else {
               isDirectTabJumpInProgress = true
@@ -512,7 +509,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 if (activeAnimationTargetTab == tab) activeAnimationTargetTab = null
               }
             }
-            if (activeAnimationTargetTab == tab) activeAnimationTargetTab = null
           }
       }
     }
@@ -948,8 +944,9 @@ internal fun ExpressivePillNavigationBar(
   val glassSettings = rememberLiquidGlassSettings()
   val initialFocusRequester = rememberTvInitialFocusRequester(visibleTabs.isNotEmpty())
   val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-  val selectedIndex = pagerState?.targetPage?.takeIf { it in visibleTabs.indices }
-    ?: visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
+  val selectedIndex = visibleTabs.indexOf(selectedTab).takeIf { it in visibleTabs.indices }
+    ?: pagerState?.targetPage?.takeIf { it in visibleTabs.indices }
+    ?: 0
   val labels = visibleTabs.map { tab -> mainNavigationLabel(tab) }
   fun visualIndex(index: Int) = if (isRtl) visibleTabs.lastIndex - index else index
   val motion = remember(visibleTabs, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), visibleTabs.size) }
@@ -1475,7 +1472,6 @@ internal fun ExpressivePillNavigationBar(
                 indication = null,
               ) {
                 if (tab != selectedTab) navigationHaptics.selection(true)
-                if (reducedMotion) motion.snapTo(visualIndex(index)) else motion.select(visualIndex(index))
                 onTabSelected(tab)
               }
               .semantics { contentDescription = labels[index] },
