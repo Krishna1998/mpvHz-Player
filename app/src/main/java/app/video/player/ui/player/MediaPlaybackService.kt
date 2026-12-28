@@ -723,6 +723,23 @@ class MediaPlaybackService :
             startPlaybackObservers()
             PlaybackSession.markBackground()
             takeAudioOwnership()
+            if (!notificationsEnabled()) {
+              Log.d(TAG, "Notification style disabled, stopping playback service")
+              _isTransitioningQueueItem.value = false
+              stopDetachedPlaybackIfNeeded()
+              deferStopAfterForegroundAck(startId)
+              return@launch
+            }
+            if (!startForegroundNotification()) {
+              foregroundReady = false
+              mediaSession.isActive = false
+              _isTransitioningQueueItem.value = false
+              deferStopAfterForegroundAck(startId)
+              return@launch
+            }
+            foregroundReady = true
+            updatePlaybackWakeLock()
+            syncMediaSessionVisibility()
             selectAndLoadQueueItem(PlaybackSession.queue.value.currentItem, skipUnavailableNext = true)
           }
         return START_NOT_STICKY
