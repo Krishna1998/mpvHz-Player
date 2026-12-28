@@ -75,10 +75,7 @@ object MediaUtils {
   ) {
     if (queueItems.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(queueItems.indices)
-    if (shouldPlayInMiniPlayerOnly(isAudio = true) &&
-      PlaybackSession.isInitialized &&
-      !userScriptRuntimeNeedsReload()
-    ) {
+    if (shouldPlayInMiniPlayerOnly(isAudio = true)) {
       playInMiniPlayer(
         context = context,
         queueItems = queueItems,
@@ -132,45 +129,18 @@ object MediaUtils {
   ) {
     if (queueItems.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(queueItems.indices)
-    if (!PlaybackSession.isInitialized || userScriptRuntimeNeedsReload()) {
-      val token = PreparedPlaybackLaunchStore.stage(queueItems, selectedIndex, isExplicitQueue = true)
-      val selectedItem = queueItems[selectedIndex]
-      val launchIntent =
-        Intent(context, PlayerActivity::class.java)
-          .setAction(Intent.ACTION_VIEW)
-          .setDataAndType(Uri.parse(selectedItem.originalUri), "audio/*")
-          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-          .apply {
-            if (context !is android.app.Activity) {
-              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-          }
-          .putExtra("internal_launch", true)
-          .putExtra("is_audio", true)
-          .putExtra("media_library_audio", true)
-          .putExtra("launch_source", if (selectedItem.stableId.startsWith("youtube:")) "youtube_music" else "mini_player")
-          .putExtra("title", selectedItem.title)
-          .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
-          .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, token)
-          .putExtra("playlist_index", selectedIndex)
-          .apply {
-            startPositionSeconds?.takeIf { it.isFinite() && it > 0 }?.let {
-              putExtra(PlayerActivity.EXTRA_START_POSITION_SECONDS, it)
-            }
-          }
-      if (context is android.app.Activity) {
-        startPlayerActivity(context, launchIntent, isAudio = true)
-      } else {
-        context.startActivity(launchIntent)
-      }
-      return
-    }
     PlaybackSession.replaceQueue(queueItems, selectedIndex, isExplicitQueue = true)
     val item = queueItems[selectedIndex]
-    val needsYouTubeResolve = app.video.player.ui.player.YouTubePlaybackResolver.needsResolution(item)
-    if (needsYouTubeResolve) {
+    val needsHeadlessOrResolve =
+      !PlaybackSession.isInitialized ||
+        userScriptRuntimeNeedsReload() ||
+        app.video.player.ui.player.YouTubePlaybackResolver.needsResolution(item)
+    if (needsHeadlessOrResolve) {
       PlaybackSession.markBackground()
       NavigationBarState.isMiniPlayerVisible = true
+      if (!app.video.player.ui.player.YouTubePlaybackResolver.needsResolution(item)) {
+        app.video.player.ui.browser.music.SongPlayCountTracker.recordPlay(context, item.originalUri)
+      }
       val serviceIntent =
         Intent(context, MediaPlaybackService::class.java)
           .setAction(MediaPlaybackService.ACTION_LOAD_CURRENT_QUEUE_ITEM)

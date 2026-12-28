@@ -373,6 +373,7 @@ class MediaPlaybackService :
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var playbackStateSaveJob: Job? = null
   private var queueLoadJob: Job? = null
+  private var headlessInitJob: Job? = null
   @Volatile private var queueTransitionSeq = 0L
   private var favoriteStateJob: Job? = null
   private var favoriteActionJob: Job? = null
@@ -697,6 +698,35 @@ class MediaPlaybackService :
     }
 
     if (!PlaybackSession.isInitialized) {
+      if (intent?.action == ACTION_LOAD_CURRENT_QUEUE_ITEM && PlaybackSession.queue.value.currentItem != null) {
+        activityForeground = false
+        _isTransitioningQueueItem.value = true
+        headlessInitJob?.cancel()
+        headlessInitJob =
+          serviceScope.launch {
+            val initResult =
+              withContext(Dispatchers.IO) {
+                runCatching {
+                  MPVView(applicationContext, null).initializeCoreSession(
+                    configDir = filesDir.path,
+                    cacheDir = cacheDir.path,
+                  ).getOrThrow()
+                }
+              }
+            if (initResult.isFailure || !PlaybackSession.isInitialized) {
+              Log.e(TAG, "Headless MPV core init failed", initResult.exceptionOrNull())
+              _isTransitioningQueueItem.value = false
+              deferStopAfterForegroundAck(startId)
+              return@launch
+            }
+            setupMediaSession()
+            startPlaybackObservers()
+            PlaybackSession.markBackground()
+            takeAudioOwnership()
+            selectAndLoadQueueItem(PlaybackSession.queue.value.currentItem, skipUnavailableNext = true)
+          }
+        return START_NOT_STICKY
+      }
       Log.w(TAG, "Ignoring playback service start without a live playback session")
       deferStopAfterForegroundAck(startId)
       return START_NOT_STICKY

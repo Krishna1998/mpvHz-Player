@@ -808,13 +808,13 @@ open class MainActivity : AppCompatActivity() {
           val startInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) leftInset else rightInset
           val endInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) rightInset else leftInset
           val matchNavWidth = isNavBarVisible && !besideNavigation && !isDualPane
-          val mobilePillMargin = (NavigationBarState.navigationPillMaxMargin - 34.dp).coerceAtLeast(spacing)
+          val edgeToEdgeMargin = 6.dp
           val standaloneStart =
-            if (matchNavWidth) startInset + mobilePillMargin
-            else startInset + if (besideNavigation) besideStartSpacing else spacing
+            if (matchNavWidth) startInset + edgeToEdgeMargin
+            else startInset + if (besideNavigation) besideStartSpacing else edgeToEdgeMargin
           val standaloneEnd =
-            if (matchNavWidth) endInset + mobilePillMargin
-            else endInset + spacing
+            if (matchNavWidth) endInset + edgeToEdgeMargin
+            else endInset + edgeToEdgeMargin
           val dockEnd = (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(0.dp)
           val startSpacing = standaloneStart * (1f - dockFraction) + dockStart.coerceAtLeast(0.dp) * dockFraction
           val endSpacing = standaloneEnd * (1f - dockFraction) + dockEnd * dockFraction

@@ -49,7 +49,7 @@ internal fun shouldUseTextureRendering(
 }
 
 /** Keeps one MPV surface owner while choosing a native or Compose-recordable renderer. */
-abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet) : FrameLayout(context, attributes) {
+abstract class MpvSurfaceHost(context: Context, attributes: AttributeSet? = null) : FrameLayout(context, attributes) {
   internal var renderSurface: Surface? = null
     private set
   internal var videoBackdrop: LayerBackdrop? by mutableStateOf(null)

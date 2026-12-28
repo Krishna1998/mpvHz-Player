@@ -31,11 +31,16 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -84,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -283,19 +289,19 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
     enter = if (collapseHoldId != null || sheetMotion != null || reduceMotion) {
       EnterTransition.None
     } else {
-      // Pure GPU slide + fade (no scaleIn buffer resize fighting backdrop blur on frame 1)
+      // Weighted GPU spring slide + smooth fade for silky mini player arrival
       slideInVertically(
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        initialOffsetY = { it / 2 },
-      ) + fadeIn(animationSpec = tween(190, easing = FastOutSlowInEasing))
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f, visibilityThreshold = IntOffset(0, 1)),
+        initialOffsetY = { it },
+      ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
     },
     exit = when {
       expansionHoldId != null || sheetMotion != null || exitAfterToss || reduceMotion -> ExitTransition.None
       else ->
         slideOutVertically(
-          animationSpec = tween(190, easing = FastOutLinearInEasing),
-          targetOffsetY = { it / 2 },
-        ) + fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing))
+          animationSpec = tween(200, easing = FastOutLinearInEasing),
+          targetOffsetY = { it },
+        ) + fadeOut(animationSpec = tween(170, easing = FastOutLinearInEasing))
     },
     modifier = modifier,
   ) {
@@ -396,6 +402,8 @@ private fun MiniPlayerContent(
   val videoSurface = remember { arrayOfNulls<MiniPlayerSurfaceView>(1) }
   var dismissOffset by remember { mutableFloatStateOf(0f) }
   var dismissOffsetY by remember { mutableFloatStateOf(0f) }
+  // +1 = Previous (left->right), -1 = Next (right->left), 0 = neutral
+  var trackSlideDirection by remember { mutableIntStateOf(0) }
   val dismissMotion = remember { arrayOfNulls<Job>(1) }
   val dismissYMotion = remember { arrayOfNulls<Job>(1) }
   val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -406,10 +414,12 @@ private fun MiniPlayerContent(
   val itemId = currentItem?.stableId
   LaunchedEffect(itemId) {
     if (itemId == null || tossed) return@LaunchedEffect
-    dismissMotion[0]?.cancel()
-    dismissYMotion[0]?.cancel()
-    dismissOffset = 0f
-    dismissOffsetY = 0f
+    if (dismissMotion[0]?.isActive != true) {
+      dismissOffset = 0f
+    }
+    if (dismissYMotion[0]?.isActive != true) {
+      dismissOffsetY = 0f
+    }
   }
   val actionHaptics = app.video.player.ui.utils.rememberAppHaptics()
   val density = LocalDensity.current
@@ -556,6 +566,7 @@ private fun MiniPlayerContent(
     val triggered = offset != 0f && (flung || (abs(offset) > trackSwipeThresholdPx && !pulledBack))
     if (triggered) {
       actionHaptics.tick()
+      trackSlideDirection = if (offset > 0f) 1 else -1
       val action =
         if (offset > 0f) MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS
         else MediaPlaybackService.ACTION_NOTIFICATION_NEXT
@@ -566,7 +577,8 @@ private fun MiniPlayerContent(
       if (reduceMotion) {
         dismissOffset = 0f
       } else {
-        animate(offset, 0f, velocity, DismissSettleSpring) { value, _ -> dismissOffset = value }
+        val returnSpring = spring(dampingRatio = 0.74f, stiffness = 460f, visibilityThreshold = 0.5f)
+        animate(offset, 0f, velocity, returnSpring) { value, _ -> dismissOffset = value }
       }
     }
   }
@@ -775,16 +787,29 @@ private fun MiniPlayerContent(
       },
     )
     .then(
-      if (isTelevision) {
-        // A clickable card is a single focus stop that hides its own buttons from the D-pad.
-        Modifier.tvFocusHighlight(miniPlayerShape, clipToShape = false).focusGroup()
-      } else {
-        Modifier.clickable { if (!tossed) launchPlayer() }
+      when {
+        isTelevision ->
+          // A clickable card is a single focus stop that hides its own buttons from the D-pad.
+          Modifier.tvFocusHighlight(miniPlayerShape, clipToShape = false).focusGroup()
+        isVideoMode ->
+          // Video mini player handles single-tap internally to toggle its Option C1 overlay controls.
+          Modifier
+        else ->
+          Modifier.clickable { if (!tossed) launchPlayer() }
       },
     )
 
   if (isVideoMode) {
-    // Official YouTube-style compact floating video mini-player in the bottom-right corner.
+    // YouTube PiP-style floating video mini-player (Option C1): unobstructed video by default,
+    // single tap fades in micro corner Fullscreen/Close buttons + centered Play/Pause (auto-hides in 3s).
+    var showVideoControls by remember { mutableStateOf(false) }
+    var videoControlsTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showVideoControls, isPlaying, videoControlsTick) {
+      if (showVideoControls && isPlaying) {
+        delay(3_000L)
+        showVideoControls = false
+      }
+    }
     val sourceAspect = videoAspectRaw?.toFloat()?.takeIf { it.isFinite() && it > 0f }
       ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
         videoWidth!!.toFloat() / videoHeight!!.toFloat()
@@ -796,11 +821,6 @@ private fun MiniPlayerContent(
     val safeAspect = aspect.coerceIn(0.62f, 2.0f)
     val cardWidth = if (safeAspect < 1f) 124.dp else 212.dp
     val videoCardShape = RoundedCornerShape(14.dp)
-    val topScrimBrush = remember {
-      Brush.verticalGradient(
-        colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent),
-      )
-    }
 
     Box(
       modifier = Modifier.fillMaxWidth(),
@@ -808,6 +828,21 @@ private fun MiniPlayerContent(
     ) {
       Box(
         modifier = gestureCardModifier
+          .then(
+            if (!isTelevision) {
+              Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+              ) {
+                if (!tossed) {
+                  showVideoControls = !showVideoControls
+                  videoControlsTick++
+                }
+              }
+            } else {
+              Modifier
+            },
+          )
           .shadow(
             elevation = 12.dp,
             shape = videoCardShape,
@@ -838,68 +873,104 @@ private fun MiniPlayerContent(
           },
         )
 
-        // Subtle top scrim for crisp button contrast over bright video frames
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .align(Alignment.TopCenter)
-            .background(topScrimBrush),
-        )
-
-        // Opposite top-corner overlay buttons inside a SpaceBetween Row so they can never overlap.
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.TopCenter)
-            .padding(6.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+        // Option C1 tap-to-show overlay: micro corner Fullscreen/Close + centered Play/Pause.
+        AnimatedVisibility(
+          visible = showVideoControls,
+          enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+          exit = fadeOut(tween(if (reduceMotion) 0 else 220)),
+          modifier = Modifier.fillMaxSize(),
         ) {
-          // Top-left circular Play/Pause overlay button
-          val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
-          AppTooltipIconButton(
-            tooltipTitle = videoPlayLabel,
-            tooltipDescription = if (isPlaying) "Pause mini player" else "Resume playback",
-            onClick = {
-              actionHaptics.selection(true)
-              context.startService(
-                Intent(context, MediaPlaybackService::class.java).setAction(
-                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-                ),
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(Color(0xFF080A0F).copy(alpha = 0.40f)),
+          ) {
+            // Top-left micro Fullscreen / Expand button (explicit 26dp size, no 48dp bloat)
+            val expandLabel = stringResource(R.string.scopes_expand)
+            val expandInteraction = remember { MutableInteractionSource() }
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(7.dp)
+                .size(26.dp)
+                .appPressFeedback(expandInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
+                .clip(CircleShape)
+                .background(Color(0xFF0A0C10).copy(alpha = 0.62f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                .clickable(interactionSource = expandInteraction, indication = null) {
+                  if (!tossed) {
+                    showVideoControls = false
+                    launchPlayer()
+                  }
+                }
+                .semantics { contentDescription = expandLabel },
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.ZoomOutMap,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp),
               )
-            },
-            modifier = Modifier
-              .size(34.dp)
-              .clip(CircleShape)
-              .background(Color.Black.copy(alpha = 0.62f)),
-          ) {
-            AnimatedIcon(
-              imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-              contentDescription = videoPlayLabel,
-              tint = Color.White,
-              modifier = Modifier.size(19.dp),
-              reduceMotion = reduceMotion,
-            )
-          }
+            }
 
-          // Top-right circular Close overlay button
-          val closeLabel = stringResource(R.string.ui_close)
-          AppTooltipIconButton(
-            tooltipTitle = closeLabel,
-            tooltipDescription = "Dismiss mini player and stop background playback",
-            onClick = { tossAway(towardCloseButton, velocity = 0f, anticipate = true) },
-            modifier = Modifier
-              .size(34.dp)
-              .clip(CircleShape)
-              .background(Color.Black.copy(alpha = 0.62f)),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Close,
-              contentDescription = closeLabel,
-              tint = Color.White,
-              modifier = Modifier.size(17.dp),
-            )
+            // Top-right micro Close button (explicit 26dp size, no 48dp bloat)
+            val closeLabel = stringResource(R.string.ui_close)
+            val closeInteraction = remember { MutableInteractionSource() }
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(7.dp)
+                .size(26.dp)
+                .appPressFeedback(closeInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
+                .clip(CircleShape)
+                .background(Color(0xFF0A0C10).copy(alpha = 0.62f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                .clickable(interactionSource = closeInteraction, indication = null) {
+                  tossAway(towardCloseButton, velocity = 0f, anticipate = true)
+                }
+                .semantics { contentDescription = closeLabel },
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Close,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(12.dp),
+              )
+            }
+
+            // Center 38dp Play/Pause button
+            val videoPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
+            val playInteraction = remember { MutableInteractionSource() }
+            Box(
+              modifier = Modifier
+                .align(Alignment.Center)
+                .size(38.dp)
+                .appPressFeedback(playInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
+                .clip(CircleShape)
+                .background(Color(0xFF0A0C10).copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                .clickable(interactionSource = playInteraction, indication = null) {
+                  actionHaptics.selection(true)
+                  videoControlsTick++
+                  context.startService(
+                    Intent(context, MediaPlaybackService::class.java).setAction(
+                      MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+                    ),
+                  )
+                }
+                .semantics { contentDescription = videoPlayLabel },
+              contentAlignment = Alignment.Center,
+            ) {
+              AnimatedIcon(
+                imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+                reduceMotion = reduceMotion,
+              )
+            }
           }
         }
 
@@ -968,6 +1039,89 @@ private fun MiniPlayerContent(
     )
   }
 
+  Box(modifier = Modifier.fillMaxWidth()) {
+    // Live GPU-driven swipe hint badges tucked behind the sliding card edges
+    if (dismissOffset > 4f || dismissOffset < -4f || dismissOffsetY > 4f) {
+      val prevFraction = (dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
+      val nextFraction = (-dismissOffset / trackSwipeThresholdPx).coerceIn(0f, 1f)
+      val closeFraction = (dismissOffsetY / dismissDownThresholdPx).coerceIn(0f, 1f)
+      if (prevFraction > 0f) {
+        val armed = prevFraction >= 1f
+        Box(
+          modifier = Modifier
+            .align(Alignment.CenterStart)
+            .padding(start = 14.dp)
+            .size(36.dp)
+            .graphicsLayer {
+              alpha = prevFraction
+              val s = 0.72f + 0.28f * prevFraction + (if (armed) 0.08f else 0f)
+              scaleX = s
+              scaleY = s
+            }
+            .clip(CircleShape)
+            .background(if (armed) progressColor else deckFg.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.SkipPrevious,
+            contentDescription = null,
+            tint = if (armed) playIconTint else deckFg,
+            modifier = Modifier.size(19.dp),
+          )
+        }
+      }
+      if (nextFraction > 0f) {
+        val armed = nextFraction >= 1f
+        Box(
+          modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .padding(end = 14.dp)
+            .size(36.dp)
+            .graphicsLayer {
+              alpha = nextFraction
+              val s = 0.72f + 0.28f * nextFraction + (if (armed) 0.08f else 0f)
+              scaleX = s
+              scaleY = s
+            }
+            .clip(CircleShape)
+            .background(if (armed) progressColor else deckFg.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.SkipNext,
+            contentDescription = null,
+            tint = if (armed) playIconTint else deckFg,
+            modifier = Modifier.size(19.dp),
+          )
+        }
+      }
+      if (closeFraction > 0f) {
+        val armed = closeFraction >= 1f
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 6.dp)
+            .size(28.dp)
+            .graphicsLayer {
+              alpha = closeFraction
+              val s = 0.75f + 0.25f * closeFraction
+              scaleX = s
+              scaleY = s
+            }
+            .clip(CircleShape)
+            .background(if (armed) MaterialTheme.colorScheme.error else deckFg.copy(alpha = 0.16f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Close,
+            contentDescription = null,
+            tint = if (armed) MaterialTheme.colorScheme.onError else deckFg,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      }
+    }
+
   LiquidGlassSurface(
     modifier = gestureCardModifier,
     shape = deckShape,
@@ -980,29 +1134,45 @@ private fun MiniPlayerContent(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(56.dp),
+        .height(64.dp),
     ) {
       Row(
         modifier = Modifier
           .fillMaxSize()
-          .padding(end = 10.dp),
+          .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // Edge-to-edge 56dp square poster matching Now Deck
+        // Edge-to-edge 64dp square poster matching Now Deck
         Box(
           modifier = Modifier
-            .size(56.dp)
+            .size(64.dp)
             .background(deckFg.copy(alpha = 0.08f)),
           contentAlignment = Alignment.Center,
         ) {
           val artworkImageBitmap = remember(coverArt) { coverArt?.asImageBitmap() }
+          var lastArtworkBitmap by remember { mutableStateOf(artworkImageBitmap) }
+          SideEffect {
+            if (artworkImageBitmap != null) lastArtworkBitmap = artworkImageBitmap
+          }
+          val displayBitmap = artworkImageBitmap ?: lastArtworkBitmap
           val animatedDrawable = rememberMotionArtworkDrawable(artwork?.motionArtwork)
-          Crossfade(
-            targetState = Triple(currentItem?.stableId ?: currentItem?.originalUri ?: "", animatedDrawable != null, artworkImageBitmap),
-            animationSpec = tween(if (reduceMotion) 0 else 180),
+          AnimatedContent(
+            targetState = Pair(animatedDrawable != null, displayBitmap),
+            transitionSpec = {
+              if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+              } else {
+                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                  scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.88f))
+                  .togetherWith(
+                    fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                      scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 1.06f),
+                  )
+              }
+            },
             label = "miniAudioArtworkCrossfade",
-          ) { (_, hasMotion, imgBitmap) ->
+          ) { (hasMotion, imgBitmap) ->
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               if (hasMotion && animatedDrawable != null) {
                 MotionArtworkImage(
@@ -1022,7 +1192,7 @@ private fun MiniPlayerContent(
                   imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
                   contentDescription = null,
                   tint = progressColor,
-                  modifier = Modifier.size(20.dp),
+                  modifier = Modifier.size(22.dp),
                 )
               }
             }
@@ -1037,6 +1207,7 @@ private fun MiniPlayerContent(
         MiniTrackTitleText(
           trackKey = currentItem?.stableId ?: currentItem?.originalUri ?: audiobook?.book?.id ?: title,
           title = title,
+          slideDirection = trackSlideDirection,
           reduceMotion = reduceMotion,
         )
         val artistName = currentItem?.artist?.takeIf { it.isNotBlank() }
@@ -1081,12 +1252,21 @@ private fun MiniPlayerContent(
       ) {
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
         val playInteraction = remember { MutableInteractionSource() }
+        val playToggleScale by animateFloatAsState(
+          targetValue = if (isPlaying) 1f else 0.94f,
+          animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 460f),
+          label = "miniPlayToggleScale",
+        )
         Box(
           modifier = Modifier
-            .size(42.dp)
+            .size(46.dp)
+            .graphicsLayer {
+              scaleX = playToggleScale
+              scaleY = playToggleScale
+            }
             .appPressFeedback(playInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
             .drawBehind {
-              val strokePx = 2.5.dp.toPx()
+              val strokePx = 2.6.dp.toPx()
               val inset = strokePx / 2f
               val arcTopLeft = Offset(inset, inset)
               val arcSize = Size(size.width - strokePx, size.height - strokePx)
@@ -1122,7 +1302,7 @@ private fun MiniPlayerContent(
         ) {
           Box(
             modifier = Modifier
-              .size(34.dp)
+              .size(38.dp)
               .clip(CircleShape)
               .background(progressColor),
             contentAlignment = Alignment.Center,
@@ -1131,7 +1311,7 @@ private fun MiniPlayerContent(
               imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
               contentDescription = null,
               tint = playIconTint,
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(20.dp),
               reduceMotion = reduceMotion,
             )
           }
@@ -1141,13 +1321,14 @@ private fun MiniPlayerContent(
         val nextInteraction = remember { MutableInteractionSource() }
         Box(
           modifier = Modifier
-            .size(32.dp)
+            .size(36.dp)
             .appPressFeedback(nextInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
             .clip(CircleShape)
             .background(controlBg)
             .then(if (controlBorder != null) Modifier.border(controlBorder, CircleShape) else Modifier)
             .clickable(interactionSource = nextInteraction, indication = null) {
               actionHaptics.tick()
+              trackSlideDirection = -1
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
             }
             .semantics { contentDescription = nextLabel },
@@ -1157,12 +1338,13 @@ private fun MiniPlayerContent(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = null,
             tint = deckFg,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
           )
         }
       }
       }
     }
+  }
   }
 }
 
@@ -1370,6 +1552,7 @@ private fun rememberMiniPlayerArtwork(
 private fun MiniTrackTitleText(
   trackKey: Any,
   title: String,
+  slideDirection: Int = 0,
   reduceMotion: Boolean,
 ) {
   AnimatedContent(
@@ -1378,6 +1561,15 @@ private fun MiniTrackTitleText(
     transitionSpec = {
       if (reduceMotion) {
         EnterTransition.None togetherWith ExitTransition.None
+      } else if (slideDirection != 0) {
+        // Horizontal slide matching swipe direction (-1 = Next, +1 = Previous)
+        val enterSign = if (slideDirection < 0) 1 else -1
+        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+          slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 420f)) { w -> enterSign * (w * 0.25f).toInt() })
+          .togetherWith(
+            fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+              slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { w -> -enterSign * (w * 0.25f).toInt() },
+          )
       } else {
         (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
           slideInVertically(tween(240, easing = FastOutSlowInEasing)) { h -> (h * 0.35f).toInt() })
