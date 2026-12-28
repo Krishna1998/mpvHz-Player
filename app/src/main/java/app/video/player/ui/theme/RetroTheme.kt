@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -113,7 +114,7 @@ fun retroColorScheme(palette: RetroThemePalette): ColorScheme =
     darkColorScheme(
       primary = palette.primary,
       onPrimary = palette.onPrimary,
-      primaryContainer = palette.primary.copy(alpha = 0.22f),
+      primaryContainer = palette.primary.copy(alpha = 0.24f).compositeOver(palette.surface),
       onPrimaryContainer = palette.primary,
       secondary = palette.secondary,
       onSecondary = palette.onSecondary,
@@ -141,7 +142,7 @@ fun retroColorScheme(palette: RetroThemePalette): ColorScheme =
     lightColorScheme(
       primary = palette.primary,
       onPrimary = palette.onPrimary,
-      primaryContainer = palette.primary.copy(alpha = if (palette === RetroGameBoyPalette) 0.22f else 0.16f),
+      primaryContainer = palette.primary.copy(alpha = if (palette === RetroGameBoyPalette) 0.20f else 0.16f).compositeOver(palette.surface),
       onPrimaryContainer = palette.ink,
       secondary = palette.secondary,
       onSecondary = palette.onSecondary,

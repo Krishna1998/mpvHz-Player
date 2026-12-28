@@ -7881,8 +7881,9 @@ fun restartFromBeginning() {
         PlaybackSession.setPropertyString("tone-mapping", "clip")
         PlaybackSession.setPropertyString("glsl-shaders", "")
         PlaybackSession.setPropertyString("vd-lavc-fast", "yes")
-        PlaybackSession.setPropertyString("vd-lavc-threads", "2")
-        PlaybackSession.setPropertyString("demuxer-readahead-secs", "10")
+        // Keep decoder threads & readahead unthrottled so speed-up playback doesn't stall under auto battery saver.
+        PlaybackSession.setPropertyString("vd-lavc-threads", "0")
+        PlaybackSession.setPropertyString("demuxer-readahead-secs", "20")
 
         runCatching {
           val vo = PlaybackSession.getPropertyString("current-vo") ?: PlaybackSession.getPropertyString("vo") ?: "?"

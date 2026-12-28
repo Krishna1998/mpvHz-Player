@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import app.video.player.ui.theme.AppConnectedControlShapeTokens
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
-import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import androidx.compose.ui.window.PopupProperties
@@ -51,9 +50,7 @@ fun AppDropdownMenu(
   val resolvedBorder = menuRetro?.let { BorderStroke(2.dp, it.border) } ?: border
   androidx.compose.material3.DropdownMenu(
     expanded = expanded, onDismissRequest = onDismissRequest,
-    modifier = modifier
-      .widthIn(min = 200.dp, max = 320.dp)
-      .then(if (menuRetro != null) Modifier.retroHardShadow(menuStyle, offset = 3.dp) else Modifier),
+    modifier = modifier.widthIn(min = 200.dp, max = 320.dp),
     offset = offset, scrollState = scrollState, properties = properties, shape = resolvedShape,
     containerColor = resolvedColor, tonalElevation = if (menuRetro != null) 0.dp else tonalElevation,
     shadowElevation = if (menuRetro != null) 0.dp else shadowElevation,

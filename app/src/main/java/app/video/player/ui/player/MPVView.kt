@@ -519,8 +519,9 @@ class MPVView(
       PlaybackSession.setOptionString("temporal-dither", "no")
       PlaybackSession.setOptionString("tone-mapping", "clip")
       PlaybackSession.setOptionString("vd-lavc-fast", "yes")
-      PlaybackSession.setOptionString("vd-lavc-threads", "2")
-      PlaybackSession.setOptionString("demuxer-readahead-secs", "10")
+      // Keep decoder threads & demuxer readahead unthrottled so sped-up playback never starves.
+      PlaybackSession.setOptionString("vd-lavc-threads", "0")
+      PlaybackSession.setOptionString("demuxer-readahead-secs", "20")
     }
 
     // Cache, TLS, cookie and reconnect settings are applied by PlaybackSession on the first
@@ -968,6 +969,8 @@ class MPVView(
       add("audio-display" to "embedded-first")
       add("audio-delay" to (audioPreferences.defaultAudioDelay.get() / 1000.0).toString())
       add("audio-pitch-correction" to audioPreferences.audioPitchCorrection.get().toString())
+      // Larger audio buffer (500ms vs mpv's default 200ms) avoids AudioTrack underruns/flushes at >1x speed.
+      add("audio-buffer" to "0.5")
       add("volume-max" to (audioPreferences.volumeBoostCap.get() + 100).toString())
       // Prevent automatic volume normalization when downmixing multi-channel audio
       add("audio-normalize-downmix" to "no")

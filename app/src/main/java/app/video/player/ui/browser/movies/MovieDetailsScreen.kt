@@ -557,17 +557,25 @@ data class MovieDetailsScreen(
                   }
                 }
 
-                val isRetroDetails = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
-                val movieChipShape = if (isRetroDetails) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
+                val detailsRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+                val movieChipShape = if (detailsRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
+                val movieChipBg = when {
+                  detailsRetro != null && isClassifiedAsMovie -> detailsRetro.primary
+                  detailsRetro != null -> detailsRetro.surfaceAlt
+                  isClassifiedAsMovie -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                  else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
+                }
+                val movieChipFg = when {
+                  detailsRetro != null && isClassifiedAsMovie -> detailsRetro.onPrimary
+                  detailsRetro != null -> detailsRetro.ink
+                  isClassifiedAsMovie -> MaterialTheme.colorScheme.onPrimaryContainer
+                  else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 // In Movies / Mark as Movie toggle chip
                 Surface(
                   shape = movieChipShape,
-                  color = if (isClassifiedAsMovie) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                  } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
-                  },
-                  border = if (isRetroDetails) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null,
+                  color = movieChipBg,
+                  border = detailsRetro?.let { BorderStroke(1.5.dp, it.border) },
                   modifier = Modifier
                     .clip(movieChipShape)
                     .clickable {
@@ -593,11 +601,7 @@ data class MovieDetailsScreen(
                       imageVector = Icons.RoundedFilled.Movie,
                       contentDescription = null,
                       modifier = Modifier.size(14.dp),
-                      tint = if (isClassifiedAsMovie) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
+                      tint = movieChipFg,
                     )
                     Text(
                       text = stringResource(
@@ -605,11 +609,7 @@ data class MovieDetailsScreen(
                         else R.string.movie_details_mark_as_movie,
                       ),
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                      color = if (isClassifiedAsMovie) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
+                      color = movieChipFg,
                     )
                   }
                 }

@@ -31,6 +31,9 @@ import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.DarkMode
+import app.video.player.ui.theme.RetroGameBoyPalette
+import app.video.player.ui.theme.RetroSnesPalette
+import app.video.player.ui.theme.retroPaletteOrNull
 import org.koin.compose.koinInject
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -765,7 +768,20 @@ private fun SeekbarContent(
           .height(32.dp),
       contentAlignment = Alignment.Center,
     ) {
-      when (seekbarStyle) {
+      val seekbarRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      if (seekbarRetro != null) {
+        RetroSeekbar(
+          positionProvider = positionProvider,
+          duration = duration,
+          chapters = chapters,
+          isPaused = paused,
+          isScrubbing = isVisuallyInteracting,
+          loopStart = loopStart,
+          loopEnd = loopEnd,
+          bufferDuration = bufferDuration,
+          retro = seekbarRetro,
+        )
+      } else when (seekbarStyle) {
         SeekbarStyle.Normal -> {
           NormalSeekbar(
             positionProvider = positionProvider,
@@ -874,12 +890,13 @@ private fun SeekbarContent(
       }
     }
 
+    val skipOverlayRetro = rememberSurfaceInterfaceStyle().isRetro
     Canvas(
       modifier =
         Modifier
           .fillMaxWidth()
           .height(overlayTrackHeight)
-          .clip(RoundedCornerShape(percent = 50))
+          .clip(if (skipOverlayRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(percent = 50))
           .align(Alignment.Center),
     ) {
       if (skipSegmentOverlays.isNotEmpty()) {
@@ -967,6 +984,172 @@ private fun SeekbarContent(
           .fillMaxWidth()
           .height(touchAreaHeight)
           .graphicsLayer(alpha = 0f),
+    )
+  }
+}
+
+@Composable
+private fun RetroSeekbar(
+  positionProvider: () -> Float,
+  duration: Float,
+  chapters: ImmutableList<Segment>,
+  isPaused: Boolean,
+  isScrubbing: Boolean,
+  loopStart: Float? = null,
+  loopEnd: Float? = null,
+  bufferDuration: Float? = null,
+  retro: app.video.player.ui.theme.RetroThemePalette,
+  modifier: Modifier = Modifier,
+) {
+  // Game Boy's primary (#0F380F) is too dark over video frames; use its bright LCD green for the bar fill.
+  val isGameBoy = retro === RetroGameBoyPalette
+  val isSnes = retro === RetroSnesPalette
+  val playedColor = when {
+    isGameBoy -> Color(0xFF9BBC0F)
+    else -> retro.primary
+  }
+  val bufferedColor = when {
+    isGameBoy -> Color(0xFF6B8E23).copy(alpha = 0.65f)
+    else -> retro.primary.copy(alpha = 0.36f)
+  }
+  val trackBgColor = Color(0xCC0B0D0F)
+  val borderColor = when {
+    isGameBoy -> Color(0xFFCADC9F)
+    isSnes -> Color(0xFFEFE7D6)
+    else -> retro.border
+  }
+  val thumbFillColor = when {
+    isGameBoy -> Color(0xFFCADC9F)
+    isSnes -> Color(0xFFEFE7D6)
+    else -> Color.White
+  }
+  val thumbBorderColor = when {
+    isGameBoy -> Color(0xFF0F380F)
+    isSnes -> Color(0xFF1D212B)
+    else -> Color(0xFF08101C)
+  }
+  val trackHeightDp by animateDpAsState(
+    targetValue = if (isScrubbing) 12.dp else if (isPaused) 10.dp else 8.dp,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
+    label = "retro_seekbar_height",
+  )
+  val thumbHeightDp by animateDpAsState(
+    targetValue = if (isScrubbing) 22.dp else 16.dp,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
+    label = "retro_seekbar_thumb_h",
+  )
+
+  val chapterFractions =
+    remember(chapters, duration) {
+      if (duration <= 0f) {
+        FloatArray(0)
+      } else {
+        chapters
+          .mapNotNull {
+            val f = it.start / duration
+            if (f.isFinite() && f in 0.005f..0.995f) f else null
+          }.sorted().toFloatArray()
+      }
+    }
+
+  Canvas(
+    modifier = modifier.fillMaxWidth().height(32.dp),
+  ) {
+    val totalWidth = size.width
+    val centerY = size.height / 2f
+    val currentPosition = positionProvider()
+    val progress = if (duration > 0f && currentPosition.isFinite()) (currentPosition / duration).coerceIn(0f, 1f) else 0f
+    val playedPx = (totalWidth * progress).coerceIn(0f, totalWidth)
+    val bufferedPx = bufferedEndPx(bufferDuration, duration, totalWidth, playedPx)
+    val trackH = trackHeightDp.toPx()
+    val trackTop = centerY - trackH / 2f
+    val strokePx = 1.5.dp.toPx()
+    val shadowPx = 2.dp.toPx()
+
+    // Crisp 8-bit hard shadow behind the track
+    drawRect(
+      color = Color.Black.copy(alpha = 0.72f),
+      topLeft = Offset(shadowPx, trackTop + shadowPx),
+      size = Size(totalWidth, trackH),
+    )
+
+    // Unplayed dark track body for guaranteed contrast on bright or dark video frames
+    drawRect(
+      color = trackBgColor,
+      topLeft = Offset(0f, trackTop),
+      size = Size(totalWidth, trackH),
+    )
+
+    // Buffered read-ahead range
+    if (bufferedPx > playedPx) {
+      drawRect(
+        color = bufferedColor,
+        topLeft = Offset(playedPx, trackTop),
+        size = Size(bufferedPx - playedPx, trackH),
+      )
+    }
+
+    // Active played fill
+    if (playedPx > 0f) {
+      drawRect(
+        color = playedColor,
+        topLeft = Offset(0f, trackTop),
+        size = Size(playedPx, trackH),
+      )
+    }
+
+    // Sharp A-B loop range highlight
+    if (duration > 0f && loopStart != null && loopEnd != null && loopEnd > loopStart) {
+      val ls = (loopStart / duration).coerceIn(0f, 1f) * totalWidth
+      val le = (loopEnd / duration).coerceIn(0f, 1f) * totalWidth
+      drawRect(
+        color = retro.secondary.copy(alpha = 0.55f),
+        topLeft = Offset(ls, trackTop),
+        size = Size((le - ls).coerceAtLeast(2.dp.toPx()), trackH),
+      )
+    }
+
+    // Crisp square chapter dividers
+    if (chapterFractions.isNotEmpty()) {
+      val dividerW = 2.dp.toPx()
+      for (f in chapterFractions) {
+        val x = (f * totalWidth) - dividerW / 2f
+        drawRect(
+          color = Color.Black,
+          topLeft = Offset(x, trackTop),
+          size = Size(dividerW, trackH),
+        )
+      }
+    }
+
+    // Outer uniform 1.5dp retro frame border
+    drawRect(
+      color = borderColor,
+      topLeft = Offset(strokePx / 2f, trackTop + strokePx / 2f),
+      size = Size((totalWidth - strokePx).coerceAtLeast(0f), (trackH - strokePx).coerceAtLeast(0f)),
+      style = Stroke(width = strokePx),
+    )
+
+    // Chunky square pixel-block thumb
+    val thumbW = if (isScrubbing) 10.dp.toPx() else 8.dp.toPx()
+    val thumbH = thumbHeightDp.toPx()
+    val thumbLeft = (playedPx - thumbW / 2f).coerceIn(0f, (totalWidth - thumbW).coerceAtLeast(0f))
+    val thumbTop = centerY - thumbH / 2f
+    drawRect(
+      color = Color.Black.copy(alpha = 0.8f),
+      topLeft = Offset(thumbLeft + 1.5.dp.toPx(), thumbTop + 1.5.dp.toPx()),
+      size = Size(thumbW, thumbH),
+    )
+    drawRect(
+      color = thumbFillColor,
+      topLeft = Offset(thumbLeft, thumbTop),
+      size = Size(thumbW, thumbH),
+    )
+    drawRect(
+      color = thumbBorderColor,
+      topLeft = Offset(thumbLeft + strokePx / 2f, thumbTop + strokePx / 2f),
+      size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
+      style = Stroke(width = strokePx),
     )
   }
 }
