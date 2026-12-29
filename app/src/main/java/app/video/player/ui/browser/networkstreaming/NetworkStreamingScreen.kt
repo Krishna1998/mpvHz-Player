@@ -968,32 +968,24 @@ object NetworkStreamingScreen : Screen {
                   }
                 },
                 subCategoryVisible = subCatAutoHide.visible,
-                subCategoryContent = {
-                  Row(
-                    modifier = Modifier
-                      .horizontalScroll(rememberScrollState())
-                      .padding(horizontal = 3.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    app.video.player.ui.browser.components.SubCategoryTabChip(
-                      label = "Streaming",
-                      icon = Icons.RoundedFilled.Link,
-                      selected = subPagerState.currentPage == 0,
-                      onClick = {
-                        coroutineScope.launch { subPagerState.animateScrollToPage(0) }
-                      },
-                    )
-                    app.video.player.ui.browser.components.SubCategoryTabChip(
-                      label = if (activeDownloadsCount > 0) "Downloads ($activeDownloadsCount)" else "Downloads",
-                      icon = Icons.RoundedFilled.Download,
-                      selected = subPagerState.currentPage == 1,
-                      onClick = {
-                        coroutineScope.launch { subPagerState.animateScrollToPage(1) }
-                      },
-                    )
-                  }
-                },
+                subCategoryDropdownOptions = listOf(
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = "Streaming",
+                    icon = Icons.RoundedFilled.Link,
+                    selected = subPagerState.currentPage == 0,
+                    onClick = {
+                      coroutineScope.launch { subPagerState.animateScrollToPage(0) }
+                    },
+                  ),
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = if (activeDownloadsCount > 0) "Downloads ($activeDownloadsCount)" else "Downloads",
+                    icon = Icons.RoundedFilled.Download,
+                    selected = subPagerState.currentPage == 1,
+                    onClick = {
+                      coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                    },
+                  ),
+                ),
               )
             }
           }

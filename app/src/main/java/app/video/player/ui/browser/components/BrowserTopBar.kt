@@ -19,7 +19,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -50,7 +49,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -203,12 +204,15 @@ private fun SeasonalTitleIcon(event: SeasonalEvent, modifier: Modifier = Modifie
   }
 }
 
+private val LocalInsideSplitIsland = compositionLocalOf { false }
+
 /**
  * Top-bar action matching the built-in [BrowserTopBar] actions (touch target, spacing, 24dp icon,
  * TV focus), for screens that add their own actions via `additionalActions`.
  */
 @Composable
 private fun Modifier.retroTopBarButtonChrome(): Modifier {
+  if (LocalInsideSplitIsland.current) return this.size(38.dp)
   val style = rememberSurfaceInterfaceStyle()
   val retro = style.retroPaletteOrNull() ?: return this
   val square = RoundedCornerShape(0.dp)
@@ -233,6 +237,7 @@ fun BrowserTopBarActionButton(
 ) {
   val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+  val insideIsland = LocalInsideSplitIsland.current
   AppTooltipIconButton(
     tooltipTitle = contentDescription ?: "",
     tooltipDescription = tooltipDescription,
@@ -240,15 +245,15 @@ fun BrowserTopBarActionButton(
     anchorPosition = TooltipAnchorPosition.Below,
     interactionSource = interactionSource,
     modifier = modifier
-      .padding(horizontal = 2.dp)
-      .retroKeycapPress(interactionSource, enabled = retro != null)
+      .padding(horizontal = if (insideIsland) 0.dp else 2.dp)
+      .retroKeycapPress(interactionSource, enabled = retro != null && !insideIsland)
       .retroTopBarButtonChrome()
       .browserTopBarFocus(),
   ) {
     Icon(
       icon,
       contentDescription = contentDescription,
-      modifier = Modifier.size(if (retro != null) 20.dp else 24.dp),
+      modifier = Modifier.size(if (insideIsland) 21.dp else if (retro != null) 20.dp else 24.dp),
       tint = retro?.ink ?: tint,
     )
   }
@@ -257,6 +262,14 @@ fun BrowserTopBarActionButton(
 /**
  * Unified top bar for browser screens that switches between normal and selection modes
  */
+@androidx.compose.runtime.Immutable
+data class TopBarSubCategoryOption(
+  val label: String,
+  val icon: app.video.player.ui.icons.AppIcon,
+  val selected: Boolean,
+  val onClick: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserTopBar(
@@ -295,6 +308,7 @@ fun BrowserTopBar(
   customTitle: (@Composable () -> Unit)? = null,
   subCategoryContent: (@Composable () -> Unit)? = null,
   subCategoryVisible: Boolean = true,
+  subCategoryDropdownOptions: List<TopBarSubCategoryOption>? = null,
 ) {
   val reducedMotion = AppMotion.shouldReduceMotion()
   val haptics = rememberAppHaptics()
@@ -370,6 +384,7 @@ fun BrowserTopBar(
         customTitle = customTitle,
         subCategoryContent = subCategoryContent,
         subCategoryVisible = subCategoryVisible,
+        subCategoryDropdownOptions = subCategoryDropdownOptions,
       )
     }
   }
@@ -835,6 +850,7 @@ private fun NormalTopBar(
   customTitle: (@Composable () -> Unit)? = null,
   subCategoryContent: (@Composable () -> Unit)? = null,
   subCategoryVisible: Boolean = true,
+  subCategoryDropdownOptions: List<TopBarSubCategoryOption>? = null,
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val isMainTabPage = app.video.player.ui.browser.LocalIsMainTabPage.current
@@ -902,238 +918,348 @@ private fun NormalTopBar(
     },
   )
 
-  val glassActive = liquidGlassActive()
-  val isCompactScrolled = subCategoryContent != null && !subCategoryVisible
-  val reducedHeaderMotion = AppMotion.shouldReduceMotion()
-  val animatedBarHeight by animateDpAsState(
-    targetValue = if (isCompactScrolled) 46.dp else 52.dp,
-    animationSpec = if (reducedHeaderMotion) tween(0) else tween(200),
-    label = "browser_top_bar_height",
+  val reducedIslandMotion = AppMotion.shouldReduceMotion()
+  val islandHeight = 46.dp
+  val barInsets = TopAppBarDefaults.windowInsets
+  val hasSubCategoryDropdown = !subCategoryDropdownOptions.isNullOrEmpty()
+  var subCategoryMenuExpanded by remember { mutableStateOf(false) }
+  val selectedSubCategoryOption = remember(subCategoryDropdownOptions) {
+    subCategoryDropdownOptions?.firstOrNull { it.selected }
+  }
+  val titleDisplayText = selectedSubCategoryOption?.label ?: effectiveTitle
+  val dropdownChevronRotation by animateFloatAsState(
+    targetValue = if (subCategoryMenuExpanded) 180f else 0f,
+    animationSpec = tween(durationMillis = if (reducedIslandMotion) 0 else 180),
+    label = "sub_cat_dropdown_chevron",
   )
 
-  val topBarContent: @Composable (Modifier) -> Unit = { barModifier ->
-    TopAppBar(
-    expandedHeight = animatedBarHeight,
-    colors =
-      colors ?: TopAppBarDefaults.topAppBarColors(
-        containerColor = Color.Transparent,
-        titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
-      ),
-    title = {
-      if (customTitle != null) {
-        customTitle()
-      } else {
-        val betaBadgeSuffix =
-          if (showBetaBadge) {
-            stringResource(R.string.ui_beta_badge_suffix)
-          } else {
-            ""
+  val topBarContent: @Composable (Modifier) -> Unit = { rowModifier ->
+    val actionRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+    val islandShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
+    Row(
+      modifier = rowModifier
+        .fillMaxWidth()
+        .windowInsetsPadding(barInsets)
+        .padding(horizontal = 12.dp, vertical = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // Left Island: Optional Back + Expressive Title (or interactive Sub-Category Dropdown)
+      Box(modifier = Modifier.weight(1f, fill = false)) {
+        Box(
+          modifier = Modifier
+            .height(islandHeight)
+            .subCategoryGlassSurface(islandShape)
+            .clip(islandShape)
+            .then(
+              if (hasSubCategoryDropdown && customTitle == null) {
+                Modifier.clickable { subCategoryMenuExpanded = true }
+              } else {
+                Modifier
+              },
+            ),
+          contentAlignment = Alignment.CenterStart,
+        ) {
+          CompositionLocalProvider(LocalInsideSplitIsland provides true) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(
+                start = if (onBackClick != null) 4.dp else 16.dp,
+                end = when {
+                  customTitle != null -> 12.dp
+                  hasSubCategoryDropdown -> 10.dp
+                  else -> 16.dp
+                },
+              ),
+            ) {
+              if (onBackClick != null) {
+                val navInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.back),
+                  tooltipDescription = "Return to previous view",
+                  onClick = onBackClick,
+                  anchorPosition = TooltipAnchorPosition.Below,
+                  interactionSource = navInteraction,
+                  modifier = Modifier
+                    .size(36.dp)
+                    .browserTopBarFocus(),
+                ) {
+                  Icon(
+                    Icons.RoundedFilled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    modifier = Modifier.size(20.dp),
+                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                  )
+                }
+                Spacer(modifier = Modifier.width(2.dp))
+              }
+              if (customTitle != null) {
+                customTitle()
+              } else {
+                val betaBadgeSuffix =
+                  if (showBetaBadge && selectedSubCategoryOption == null) {
+                    stringResource(R.string.ui_beta_badge_suffix)
+                  } else {
+                    ""
+                  }
+                val titleModifier =
+                  if (hasSubCategoryDropdown) {
+                    Modifier.pointerInput(onTitleLongPress != null, onTitleDoubleTap != null) {
+                      detectTapGestures(
+                        onTap = { subCategoryMenuExpanded = true },
+                        onDoubleTap =
+                          if (onTitleDoubleTap != null) {
+                            { currentOnTitleDoubleTap?.invoke() }
+                          } else {
+                            null
+                          },
+                        onLongPress =
+                          if (onTitleLongPress != null) {
+                            { currentOnTitleLongPress?.invoke() }
+                          } else {
+                            null
+                          },
+                      )
+                    }
+                  } else {
+                    Modifier
+                      .onGloballyPositioned { coordinates ->
+                        titleBounds.value = coordinates.boundsInWindow()
+                      }.pointerInput(onTitleLongPress != null, onTitleDoubleTap != null) {
+                        detectTapGestures(
+                          onTap = { currentOnTitleTap(it) },
+                          onDoubleTap =
+                            if (onTitleDoubleTap != null) {
+                              { currentOnTitleDoubleTap?.invoke() }
+                            } else {
+                              null
+                            },
+                          onLongPress =
+                            if (onTitleLongPress != null) {
+                              { currentOnTitleLongPress?.invoke() }
+                            } else {
+                              null
+                            },
+                        )
+                      }
+                  }
+
+                Box(
+                  modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(min = 38.dp)
+                    .then(titleModifier),
+                  contentAlignment = Alignment.CenterStart,
+                ) {
+                  Text(
+                    buildAnnotatedString {
+                      append(titleDisplayText)
+                      if (betaBadgeSuffix.isNotEmpty()) {
+                        withStyle(
+                          SpanStyle(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            baselineShift = BaselineShift.Superscript,
+                          ),
+                        ) {
+                          append(betaBadgeSuffix)
+                        }
+                      }
+                    },
+                    style =
+                      if (forceHeadlineSmall) {
+                        MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                      } else {
+                        MaterialTheme.typography.titleLargeEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                      },
+                    color = actionRetro?.ink ?: MaterialTheme.colorScheme.primary.onWallpaper(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                if (hasSubCategoryDropdown) {
+                  Spacer(modifier = Modifier.width(2.dp))
+                  Icon(
+                    imageVector = Icons.RoundedFilled.ArrowDropDown,
+                    contentDescription = "Switch section",
+                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.primary.onWallpaper(),
+                    modifier = Modifier
+                      .size(22.dp)
+                      .graphicsLayer { rotationZ = dropdownChevronRotation },
+                  )
+                }
+                if (seasonalEvent != null && onBackClick == null && !hasSubCategoryDropdown) {
+                  SeasonalTitleIcon(event = seasonalEvent, modifier = Modifier.padding(start = 4.dp))
+                }
+                if (titleTrailing != null) {
+                  titleTrailing()
+                }
+              }
+            }
           }
-        val titleModifier =
-          Modifier
-            .onGloballyPositioned { coordinates ->
-              titleBounds.value = coordinates.boundsInWindow()
-            }.pointerInput(onTitleLongPress != null, onTitleDoubleTap != null) {
-              // Keep an in-progress hold or double tap alive across callback/state updates.
-              detectTapGestures(
-                onTap = { currentOnTitleTap(it) },
-                onDoubleTap =
-                  if (onTitleDoubleTap != null) {
-                    { currentOnTitleDoubleTap?.invoke() }
-                  } else {
-                    null
-                  },
-                onLongPress =
-                  if (onTitleLongPress != null) {
-                    { currentOnTitleLongPress?.invoke() }
-                  } else {
-                    null
-                  },
+        }
+
+        if (hasSubCategoryDropdown && customTitle == null) {
+          val options = subCategoryDropdownOptions.orEmpty()
+          DropdownMenu(
+            expanded = subCategoryMenuExpanded,
+            onDismissRequest = { subCategoryMenuExpanded = false },
+            offset = DpOffset(0.dp, 8.dp),
+          ) {
+            options.forEachIndexed { idx, opt ->
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = opt.label,
+                    fontWeight = if (opt.selected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+                selected = opt.selected,
+                index = idx,
+                itemCount = options.size,
+                leadingIcon = {
+                  Icon(
+                    imageVector = opt.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                trailingIcon = if (opt.selected) {
+                  {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Check,
+                      contentDescription = null,
+                      tint = actionRetro?.primary ?: MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                } else null,
+                onClick = {
+                  subCategoryMenuExpanded = false
+                  opt.onClick()
+                },
               )
             }
+          }
+        }
+      }
 
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier =
-            if (onBackClick == null) {
-              Modifier.padding(start = 8.dp)
-            } else {
-              Modifier
-            },
-        ) {
-          Box(
-            modifier =
-              Modifier
-                .weight(1f, fill = false)
-                .heightIn(min = 38.dp)
-                .then(titleModifier),
-            contentAlignment = Alignment.CenterStart,
+      Spacer(modifier = Modifier.width(10.dp))
+
+      // Right Island: Actions + Avatar/Settings grouped cleanly in one floating pill
+      Box(
+        modifier = Modifier
+          .height(islandHeight)
+          .animateContentSize(
+            animationSpec = if (reducedIslandMotion) tween(0) else spring(
+              dampingRatio = 0.78f,
+              stiffness = Spring.StiffnessMediumLow,
+            ),
+          )
+          .subCategoryGlassSurface(islandShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        CompositionLocalProvider(LocalInsideSplitIsland provides true) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 5.dp),
           ) {
-            Text(
-              buildAnnotatedString {
-                append(effectiveTitle)
-                if (showBetaBadge) {
-                  withStyle(
-                    SpanStyle(
-                      fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                      fontWeight = FontWeight.SemiBold,
-                      baselineShift = BaselineShift.Superscript,
-                    ),
-                  ) {
-                    append(betaBadgeSuffix)
-                  }
-                }
-              },
-              style =
-                if (forceHeadlineSmall || isCompactScrolled) {
-                  MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+            preSearchActions()
+            if (onSearchClick != null && showTopBarSearch) {
+              val searchLabel = stringResource(R.string.settings_search_title)
+              val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+              AppTooltipIconButton(
+                tooltipTitle = searchLabel,
+                tooltipDescription = "Search titles in this view",
+                onClick = onSearchClick,
+                anchorPosition = TooltipAnchorPosition.Below,
+                interactionSource = searchInteraction,
+                modifier = Modifier
+                  .size(38.dp)
+                  .browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Search,
+                  contentDescription = searchLabel,
+                  modifier = Modifier.size(21.dp),
+                  tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                )
+              }
+            }
+            postSearchActions()
+            if (onSortClick != null) {
+              val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.sort),
+                tooltipDescription = "Change sorting and layout options",
+                onClick = onSortClick,
+                anchorPosition = TooltipAnchorPosition.Below,
+                interactionSource = sortInteraction,
+                modifier = Modifier
+                  .size(38.dp)
+                  .browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.SortByAlpha,
+                  contentDescription = stringResource(R.string.sort),
+                  modifier = Modifier.size(21.dp),
+                  tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                )
+              }
+            }
+            additionalActions()
+            if (onSettingsClick != null) {
+              val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
+              val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+              AppTooltipIconButton(
+                tooltipTitle = settingsTitle,
+                tooltipDescription = "Open settings and preferences",
+                onClick = onSettingsClick,
+                anchorPosition = TooltipAnchorPosition.Below,
+                interactionSource = settingsInteraction,
+                modifier = Modifier
+                  .size(38.dp)
+                  .browserTopBarFocus(),
+              ) {
+                if (showProfilePictureInSettings) {
+                  val avatarShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
+                  Image(
+                    bitmap = profileAvatar,
+                    contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                      .size(if (actionRetro != null) 30.dp else 32.dp)
+                      .clip(avatarShape)
+                      .border(
+                        width = 1.5.dp,
+                        color = actionRetro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        shape = avatarShape,
+                      ),
+                  )
                 } else {
-                  MaterialTheme.typography.titleLargeEmphasized.copy(fontWeight = FontWeight.ExtraBold)
-                },
-              color = MaterialTheme.colorScheme.primary.onWallpaper(),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (seasonalEvent != null && onBackClick == null) {
-            SeasonalTitleIcon(event = seasonalEvent, modifier = Modifier.padding(start = 4.dp))
-          }
-          if (titleTrailing != null) {
-            titleTrailing()
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Settings,
+                    contentDescription = stringResource(R.string.ui_settings),
+                    modifier = Modifier.size(21.dp),
+                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
+                  )
+                }
+              }
+            }
           }
         }
       }
-    },
-    navigationIcon = {
-      if (onBackClick != null) {
-        val navRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-        val navInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.back),
-          tooltipDescription = "Return to previous view",
-          onClick = onBackClick,
-          anchorPosition = TooltipAnchorPosition.Below,
-          interactionSource = navInteraction,
-          modifier = Modifier
-            .padding(horizontal = 2.dp)
-            .retroKeycapPress(navInteraction, enabled = navRetro != null)
-            .retroTopBarButtonChrome()
-            .browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.ArrowBack,
-            contentDescription = stringResource(R.string.back),
-            modifier = Modifier.size(if (navRetro != null) 20.dp else 24.dp),
-            tint = navRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-    },
-    actions = {
-      val actionRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-      preSearchActions()
-      if (onSearchClick != null && showTopBarSearch) {
-        val searchLabel = stringResource(R.string.settings_search_title)
-        val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        AppTooltipIconButton(
-          tooltipTitle = searchLabel,
-          tooltipDescription = "Search titles in this view",
-          onClick = onSearchClick,
-          anchorPosition = TooltipAnchorPosition.Below,
-          interactionSource = searchInteraction,
-          modifier = Modifier
-            .padding(horizontal = 2.dp)
-            .retroKeycapPress(searchInteraction, enabled = actionRetro != null)
-            .retroTopBarButtonChrome()
-            .browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Search,
-            contentDescription = searchLabel,
-            modifier = Modifier.size(if (actionRetro != null) 20.dp else 24.dp),
-            tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-      postSearchActions()
-      if (onSortClick != null) {
-        val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.sort),
-          tooltipDescription = "Change sorting and layout options",
-          onClick = onSortClick,
-          anchorPosition = TooltipAnchorPosition.Below,
-          interactionSource = sortInteraction,
-          modifier = Modifier
-            .padding(horizontal = 2.dp)
-            .retroKeycapPress(sortInteraction, enabled = actionRetro != null)
-            .retroTopBarButtonChrome()
-            .browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.SortByAlpha,
-            contentDescription = stringResource(R.string.sort),
-            modifier = Modifier.size(if (actionRetro != null) 20.dp else 24.dp),
-            tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-      additionalActions()
-      if (onSettingsClick != null) {
-        val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
-        val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        AppTooltipIconButton(
-          tooltipTitle = settingsTitle,
-          tooltipDescription = "Open settings and preferences",
-          onClick = onSettingsClick,
-          anchorPosition = TooltipAnchorPosition.Below,
-          interactionSource = settingsInteraction,
-          modifier = Modifier
-            .padding(horizontal = 2.dp)
-            .retroKeycapPress(settingsInteraction, enabled = actionRetro != null)
-            .then(if (showProfilePictureInSettings && actionRetro == null) Modifier else Modifier.retroTopBarButtonChrome())
-            .browserTopBarFocus(),
-        ) {
-          if (showProfilePictureInSettings) {
-            val avatarShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
-            Image(
-              bitmap = profileAvatar,
-              contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
-              contentScale = ContentScale.Crop,
-              modifier = Modifier
-                .size(if (actionRetro != null) 30.dp else 32.dp)
-                .clip(avatarShape)
-                .border(
-                  width = 1.5.dp,
-                  color = actionRetro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                  shape = avatarShape,
-                ),
-            )
-          } else {
-            Icon(
-              imageVector = Icons.RoundedFilled.Settings,
-              contentDescription =
-                androidx.compose.ui.res
-                  .stringResource(app.video.player.R.string.ui_settings),
-              modifier = Modifier.size(if (actionRetro != null) 20.dp else 23.dp),
-              tint = actionRetro?.ink ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
-            )
-          }
-        }
-      }
-    },
-    modifier = barModifier,
-  )
+    }
   }
 
-  if (subCategoryContent != null) {
+  if (subCategoryContent != null && !hasSubCategoryDropdown) {
     val reducedMotion = AppMotion.shouldReduceMotion()
     Column(
       modifier = modifier.fillMaxWidth(),
     ) {
-      topBarContent(Modifier.fullDockedTopBarSurface())
+      topBarContent(Modifier)
       AnimatedVisibility(
         visible = subCategoryVisible,
         enter = if (reducedMotion) {
@@ -1157,8 +1283,6 @@ private fun NormalTopBar(
             .padding(horizontal = 12.dp, vertical = 4.dp),
           contentAlignment = Alignment.Center,
         ) {
-          // Dynamic fit-to-content pill dock wired directly to SurfaceInterfaceStyle
-          // (Liquid Glass optical blur, Frosted Satin calm blur, AMOLED Matte, M3 Expressive, Minimal Outline).
           Box(
             modifier = Modifier
               .wrapContentWidth()
@@ -1176,7 +1300,7 @@ private fun NormalTopBar(
             contentAlignment = Alignment.Center,
           ) {
             Box(
-              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+              modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
               contentAlignment = Alignment.Center,
             ) {
               subCategoryContent()
@@ -1186,7 +1310,7 @@ private fun NormalTopBar(
       }
     }
   } else {
-    topBarContent(modifier.fullDockedTopBarSurface())
+    topBarContent(modifier)
   }
 }
 
@@ -1195,7 +1319,7 @@ class SubCategoryAutoHideState internal constructor() {
     private set
 
   private var accumulatedDelta = 0f
-  private val toggleThresholdPx = 24f
+  private val toggleThresholdPx = 28f
 
   fun show() {
     accumulatedDelta = 0f
@@ -1521,7 +1645,6 @@ private fun SelectionTopBar(
   val glassActive = liquidGlassActive()
 
   TopAppBar(
-    expandedHeight = 52.dp,
     colors =
       colors ?: TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,

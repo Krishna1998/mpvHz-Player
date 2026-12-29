@@ -632,42 +632,26 @@ fun YouTubeTabScreen(
               },
               onSettingsClick = viewModel::openSettingsSheet,
               subCategoryVisible = isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank(),
-              subCategoryContent = {
-                LazyRow(
-                  state = chipRowState,
-                  modifier = Modifier.padding(vertical = 2.dp),
-                  contentPadding = PaddingValues(horizontal = 3.dp),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  items(
-                    count = categories.size,
-                    key = { idx -> categories[idx].name },
-                    contentType = { "youtube_category_chip" },
-                  ) { idx ->
-                    val category = categories[idx]
-                    val selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category
-                    val icon =
-                      when (category) {
-                        YouTubeFeedCategory.SUBSCRIPTIONS -> Icons.RoundedFilled.Subscriptions
-                        YouTubeFeedCategory.MUSIC -> Icons.RoundedFilled.Audiotrack
-                        YouTubeFeedCategory.PLAYLIST -> Icons.RoundedFilled.PlaylistPlay
-                        YouTubeFeedCategory.SAVED -> Icons.RoundedFilled.Bookmark
-                        YouTubeFeedCategory.DISLIKED -> Icons.RoundedFilled.ThumbDown
-                        YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
-                        YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
-                      }
-                    app.video.player.ui.browser.components.SubCategoryTabChip(
-                      label = category.title,
-                      icon = icon,
-                      selected = selected,
-                      onClick = {
-                        isSearching = false
-                        viewModel.selectCategory(category)
-                      },
-                    )
+              subCategoryDropdownOptions = categories.map { category ->
+                val icon =
+                  when (category) {
+                    YouTubeFeedCategory.SUBSCRIPTIONS -> Icons.RoundedFilled.Subscriptions
+                    YouTubeFeedCategory.MUSIC -> Icons.RoundedFilled.Audiotrack
+                    YouTubeFeedCategory.PLAYLIST -> Icons.RoundedFilled.PlaylistPlay
+                    YouTubeFeedCategory.SAVED -> Icons.RoundedFilled.Bookmark
+                    YouTubeFeedCategory.DISLIKED -> Icons.RoundedFilled.ThumbDown
+                    YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
+                    YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
                   }
-                }
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = category.title,
+                  icon = icon,
+                  selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category,
+                  onClick = {
+                    isSearching = false
+                    viewModel.selectCategory(category)
+                  },
+                )
               },
             )
           }

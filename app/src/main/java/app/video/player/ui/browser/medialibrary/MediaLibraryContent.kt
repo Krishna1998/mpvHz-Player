@@ -933,64 +933,58 @@ fun MediaLibraryContent(
             }
           },
           subCategoryVisible = subCatAutoHide.visible,
-          subCategoryContent = if (!selectionManager.isInSelectionMode && (currentTab == MediaLibraryTabItem.Movies || currentTab == MediaLibraryTabItem.Video)) {
-            {
-              Row(
-                modifier = Modifier
-                  .horizontalScroll(rememberScrollState())
-                  .padding(horizontal = 3.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                if (currentTab == MediaLibraryTabItem.Movies) {
-                  app.video.player.ui.browser.components.SubCategoryTabChip(
-                    label = stringResource(app.video.player.R.string.ui_movies),
-                    icon = app.video.player.ui.icons.Icons.RoundedFilled.Movie,
-                    selected = moviesPagerState.currentPage == 0,
-                    onClick = {
-                      moviesSubTab = 0
-                      coroutineScope.launch { moviesPagerState.animateScrollToPage(0) }
-                    },
-                  )
-                  app.video.player.ui.browser.components.SubCategoryTabChip(
-                    label = "Folders",
-                    icon = app.video.player.ui.icons.Icons.RoundedFilled.Folder,
-                    selected = moviesPagerState.currentPage == 1,
-                    onClick = {
-                      moviesSubTab = 1
-                      coroutineScope.launch { moviesPagerState.animateScrollToPage(1) }
-                    },
-                  )
-                  app.video.player.ui.browser.components.SubCategoryTabChip(
-                    label = "All Videos",
-                    icon = app.video.player.ui.icons.Icons.RoundedFilled.VideoLibrary,
-                    selected = moviesPagerState.currentPage == 2,
-                    onClick = {
-                      moviesSubTab = 2
-                      coroutineScope.launch { moviesPagerState.animateScrollToPage(2) }
-                    },
-                  )
-                } else {
-                  app.video.player.ui.browser.components.SubCategoryTabChip(
-                    label = "Folders",
-                    icon = app.video.player.ui.icons.Icons.RoundedFilled.Folder,
-                    selected = videoPagerState.currentPage == 0,
-                    onClick = {
-                      videoSubTab = 0
-                      coroutineScope.launch { videoPagerState.animateScrollToPage(0) }
-                    },
-                  )
-                  app.video.player.ui.browser.components.SubCategoryTabChip(
-                    label = "All Videos",
-                    icon = app.video.player.ui.icons.Icons.RoundedFilled.VideoLibrary,
-                    selected = videoPagerState.currentPage == 1,
-                    onClick = {
-                      videoSubTab = 1
-                      coroutineScope.launch { videoPagerState.animateScrollToPage(1) }
-                    },
-                  )
-                }
-              }
+          subCategoryDropdownOptions = if (!selectionManager.isInSelectionMode && (currentTab == MediaLibraryTabItem.Movies || currentTab == MediaLibraryTabItem.Video)) {
+            if (currentTab == MediaLibraryTabItem.Movies) {
+              listOf(
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = stringResource(app.video.player.R.string.ui_movies),
+                  icon = app.video.player.ui.icons.Icons.RoundedFilled.Movie,
+                  selected = moviesPagerState.currentPage == 0,
+                  onClick = {
+                    moviesSubTab = 0
+                    coroutineScope.launch { moviesPagerState.animateScrollToPage(0) }
+                  },
+                ),
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = "Folders",
+                  icon = app.video.player.ui.icons.Icons.RoundedFilled.Folder,
+                  selected = moviesPagerState.currentPage == 1,
+                  onClick = {
+                    moviesSubTab = 1
+                    coroutineScope.launch { moviesPagerState.animateScrollToPage(1) }
+                  },
+                ),
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = "All Videos",
+                  icon = app.video.player.ui.icons.Icons.RoundedFilled.VideoLibrary,
+                  selected = moviesPagerState.currentPage == 2,
+                  onClick = {
+                    moviesSubTab = 2
+                    coroutineScope.launch { moviesPagerState.animateScrollToPage(2) }
+                  },
+                ),
+              )
+            } else {
+              listOf(
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = "Folders",
+                  icon = app.video.player.ui.icons.Icons.RoundedFilled.Folder,
+                  selected = videoPagerState.currentPage == 0,
+                  onClick = {
+                    videoSubTab = 0
+                    coroutineScope.launch { videoPagerState.animateScrollToPage(0) }
+                  },
+                ),
+                app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                  label = "All Videos",
+                  icon = app.video.player.ui.icons.Icons.RoundedFilled.VideoLibrary,
+                  selected = videoPagerState.currentPage == 1,
+                  onClick = {
+                    videoSubTab = 1
+                    coroutineScope.launch { videoPagerState.animateScrollToPage(1) }
+                  },
+                ),
+              )
             }
           } else null,
         )
