@@ -458,6 +458,7 @@ class PlayerActivity :
   private var isVideoAmbientPresentationActive = false
   private var videoAmbientBounds by mutableStateOf(Rect.Zero)
   private var handledPipDismissal = false
+  @Volatile private var pipDismissedForHandoff = false
   private var pendingPipExitResolution = false
   private var pendingBackgroundTransition = false
   private var pendingBackNavigationBackgroundTransition = false
@@ -739,6 +740,7 @@ class PlayerActivity :
     }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    activeInstanceRef = java.lang.ref.WeakReference(this)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
     }
@@ -1926,21 +1928,25 @@ class PlayerActivity :
   }
 
   override fun onDestroy() {
+    if (activeInstanceRef?.get() === this) {
+      activeInstanceRef = null
+    }
     PlaybackCallMonitor.detach("activity")
     PlaybackSession.isPipMode = false
     releaseRendererRecoveryWakeLock()
     Log.d(TAG, "PlayerActivity onDestroy")
     val ownsPlaybackSession = ownsPlaybackSession()
     val playbackWasInitialized = mpvInitialized
-    if (ownsPlaybackSession && playbackWasInitialized && wasInPipMode && !isChangingConfigurations) {
+    if (ownsPlaybackSession && playbackWasInitialized && wasInPipMode && !isChangingConfigurations && !pipDismissedForHandoff) {
       commitPipDismissal()
     }
-    val pipDismissalCommitted = handledPipDismissal
+    val pipDismissalCommitted = handledPipDismissal && !pipDismissedForHandoff
     pendingPipExitResolution = false
     val pendingHandoffReturned = ownsPlaybackSession && restorePendingPlayerHandoff()
     val keepBackgroundPlaybackAlive =
       ownsPlaybackSession && !scriptRuntimeRestartPending && !pipDismissalCommitted &&
-        (pendingHandoffReturned ||
+        (pipDismissedForHandoff ||
+          pendingHandoffReturned ||
           (isBackgroundPlaybackSessionActive && isMiniPlayerEnabled()) ||
           PlayerLifecyclePolicy.shouldKeepBackgroundPlaybackAliveOnDestroy(
             backgroundPlaybackEnabled = playbackWasInitialized && isBackgroundPlaybackEnabled(),
@@ -2239,7 +2245,7 @@ class PlayerActivity :
   }
 
   override fun finish() {
-    if (!mpvInitialized || !ownsPlaybackSession()) {
+    if (pipDismissedForHandoff || !mpvInitialized || !ownsPlaybackSession()) {
       super.finish()
       return
     }
@@ -2369,7 +2375,7 @@ class PlayerActivity :
   }
 
   override fun finishAndRemoveTask() {
-    if (!mpvInitialized || !ownsPlaybackSession()) {
+    if (pipDismissedForHandoff || !mpvInitialized || !ownsPlaybackSession()) {
       super.finishAndRemoveTask()
       return
     }
@@ -9430,6 +9436,47 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
   }
 
   companion object {
+    @Volatile
+    private var activeInstanceRef: java.lang.ref.WeakReference<PlayerActivity>? = null
+
+    /**
+     * Closes an active video PiP window when the user starts audio playback in the Mini Player
+     * from MainActivity, WITHOUT stopping the shared playback session or silencing audio.
+     */
+    @JvmStatic
+    fun dismissPipForAudioHandoff(): Boolean {
+      val activity = activeInstanceRef?.get() ?: run {
+        val wasPip = PlaybackSession.isPipMode
+        if (wasPip) {
+          PlaybackSession.isPipMode = false
+          MediaPlaybackService.activityForeground = false
+        }
+        return wasPip
+      }
+      if (activity.isFinishing || activity.isDestroyed) return false
+      val inPip =
+        activity.isInPictureInPictureMode || activity.wasInPipMode || PlaybackSession.isPipMode
+      if (!inPip) return false
+
+      activity.pipDismissedForHandoff = true
+      activity.wasInPipMode = false
+      activity.pendingPipExitResolution = false
+      activity.handledPipDismissal = true
+      activity.startedBackgroundForPip = false
+      activity.isBackgroundPlaybackSessionActive = true
+      activity.pendingBackgroundTransition = false
+      PlaybackSession.isPipMode = false
+      MediaPlaybackService.activityForeground = false
+
+      activity.runOnUiThread {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+          runCatching { activity.finishAndRemoveTask() }
+            .onFailure { runCatching { activity.finish() } }
+        }
+      }
+      return true
+    }
+
     private val USER_MPV_ASSET_LOCK = Any()
     /**
      * Intent action used to return playback result data to the calling activity.

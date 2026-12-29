@@ -74,6 +74,13 @@ object MediaUtils {
     startPositionSeconds: Double? = null,
   ) {
     if (queueItems.isEmpty()) return
+    // If a video is currently floating in PiP mode, dismiss its window cleanly WITHOUT killing
+    // the shared playback session so the PiP doesn't stay black and MiniPlayer shows immediately.
+    val dismissedPip = app.video.player.ui.player.PlayerActivity.dismissPipForAudioHandoff()
+    if (dismissedPip || PlaybackSession.isPipMode) {
+      PlaybackSession.isPipMode = false
+      MediaPlaybackService.activityForeground = false
+    }
     val selectedIndex = startIndex.coerceIn(queueItems.indices)
     if (shouldPlayInMiniPlayerOnly(isAudio = true)) {
       playInMiniPlayer(
@@ -128,6 +135,13 @@ object MediaUtils {
     startPositionSeconds: Double? = null,
   ) {
     if (queueItems.isEmpty()) return
+    // If a video is currently floating in PiP mode, dismiss its window cleanly WITHOUT killing
+    // the shared playback session so the PiP doesn't stay black and MiniPlayer shows immediately.
+    val dismissedPip = app.video.player.ui.player.PlayerActivity.dismissPipForAudioHandoff()
+    if (dismissedPip || PlaybackSession.isPipMode) {
+      PlaybackSession.isPipMode = false
+      MediaPlaybackService.activityForeground = false
+    }
     val selectedIndex = startIndex.coerceIn(queueItems.indices)
     PlaybackSession.replaceQueue(queueItems, selectedIndex, isExplicitQueue = true)
     val item = queueItems[selectedIndex]
