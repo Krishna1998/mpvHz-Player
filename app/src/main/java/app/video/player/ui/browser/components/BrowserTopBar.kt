@@ -19,6 +19,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -902,9 +903,17 @@ private fun NormalTopBar(
   )
 
   val glassActive = liquidGlassActive()
+  val isCompactScrolled = subCategoryContent != null && !subCategoryVisible
+  val reducedHeaderMotion = AppMotion.shouldReduceMotion()
+  val animatedBarHeight by animateDpAsState(
+    targetValue = if (isCompactScrolled) 46.dp else 52.dp,
+    animationSpec = if (reducedHeaderMotion) tween(0) else tween(200),
+    label = "browser_top_bar_height",
+  )
 
   val topBarContent: @Composable (Modifier) -> Unit = { barModifier ->
     TopAppBar(
+    expandedHeight = animatedBarHeight,
     colors =
       colors ?: TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
@@ -958,7 +967,7 @@ private fun NormalTopBar(
             modifier =
               Modifier
                 .weight(1f, fill = false)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 38.dp)
                 .then(titleModifier),
             contentAlignment = Alignment.CenterStart,
           ) {
@@ -977,14 +986,11 @@ private fun NormalTopBar(
                   }
                 }
               },
-              // Match the Profile hero title: headline styles use the app's bundled
-              // expressive Google Sans Flex variable-display cut (or the user's chosen
-              // display font), without overriding accessibility or language fallbacks.
               style =
-                if (forceHeadlineSmall) {
-                  MaterialTheme.typography.headlineSmallEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                if (forceHeadlineSmall || isCompactScrolled) {
+                  MaterialTheme.typography.titleMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
                 } else {
-                  MaterialTheme.typography.headlineMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                  MaterialTheme.typography.titleLargeEmphasized.copy(fontWeight = FontWeight.ExtraBold)
                 },
               color = MaterialTheme.colorScheme.primary.onWallpaper(),
               maxLines = 1,
@@ -1097,7 +1103,7 @@ private fun NormalTopBar(
               contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
               contentScale = ContentScale.Crop,
               modifier = Modifier
-                .size(if (actionRetro != null) 34.dp else 36.dp)
+                .size(if (actionRetro != null) 30.dp else 32.dp)
                 .clip(avatarShape)
                 .border(
                   width = 1.5.dp,
@@ -1148,7 +1154,7 @@ private fun NormalTopBar(
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
           contentAlignment = Alignment.Center,
         ) {
           // Dynamic fit-to-content pill dock wired directly to SurfaceInterfaceStyle
@@ -1170,7 +1176,7 @@ private fun NormalTopBar(
             contentAlignment = Alignment.Center,
           ) {
             Box(
-              modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
               contentAlignment = Alignment.Center,
             ) {
               subCategoryContent()
@@ -1189,7 +1195,7 @@ class SubCategoryAutoHideState internal constructor() {
     private set
 
   private var accumulatedDelta = 0f
-  private val toggleThresholdPx = 28f
+  private val toggleThresholdPx = 24f
 
   fun show() {
     accumulatedDelta = 0f
@@ -1523,6 +1529,7 @@ private fun SelectionTopBar(
   val glassActive = liquidGlassActive()
 
   TopAppBar(
+    expandedHeight = 52.dp,
     colors =
       colors ?: TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,

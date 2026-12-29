@@ -1049,7 +1049,7 @@ internal fun ExpressivePillNavigationBar(
     else -> accentColor.copy(alpha = 0.16f)
   }
 
-  val tabRow: @Composable (Boolean) -> Unit = { active ->
+  val tabRow: @Composable () -> Unit = {
       Row(
         modifier = Modifier.fillMaxSize().padding(4.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
@@ -1057,25 +1057,33 @@ internal fun ExpressivePillNavigationBar(
         visibleTabs.forEachIndexed { index, tab ->
           key(tab) {
             val label = labels[index]
+            val isTabSelected = index == selectedIndex
+            val proximity = (1f - kotlin.math.abs(motion.frame.position - visualIndex(index))).coerceIn(0f, 1f)
             val baseColor = when {
               navSigPreview != null -> navSigPreview.primary
               isFullDockedClean -> MaterialTheme.colorScheme.primary
               else -> mainTabGlowColor(tab)
             }
-            val contentColor =
+            val activeContentColor =
               when {
-                retroNavPalette != null && active -> retroNavPalette.onPrimary
-                retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
-                navSigPreview != null && active -> navSigPreview.primary
-                navSigPreview != null -> navSigPreview.muted
-                active && isTabGlowStyle ->
+                retroNavPalette != null -> retroNavPalette.onPrimary
+                navSigPreview != null -> navSigPreview.primary
+                isTabGlowStyle ->
                   androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
-                active -> baseColor
+                else -> baseColor
+              }
+            val inactiveContentColor =
+              when {
+                retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
+                navSigPreview != null -> navSigPreview.muted
                 isDarkTheme ->
                   androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.55f), baseColor, 0.38f)
                 else ->
                   androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
               }
+            val contentColor = androidx.compose.ui.graphics.lerp(inactiveContentColor, activeContentColor, proximity)
+            val labelVisibility = ((proximity - 0.38f) / 0.62f).coerceIn(0f, 1f)
+            val showLabelSlot = effectiveLabelFraction > 0f && labelVisibility > 0.01f
 
             Box(
               modifier =
@@ -1083,7 +1091,7 @@ internal fun ExpressivePillNavigationBar(
                   .weight(1f)
                   .fillMaxHeight()
                   .graphicsLayer {
-                    val contentScale = if (active) motion.frame.contentScale else 1f
+                    val contentScale = 1f + (motion.frame.contentScale - 1f) * proximity
                     scaleX = contentScale
                     scaleY = contentScale
                   },
@@ -1094,21 +1102,21 @@ internal fun ExpressivePillNavigationBar(
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxHeight(),
               ) {
-                val isTabSelected = index == selectedIndex
                 MainTabIcon(tab, contentColor, null, iconSize)
-                if (effectiveLabelFraction > 0f && isTabSelected) {
-                  Spacer(Modifier.height(2.dp * effectiveLabelFraction))
+                if (showLabelSlot) {
+                  val visibleFraction = effectiveLabelFraction * labelVisibility
+                  Spacer(Modifier.height(2.dp * visibleFraction))
                   Box(
                     modifier = Modifier
-                      .height(labelHeight * effectiveLabelFraction)
+                      .height(labelHeight * visibleFraction)
                       .fillMaxWidth()
                       .clipToBounds()
-                      .graphicsLayer { alpha = effectiveLabelFraction },
+                      .graphicsLayer { alpha = visibleFraction },
                     contentAlignment = Alignment.Center,
                   ) {
                     Text(
                       text = label,
-                      style = if (isTabSelected) activeLabelStyle else labelStyle,
+                      style = if (isTabSelected || proximity > 0.5f) activeLabelStyle else labelStyle,
                       color = contentColor,
                       maxLines = 1,
                       softWrap = false,
@@ -1460,20 +1468,12 @@ internal fun ExpressivePillNavigationBar(
         innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
         else -> CircleShape
       }
-      Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-        clipPath(
-          navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx),
-          ClipOp.Difference,
-        ) {
-          this@drawWithContent.drawContent()
-        }
-      }) { tabRow(false) }
+      // Draw sliding jelly pill cleanly beneath ONE unified tab row (no split/sliced icons or text).
       Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
         val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx)
-        // Outer pill fill (solid sharp retro block when in Retro theme)
         drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
         if (retroNavPalette != null) {
-          drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 2.dp.toPx()))
+          drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 1.5.dp.toPx()))
         } else if (navSigPreview != null) {
           drawPath(
             pillPath,
@@ -1493,19 +1493,17 @@ internal fun ExpressivePillNavigationBar(
             }
           }
           if (!isFullDockedClean) {
-            // Specular inner glass border on active floating pill
             drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
-            // Liquid bubble highlight with convex upper-left reflection and soft inset shade
             drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
           }
-        }
-        clipPath(pillPath) {
-          if (!isFullDockedClean && retroNavPalette == null && navSigPreview == null) {
-            drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+          if (!isFullDockedClean) {
+            clipPath(pillPath) {
+              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+            }
           }
-          this@drawWithContent.drawContent()
         }
-      }) { tabRow(true) }
+        this@drawWithContent.drawContent()
+      }) { tabRow() }
       Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
         visibleTabs.forEachIndexed { index, tab ->
           androidx.compose.runtime.key(tab) {
