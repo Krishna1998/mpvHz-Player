@@ -1962,12 +1962,15 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                   !app.video.player.audio.UsbDacMonitor.hasAnyUsbAudioDevice(ctx)
               Log.w(TAG, "BitPerfectLocalAudioPlayer failed (disconnect=$isDisconnectError), falling back to libmpv", error)
               var resumePosSec = 0.0
+              var shouldNotifyDisconnect = false
               val shouldFallback =
                 stateLock.withLock {
                   if (bitPerfectActive && bitPerfectGeneration == generation && _state.value.generation == generation) {
                     resumePosSec = bitPerfectPositionSec.coerceAtLeast(0.0)
+                    val wasPlaying = !desiredPaused
                     stopBitPerfectLocked()
                     if (isDisconnectError) {
+                      shouldNotifyDisconnect = wasPlaying
                       // Pause immediately on physical USB DAC unplug so playback never blasts
                       // out of the phone speaker.
                       desiredPaused = true
@@ -1979,6 +1982,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                     false
                   }
                 }
+              if (shouldNotifyDisconnect) {
+                app.video.player.audio.UsbDacMonitor.notifyBitPerfectStreamDisconnected()
+              }
               if (shouldFallback && isDisconnectError) {
                 observerSnapshot().forEach { observer ->
                   runCatching { observer.eventProperty("pause", true) }

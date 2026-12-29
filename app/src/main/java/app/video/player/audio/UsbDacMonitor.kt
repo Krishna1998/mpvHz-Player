@@ -248,6 +248,7 @@ class UsbDacMonitor(
 
   private var activeCooldownDialog: Dialog? = null
   private var cooldownCountdownRunnable: Runnable? = null
+  private var lastCooldownShownAtMs: Long = 0L
 
   private fun dismissCooldownDialog() {
     cooldownCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -258,9 +259,15 @@ class UsbDacMonitor(
 
   private fun showDisconnectCooldownPopup() {
     mainHandler.post {
+      val nowMs = SystemClock.elapsedRealtime()
+      if (nowMs - lastCooldownShownAtMs < 2_500L) {
+        return@post
+      }
+      lastCooldownShownAtMs = nowMs
       dismissCooldownDialog()
       val activity = currentActivityRef?.get()
       if (activity == null || activity.isFinishing || activity.isDestroyed) {
+        Log.i(TAG, "Showing USB DAC disconnect cooldown toast (no foreground activity)")
         android.widget.Toast.makeText(
           appContext,
           "USB DAC disconnected — switching to speaker (wait 2s before Play)",
@@ -268,6 +275,7 @@ class UsbDacMonitor(
         ).show()
         return@post
       }
+      Log.i(TAG, "Showing USB DAC disconnect cooldown dialog")
       val isNight =
         (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
           Configuration.UI_MODE_NIGHT_YES
@@ -353,13 +361,21 @@ class UsbDacMonitor(
         cooldownCountdownRunnable = null
         if (activeCooldownDialog === dialog) activeCooldownDialog = null
       }
+      val maxWidthPx = (activity.resources.displayMetrics.widthPixels * 0.90f).toInt().coerceAtMost(dp(420))
       activeCooldownDialog = dialog
-      runCatching { dialog.show() }
-      mainHandler.postDelayed(tickRunnable, 1_000L)
+      runCatching {
+        dialog.show()
+        dialog.window?.setLayout(maxWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+        mainHandler.postDelayed(tickRunnable, 1_000L)
+      }.onFailure {
+        Log.e(TAG, "Failed to show USB DAC disconnect cooldown dialog", it)
+        dismissCooldownDialog()
+      }
     }
   }
 
   fun start() {
+    activeInstance = WeakReference(this)
     ensureNotificationChannel()
     if (!receiverRegistered) {
       val filter = IntentFilter().apply {
@@ -426,7 +442,9 @@ class UsbDacMonitor(
   }
 
   fun stop() {
+    if (activeInstance?.get() === this) activeInstance = null
     mainHandler.removeCallbacks(recheckDisconnectRunnable)
+    dismissCooldownDialog()
     clearPrompt()
     cancelNotification()
     if (receiverRegistered) {
@@ -455,6 +473,7 @@ class UsbDacMonitor(
   fun onActivityPaused(activity: Activity) {
     if (currentActivityRef?.get() === activity) {
       currentActivityRef = null
+      dismissCooldownDialog()
       dismissDialogOnly()
       val dacName = pendingPromptDacName
       if (dacName != null && hasConnectedUsbDac() && !audioPreferences.bitPerfectAudio.get()) {
@@ -889,6 +908,17 @@ class UsbDacMonitor(
     private const val REQ_REFUSE = 4202
     private const val REQ_TURN_OFF = 4203
     private const val REQ_OPEN_APP = 4204
+
+    @Volatile
+    private var activeInstance: WeakReference<UsbDacMonitor>? = null
+
+    /**
+     * Triggers the 2s USB DAC disconnect cooldown dialog directly when the direct USB stream
+     * hits ENODEV before Android delivers ACTION_USB_DEVICE_DETACHED / onAudioDevicesRemoved.
+     */
+    fun notifyBitPerfectStreamDisconnected() {
+      activeInstance?.get()?.showDisconnectCooldownPopup()
+    }
 
     fun getConnectedDacName(context: Context): String? {
       val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
