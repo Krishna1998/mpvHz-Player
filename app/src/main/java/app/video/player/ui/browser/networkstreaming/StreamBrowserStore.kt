@@ -94,8 +94,8 @@ data class StreamBrowserSettings(
   val dontSelectUrlOnClick: Boolean = false,
   val showFloatingDownloadButton: Boolean = false,
   // Display
-  val darkMode: BrowserDarkMode = BrowserDarkMode.THEME,
-  val forceZoom: Boolean = true,
+  val darkMode: BrowserDarkMode = BrowserDarkMode.OFF,
+  val forceZoom: Boolean = false,
   val fullscreenMode: Boolean = false,
   val useWideViewport: Boolean = true,
   val loadOverviewMode: Boolean = true,
@@ -111,10 +111,10 @@ data class StreamBrowserSettings(
   val popupBlockEnabled: Boolean = true,
   val cosmeticBlockEnabled: Boolean = true,
   val blockThirdPartyCookies: Boolean = false,
-  val doNotTrack: Boolean = true,
+  val doNotTrack: Boolean = false,
   val saveDataHeader: Boolean = false,
   val preventWebRtcLeak: Boolean = false,
-  val removeIdentifyingHeaders: Boolean = true,
+  val removeIdentifyingHeaders: Boolean = false,
   val safeBrowsingEnabled: Boolean = true,
   val saveHistory: Boolean = true,
   val clearCacheOnExit: Boolean = false,
@@ -127,7 +127,7 @@ data class StreamBrowserSettings(
   val restoreTabsOnStart: Boolean = true,
   val pauseJsWhenBackgrounded: Boolean = true,
   val swipeAddressBarToSwitchTabs: Boolean = true,
-  val forceEnableTextSelection: Boolean = true,
+  val forceEnableTextSelection: Boolean = false,
   val skipAdblockInCloudflare: Boolean = true,
   val textEncoding: String = "UTF-8",
   val webViewDebugging: Boolean = false,
@@ -179,6 +179,8 @@ object StreamBrowserStore {
   private const val KEY_HISTORY = "history_json"
   private const val KEY_SPEED_DIALS = "speed_dials_json"
   private const val KEY_SETTINGS = "settings_json"
+  private const val KEY_SETTINGS_SCHEMA_VERSION = "settings_schema_version"
+  private const val CURRENT_SETTINGS_SCHEMA_VERSION = 2
   private const val MAX_HISTORY = 500
   private const val MAX_TABS = 24
 
@@ -225,7 +227,29 @@ object StreamBrowserStore {
       val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       prefs = sp
 
-      val loadedSettings = decodeSettings(sp.getString(KEY_SETTINGS, null))
+      val rawSettings = sp.getString(KEY_SETTINGS, null)
+      val savedSchema = sp.getInt(KEY_SETTINGS_SCHEMA_VERSION, 1)
+      val decodedSettings = decodeSettings(rawSettings)
+      val loadedSettings =
+        if (!rawSettings.isNullOrBlank() && savedSchema < CURRENT_SETTINGS_SCHEMA_VERSION) {
+          // One-time migration away from intrusive v1 defaults that could break normal WebView pages.
+          val migrated =
+            decodedSettings.copy(
+              darkMode = BrowserDarkMode.OFF,
+              forceZoom = false,
+              forceEnableTextSelection = false,
+              doNotTrack = false,
+              removeIdentifyingHeaders = false,
+            )
+          persistSettings(migrated)
+          sp.edit().putInt(KEY_SETTINGS_SCHEMA_VERSION, CURRENT_SETTINGS_SCHEMA_VERSION).apply()
+          migrated
+        } else {
+          if (savedSchema < CURRENT_SETTINGS_SCHEMA_VERSION) {
+            sp.edit().putInt(KEY_SETTINGS_SCHEMA_VERSION, CURRENT_SETTINGS_SCHEMA_VERSION).apply()
+          }
+          decodedSettings
+        }
       _settings.value = loadedSettings
 
       val loadedTabs =
@@ -711,7 +735,7 @@ object StreamBrowserStore {
       val legacyDark = if (o.has("darkModeWeb")) {
         if (o.optBoolean("darkModeWeb", false)) BrowserDarkMode.ON else BrowserDarkMode.OFF
       } else {
-        BrowserDarkMode.THEME
+        BrowserDarkMode.OFF
       }
       StreamBrowserSettings(
         userAgentMode = o.optEnum("userAgentMode", BrowserUserAgentMode.ANDROID_MOBILE),
@@ -725,8 +749,8 @@ object StreamBrowserStore {
         javascriptEnabled = o.optBoolean("javascriptEnabled", true),
         dontSelectUrlOnClick = o.optBoolean("dontSelectUrlOnClick", false),
         showFloatingDownloadButton = o.optBoolean("showFloatingDownloadButton", false),
-        darkMode = if (o.has("darkMode")) o.optEnum("darkMode", BrowserDarkMode.THEME) else legacyDark,
-        forceZoom = o.optBoolean("forceZoom", true),
+        darkMode = if (o.has("darkMode")) o.optEnum("darkMode", BrowserDarkMode.OFF) else legacyDark,
+        forceZoom = o.optBoolean("forceZoom", false),
         fullscreenMode = o.optBoolean("fullscreenMode", false),
         useWideViewport = o.optBoolean("useWideViewport", true),
         loadOverviewMode = o.optBoolean("loadOverviewMode", true),
@@ -740,10 +764,10 @@ object StreamBrowserStore {
         popupBlockEnabled = o.optBoolean("popupBlockEnabled", true),
         cosmeticBlockEnabled = o.optBoolean("cosmeticBlockEnabled", true),
         blockThirdPartyCookies = o.optBoolean("blockThirdPartyCookies", false),
-        doNotTrack = o.optBoolean("doNotTrack", true),
+        doNotTrack = o.optBoolean("doNotTrack", false),
         saveDataHeader = o.optBoolean("saveDataHeader", false),
         preventWebRtcLeak = o.optBoolean("preventWebRtcLeak", false),
-        removeIdentifyingHeaders = o.optBoolean("removeIdentifyingHeaders", true),
+        removeIdentifyingHeaders = o.optBoolean("removeIdentifyingHeaders", false),
         safeBrowsingEnabled = o.optBoolean("safeBrowsingEnabled", true),
         saveHistory = o.optBoolean("saveHistory", true),
         clearCacheOnExit = o.optBoolean("clearCacheOnExit", false),
@@ -755,7 +779,7 @@ object StreamBrowserStore {
         restoreTabsOnStart = o.optBoolean("restoreTabsOnStart", true),
         pauseJsWhenBackgrounded = o.optBoolean("pauseJsWhenBackgrounded", true),
         swipeAddressBarToSwitchTabs = o.optBoolean("swipeAddressBarToSwitchTabs", true),
-        forceEnableTextSelection = o.optBoolean("forceEnableTextSelection", true),
+        forceEnableTextSelection = o.optBoolean("forceEnableTextSelection", false),
         skipAdblockInCloudflare = o.optBoolean("skipAdblockInCloudflare", true),
         textEncoding = o.optString("textEncoding", "UTF-8").ifBlank { "UTF-8" },
         webViewDebugging = o.optBoolean("webViewDebugging", false),

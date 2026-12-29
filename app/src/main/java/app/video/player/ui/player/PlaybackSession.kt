@@ -374,7 +374,7 @@ object PlaybackSession : MPVLib.EventObserver {
    * Switches the currently active local audio track between Bit-Perfect direct output and
    * standard libmpv playback immediately without losing playback position.
    */
-  fun onBitPerfectToggled(enabled: Boolean) {
+  fun onBitPerfectToggled(enabled: Boolean, pauseOnSwitch: Boolean = false) {
     if (enabled) {
       onUsbPermissionGranted()
       return
@@ -393,20 +393,37 @@ object PlaybackSession : MPVLib.EventObserver {
           bitPerfectPositionSec.takeIf { it.isFinite() && it > 0.0 }
             ?: propDouble["time-pos"].value?.takeIf { it.isFinite() && it > 0.0 }
             ?: 0.0
+        val shouldPause = pauseOnSwitch || desiredPaused
+        if (pauseOnSwitch) {
+          desiredPaused = true
+          propBoolean.emit("pause", true)
+          updateState { it.copy(paused = true) }
+        }
         lastBitPerfectToggleUri = item.playableUri
         lastBitPerfectTogglePosSec = posSec
-        Triple(item, posSec, desiredPaused)
+        Triple(item, posSec, shouldPause)
       } ?: return
-    val (item, posSec, wasPaused) = reload
-    Log.i(TAG, "Bit-Perfect disabled; switching active audio back to libmpv at ${posSec}s")
+    val (item, posSec, shouldPause) = reload
+    if (pauseOnSwitch) {
+      observerSnapshot().forEach { observer ->
+        runCatching { observer.eventProperty("pause", true) }
+      }
+    }
+    Log.i(TAG, "Bit-Perfect disabled; switching active audio back to libmpv at ${posSec}s (paused=$shouldPause)")
     nativeEvents.launch(Dispatchers.IO) {
       val gen =
         load(
           item = item,
           restoreSavedPosition = false,
+          positionRestoreOverride =
+            if (shouldPause) {
+              PlaybackPositionRestoreOverride(positionSeconds = posSec, paused = true)
+            } else {
+              null
+            },
           initialPositionSeconds = posSec,
         )
-      if (gen > 0L && wasPaused) {
+      if (gen > 0L && shouldPause) {
         setPausedForGeneration(gen, true)
       }
     }
@@ -1915,29 +1932,47 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               }
             },
             onError = { error ->
-              Log.w(TAG, "BitPerfectLocalAudioPlayer failed, falling back to libmpv", error)
+              val isDisconnectError =
+                error.message?.contains("disconnected", ignoreCase = true) == true
+              Log.w(TAG, "BitPerfectLocalAudioPlayer failed (disconnect=$isDisconnectError), falling back to libmpv", error)
               var resumePosSec = 0.0
               val shouldFallback =
                 stateLock.withLock {
                   if (bitPerfectActive && bitPerfectGeneration == generation && _state.value.generation == generation) {
                     resumePosSec = bitPerfectPositionSec.coerceAtLeast(0.0)
                     stopBitPerfectLocked()
+                    if (isDisconnectError) {
+                      // Pause immediately on physical USB DAC unplug so playback never blasts
+                      // out of the phone speaker.
+                      desiredPaused = true
+                      propBoolean.emit("pause", true)
+                      updateState { it.copy(paused = true) }
+                    }
                     true
                   } else {
                     false
                   }
                 }
+              if (shouldFallback && isDisconnectError) {
+                observerSnapshot().forEach { observer ->
+                  runCatching { observer.eventProperty("pause", true) }
+                }
+              }
               if (shouldFallback && nativeCoreReady) {
+                val baseOptions =
+                  loadOptions
+                    .split(',')
+                    .filterNot {
+                      it.isBlank() ||
+                        (resumePosSec > 0.5 && it.startsWith("start=")) ||
+                        (isDisconnectError && it.startsWith("pause="))
+                    }
                 val fallbackOptions =
-                  if (resumePosSec > 0.5) {
-                    loadOptions
-                      .split(',')
-                      .filterNot { it.isBlank() || it.startsWith("start=") }
-                      .plus("start=$resumePosSec")
-                      .joinToString(",")
-                  } else {
-                    loadOptions
-                  }
+                  buildList {
+                    addAll(baseOptions)
+                    if (isDisconnectError) add("pause=yes")
+                    if (resumePosSec > 0.5) add("start=$resumePosSec")
+                  }.joinToString(",")
                 // Allow snd-usb-audio & AudioFlinger to finish binding the DAC after closeDevice()
                 // so the fallback libmpv AudioTrack is audible immediately instead of silent.
                 runCatching { Thread.sleep(220L) }

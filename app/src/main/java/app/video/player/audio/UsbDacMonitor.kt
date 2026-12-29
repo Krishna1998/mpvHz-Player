@@ -216,7 +216,7 @@ class UsbDacMonitor(
     ) {
       audioPreferences.bitPerfectAutoEnabled.set(false)
       audioPreferences.bitPerfectAudio.set(false)
-      PlaybackSession.onBitPerfectToggled(false)
+      PlaybackSession.onBitPerfectToggled(false, pauseOnSwitch = true)
     }
   }
 

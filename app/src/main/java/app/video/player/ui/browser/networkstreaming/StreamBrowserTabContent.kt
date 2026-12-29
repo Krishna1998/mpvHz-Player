@@ -250,8 +250,13 @@ private fun Context.findActivity(): Activity? {
   return null
 }
 
-private fun isCloudflareChallenge(url: String): Boolean =
-  url.contains("challenges.cloudflare.com", true) || url.contains("__cf_chl", true)
+private fun isCloudflareChallenge(url: String, pageTitle: String = ""): Boolean {
+  val lowerTitle = pageTitle.lowercase()
+  return url.contains("challenges.cloudflare.com", true) ||
+    url.contains("__cf_chl", true) ||
+    lowerTitle.contains("just a moment") ||
+    lowerTitle.contains("attention required")
+}
 
 @Composable
 internal fun StreamBrowserDialog(
@@ -467,6 +472,14 @@ internal fun StreamBrowserContent(
       if (s.removeIdentifyingHeaders) put("X-Requested-With", "")
     }
 
+  fun loadUrlClean(wv: WebView, url: String, s: StreamBrowserSettings) {
+    val headers = extraRequestHeaders(s)
+    if (headers.isEmpty()) wv.loadUrl(url) else wv.loadUrl(url, headers)
+  }
+
+  fun shouldOverrideUserAgent(s: StreamBrowserSettings): Boolean =
+    s.persistentDesktopMode || s.userAgentMode != BrowserUserAgentMode.ANDROID_MOBILE
+
   fun applyClearData(cache: Boolean, historyClear: Boolean, cookies: Boolean, storage: Boolean) {
     if (cache) webViews.values.forEach { it.clearCache(true) }
     if (historyClear) {
@@ -539,8 +552,13 @@ internal fun StreamBrowserContent(
     wv.settings.apply {
       javaScriptEnabled = s.javascriptEnabled
       blockNetworkImage = s.blockImages
-      val targetUa = s.resolveUserAgent(defaultSystemUa)
-      if (userAgentString != targetUa) userAgentString = targetUa
+      if (shouldOverrideUserAgent(s)) {
+        val targetUa = s.resolveUserAgent(defaultSystemUa)
+        if (userAgentString != targetUa) userAgentString = targetUa
+      } else {
+        // Leave null so Android WebView preserves its native UA and Sec-CH-UA client hints.
+        userAgentString = null
+      }
       val isDesktop = s.persistentDesktopMode || s.userAgentMode == BrowserUserAgentMode.DESKTOP
       useWideViewPort = isDesktop || s.useWideViewport || s.forceZoom
       loadWithOverviewMode = isDesktop || s.loadOverviewMode
@@ -557,7 +575,10 @@ internal fun StreamBrowserContent(
       saveFormData = !isIncognito
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !isIncognito && !s.blockThirdPartyCookies)
-    if (wv.url?.startsWith("http", true) == true) {
+    val currentUrl = wv.url.orEmpty()
+    val currentTitle = wv.title.orEmpty()
+    val skipCf = s.skipAdblockInCloudflare && isCloudflareChallenge(currentUrl, currentTitle)
+    if (!skipCf && currentUrl.startsWith("http", true)) {
       wv.evaluateJavascript(buildDarkModeJs(s.isDarkModeActive(latestSystemIsDark)), null)
       if (s.forceZoom) wv.evaluateJavascript(FORCE_ZOOM_JS, null)
       if (s.forceEnableTextSelection) wv.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
@@ -575,6 +596,7 @@ internal fun StreamBrowserContent(
     val isIncognito = tab.isIncognito
     val tabUrlRef = java.util.concurrent.atomic.AtomicReference(tab.url)
     val tabTitleRef = java.util.concurrent.atomic.AtomicReference(tab.title)
+    val tabIsChallengeRef = java.util.concurrent.atomic.AtomicBoolean(false)
     return WebView(context).apply {
       layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
       this@apply.settings.apply {
@@ -594,7 +616,9 @@ internal fun StreamBrowserContent(
         loadWithOverviewMode = isDesktop || s.loadOverviewMode
         textZoom = s.textSizePercent
         defaultTextEncodingName = s.textEncoding
-        userAgentString = s.resolveUserAgent(defaultSystemUa)
+        if (shouldOverrideUserAgent(s)) {
+          userAgentString = s.resolveUserAgent(defaultSystemUa)
+        }
         cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           safeBrowsingEnabled = s.safeBrowsingEnabled
@@ -645,6 +669,9 @@ internal fun StreamBrowserContent(
           override fun onReceivedTitle(view: WebView?, title: String?) {
             if (!title.isNullOrBlank()) {
               tabTitleRef.set(title)
+              if (isCloudflareChallenge(tabUrlRef.get().orEmpty(), title)) {
+                tabIsChallengeRef.set(true)
+              }
               StreamBrowserStore.updateTab(tabId, title = title)
             }
           }
@@ -801,15 +828,17 @@ internal fun StreamBrowserContent(
             }
             if (clean.startsWith("http", true)) {
               tabUrlRef.set(clean)
+              val isCf = isCloudflareChallenge(clean)
+              tabIsChallengeRef.set(isCf)
               StreamBrowserStore.updateTab(tabId, url = clean)
               if (tabId == latestActiveTabId && !addressFocused) {
                 addressField = TextFieldValue(clean, TextRange(clean.length))
               }
-              if (s.preventWebRtcLeak) view?.evaluateJavascript(WEBRTC_BLOCK_JS, null)
-              val skipCf = s.skipAdblockInCloudflare && isCloudflareChallenge(clean)
-              if (!skipCf && s.adBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(clean)) {
-                view?.evaluateJavascript(BrowserAdBlocker.buildInjectionScript(clean, s.cosmeticBlockEnabled), null)
-              }
+              val skipCf = s.skipAdblockInCloudflare && isCf
+              if (!skipCf && s.preventWebRtcLeak) view?.evaluateJavascript(WEBRTC_BLOCK_JS, null)
+              // Network-level ad/tracker blocking runs from ms 0 in shouldInterceptRequest.
+              // Defer DOM scriptlet/cosmetic injection until onPageFinished so verification pages
+              // (whose title/challenge iframe aren't known yet at onPageStarted) stay untouched.
             }
             canBackByTab[tabId] = view?.canGoBack() == true
             canFwdByTab[tabId] = view?.canGoForward() == true
@@ -828,32 +857,73 @@ internal fun StreamBrowserContent(
             canBackByTab[tabId] = view?.canGoBack() == true
             canFwdByTab[tabId] = view?.canGoForward() == true
             if (page.startsWith("http", true)) {
+              val isCf = isCloudflareChallenge(page, pageTitle) || tabIsChallengeRef.get()
+              tabIsChallengeRef.set(isCf)
+              if (!isIncognito) {
+                runCatching { CookieManager.getInstance().flush() }
+              }
               StreamBrowserStore.updateTab(tabId, url = page, title = pageTitle.ifBlank { null })
               StreamBrowserStore.recordHistory(pageTitle.ifBlank { page }, page, isIncognito)
-              val skipCf = s.skipAdblockInCloudflare && isCloudflareChallenge(page)
-              if (!skipCf && s.adBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(page)) {
-                view?.evaluateJavascript(BrowserAdBlocker.buildInjectionScript(page, s.cosmeticBlockEnabled), null)
-              }
-              if (s.isDarkModeActive(latestSystemIsDark)) view?.evaluateJavascript(buildDarkModeJs(true), null)
-              if (s.forceZoom) view?.evaluateJavascript(FORCE_ZOOM_JS, null)
-              if (s.forceEnableTextSelection) view?.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
-              if (s.captureMediaEnabled) {
-                view?.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
-                  if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
-                  runCatching {
-                    val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
-                    val obj = org.json.JSONObject(decoded)
-                    val title = obj.optString("title").ifBlank { pageTitle }
-                    val arr = obj.optJSONArray("urls") ?: JSONArray()
-                    for (i in 0 until arr.length()) {
-                      val found = arr.optString(i)
-                      if (found.startsWith("http", true)) {
-                        view.post { recordSniffedForTab(tabId, found, page, title) }
+              val skipCf = s.skipAdblockInCloudflare && isCf
+              // Honor skipAdblockInCloudflare: leave verification pages completely unmodified.
+              if (!skipCf) {
+                if (s.adBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(page)) {
+                  val rawScript = BrowserAdBlocker.buildInjectionScript(page, s.cosmeticBlockEnabled)
+                  val finalScript =
+                    if (s.skipAdblockInCloudflare) {
+                      "(function(){try{var t=(document.title||'').toLowerCase();if(t.indexOf('just a moment')>=0||t.indexOf('attention required')>=0||document.querySelector('#challenge-form,#cf-challenge-running,iframe[src*=\"challenges.cloudflare.com\"]'))return;}catch(e){}$rawScript})();"
+                    } else {
+                      rawScript
+                    }
+                  view?.evaluateJavascript(finalScript, null)
+                }
+                if (s.isDarkModeActive(latestSystemIsDark)) view?.evaluateJavascript(buildDarkModeJs(true), null)
+                if (s.forceZoom) view?.evaluateJavascript(FORCE_ZOOM_JS, null)
+                if (s.forceEnableTextSelection) view?.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
+                if (s.captureMediaEnabled) {
+                  view?.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
+                    if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
+                    runCatching {
+                      val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
+                      val obj = org.json.JSONObject(decoded)
+                      val title = obj.optString("title").ifBlank { pageTitle }
+                      val arr = obj.optJSONArray("urls") ?: JSONArray()
+                      for (i in 0 until arr.length()) {
+                        val found = arr.optString(i)
+                        if (found.startsWith("http", true)) {
+                          view.post { recordSniffedForTab(tabId, found, page, title) }
+                        }
                       }
                     }
                   }
                 }
               }
+            }
+          }
+
+          override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: android.webkit.WebResourceError?,
+          ) {
+            if (request?.isForMainFrame == true) {
+              android.util.Log.w(
+                "StreamBrowser",
+                "mainFrame error code=${error?.errorCode} desc=${error?.description} url=${request.url}",
+              )
+            }
+          }
+
+          override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: WebResourceResponse?,
+          ) {
+            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+              android.util.Log.w(
+                "StreamBrowser",
+                "mainFrame httpError status=${errorResponse?.statusCode} url=${request.url}",
+              )
             }
           }
 
@@ -863,16 +933,25 @@ internal fun StreamBrowserContent(
           ): WebResourceResponse? {
             // Runs on Chromium's ThreadPoolForeg background thread — never call WebView getters here!
             val reqUrl = request?.url?.toString().orEmpty()
-            val pageNow = tabUrlRef.get().orEmpty()
+            val isMainFrame = request?.isForMainFrame == true
+            val pageNow = if (isMainFrame) reqUrl else tabUrlRef.get().orEmpty()
+            val refHeader = request?.requestHeaders?.entries?.firstOrNull { it.key.equals("Referer", true) }?.value.orEmpty()
             val s = StreamBrowserStore.settings.value
-            val skipCf = s.skipAdblockInCloudflare && (isCloudflareChallenge(pageNow) || isCloudflareChallenge(reqUrl))
+            val isChallengeContext =
+              tabIsChallengeRef.get() ||
+                isCloudflareChallenge(pageNow) ||
+                isCloudflareChallenge(reqUrl) ||
+                isCloudflareChallenge(refHeader)
+            if (isCloudflareChallenge(reqUrl)) {
+              tabIsChallengeRef.set(true)
+            }
+            val skipCf = s.skipAdblockInCloudflare && isChallengeContext
             if (!skipCf && BrowserAdBlocker.shouldBlockRequest(reqUrl, pageNow, s.adBlockEnabled)) {
               post { blockedCount++ }
               return BrowserAdBlocker.emptyBlockedResponse()
             }
             if (s.captureMediaEnabled && MediaUrlClassifier.isMediaAssetUrl(reqUrl)) {
-              val ref = request?.requestHeaders?.entries?.firstOrNull { it.key.equals("Referer", true) }?.value
-              val bestPage = if (pageNow.startsWith("http", true)) pageNow else ref.orEmpty()
+              val bestPage = if (pageNow.startsWith("http", true)) pageNow else refHeader
               val titleNow = tabTitleRef.get().orEmpty()
               post { recordSniffedForTab(tabId, reqUrl, bestPage, titleNow) }
             }
@@ -924,7 +1003,7 @@ internal fun StreamBrowserContent(
       )
 
       if (tab.url.startsWith("http", true)) {
-        loadUrl(tab.url, extraRequestHeaders(latestSettings))
+        loadUrlClean(this, tab.url, latestSettings)
       }
     }
   }
@@ -939,7 +1018,7 @@ internal fun StreamBrowserContent(
     sniffedByTab[tab.id] = emptyList()
     StreamBrowserStore.updateTab(tab.id, url = url)
     val wv = webViews.getOrPut(tab.id) { createWebViewForTab(tab.copy(url = url)) }
-    wv.loadUrl(url, extraRequestHeaders(latestSettings))
+    loadUrlClean(wv, url, latestSettings)
   }
 
   fun destroyTabWebView(tabId: String) {
