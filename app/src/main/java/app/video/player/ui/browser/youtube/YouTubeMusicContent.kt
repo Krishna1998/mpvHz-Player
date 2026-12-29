@@ -386,78 +386,48 @@ internal fun YouTubeMusicHubContent(
             }
           }
 
-          // Clean single-row header with Option 1 + Alternate A inline Split Mood Pill (zero extra chip/reset rows!)
-          item(key = "music_hub_header", contentType = "music_hub_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                  Text(
-                    text = if (activeChip != null) "${activeChip.title} mixes" else "For you",
-                    style = MaterialTheme.typography.titleLarge.copy(shadow = headingShadow),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
+          // Compact single-row mood trigger (For you bento grid removed to avoid duplicating tracks above Song mixes)
+          if (chips.isNotEmpty() || showInlineLoading) {
+            item(key = "music_hub_header", contentType = "music_hub_header") {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (chips.isNotEmpty()) {
-                  MusicMoodSplitPill(
-                    activeChip = activeChip,
-                    style = style,
-                    isDark = isDark,
-                    borderScale = borderScale,
-                    wallpaperActive = wallpaperActive,
-                    reduceMotion = reduceMotion,
-                    onOpenSheet = { showMoodSheet = true },
-                    onClearMood = { onSelectChip(null) },
-                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    MusicMoodSplitPill(
+                      activeChip = activeChip,
+                      style = style,
+                      isDark = isDark,
+                      borderScale = borderScale,
+                      wallpaperActive = wallpaperActive,
+                      reduceMotion = reduceMotion,
+                      onOpenSheet = { showMoodSheet = true },
+                      onClearMood = { onSelectChip(null) },
+                    )
+                  }
                 }
-              }
-              AnimatedVisibility(
-                visible = showInlineLoading,
-                enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(180)) + fadeIn(tween(160)),
-                exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(140)) + fadeOut(tween(120)),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                  horizontalArrangement = Arrangement.Center,
-                  verticalAlignment = Alignment.CenterVertically,
+                AnimatedVisibility(
+                  visible = showInlineLoading,
+                  enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(180)) + fadeIn(tween(160)),
+                  exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(140)) + fadeOut(tween(120)),
                 ) {
-                  CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                  Spacer(Modifier.width(8.dp))
-                  Text(
-                    text = "Updating YouTube Music...",
-                    style = MaterialTheme.typography.bodySmall.copy(shadow = headingShadow),
-                    color = if (wallpaperActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                      text = "Updating YouTube Music...",
+                      style = MaterialTheme.typography.bodySmall.copy(shadow = headingShadow),
+                      color = if (wallpaperActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
               }
-            }
-          }
-
-          // Spotify-style 2×3 Bento Quick-Tap Grid
-          if (bentoData.size >= 2) {
-            item(key = "music_bento_grid_${uiState.selectedMusicChipParams.orEmpty()}", contentType = "music_bento_grid") {
-              MusicBentoGrid(
-                items = bentoData,
-                activeVideoId = activeVideoId,
-                resolvingVideoId = uiState.musicResolvingVideoId,
-                style = style,
-                isDark = isDark,
-                borderScale = borderScale,
-                wallpaperActive = wallpaperActive,
-                lowEnd = lowEnd,
-                reduceMotion = reduceMotion,
-                onPlayTrack = { track, queue ->
-                  val idx = queue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
-                  onPlayTracks(queue, idx, false)
-                },
-                onOpenCollection = onOpenCollection,
-              )
             }
           }
 
@@ -1058,25 +1028,37 @@ private fun MusicQuickPicksShelfBlock(
   val chunkedColumns = remember(tracks) { tracks.chunked(4) }
 
   val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
   val isDark = rememberSurfaceIsDark()
   val borderScale = rememberSurfaceBorderScale()
   val wallpaperActive = LocalAppWallpaperActive.current
-  val sheetShape = RoundedCornerShape(18.dp)
-  val sheetBg = style.styledSolidBackground(
+  val sheetShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.cardCornerRadius)
+    else -> RoundedCornerShape(18.dp)
+  }
+  val actionPillShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val sheetBg = retro?.surfaceAlt ?: style.styledSolidBackground(
     isDark = isDark,
     fallbackColor =
       if (wallpaperActive) Color(0xFF0D1116).copy(alpha = 0.80f)
       else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.44f),
     wallpaperActive = wallpaperActive,
   )
-  val sheetBorder = when (style) {
-    SurfaceInterfaceStyle.LiquidGlass ->
+  val sheetBorder = when {
+    retro != null -> BorderStroke(2.dp, retro.border)
+    style == SurfaceInterfaceStyle.LiquidGlass ->
       if (borderScale > 0f || wallpaperActive) {
         BorderStroke(0.75.dp, Color.White.copy(alpha = if (wallpaperActive) 0.14f else 0.12f * borderScale))
       } else null
     else -> style.styledBorderStroke(isDark, borderScale)
   }
-  val dividerColor = if (isDark || wallpaperActive) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
+  val dividerColor = if (retro != null) retro.border.copy(alpha = 0.45f) else if (isDark || wallpaperActive) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
   val headingShadow =
     remember(wallpaperActive) {
       if (wallpaperActive) {
@@ -1095,49 +1077,40 @@ private fun MusicQuickPicksShelfBlock(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-        if (strapline.isNotBlank()) {
-          Text(
-            text = strapline,
-            style = MaterialTheme.typography.labelSmall.copy(shadow = headingShadow),
-            color = if (wallpaperActive) Color.White.copy(alpha = 0.86f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
-          fontWeight = FontWeight.Bold,
-          color = headerTitleColor,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
+        fontWeight = FontWeight.Bold,
+        color = headerTitleColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 8.dp),
+      )
       Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (onShuffleAll != null && tracks.size > 1) {
           val shuffleBg =
-            if (wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass) {
-              Color(0xFF0E1217).copy(alpha = 0.82f)
-            } else {
-              style.styledSolidBackground(
-                isDark = isDark,
-                fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
-                wallpaperActive = wallpaperActive,
-              )
-            }
+            retro?.surfaceAlt
+              ?: if (wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass) {
+                Color(0xFF0E1217).copy(alpha = 0.82f)
+              } else {
+                style.styledSolidBackground(
+                  isDark = isDark,
+                  fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                  wallpaperActive = wallpaperActive,
+                )
+              }
           val shuffleTint =
-            if (wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass) Color.White
-            else MaterialTheme.colorScheme.onSurface
+            retro?.ink
+              ?: if (wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass) Color.White
+              else MaterialTheme.colorScheme.onSurface
           Surface(
             onClick = onShuffleAll,
-            shape = CircleShape,
+            shape = actionPillShape,
             color = shuffleBg,
-            border = BorderStroke(0.75.dp, shuffleTint.copy(alpha = 0.24f)),
+            border = retro?.let { BorderStroke(1.5.dp, it.border) } ?: BorderStroke(0.75.dp, shuffleTint.copy(alpha = 0.24f)),
             modifier = Modifier.heightIn(min = 32.dp),
           ) {
             Box(
@@ -1155,7 +1128,8 @@ private fun MusicQuickPicksShelfBlock(
         }
         val actionBg =
           when {
-            onHeaderAction == null -> MaterialTheme.colorScheme.primary
+            onHeaderAction == null -> retro?.primary ?: MaterialTheme.colorScheme.primary
+            retro != null -> retro.surfaceAlt
             wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass -> Color(0xFF0E1217).copy(alpha = 0.84f)
             else ->
               style.styledSolidBackground(
@@ -1166,15 +1140,17 @@ private fun MusicQuickPicksShelfBlock(
           }
         val actionTint =
           when {
-            onHeaderAction == null -> MaterialTheme.colorScheme.onPrimary
+            onHeaderAction == null -> retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+            retro != null -> retro.ink
             wallpaperActive && style == SurfaceInterfaceStyle.LiquidGlass -> Color.White
             else -> MaterialTheme.colorScheme.onSurface
           }
         Surface(
           onClick = onHeaderAction ?: onPlayAll,
-          shape = CircleShape,
+          shape = actionPillShape,
           color = actionBg,
-          border = if (onHeaderAction == null) null else BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+          border = retro?.let { BorderStroke(1.5.dp, it.border) }
+            ?: if (onHeaderAction == null) null else BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
           modifier = Modifier.heightIn(min = 32.dp),
         ) {
           Row(
@@ -1284,7 +1260,7 @@ private fun MusicQuickPicksShelfBlock(
             shape = sheetShape,
             color = sheetBg,
             border = sheetBorder,
-            modifier = Modifier.width(columnWidth),
+            modifier = Modifier.fillParentMaxWidth(),
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               colTracks.forEachIndexed { rowIdx, track ->
@@ -1342,26 +1318,14 @@ private fun MusicCarouselShelfBlock(
       } else null
     }
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Column {
-      if (strapline.isNotBlank()) {
-        Text(
-          text = strapline,
-          style = MaterialTheme.typography.labelSmall.copy(shadow = headingShadow),
-          color = if (wallpaperActive) Color.White.copy(alpha = 0.84f) else MaterialTheme.colorScheme.onSurfaceVariant,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
-        fontWeight = FontWeight.Bold,
-        color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
+      fontWeight = FontWeight.Bold,
+      color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       itemsIndexed(
         items,
@@ -1435,15 +1399,28 @@ private fun MusicCollectionSquareCard(
   val isCompactPhone = LocalConfiguration.current.screenWidthDp < 600
   val cardSize = if (isCompactPhone) 132.dp else 152.dp
   val cardPalette = rememberUnifiedMediaCardPalette()
+  val cardStyle = rememberSurfaceInterfaceStyle()
+  val cardRetro = cardStyle.retroPaletteOrNull()
+  val cardSig = cardStyle.signaturePaletteOrNull()
+  val resolvedCardShape = when {
+    cardRetro != null -> RoundedCornerShape(0.dp)
+    cardSig != null -> RoundedCornerShape(cardSig.cardCornerRadius)
+    else -> MusicSquareCardShape
+  }
+  val resolvedBadgeShape = when {
+    cardRetro != null -> RoundedCornerShape(0.dp)
+    cardSig != null -> RoundedCornerShape((cardSig.controlCornerRadius / 2f).coerceAtLeast(2.dp))
+    else -> CircleShape
+  }
   // Option A — Single Flush Card: artwork + caption joined seamlessly inside one surface-style-aware card.
   Surface(
-    shape = MusicSquareCardShape,
-    color = cardPalette.containerColor,
-    border = cardPalette.border,
+    shape = resolvedCardShape,
+    color = cardRetro?.surfaceAlt ?: cardPalette.containerColor,
+    border = cardRetro?.let { BorderStroke(2.dp, it.border) } ?: cardPalette.border,
     modifier =
       Modifier
         .width(cardSize)
-        .clip(MusicSquareCardShape)
+        .clip(resolvedCardShape)
         .clickable(onClick = onClick),
   ) {
     Column(
@@ -1496,31 +1473,32 @@ private fun MusicCollectionSquareCard(
         }
         if (badgeLabel.isNotBlank() && !isArtist) {
           Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.58f),
-            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
+            shape = resolvedBadgeShape,
+            color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.58f),
+            border = cardRetro?.let { BorderStroke(1.dp, it.border) } ?: BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
           ) {
             Text(
               text = badgeLabel,
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.SemiBold,
-              color = Color.White,
+              color = cardRetro?.ink ?: Color.White,
               modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             )
           }
         }
         if (showPlayBadge) {
           Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.94f),
+            shape = resolvedBadgeShape,
+            color = cardRetro?.primary ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.94f),
+            border = cardRetro?.let { BorderStroke(1.5.dp, it.border) },
             modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(30.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
                 imageVector = Icons.RoundedFilled.PlayArrow,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = cardRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(18.dp),
               )
             }
@@ -1593,14 +1571,27 @@ private fun MusicTrackRow(
       if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f * borderScale)) else null
     else -> style.styledBorderStroke(isDark, borderScale)
   }
+  val rowRetro = style.retroPaletteOrNull()
+  val rowSig = style.signaturePaletteOrNull()
+  val resolvedRowShape = when {
+    embeddedInSheet -> androidx.compose.ui.graphics.RectangleShape
+    rowRetro != null -> RoundedCornerShape(0.dp)
+    rowSig != null -> RoundedCornerShape(rowSig.cardCornerRadius)
+    else -> MusicTrackRowShape
+  }
+  val resolvedArtShape = when {
+    rowRetro != null -> RoundedCornerShape(0.dp)
+    rowSig != null -> RoundedCornerShape((rowSig.controlCornerRadius / 1.5f).coerceAtLeast(4.dp))
+    else -> MusicTrackArtShape
+  }
   Surface(
-    shape = if (embeddedInSheet) androidx.compose.ui.graphics.RectangleShape else MusicTrackRowShape,
-    color = rowBg,
-    border = rowBorder,
+    shape = resolvedRowShape,
+    color = if (!embeddedInSheet && rowRetro != null) rowRetro.surfaceAlt else rowBg,
+    border = if (!embeddedInSheet && rowRetro != null) BorderStroke(1.5.dp, rowRetro.border) else rowBorder,
     modifier =
       Modifier
         .fillMaxWidth()
-        .then(if (embeddedInSheet) Modifier else Modifier.clip(MusicTrackRowShape))
+        .then(if (embeddedInSheet) Modifier else Modifier.clip(resolvedRowShape))
         .clickable(onClick = onClick),
   ) {
     Row(
@@ -1628,8 +1619,12 @@ private fun MusicTrackRow(
         modifier =
           Modifier
             .size(if (compact) 48.dp else 52.dp)
-            .clip(MusicTrackArtShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .clip(resolvedArtShape)
+            .then(
+              if (rowRetro != null) Modifier.border(1.dp, rowRetro.border, resolvedArtShape)
+              else Modifier,
+            )
+            .background(rowRetro?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
         if (track.thumbnailUrl.isNotBlank()) {
@@ -1698,46 +1693,16 @@ private fun MusicTrackRow(
           )
         }
       }
-      if (onStartRadio != null) {
-        AppTooltipIconButton(
-          tooltipTitle = "Start Endless Radio",
-          tooltipDescription = "Play this song and queue a YouTube Radio Mix",
-          onClick = onStartRadio,
-          modifier = Modifier.size(34.dp),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.QueueMusic,
-            contentDescription = "Start Endless Radio",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(17.dp),
-          )
-        }
-      }
-      if (onQueueNext != null) {
-        AppTooltipIconButton(
-          tooltipTitle = "Play next",
-          tooltipDescription = "Insert track right after current song in queue",
-          onClick = onQueueNext,
-          modifier = Modifier.size(34.dp),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.AddToQueue,
-            contentDescription = "Play next",
-            tint = secondaryTextColor,
-            modifier = Modifier.size(17.dp),
-          )
-        }
-      }
       AppTooltipIconButton(
         tooltipTitle = "Track options",
-        tooltipDescription = "Download, save, view radio, or manage song",
+        tooltipDescription = "Play next, radio, download, save, or manage song",
         onClick = onMoreClick,
         modifier = Modifier.size(34.dp),
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.MoreVert,
           contentDescription = "Track options",
-          tint = secondaryTextColor,
+          tint = rowRetro?.ink ?: secondaryTextColor,
           modifier = Modifier.size(18.dp),
         )
       }
@@ -1755,14 +1720,26 @@ private fun MusicCollectionRow(
   val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
   val rowPalette = rememberUnifiedMediaCardPalette(wallpaperActive = wallpaperActive)
+  val colRetro = style.retroPaletteOrNull()
+  val colSig = style.signaturePaletteOrNull()
+  val resolvedColShape = when {
+    colRetro != null -> RoundedCornerShape(0.dp)
+    colSig != null -> RoundedCornerShape(colSig.cardCornerRadius)
+    else -> MusicCollectionRowShape
+  }
+  val resolvedColArtShape = when {
+    collection.isArtist -> CircleShape
+    colRetro != null -> RoundedCornerShape(0.dp)
+    else -> MusicCollectionArtShape
+  }
   Surface(
-    shape = MusicCollectionRowShape,
-    color = rowPalette.containerColor,
-    border = rowPalette.border,
+    shape = resolvedColShape,
+    color = colRetro?.surfaceAlt ?: rowPalette.containerColor,
+    border = colRetro?.let { BorderStroke(1.5.dp, it.border) } ?: rowPalette.border,
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(MusicCollectionRowShape)
+        .clip(resolvedColShape)
         .clickable(onClick = onClick),
   ) {
     Row(
@@ -1774,8 +1751,8 @@ private fun MusicCollectionRow(
         modifier =
           Modifier
             .size(52.dp)
-            .clip(if (collection.isArtist) CircleShape else MusicCollectionArtShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .clip(resolvedColArtShape)
+            .background(colRetro?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
         if (collection.thumbnailUrl.isNotBlank()) {

@@ -267,6 +267,17 @@ private val HOME_YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
 private fun extractYearToken(raw: String): String? =
   HOME_YEAR_REGEX.find(raw)?.groupValues?.get(1)
 
+private fun extractEpisodeTag(raw: String): String? {
+  val parsed = app.video.player.utils.media.MediaInfoParser.parse(raw)
+  return when {
+    parsed.season != null && parsed.episode != null ->
+      "S${parsed.season.toString().padStart(2, '0')}E${parsed.episode.toString().padStart(2, '0')}"
+    parsed.episode != null ->
+      "E${parsed.episode.toString().padStart(2, '0')}"
+    else -> null
+  }
+}
+
 private fun cleanHomeMediaTitle(raw: String): String {
   var cleaned = raw
     .replace('_', ' ')
@@ -1052,7 +1063,7 @@ private fun CinematicHorizonContent(
           }
         }
         "PULSING" -> {
-          // Audio Pulsing Hero Spotlight Card (skipped in landscape if already shown in dual hero row)
+          // Audio Pulsing card (minimal strip in portrait; dual-hero console in landscape)
           if (!hasDualHeroLandscape && showAudioPulsing && heroToDisplay != null) {
             RenderAudioPulsingCard(
               cardHeight = if (isLandscape) landscapeHeroHeight else null,
@@ -1307,32 +1318,6 @@ private fun HorizonRailSection(
                 ),
                 color = capRetro?.ink ?: capSig?.ink ?: headerTextColor,
               )
-              Surface(
-                shape = countShape,
-                color =
-                  when {
-                    capRetro != null -> capRetro.primary
-                    capSig != null -> capSig.primary
-                    wallpaperActive -> accentColor.copy(alpha = 0.82f)
-                    else -> accentColor.copy(alpha = 0.25f)
-                  },
-                border =
-                  when {
-                    capRetro != null -> BorderStroke(1.5.dp, capRetro.border)
-                    capSig != null -> BorderStroke(1.dp, capSig.border)
-                    else -> BorderStroke(0.6.dp, accentColor.copy(alpha = 0.70f))
-                  },
-              ) {
-                Text(
-                  text = "$count",
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                  ),
-                  color = capRetro?.onPrimary ?: capSig?.onPrimary ?: badgeTextColor,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-              }
             }
           }
         }
@@ -1371,24 +1356,6 @@ private fun HorizonRailSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
               )
             }
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = accentColor.copy(alpha = 0.14f),
-              border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Text(text = icon, fontSize = 12.sp)
-                Text(
-                  text = "$count",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = accentColor,
-                )
-              }
-            }
           }
         }
 
@@ -1421,37 +1388,24 @@ private fun HorizonRailSection(
                     Text(text = icon, fontSize = 14.sp)
                   }
                 }
-                Column {
-                  Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                      fontWeight = FontWeight.ExtraBold,
-                      fontSize = 14.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  Text(
-                    text = "$count items",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      fontWeight = FontWeight.Normal,
-                      fontSize = 11.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
+                Text(
+                  text = title,
+                  style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                  ),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
               }
 
-              Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color.White.copy(alpha = 0.06f),
-                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = if (onSeeAllClick != null) Modifier.clickable { onSeeAllClick() } else Modifier,
-              ) {
+              if (onSeeAllClick != null) {
                 Text(
-                  text = if (onSeeAllClick != null) "See all ›" else "Browse",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = if (onSeeAllClick != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                  text = "See all ›",
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  color = accentColor,
+                  modifier = Modifier
+                    .clickable { onSeeAllClick() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 )
               }
             }
@@ -1480,17 +1434,6 @@ private fun HorizonRailSection(
               ),
               color = MaterialTheme.colorScheme.onSurface,
             )
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            ) {
-              Text(
-                text = "$count",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-              )
-            }
           }
         }
 
@@ -1521,50 +1464,23 @@ private fun HorizonRailSection(
                 color = MaterialTheme.colorScheme.onSurface,
               )
             }
-            Text(
-              text = "[$count]",
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
-              ),
-              color = MaterialTheme.colorScheme.outline,
-            )
           }
         }
       }
       }
       if (onSeeAllClick != null && style != DualHorizonHeaderStyle.BentoStrip) {
-        val seeAllRetro = surfaceStyle.retroPaletteOrNull()
-        val seeAllSig = surfaceStyle.signaturePaletteOrNull()
-        val seeAllShape = when {
-          seeAllRetro != null -> RoundedCornerShape(0.dp)
-          seeAllSig != null -> RoundedCornerShape(seeAllSig.controlCornerRadius)
-          else -> CircleShape
-        }
-        Surface(
-          onClick = onSeeAllClick,
-          shape = seeAllShape,
-          color = seeAllRetro?.surfaceAlt ?: seeAllSig?.surfaceAlt ?: seeAllBg,
-          border = when {
-            seeAllRetro != null -> BorderStroke(2.dp, seeAllRetro.border)
-            seeAllSig != null -> seeAllSig.toBorderStroke(borderScale)
-            borderScale > 0f || wallpaperActive ->
-              BorderStroke(0.85.dp, safeAccentForText.copy(alpha = if (wallpaperActive) 0.72f else 0.45f))
-            else -> null
-          },
-          shadowElevation = if (seeAllRetro == null && seeAllSig == null && wallpaperActive && surfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 2.dp else 0.dp,
-        ) {
-          Text(
-            text = "See all ›",
-            style = MaterialTheme.typography.labelMedium.copy(
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp,
-              shadow = if (seeAllRetro != null || seeAllSig != null) null else headingShadow,
-            ),
-            color = seeAllRetro?.ink ?: seeAllSig?.ink ?: seeAllTextColor,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-          )
-        }
+        Text(
+          text = "See all ›",
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            shadow = headingShadow,
+          ),
+          color = if (wallpaperActive) Color.White else safeAccentForText,
+          modifier = Modifier
+            .clickable(onClick = onSeeAllClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        )
       }
     }
 
@@ -1669,35 +1585,6 @@ private fun BentoHorizonVideoCard(
           showPlayOverlay = false,
         )
 
-        // Top-left resolution or format badge
-        val resBadge = when {
-          video.width >= 3840 -> "4K HDR"
-          video.width >= 1920 -> "1080p"
-          video.width >= 1280 -> "720p"
-          video.duration > 0 -> video.durationFormatted
-          else -> "VIDEO"
-        }
-        Surface(
-          modifier = Modifier
-            .padding(7.dp)
-            .align(Alignment.BottomEnd),
-          shape = videoBadgeShape,
-          color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.78f),
-          border =
-            if (cardRetro != null) BorderStroke(1.5.dp, cardRetro.border)
-            else BorderStroke(0.6.dp, Color.White.copy(alpha = 0.28f)),
-        ) {
-          Text(
-            text = resBadge,
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontSize = 9.5.sp,
-              fontWeight = FontWeight.Bold,
-            ),
-            color = cardRetro?.ink ?: Color.White,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-          )
-        }
-
         // Bottom seek/progress indicator
         if (effectiveProgress != null && effectiveProgress > 0f) {
           LinearProgressIndicator(
@@ -1713,23 +1600,45 @@ private fun BentoHorizonVideoCard(
       }
 
       // Metadata Area (flat, no decorative gradient)
+      val episodeTag = remember(video.displayName) { extractEpisodeTag(video.displayName) }
+      val cleanTitle = remember(video.displayName) {
+        cleanHomeMediaTitle(FileTypeUtils.stripExtension(video.displayName))
+      }
       Column(
         modifier = Modifier
           .fillMaxWidth()
           .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Text(
-          text = cleanHomeMediaTitle(FileTypeUtils.stripExtension(video.displayName)),
-          style = MaterialTheme.typography.titleSmall.copy(
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 19.sp,
-          ),
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = cleanTitle,
+            style = MaterialTheme.typography.titleSmall.copy(
+              fontSize = 14.5.sp,
+              fontWeight = FontWeight.Bold,
+              lineHeight = 19.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          if (episodeTag != null && !cleanTitle.contains(episodeTag, ignoreCase = true)) {
+            Text(
+              text = episodeTag,
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+              ),
+              color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+            )
+          }
+        }
 
         if (progress != null && progress > 0f && item.isWatched) {
           Text(
@@ -2275,11 +2184,6 @@ private fun HeroSpotlightBox(
                       .background(MaterialTheme.colorScheme.primary),
                   )
                 }
-                Text(
-                  text = "$progressPercent%",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                  color = Color(0xFF00E5FF),
-                )
                 if (remainingFormatted.isNotBlank() && remainingMs > 0L) {
                   Text(
                     text = "-$remainingFormatted",
@@ -2617,6 +2521,161 @@ private fun HeroSpotlightCard(
             onPlayPause = onPlayPause,
             onNext = onNext,
           )
+        } else if (!isLandscapeCard && isAudio) {
+          // Minimal compact portrait Audio Pulsing strip
+          val isPaused by PlaybackSession.propBoolean["pause"].collectAsState()
+          val isPlaying = isCurrentlyPlayingInSession && (isPaused == false)
+          val targetProgress = if (isCurrentlyPlayingInSession && totalSec > 0L && livePositionSec != null) {
+            (livePositionSec!!.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+          } else if (progress > 0f) {
+            progress
+          } else {
+            0f
+          }
+          val (artist, title) = if (isCurrentlyPlayingInSession && playbackSessionState.currentItem != null) {
+            val cur = playbackSessionState.currentItem!!
+            val displayTitle = cur.title?.takeIf { it.isNotBlank() }
+              ?: (if (item.video.title.isNotBlank()) item.video.title else FileTypeUtils.stripExtension(item.video.displayName))
+            val displayArtist = cur.artist?.takeIf { it.isNotBlank() } ?: item.video.artist
+            Pair(displayArtist, displayTitle)
+          } else {
+            SortUtils.getAudioArtistAndTitle(item.video)
+          }
+          val subtitleLine = remember(artist, remainingFormatted) {
+            val cleanArtist = artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            buildList {
+              if (cleanArtist != null) add(cleanArtist)
+              if (remainingFormatted.isNotBlank()) add(remainingFormatted)
+            }.joinToString(" • ")
+          }
+          val thumbShape = when {
+            cardRetro != null -> RoundedCornerShape(0.dp)
+            cardSig != null -> RoundedCornerShape((cardSig.controlCornerRadius).coerceAtLeast(4.dp))
+            else -> RoundedCornerShape(12.dp)
+          }
+          val accentDotColor = when {
+            cardRetro != null -> cardRetro.primary
+            cardSig != null -> cardSig.primary
+            else -> MaterialTheme.colorScheme.primary
+          }
+          val waveColor = when {
+            cardRetro != null -> cardRetro.primary
+            cardSig != null -> cardSig.primary
+            else -> MaterialTheme.colorScheme.primary
+          }
+          val playBtnShape = when {
+            cardRetro != null -> RoundedCornerShape(0.dp)
+            cardSig != null -> RoundedCornerShape(cardSig.controlCornerRadius)
+            else -> CircleShape
+          }
+          Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              BentoMediaThumbnail(
+                video = item.video,
+                modifier = Modifier
+                  .size(46.dp)
+                  .clip(thumbShape)
+                  .then(
+                    if (cardRetro != null) Modifier.border(1.5.dp, cardRetro.border, thumbShape)
+                    else Modifier,
+                  ),
+                showPlayOverlay = false,
+              )
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = title,
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = cardRetro?.ink ?: cardSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(6.dp)
+                      .graphicsLayer {
+                        val s = pulseScaleState.value
+                        scaleX = s
+                        scaleY = s
+                      }
+                      .clip(if (cardRetro != null) RoundedCornerShape(0.dp) else CircleShape)
+                      .background(accentDotColor),
+                  )
+                  Text(
+                    text = subtitleLine.ifBlank { if (isPlaying) "Now Playing" else "Paused" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cardRetro?.muted ?: cardSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              HomeAudioSpectrumBars(
+                isPlaying = isPlaying,
+                colorStart = waveColor,
+                colorEnd = cardRetro?.secondary ?: cardSig?.secondary ?: MaterialTheme.colorScheme.tertiary,
+                barCount = 6,
+                modifier = Modifier.size(width = 28.dp, height = 16.dp),
+              )
+              Box(
+                modifier = Modifier
+                  .size(34.dp)
+                  .then(
+                    if (cardRetro != null) {
+                      Modifier
+                        .retroHardShadow(cardStyle, offset = 2.dp)
+                        .background(cardRetro.primary, playBtnShape)
+                        .border(1.5.dp, cardRetro.border, playBtnShape)
+                    } else {
+                      Modifier
+                        .clip(playBtnShape)
+                        .background(cardSig?.primary ?: MaterialTheme.colorScheme.primary)
+                        .then(
+                          if (cardSig != null) Modifier.border(1.dp, cardSig.border, playBtnShape)
+                          else Modifier,
+                        )
+                    },
+                  )
+                  .clickable(onClick = onPlayPause),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                  contentDescription = if (isPlaying) "Pause" else "Play",
+                  tint = cardRetro?.onPrimary ?: cardSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+            if (targetProgress > 0f) {
+              Box(
+                modifier = Modifier
+                  .align(Alignment.BottomStart)
+                  .fillMaxWidth()
+                  .height(2.dp)
+                  .background((cardRetro?.border ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 0.12f)),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth(targetProgress)
+                    .fillMaxHeight()
+                    .background(accentDotColor),
+                )
+              }
+            }
+          }
         } else {
           // Clean original portrait mode Audio Pulsing OR Video Spotlight Card
           if (isLandscapeCard) {

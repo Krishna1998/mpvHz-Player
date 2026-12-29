@@ -1289,31 +1289,23 @@ fun SubCategoryTabChip(
   }
   val chipBorder: BorderStroke? = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline ->
-      BorderStroke(
-        width = 0.9.dp,
-        color = if (selected) primary.copy(alpha = 0.65f) else (if (isDark) Color.White else Color.Black).copy(alpha = 0.22f),
-      )
-    SurfaceInterfaceStyle.AmoledMatte ->
-      if (borderScale > 0f && !selected) {
-        BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f * borderScale))
-      } else null
-    SurfaceInterfaceStyle.FrostedSatin ->
-      if (borderScale > 0f && !selected) {
-        BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f * borderScale))
-      } else null
-    SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+      if (selected) BorderStroke(0.9.dp, primary.copy(alpha = 0.65f)) else null
+    SurfaceInterfaceStyle.AmoledMatte,
+    SurfaceInterfaceStyle.FrostedSatin,
+    SurfaceInterfaceStyle.MaterialExpressive,
+    SurfaceInterfaceStyle.LiquidGlass,
     SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
-    -> BorderStroke(2.dp, retroPalette?.border ?: onSurface)
+    -> null
     SurfaceInterfaceStyle.NeoBrutalPop,
     SurfaceInterfaceStyle.SwissStudio,
     SurfaceInterfaceStyle.CozySepiaPaper,
     SurfaceInterfaceStyle.NordicAurora,
     SurfaceInterfaceStyle.BlueprintHud,
     SurfaceInterfaceStyle.SoftClay3D,
-    -> surfaceStyle.styledBorderStroke(isDark, borderScale)
+    -> if (selected) surfaceStyle.styledBorderStroke(isDark, borderScale) else null
   }
   val tonalSelectedBg = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF060608) else Color.White, primary, 0.18f)

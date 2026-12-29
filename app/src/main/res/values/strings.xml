@@ -1631,8 +1631,8 @@
     <item quantity="other">%1$d songs</item>
   </plurals>
   <plurals name="folder_media_item_count">
-    <item quantity="one">%1$d media item</item>
-    <item quantity="other">%1$d media items</item>
+    <item quantity="one">%1$d item</item>
+    <item quantity="other">%1$d items</item>
   </plurals>
   <plurals name="folder_video_count">
     <item quantity="one">%1$d video</item>

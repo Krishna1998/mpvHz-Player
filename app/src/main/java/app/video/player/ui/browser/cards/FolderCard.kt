@@ -472,59 +472,6 @@ fun FolderCard(
               }
             }
 
-            // Top-Start floating glyph pill when thumbnails exist
-            if ((resolvedThumbnail != null || hasPreviewMosaic) && !showSelectionBadge) {
-              Box(
-                modifier = Modifier
-                  .align(Alignment.TopStart)
-                  .padding(6.dp)
-                  .cardOverlay(shape = AppShapeScale.small)
-                  .padding(horizontal = 6.dp, vertical = 3.dp),
-              ) {
-                Icon(
-                  if (isAudioOnly) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Folder,
-                  contentDescription = null,
-                  modifier = Modifier.size(12.dp),
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-              }
-            }
-
-            if (newVideoCount > 0 && !showSelectionBadge) {
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .cardOverlay(containerColor = MaterialTheme.colorScheme.tertiaryContainer, shape = AppShapeScale.small)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-              ) {
-                Text(
-                  text = newVideoCount.toString(),
-                  style =
-                    MaterialTheme.typography.labelSmall.copy(
-                      fontWeight = FontWeight.Bold,
-                    ),
-                  color = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-              }
-            } else if (folder.videoCount > 0 && !showSelectionBadge) {
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .cardOverlay(shape = AppShapeScale.small)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-              ) {
-                Text(
-                  text = "${folder.videoCount}",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                )
-              }
-            }
-
             SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
 
             if (isPinned) {
@@ -534,23 +481,6 @@ fun FolderCard(
                     .align(Alignment.TopStart)
                     .padding(6.dp),
               )
-            } else if (hasPreviewMosaic || resolvedThumbnail != null) {
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(22.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), CircleShape),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(
-                  customIcon ?: if (isAudioOnly) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Folder,
-                  contentDescription = null,
-                  modifier = Modifier.size(13.dp),
-                  tint = Color.White,
-                )
-              }
             }
 
             if (showTotalDurationChip && folder.totalDuration > 0) {

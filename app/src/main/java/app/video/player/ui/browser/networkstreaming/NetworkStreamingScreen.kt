@@ -9,6 +9,11 @@
 
 package app.video.player.ui.browser.networkstreaming
 
+import app.video.player.presentation.components.AppDropdownMenu
+import app.video.player.presentation.components.AppDropdownMenuItem
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.components.AppTooltipIconButton
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -1764,6 +1769,15 @@ private fun StreamLinkSection(
   }
 
   val linkCardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val streamUiStyle = rememberSurfaceInterfaceStyle()
+  val streamRetro = streamUiStyle.retroPaletteOrNull()
+  val streamSig = streamUiStyle.signaturePaletteOrNull()
+  val streamCardRadius = streamSig?.cardCornerRadius ?: 16.dp
+  val streamControlRadius = streamSig?.controlCornerRadius ?: 12.dp
+  val streamCardShape = if (streamRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(streamCardRadius)
+  val streamInputShape = if (streamRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(streamSig?.controlCornerRadius ?: 14.dp)
+  val streamBtnShape = if (streamRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(streamControlRadius)
+  val streamBtnBorder = streamRetro?.let { BorderStroke(1.5.dp, it.border) }
   Column(
     modifier =
       Modifier
@@ -1773,10 +1787,15 @@ private fun StreamLinkSection(
   ) {
     // 1. Stream / Download URL Input Box
     Card(
-      modifier = Modifier.fillMaxWidth(),
-      colors = CardDefaults.cardColors(containerColor = linkCardPalette.containerColor),
-      border = linkCardPalette.border,
-      shape = RoundedCornerShape(16.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .then(
+          if (streamRetro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(streamUiStyle, offset = 2.dp)
+          else Modifier,
+        ),
+      colors = CardDefaults.cardColors(containerColor = streamRetro?.surfaceAlt ?: linkCardPalette.containerColor),
+      border = streamRetro?.let { BorderStroke(2.dp, it.border) } ?: linkCardPalette.border,
+      shape = streamCardShape,
     ) {
       Column(
         modifier = Modifier.fillMaxWidth().padding(6.dp),
@@ -1790,7 +1809,7 @@ private fun StreamLinkSection(
           placeholder = {
             Text(
               text = "Paste YouTube, Instagram, FB, Pinterest or video URL",
-              color = linkCardPalette.subtitleColor.copy(alpha = 0.72f),
+              color = (streamRetro?.muted ?: linkCardPalette.subtitleColor).copy(alpha = 0.72f),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -1799,7 +1818,7 @@ private fun StreamLinkSection(
             Icon(
               imageVector = Icons.RoundedFilled.Link,
               contentDescription = null,
-              tint = linkCardPalette.subtitleColor,
+              tint = streamRetro?.ink ?: linkCardPalette.subtitleColor,
               modifier = Modifier.size(20.dp),
             )
           },
@@ -1834,15 +1853,15 @@ private fun StreamLinkSection(
             }
           },
           singleLine = true,
-          shape = RoundedCornerShape(14.dp),
+          shape = streamInputShape,
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedTextColor = linkCardPalette.titleColor,
-              unfocusedTextColor = linkCardPalette.titleColor,
-              focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-              unfocusedBorderColor = linkCardPalette.subtitleColor.copy(alpha = 0.25f),
-              focusedContainerColor = Color.Transparent,
-              unfocusedContainerColor = Color.Transparent,
+              focusedTextColor = streamRetro?.ink ?: linkCardPalette.titleColor,
+              unfocusedTextColor = streamRetro?.ink ?: linkCardPalette.titleColor,
+              focusedBorderColor = streamRetro?.primary ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+              unfocusedBorderColor = streamRetro?.border ?: linkCardPalette.subtitleColor.copy(alpha = 0.25f),
+              focusedContainerColor = streamRetro?.surface ?: Color.Transparent,
+              unfocusedContainerColor = streamRetro?.surface ?: Color.Transparent,
             ),
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
           keyboardActions = KeyboardActions(onGo = { playCurrentLink() }),
@@ -1855,16 +1874,17 @@ private fun StreamLinkSection(
             onClick = { playCurrentLink() },
             enabled = linkUrl.isNotBlank() && !isBusy,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = streamBtnShape,
+            border = streamBtnBorder,
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = streamRetro?.primary ?: MaterialTheme.colorScheme.primary,
+                contentColor = streamRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
               ),
             modifier = Modifier.weight(1f).semantics { contentDescription = playStreamContentDescription },
           ) {
             if (isPreparing) {
-              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = streamRetro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary)
             } else {
               Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             }
@@ -1875,46 +1895,22 @@ private fun StreamLinkSection(
             onClick = { downloadCurrentLink() },
             enabled = linkUrl.isNotBlank() && !isBusy,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = streamBtnShape,
+            border = streamBtnBorder,
             colors =
               ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                containerColor = streamRetro?.surfaceHighest ?: MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = streamRetro?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
               ),
             modifier = Modifier.weight(1f),
           ) {
             if (isDownloading) {
-              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = streamRetro?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer)
             } else {
               Icon(imageVector = Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Spacer(modifier = Modifier.size(6.dp))
             Text(text = "Download", fontWeight = FontWeight.Bold, maxLines = 1)
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Parallel download segments",
-            style = MaterialTheme.typography.labelSmall,
-            color = linkCardPalette.subtitleColor,
-          )
-          Surface(
-            onClick = onOpenPartsDialog,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-          ) {
-            Text(
-              text = "Parts: $downloadPartsCount",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
           }
         }
       }
@@ -1946,11 +1942,16 @@ private fun StreamLinkSection(
           )
         }
       Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = hintBg,
-        tonalElevation = 2.dp,
-        border = hintBorder,
+        modifier = Modifier
+          .fillMaxWidth()
+          .then(
+            if (streamRetro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(streamUiStyle, offset = 2.dp)
+            else Modifier,
+          ),
+        shape = streamCardShape,
+        color = streamRetro?.surfaceAlt ?: hintBg,
+        tonalElevation = if (streamRetro != null) 0.dp else 2.dp,
+        border = streamRetro?.let { BorderStroke(2.dp, it.border) } ?: hintBorder,
       ) {
         Column(
           modifier = Modifier
@@ -2043,12 +2044,24 @@ private fun StreamLinkSection(
       }
     }
 
-    // 2. Recent Stream Links (Top 10) with Quick Autofill & Media Save
-    val topRecent = remember(recentLinks) { recentLinks.take(10) }
+    // 2. Recent Stream Links (Top 10, deduplicated by title + domain)
+    val topRecent = remember(recentLinks) {
+      val seen = HashSet<String>()
+      recentLinks.filter { entry ->
+        val parsedTitle = MediaInfoParser.parseStreamTitle(entry.canonicalSourceUri, entry.fileName)
+          .lowercase(java.util.Locale.US)
+          .trim()
+        val host = extractShortDomain(entry.canonicalSourceUri).lowercase(java.util.Locale.US)
+        val key = if (parsedTitle.isNotBlank()) "$host|$parsedTitle" else entry.canonicalSourceUri.trim()
+        seen.add(key)
+      }.take(10)
+    }
     if (topRecent.isNotEmpty()) {
+      val recentItemShape = if (streamRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(streamSig?.cardCornerRadius ?: 12.dp)
+      val recentThumbShape = if (streamRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
       Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2058,28 +2071,35 @@ private fun StreamLinkSection(
           Icon(
             imageVector = Icons.RoundedFilled.Link,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = streamRetro?.ink ?: MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(14.dp),
           )
           Text(
             text = stringResource(R.string.ui_recent_streams),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+            color = streamRetro?.ink ?: MaterialTheme.colorScheme.primary,
           )
         }
 
         topRecent.forEach { entry ->
           val posterOrBackdrop = entry.posterUrl ?: entry.backdropUrl
+          val shortDomain = remember(entry.canonicalSourceUri) {
+            extractShortDomain(entry.canonicalSourceUri)
+          }
+          var menuExpanded by remember(entry.stableKey) { mutableStateOf(false) }
           Surface(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .clickable {
-                  linkUrl = entry.canonicalSourceUri
-                },
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                .then(
+                  if (streamRetro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(streamUiStyle, offset = 2.dp)
+                  else Modifier,
+                )
+                .clickable { onPlayRecent(entry) },
+            shape = recentItemShape,
+            color = streamRetro?.surfaceAlt ?: linkCardPalette.containerColor,
+            border = streamRetro?.let { BorderStroke(1.5.dp, it.border) } ?: linkCardPalette.border,
           ) {
             Row(
               modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
@@ -2091,7 +2111,7 @@ private fun StreamLinkSection(
                   modifier =
                     Modifier
                       .size(width = 56.dp, height = 36.dp)
-                      .clip(RoundedCornerShape(8.dp))
+                      .clip(recentThumbShape)
                       .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                   contentAlignment = Alignment.Center,
                 ) {
@@ -2107,14 +2127,14 @@ private fun StreamLinkSection(
                   modifier =
                     Modifier
                       .size(width = 36.dp, height = 36.dp)
-                      .clip(RoundedCornerShape(8.dp))
-                      .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                      .clip(recentThumbShape)
+                      .background(streamRetro?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceContainerHigh),
                   contentAlignment = Alignment.Center,
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Link,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = streamRetro?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                   )
                 }
@@ -2128,55 +2148,60 @@ private fun StreamLinkSection(
                   text = displayTitle,
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.Medium,
+                  color = streamRetro?.ink ?: linkCardPalette.titleColor,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                  text = entry.canonicalSourceUri,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                if (shortDomain.isNotBlank()) {
+                  Text(
+                    text = shortDomain,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = (streamRetro?.muted ?: linkCardPalette.subtitleColor).copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.rename),
-                tooltipDescription = "Rename recent stream entry",
-                onClick = { onRenameRecent(entry) },
-                modifier = Modifier.size(32.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Edit,
-                  contentDescription = stringResource(R.string.rename),
-                  tint = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.size(18.dp),
-                )
-              }
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.delete),
-                tooltipDescription = "Remove recent stream entry",
-                onClick = { onDeleteRecent(entry.stableKey) },
-                modifier = Modifier.size(32.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Delete,
-                  contentDescription = stringResource(R.string.delete),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                  modifier = Modifier.size(16.dp),
-                )
-              }
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.ui_play),
-                tooltipDescription = "Play stream URL",
-                onClick = { onPlayRecent(entry) },
-                modifier = Modifier.size(32.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.PlayArrow,
-                  contentDescription = stringResource(R.string.ui_play),
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(20.dp),
-                )
+              Box {
+                AppTooltipIconButton(
+                  tooltipTitle = "More options",
+                  tooltipDescription = "Fill URL, rename, or delete entry",
+                  onClick = { menuExpanded = true },
+                  modifier = Modifier.size(34.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.MoreVert,
+                    contentDescription = "More options",
+                    tint = streamRetro?.ink ?: linkCardPalette.subtitleColor,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+                AppDropdownMenu(
+                  expanded = menuExpanded,
+                  onDismissRequest = { menuExpanded = false },
+                ) {
+                  AppDropdownMenuItem(
+                    text = { Text("Fill URL") },
+                    onClick = {
+                      menuExpanded = false
+                      linkUrl = entry.canonicalSourceUri
+                    },
+                  )
+                  AppDropdownMenuItem(
+                    text = { Text(stringResource(R.string.rename)) },
+                    onClick = {
+                      menuExpanded = false
+                      onRenameRecent(entry)
+                    },
+                  )
+                  AppDropdownMenuItem(
+                    text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                      menuExpanded = false
+                      onDeleteRecent(entry.stableKey)
+                    },
+                  )
+                }
               }
             }
           }
@@ -2184,4 +2209,11 @@ private fun StreamLinkSection(
       }
     }
   }
+}
+
+private fun extractShortDomain(rawUrl: String): String {
+  val host = runCatching { Uri.parse(rawUrl).host }.getOrNull().orEmpty().trim()
+  val cleaned = host.removePrefix("www.")
+  if (cleaned.isNotBlank()) return cleaned
+  return rawUrl.substringAfter("://", rawUrl).substringBefore('/').substringBefore('?').removePrefix("www.")
 }

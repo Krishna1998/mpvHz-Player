@@ -612,23 +612,21 @@ fun VideoCard(
               }
             }
 
-            // Duration overlay (adapts to SurfaceInterfaceStyle via cardOverlay + retro ink)
+            // Duration overlay (subtle plain text over dark thumbnail gradient)
             if (hasDuration) {
-              val durRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .cardOverlay(shape = AppShapeScale.small)
-                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
-              ) {
-                Text(
-                  text = video.durationFormatted,
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = durRetro?.ink ?: Color.White,
-                )
-              }
+              Text(
+                text = video.durationFormatted,
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.Medium,
+                  shadow = androidx.compose.ui.graphics.Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                    blurRadius = 4f,
+                  ),
+                ),
+                color = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 4.dp),
+              )
             }
 
             if (isGridMode && ((showResolutionChip && hasResolution) || (showFramerateInResolution && hasFps))) {
@@ -1042,23 +1040,21 @@ fun VideoCard(
               )
             }
 
-            // Duration timestamp overlay at bottom-right of the thumbnail (video only in list view)
+            // Duration timestamp overlay at bottom-right of thumbnail (subtle plain text, no heavy box)
             if (hasDuration && !video.isAudio) {
-              val durRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-              Box(
-                modifier =
-                  Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .cardOverlay(shape = AppShapeScale.small)
-                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
-              ) {
-                Text(
-                  text = video.durationFormatted,
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  color = durRetro?.ink ?: Color.White,
-                )
-              }
+              Text(
+                text = video.durationFormatted,
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.Medium,
+                  shadow = androidx.compose.ui.graphics.Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                    blurRadius = 4f,
+                  ),
+                ),
+                color = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 4.dp),
+              )
             }
 
             // Progress bar at bottom of thumbnail

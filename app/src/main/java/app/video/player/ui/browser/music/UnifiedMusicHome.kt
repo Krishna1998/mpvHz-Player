@@ -227,9 +227,8 @@ internal fun UnifiedMusicHomeContent(
   }
 
   // Compute song section header offset so scrollbar glyphs map accurately to All Songs rows
-  val preSongsItemCount = remember(smartDeckSongs.isNotEmpty(), artists.isNotEmpty()) {
-    var count = 2 // quick_grid + songs_header
-    if (smartDeckSongs.isNotEmpty()) count += 1
+  val preSongsItemCount = remember(artists.isNotEmpty()) {
+    var count = 2 // quick_strip + songs_header
     if (artists.isNotEmpty()) count += 1
     count
   }
@@ -246,92 +245,68 @@ internal fun UnifiedMusicHomeContent(
       ),
       verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
     ) {
-      // 1. Swipeable Smart 12-Spine Poster Now Deck (no arrow buttons)
-      if (smartDeckSongs.isNotEmpty()) {
-        item(key = "smart_now_deck", contentType = "now_deck") {
-          SwipeablePosterSpineDeck(
-            deckSongs = smartDeckSongs,
-            playingUri = playingUri,
-            recentlyPlayedFilePath = recentlyPlayedFilePath,
-            isPlaybackActive = isPlaybackActive,
-            isSessionPlaying = isSessionPlaying,
-            horizontalEdgeTrap = horizontalEdgeTrap,
-            onSongClick = { song -> onSongClick(song) },
-            onTogglePlaySong = { song ->
-              if (song.isNowPlaying()) {
-                PlaybackSession.togglePause()
-              } else {
-                onSongClick(song)
-              }
-            },
-          )
+      // 1. Slim Horizontal Quick Actions Strip (Favorites, Playlists, Folders, Shuffle)
+      item(key = "quick_library_strip", contentType = "quick_strip") {
+        val quickStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+        val quickSig = quickStyle.signaturePaletteOrNull()
+        val chipShape = when {
+          quickStyle.isRetro -> RoundedCornerShape(0.dp)
+          quickSig != null -> RoundedCornerShape(quickSig.controlCornerRadius)
+          else -> CircleShape
         }
-      }
-
-      // 2. Spotify-style 2x2 Quick Library Tiles (Favorites, Playlists, Folders, Shuffle All)
-      item(key = "quick_library_grid", contentType = "quick_grid") {
-        val favCount = remember(songs, favoritePaths) { songs.count { it.path in favoritePaths } }
-        Column(
+        LazyRow(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(top = 6.dp, bottom = 2.dp)
+            .nestedScroll(horizontalEdgeTrap),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            QuickLibraryTile(
-              title = "Favorites",
-              subtitle = "$favCount songs",
+          item(key = "quick_favorites") {
+            SlimQuickActionChip(
+              label = "Favorites",
               icon = Icons.RoundedFilled.Favorite,
               iconTint = MaterialTheme.colorScheme.error,
-              iconBg = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+              shape = chipShape,
               onClick = onOpenFavorites,
-              modifier = Modifier.weight(1f),
-            )
-            QuickLibraryTile(
-              title = "Playlists",
-              subtitle = "${playlists.size + SmartPlaylistKind.entries.size} lists",
-              icon = Icons.RoundedFilled.QueueMusic,
-              iconTint = MaterialTheme.colorScheme.primary,
-              iconBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-              onClick = onOpenPlaylists,
-              modifier = Modifier.weight(1f),
             )
           }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            QuickLibraryTile(
-              title = "Folders",
-              subtitle = "$folderCount dirs",
+          item(key = "quick_playlists") {
+            SlimQuickActionChip(
+              label = "Playlists",
+              icon = Icons.RoundedFilled.QueueMusic,
+              iconTint = MaterialTheme.colorScheme.primary,
+              shape = chipShape,
+              onClick = onOpenPlaylists,
+            )
+          }
+          item(key = "quick_folders") {
+            SlimQuickActionChip(
+              label = "Folders",
               icon = Icons.RoundedFilled.Folder,
               iconTint = MaterialTheme.colorScheme.tertiary,
-              iconBg = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
+              shape = chipShape,
               onClick = onOpenFolders,
-              modifier = Modifier.weight(1f),
             )
-            QuickLibraryTile(
-              title = "Shuffle All",
-              subtitle = "${songs.size} tracks",
+          }
+          item(key = "quick_shuffle") {
+            SlimQuickActionChip(
+              label = "Shuffle",
               icon = Icons.RoundedFilled.Shuffle,
               iconTint = MaterialTheme.colorScheme.secondary,
-              iconBg = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+              shape = chipShape,
               onClick = onShuffleAll,
-              modifier = Modifier.weight(1f),
             )
           }
         }
       }
 
-      // 3. Artists Horizontal Rail (tactile spring press + contentType for recycler reuse)
+      // 2. Artists Horizontal Rail (tactile spring press + contentType for recycler reuse)
       if (artists.isNotEmpty()) {
         item(key = "artists_rail", contentType = "artists_rail") {
           val reduceMotion = AppMotion.shouldReduceMotion()
           Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            SectionTitleRow(title = "Artists", trailing = "${artists.size}")
+            SectionTitleRow(title = "Artists")
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
               modifier = Modifier.fillMaxWidth().nestedScroll(horizontalEdgeTrap),
@@ -368,12 +343,6 @@ internal fun UnifiedMusicHomeContent(
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface,
                   )
-                  Text(
-                    text = if (artist.songCount == 1) "1 song" else "${artist.songCount} songs",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                  )
                 }
               }
             }
@@ -389,28 +358,13 @@ internal fun UnifiedMusicHomeContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "All Songs (${songs.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              val (flac, opus, m4a) = codecCounts
-              val specParts = buildList {
-                if (flac > 0) add("$flac FLAC")
-                if (opus > 0) add("$opus OPUS")
-                if (m4a > 0) add("$m4a M4A")
-              }
-              if (specParts.isNotEmpty()) {
-                Text(
-                  text = specParts.joinToString(" · "),
-                  style = MaterialTheme.typography.labelSmall,
-                  fontFamily = FontFamily.Monospace,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
+            Text(
+              text = "All Songs (${songs.size})",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f),
+            )
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -488,7 +442,8 @@ internal fun UnifiedMusicHomeContent(
           isPlaying = song.isNowPlaying(),
           coverArtSizeDp = coverArtSizeDp,
           isFavorite = song.path in favoritePaths,
-          onFavoriteClick = { onToggleFavorite(song) },
+          onFavoriteClick = null,
+          showFormatBadge = false,
           onClick = { onSongClick(song) },
           onLongClick = { onSongLongClick(song) },
           isWatched = isWatched,
@@ -790,6 +745,50 @@ private fun SwipeablePosterSpineDeck(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun SlimQuickActionChip(
+  label: String,
+  icon: AppIcon,
+  iconTint: Color,
+  shape: androidx.compose.ui.graphics.Shape,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = rememberUnifiedMediaCardPalette()
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val interactionSource = remember { MutableInteractionSource() }
+  Surface(
+    modifier = modifier
+      .height(38.dp)
+      .appPressFeedback(interactionSource, pressedScale = 0.96f, reduceMotion = reduceMotion)
+      .clip(shape)
+      .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    shape = shape,
+    color = palette.containerColor,
+    border = palette.border,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 13.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = iconTint,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = palette.titleColor,
+        maxLines = 1,
+      )
     }
   }
 }

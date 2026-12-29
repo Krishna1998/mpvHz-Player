@@ -74,6 +74,8 @@ import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
+import app.video.player.presentation.components.AppDropdownMenu
+import app.video.player.presentation.components.AppDropdownMenuItem
 import app.video.player.presentation.components.AppTextField as OutlinedTextField
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
 import app.video.player.ui.components.AppToast
@@ -726,17 +728,23 @@ private fun DownloadQueueCard(
                 }
               AppDownloadStatus.QUEUED -> "Queued…"
               AppDownloadStatus.PAUSED -> "Paused • $progress%"
-              AppDownloadStatus.SUCCESS -> if (totalBytes > 0L) "${formatBytes(totalBytes)} • Completed" else "Completed"
+              AppDownloadStatus.SUCCESS ->
+                buildList {
+                  if (totalBytes > 0L) add(formatBytes(totalBytes))
+                  if (!qualityBadge.isNullOrBlank()) add(qualityBadge)
+                }.joinToString(" • ")
               AppDownloadStatus.FAILED -> download.entity.failureReason ?: "Download failed"
               AppDownloadStatus.CANCELLED -> "Cancelled"
             }
-          Text(
-            text = meta,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (status == AppDownloadStatus.FAILED) MaterialTheme.colorScheme.error else subtitleColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          if (meta.isNotBlank()) {
+            Text(
+              text = meta,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (status == AppDownloadStatus.FAILED) MaterialTheme.colorScheme.error else subtitleColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
         if (status == AppDownloadStatus.RUNNING || status == AppDownloadStatus.PAUSED) {
           Column(horizontalAlignment = Alignment.End) {
@@ -759,10 +767,8 @@ private fun DownloadQueueCard(
         }
       }
 
-      // Quality + Resume badge row (hidden while RUNNING for ultra-compact layout; moved to action row)
-      if ((status != AppDownloadStatus.RUNNING && status != AppDownloadStatus.SUCCESS) ||
-        (status == AppDownloadStatus.SUCCESS && qualityBadge != null)
-      ) {
+      // Quality + Resume badge row (hidden for RUNNING and SUCCESS; quality merged into SUCCESS meta line)
+      if (status != AppDownloadStatus.RUNNING && status != AppDownloadStatus.SUCCESS) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           if (!qualityBadge.isNullOrBlank()) {
             Surface(
@@ -1070,6 +1076,7 @@ private fun DownloadQueueCard(
             }
           }
           AppDownloadStatus.SUCCESS -> {
+            var successMenuOpen by remember(download.entity.id) { mutableStateOf(false) }
             val playInteraction = remember { MutableInteractionSource() }
             Button(
               onClick = onPlay,
@@ -1092,45 +1099,44 @@ private fun DownloadQueueCard(
                 fontWeight = FontWeight.Bold,
               )
             }
-            val shareInteraction = remember { MutableInteractionSource() }
-            FilledTonalButton(
-              onClick = onShare,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = pillOrSquareShape,
-              border = btnBorder,
-              interactionSource = shareInteraction,
-              colors = retroTonalColors,
-              modifier = retroBtnModifier(shareInteraction),
-            ) {
-              Icon(Icons.RoundedFilled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-              Spacer(Modifier.width(4.dp))
-              Text("Share", style = MaterialTheme.typography.labelMedium)
-            }
-            val renameInteraction = remember { MutableInteractionSource() }
-            OutlinedButton(
-              onClick = onRename,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = pillOrSquareShape,
-              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
-              interactionSource = renameInteraction,
-              colors = retroOutlinedColors,
-              modifier = retroBtnModifier(renameInteraction),
-            ) {
-              Icon(Icons.RoundedFilled.Edit, contentDescription = "Rename download", modifier = Modifier.size(15.dp))
-              Spacer(Modifier.width(4.dp))
-              Text("Rename", style = MaterialTheme.typography.labelMedium)
-            }
-            val deleteInteraction = remember { MutableInteractionSource() }
-            OutlinedButton(
-              onClick = onDelete,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              shape = pillOrSquareShape,
-              border = btnBorder ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
-              interactionSource = deleteInteraction,
-              colors = retroDangerOutlinedColors,
-              modifier = retroBtnModifier(deleteInteraction),
-            ) {
-              Icon(Icons.RoundedFilled.Delete, contentDescription = "Delete download", modifier = Modifier.size(15.dp))
+            Box {
+              androidx.compose.material3.IconButton(
+                onClick = { successMenuOpen = true },
+                modifier = Modifier.size(34.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.MoreVert,
+                  contentDescription = "Download options",
+                  tint = retro?.ink ?: titleColor,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              AppDropdownMenu(
+                expanded = successMenuOpen,
+                onDismissRequest = { successMenuOpen = false },
+              ) {
+                AppDropdownMenuItem(
+                  text = { Text("Share") },
+                  onClick = {
+                    successMenuOpen = false
+                    onShare()
+                  },
+                )
+                AppDropdownMenuItem(
+                  text = { Text("Rename") },
+                  onClick = {
+                    successMenuOpen = false
+                    onRename()
+                  },
+                )
+                AppDropdownMenuItem(
+                  text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                  onClick = {
+                    successMenuOpen = false
+                    onDelete()
+                  },
+                )
+              }
             }
           }
         }

@@ -1578,10 +1578,18 @@ fun YouTubeTabScreen(
           }
         }
       val pagerOrSearchBody: @Composable () -> Unit = {
+        val ytWallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
         Box(
           modifier =
             Modifier
               .fillMaxSize()
+              .then(
+                if (ytWallpaperActive && uiState.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS && uiState.activeSearchLabel.isBlank()) {
+                  Modifier.background(Color.Black.copy(alpha = 0.28f))
+                } else {
+                  Modifier
+                },
+              )
               .nestedScroll(youtubeHorizontalTrapConnection)
               .then(
                 if (canSwipeCategories) {

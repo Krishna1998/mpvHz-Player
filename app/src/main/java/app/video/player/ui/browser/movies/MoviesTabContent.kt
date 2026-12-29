@@ -253,17 +253,6 @@ fun MoviesTabContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
-            item(key = "movies_title_count") {
-              Text(
-                text = "${filteredMovies.size} titles",
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 12.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-              )
-            }
             items(
               items = filteredMovies,
               key = { it.video.path },
@@ -295,20 +284,6 @@ fun MoviesTabContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
-            item(
-              key = "movies_title_count",
-              span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-            ) {
-              Text(
-                text = "${filteredMovies.size} titles",
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 12.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-              )
-            }
             items(
               items = filteredMovies,
               key = { it.video.path },
@@ -524,27 +499,7 @@ private fun MoviePosterCard(
           }
         }
 
-        // Duration Tag at the bottom of the poster
-        if (displayDuration.isNotBlank()) {
-          Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = Color.Black.copy(alpha = 0.75f),
-            modifier = Modifier
-              .align(Alignment.BottomStart)
-              .padding(6.dp),
-          ) {
-            Text(
-              text = displayDuration,
-              style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-              ),
-              color = Color.White,
-              modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-            )
-          }
-        }
-
+        // Watched indicator (top-end)
       }
 
       // Unified attached readable caption
@@ -564,16 +519,6 @@ private fun MoviePosterCard(
           overflow = TextOverflow.Ellipsis,
           color = cardPalette.titleColor,
         )
-
-        if (displayYear.isNotBlank()) {
-          Text(
-            text = displayYear,
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontSize = 11.sp,
-            ),
-            color = cardPalette.subtitleColor,
-          )
-        }
       }
     }
   }

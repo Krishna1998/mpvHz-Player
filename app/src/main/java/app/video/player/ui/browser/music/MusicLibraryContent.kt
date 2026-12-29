@@ -2371,6 +2371,7 @@ internal fun SongListItem(
   onLongClick: (() -> Unit)? = null,
   isWatched: Boolean? = null,
   onSwipeAction: ((VideoSwipeAction) -> Unit)? = null,
+  showFormatBadge: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   SharedMusicTrackListItem(
@@ -2391,6 +2392,7 @@ internal fun SongListItem(
     swipeIdentity = song.path,
     isWatched = isWatched,
     onSwipeAction = onSwipeAction,
+    showFormatBadge = showFormatBadge,
   )
 }
 

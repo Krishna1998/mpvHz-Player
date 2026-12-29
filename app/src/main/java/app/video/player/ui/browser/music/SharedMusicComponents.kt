@@ -139,6 +139,7 @@ fun SharedMusicTrackListItem(
   audioSong: MusicSong? = null,
   shape: Shape? = null,
   containerColor: Color? = null,
+  showFormatBadge: Boolean = true,
 ) {
   val selectionShape = rememberMediaSelectionShape(isSelected, false, selectionNeighbors)
   val trackStyle = rememberSurfaceInterfaceStyle()
@@ -345,7 +346,7 @@ fun SharedMusicTrackListItem(
               modifier = Modifier.weight(1f, fill = false),
             )
           }
-          if (audioFormatBadge != null) {
+          if (showFormatBadge && audioFormatBadge != null) {
             val isLosslessBadge = audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC"
             Surface(
               shape = if (trackRetro != null) RoundedCornerShape(0.dp) else CircleShape,
