@@ -130,6 +130,8 @@ internal fun YouTubeMusicHubContent(
   contentTopClearance: Dp,
   bottomClearance: Dp,
   dislikedCount: Int = 0,
+  showMoodSheet: Boolean = false,
+  onDismissMoodSheet: () -> Unit = {},
   onDismissBanner: () -> Unit,
   onSelectChip: (YouTubeMusicChip?) -> Unit,
   onSelectSearchFilter: (YouTubeMusicSearchFilter) -> Unit,
@@ -167,8 +169,6 @@ internal fun YouTubeMusicHubContent(
   } else if (hasActiveMood) {
     BackHandler(enabled = true) { onSelectChip(null) }
   }
-
-  var showMoodSheet by remember { mutableStateOf(false) }
 
   val home = uiState.musicHome
   val targetSnapshot =
@@ -371,30 +371,6 @@ internal fun YouTubeMusicHubContent(
 
         val showInlineLoading = uiState.isLoading && home != null
         val hasLikedShelf = likedSongs.isNotEmpty() && uiState.selectedMusicChipParams == null
-        val firstQuickPicksShelfId = remember(shelves) {
-          shelves.firstOrNull { shelf ->
-            shelf.style == YouTubeMusicShelfStyle.QUICK_PICKS &&
-              shelf.items.any { it is YouTubeMusicShelfItem.Track }
-          }?.id
-        }
-        val showStandaloneMoodRow = chips.isNotEmpty() && !hasLikedShelf && firstQuickPicksShelfId == null
-        val moodPillSlot: (@Composable () -> Unit)? =
-          if (chips.isNotEmpty()) {
-            {
-              MusicMoodSplitPill(
-                activeChip = activeChip,
-                style = style,
-                isDark = isDark,
-                borderScale = borderScale,
-                wallpaperActive = wallpaperActive,
-                reduceMotion = reduceMotion,
-                onOpenSheet = { showMoodSheet = true },
-                onClearMood = { onSelectChip(null) },
-              )
-            }
-          } else {
-            null
-          }
 
         LazyColumn(
           state = listState,
@@ -414,38 +390,21 @@ internal fun YouTubeMusicHubContent(
             }
           }
 
-          // Inline mood pill sits on the first Song mixes / Liked music header row (fallback row only if no shelf exists)
-          if (showStandaloneMoodRow || showInlineLoading) {
+          // Moods button moved into top bar Right Island (Option 1); only show inline loading strip here.
+          if (showInlineLoading) {
             item(key = "music_hub_header", contentType = "music_hub_header") {
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (showStandaloneMoodRow) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    moodPillSlot?.invoke()
-                  }
-                }
-                AnimatedVisibility(
-                  visible = showInlineLoading,
-                  enter = if (reduceMotion) EnterTransition.None else expandVertically(tween(180)) + fadeIn(tween(160)),
-                  exit = if (reduceMotion) ExitTransition.None else shrinkVertically(tween(140)) + fadeOut(tween(120)),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                      text = "Updating YouTube Music...",
-                      style = MaterialTheme.typography.bodySmall.copy(shadow = headingShadow),
-                      color = if (wallpaperActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                }
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                  text = "Updating YouTube Music...",
+                  style = MaterialTheme.typography.bodySmall.copy(shadow = headingShadow),
+                  color = if (wallpaperActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
             }
           }
@@ -461,7 +420,6 @@ internal fun YouTubeMusicHubContent(
           resolvingVideoId = uiState.musicResolvingVideoId,
           activeVideoId = activeVideoId,
           actionLabel = "See all",
-          headerTrailing = moodPillSlot,
           onHeaderAction = onOpenLikedMusic,
           onShuffleAll = { onPlayTracks(likedSongs, 0, true) },
           onPlayAll = { onPlayTracks(likedSongs, 0, false) },
@@ -487,7 +445,6 @@ internal fun YouTubeMusicHubContent(
               tracks = tracks,
               resolvingVideoId = uiState.musicResolvingVideoId,
               activeVideoId = activeVideoId,
-              headerTrailing = if (!hasLikedShelf && shelf.id == firstQuickPicksShelfId) moodPillSlot else null,
               onShuffleAll = { onPlayTracks(tracks, 0, true) },
               onPlayAll = { onPlayTracks(tracks, 0, false) },
               onTrackClick = { idx -> onPlayTracks(tracks, idx, false) },
@@ -532,9 +489,9 @@ internal fun YouTubeMusicHubContent(
     MusicMoodPickerSheet(
       chips = home.chips,
       selectedParams = uiState.selectedMusicChipParams,
-      onDismiss = { showMoodSheet = false },
+      onDismiss = onDismissMoodSheet,
       onSelectChip = { chip ->
-        showMoodSheet = false
+        onDismissMoodSheet()
         onSelectChip(chip)
       },
     )
@@ -1029,7 +986,6 @@ private fun MusicQuickPicksShelfBlock(
   resolvingVideoId: String?,
   activeVideoId: String? = null,
   actionLabel: String = "Play all",
-  headerTrailing: (@Composable () -> Unit)? = null,
   onHeaderAction: (() -> Unit)? = null,
   onShuffleAll: (() -> Unit)? = null,
   onPlayAll: () -> Unit,
@@ -1114,7 +1070,6 @@ private fun MusicQuickPicksShelfBlock(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        headerTrailing?.invoke()
         if (onShuffleAll != null && tracks.size > 1) {
           val shuffleBg =
             retro?.surfaceAlt

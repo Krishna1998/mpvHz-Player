@@ -486,8 +486,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             } else {
               isDirectTabJumpInProgress = true
               try {
-                // Switch page directly without fading to 0f (avoids blank black Stream/Home frames
-                // and dimmed tab mismatch during transitions), then apply a crisp settle-in.
+                // Let the GPU nav glide start immediately on the tap frame before mounting the next heavy tab.
+                withFrameNanos { }
                 pagerState.scrollToPage(targetIndex)
                 tabContentAlpha.snapTo(0.84f)
                 tabContentAlpha.animateTo(
@@ -1015,6 +1015,16 @@ internal fun ExpressivePillNavigationBar(
     )
   }
   var hasInitializedSelection by remember(motion) { mutableStateOf(false) }
+  val glidePosState = animateFloatAsState(
+    targetValue = visualIndex(selectedIndex).toFloat(),
+    animationSpec =
+      if (reducedMotion || !hasInitializedSelection) snap()
+      else tween(
+        durationMillis = 220,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+      ),
+    label = "nav_pure_glide_pos",
+  )
   LaunchedEffect(selectedTab) { NavigationBarState.expandNavLabels() }
   LaunchedEffect(selectedIndex, motion, reducedMotion, selectionResetKey) {
     if (!hasInitializedSelection || reducedMotion) {
@@ -1024,10 +1034,10 @@ internal fun ExpressivePillNavigationBar(
       motion.select(visualIndex(selectedIndex))
     }
   }
-  LaunchedEffect(motion.running, reducedMotion) {
-    if (!motion.running || reducedMotion) return@LaunchedEffect
+  LaunchedEffect(motion.dragging, reducedMotion) {
+    if (!motion.dragging || reducedMotion) return@LaunchedEffect
     var previousFrame = withFrameNanos { it }
-    while (motion.running) {
+    while (motion.dragging) {
       withFrameNanos { now ->
         motion.advance((now - previousFrame) / 1_000_000_000.0)
         previousFrame = now
@@ -1050,7 +1060,7 @@ internal fun ExpressivePillNavigationBar(
     else -> accentColor.copy(alpha = 0.16f)
   }
 
-  val tabRow: @Composable (Boolean) -> Unit = { active ->
+  val tabRow: @Composable () -> Unit = {
       Row(
         modifier = Modifier.fillMaxSize().padding(4.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
@@ -1059,7 +1069,6 @@ internal fun ExpressivePillNavigationBar(
           key(tab) {
             val label = labels[index]
             val isTabSelected = index == selectedIndex
-            val isActiveItem = if (isSlimHairline) isTabSelected else active
             val baseColor = when {
               navSigPreview != null -> navSigPreview.primary
               isFullDockedClean -> MaterialTheme.colorScheme.primary
@@ -1067,19 +1076,19 @@ internal fun ExpressivePillNavigationBar(
             }
             val contentColor =
               when {
-                isSlimHairline && isActiveItem && retroNavPalette != null -> retroNavPalette.primary
-                isSlimHairline && isActiveItem && navSigPreview != null -> navSigPreview.primary
-                isSlimHairline && isActiveItem -> if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
+                isSlimHairline && isTabSelected && retroNavPalette != null -> retroNavPalette.primary
+                isSlimHairline && isTabSelected && navSigPreview != null -> navSigPreview.primary
+                isSlimHairline && isTabSelected -> if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
                 isSlimHairline && retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.54f)
                 isSlimHairline && navSigPreview != null -> navSigPreview.muted.copy(alpha = 0.72f)
                 isSlimHairline -> if (isDarkTheme) Color.White.copy(alpha = 0.52f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f)
-                retroNavPalette != null && isActiveItem -> retroNavPalette.onPrimary
+                retroNavPalette != null && isTabSelected -> retroNavPalette.onPrimary
                 retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
-                navSigPreview != null && isActiveItem -> navSigPreview.primary
+                navSigPreview != null && isTabSelected -> navSigPreview.primary
                 navSigPreview != null -> navSigPreview.muted
-                isActiveItem && isTabGlowStyle ->
+                isTabSelected && isTabGlowStyle ->
                   androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
-                isActiveItem -> baseColor
+                isTabSelected -> baseColor
                 isDarkTheme ->
                   androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.55f), baseColor, 0.38f)
                 else ->
@@ -1092,10 +1101,7 @@ internal fun ExpressivePillNavigationBar(
                   .weight(1f)
                   .fillMaxHeight()
                   .graphicsLayer {
-                    val contentScale = if (isActiveItem) motion.frame.contentScale else 1f
-                    scaleX = contentScale
-                    scaleY = contentScale
-                    if (isSlimHairline && isActiveItem) {
+                    if (isSlimHairline && isTabSelected) {
                       translationY = -2.dp.toPx()
                     }
                   },
@@ -1418,19 +1424,6 @@ internal fun ExpressivePillNavigationBar(
           Modifier
             .matchParentSize()
             .then(trackModifier)
-            .graphicsLayer {
-              scaleX = motion.frame.trackScale
-              scaleY = motion.frame.trackScale
-            }
-            .graphicsLayer {
-              val frame = motion.frame
-              transformOrigin = TransformOrigin(if (size.width > 0) frame.originX * density.density / size.width else 0.5f, 0.5f)
-              scaleX = frame.trackScaleX
-              translationY = frame.trackOffsetY * density.density
-            }
-            .graphicsLayer {
-              translationX = motion.frame.panelOffset * density.density
-            }
         },
     ) {
       if (!isFullDocked) {
@@ -1473,12 +1466,15 @@ internal fun ExpressivePillNavigationBar(
         innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
         else -> CircleShape
       }
-      if (isSlimHairline) {
-        Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-          val horizontalInsetPx = 4.dp.toPx()
-          val usableW = (size.width - horizontalInsetPx * 2f).coerceAtLeast(0f)
-          val slotW = if (visibleTabs.isNotEmpty()) usableW / visibleTabs.size else 0f
-          val centerX = horizontalInsetPx + slotW * (motion.frame.position + 0.5f)
+      // Option A: Pure GPU Glide Pill — single drawRoundRect driven in draw phase (zero Path, zero ClipOp.Difference, zero recomposition).
+      Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
+        val insetPx = 4.dp.toPx()
+        val count = visibleTabs.size.coerceAtLeast(1)
+        val usableW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+        val slotW = usableW / count
+        val currentPos = if (motion.dragging) motion.frame.position else glidePosState.value
+        if (isSlimHairline) {
+          val centerX = insetPx + slotW * (currentPos + 0.5f)
           val barW = 16.dp.toPx()
           val barH = 2.5.dp.toPx()
           val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
@@ -1489,61 +1485,63 @@ internal fun ExpressivePillNavigationBar(
               isDarkTheme -> Color.White
               else -> accentColor
             }
-          val cornerR = if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
+          val cornerR =
+            if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero
+            else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
           drawRoundRect(
             color = indicatorColor,
             topLeft = androidx.compose.ui.geometry.Offset(centerX - barW / 2f, topY),
             size = androidx.compose.ui.geometry.Size(barW, barH),
             cornerRadius = cornerR,
           )
-          this@drawWithContent.drawContent()
-        }) { tabRow(false) }
-      } else {
-        // Restore old GPU draw-phase ClipOp.Difference double-row animation (zero per-frame layout/recomposition).
-        Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-          clipPath(
-            navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx),
-            ClipOp.Difference,
-          ) {
-            this@drawWithContent.drawContent()
-          }
-        }) { tabRow(false) }
-        Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-          val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx)
-          drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
-          if (retroNavPalette != null) {
-            drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 2.dp.toPx()))
-          } else if (navSigPreview != null) {
-            drawPath(
-              pillPath,
-              color = navSigPreview.primary.copy(alpha = 0.85f),
-              style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
-            )
-          } else {
-            if (isTabGlowStyle) {
-              clipPath(pillPath) {
-                drawNavigationInnerTabGlow(
-                  motion.frame,
-                  visibleTabs.size,
-                  activeTabGlowColor,
-                  isDarkTheme,
-                  intensity = if (isFullDocked) 0.90f else 1f,
-                )
-              }
+        } else {
+          val pillTop = insetPx
+          val pillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
+          val pillLeft = insetPx + slotW * currentPos
+          val pillCornerPx =
+            when {
+              isSharpNav -> 0f
+              innerPillCornerPx != null -> innerPillCornerPx
+              else -> minOf(slotW, pillH) / 2f
             }
-            if (!isFullDockedClean) {
-              drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
-              drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
-            }
+          val cornerR = androidx.compose.ui.geometry.CornerRadius(pillCornerPx, pillCornerPx)
+          val pillOffset = androidx.compose.ui.geometry.Offset(pillLeft, pillTop)
+          val pillSize = androidx.compose.ui.geometry.Size(slotW, pillH)
+          drawRoundRect(
+            color = if (retroNavPalette != null) retroNavPalette.primary else selectedSurface,
+            topLeft = pillOffset,
+            size = pillSize,
+            cornerRadius = cornerR,
+          )
+          when {
+            retroNavPalette != null ->
+              drawRoundRect(
+                color = retroNavPalette.border,
+                topLeft = pillOffset,
+                size = pillSize,
+                cornerRadius = cornerR,
+                style = Stroke(width = 1.5.dp.toPx()),
+              )
+            navSigPreview != null ->
+              drawRoundRect(
+                color = navSigPreview.primary.copy(alpha = 0.85f),
+                topLeft = pillOffset,
+                size = pillSize,
+                cornerRadius = cornerR,
+                style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
+              )
+            !isFullDockedClean ->
+              drawRoundRect(
+                brush = pillBorderBrush,
+                topLeft = pillOffset,
+                size = pillSize,
+                cornerRadius = cornerR,
+                style = pillBorderStroke,
+              )
           }
-          clipPath(pillPath) {
-            if (!isFullDockedClean && retroNavPalette == null && navSigPreview == null) {
-              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
-            }
-            this@drawWithContent.drawContent()
-          }
-        }) { tabRow(true) }
-      }
+        }
+        this@drawWithContent.drawContent()
+      }) { tabRow() }
       Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
         visibleTabs.forEachIndexed { index, tab ->
           androidx.compose.runtime.key(tab) {

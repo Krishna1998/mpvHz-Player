@@ -209,6 +209,7 @@ fun YouTubeTabScreen(
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
   var showSubscriptionsSheet by rememberSaveable { mutableStateOf(false) }
+  var showMusicMoodSheet by remember { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var isPlaylistFabExpanded by rememberSaveable { mutableStateOf(false) }
@@ -587,6 +588,12 @@ fun YouTubeTabScreen(
               onSearchClick = { isSearching = true },
               preSearchActions = {
                 val showSubsButton = activeCategory == YouTubeFeedCategory.SUBSCRIPTIONS && subscriptions.isNotEmpty()
+                val showMoodButton =
+                  activeCategory == YouTubeFeedCategory.MUSIC &&
+                    uiState.musicHome?.chips?.isNotEmpty() == true &&
+                    uiState.activeMusicCollection == null &&
+                    uiState.activeSearchLabel.isBlank()
+                val isMoodFiltered = !uiState.selectedMusicChipParams.isNullOrBlank()
                 val isChannelFiltered = !uiState.selectedSubscriptionChannelId.isNullOrBlank()
                 val subsTint by animateColorAsState(
                   targetValue =
@@ -597,6 +604,16 @@ fun YouTubeTabScreen(
                     },
                   animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
                   label = "yt_subs_btn_tint",
+                )
+                val moodTint by animateColorAsState(
+                  targetValue =
+                    if (isMoodFiltered) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                  animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
+                  label = "yt_mood_btn_tint",
                 )
                 AnimatedVisibility(
                   visible = showSubsButton,
@@ -611,6 +628,34 @@ fun YouTubeTabScreen(
                       tint = subsTint,
                       onClick = { showSubscriptionsSheet = true },
                     )
+                    app.video.player.ui.browser.components.TopBarIslandDivider()
+                  }
+                }
+                AnimatedVisibility(
+                  visible = showMoodButton,
+                  enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                  exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120)),
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                      BrowserTopBarActionButton(
+                        icon = Icons.RoundedFilled.Tune,
+                        contentDescription = "Moods",
+                        tooltipDescription = "Filter YouTube Music by mood or genre",
+                        tint = moodTint,
+                        onClick = { showMusicMoodSheet = true },
+                      )
+                      if (isMoodFiltered) {
+                        Box(
+                          modifier =
+                            Modifier
+                              .align(Alignment.TopEnd)
+                              .padding(top = 8.dp, end = 8.dp)
+                              .size(7.dp)
+                              .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        )
+                      }
+                    }
                     app.video.player.ui.browser.components.TopBarIslandDivider()
                   }
                 }
@@ -767,6 +812,8 @@ fun YouTubeTabScreen(
               contentTopClearance = contentTopClearance,
               bottomClearance = bottomClearance,
               dislikedCount = dislikedMusic.size,
+              showMoodSheet = showMusicMoodSheet,
+              onDismissMoodSheet = { showMusicMoodSheet = false },
               onDismissBanner = viewModel::dismissStatusBanner,
               onSelectChip = viewModel::selectMusicChip,
               onSelectSearchFilter = viewModel::selectMusicSearchFilter,

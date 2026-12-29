@@ -171,8 +171,8 @@ object AboutScreen : Screen {
             Modifier
               .fillMaxSize()
               .padding(paddingValues),
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          contentPadding = PaddingValues(vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           // =========================================================================
           // 1. CONCEPT 2: QUANTUM NEBULA SPATIAL HERO CORE
@@ -187,14 +187,15 @@ object AboutScreen : Screen {
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 3.dp) else Modifier)
+                  .padding(horizontal = 16.dp)
+                  .then(if (aboutRetro != null) Modifier.retroHardShadow(aboutSurfaceStyle, offset = 2.5.dp) else Modifier)
                   .clip(aboutHeroShape)
                   .then(
                     when {
                       aboutRetro != null ->
                         Modifier
                           .background(aboutRetro.surfaceAlt, aboutHeroShape)
-                          .border(2.5.dp, aboutRetro.border, aboutHeroShape)
+                          .border(1.5.dp, aboutRetro.border, aboutHeroShape)
                       isGlassActive ->
                         Modifier.appGlassSurface(shape = aboutHeroShape, enabled = true)
                       else ->
@@ -666,7 +667,7 @@ object AboutScreen : Screen {
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .padding(vertical = 12.dp),
+                  .padding(horizontal = 16.dp, vertical = 12.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Text(
