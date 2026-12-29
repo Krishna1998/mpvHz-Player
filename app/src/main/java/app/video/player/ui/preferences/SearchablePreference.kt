@@ -616,8 +616,9 @@ object SearchablePreferences {
         SearchablePreference(
           titleRes = R.string.pref_nested_tab_swipes_title,
           keywords = listOf("swipe", "nested", "inner", "tabs", "navigation", "network", "playlists", "recents"),
-          category = "Gestures",
-          screen = GesturePreferencesScreen,
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_nested_tab_swipes_title,
         ),
       )
       add(
@@ -1368,9 +1369,7 @@ object SearchablePreferences {
         category = "Appearance",
         screen = AppearancePreferencesScreen,
         anchorItemIndex = 3,
-        SearchEntrySpec(R.string.pref_tree_flatten_depth_title, listOf("tree", "folder", "path", "flatten", "compression")),
         SearchEntrySpec(R.string.ui_dual_pane_view, listOf("tablet", "two pane", "split", "folder")),
-        SearchEntrySpec(R.string.ui_delete_folder_all_contents, listOf("delete", "folder", "all files", "media only")),
       )
       addSearchEntries(
         category = "Appearance",
@@ -1402,7 +1401,6 @@ object SearchablePreferences {
         SearchEntrySpec(R.string.pref_dual_horizon_show_music_card_title, listOf("dual", "horizon", "music", "rail", "card", "hide", "show")),
         SearchEntrySpec(R.string.pref_dual_horizon_section_order_title, listOf("dual", "horizon", "order", "reorder", "drag", "video", "audio pulsing", "music")),
         SearchEntrySpec(R.string.pref_library_sub_tabs_order_title, listOf("dual", "horizon", "library", "tabs", "order", "reorder", "drag", "all media", "video", "music")),
-        SearchEntrySpec(R.string.pref_library_show_music_tab_title, listOf("library", "music", "tab", "hide", "show")),
         // Show profile tab removed from search
         SearchEntrySpec(
           R.string.pref_settings_style_title,
@@ -1477,14 +1475,9 @@ object SearchablePreferences {
         category = "Appearance",
         screen = AppearancePreferencesScreen,
         anchorItemIndex = 7,
-        SearchEntrySpec(R.string.navbar_glow_title, listOf("glass", "glow", "navbar", "rim", "highlight", "liquid glass")),
         SearchEntrySpec(
           R.string.pref_hide_navigation_bar_labels_title,
           listOf("navigation", "navbar", "hide labels", "labels", "text", "names", "icons"),
-        ),
-        SearchEntrySpec(
-          R.string.progressive_navigation_blur_title,
-          listOf("haze", "blur", "progressive", "navigation", "navbar"),
         ),
         SearchEntrySpec(R.string.pref_nav_network_title, listOf("network", "stream", "tab", "navigation")),
         SearchEntrySpec(R.string.pref_quick_play_fab_title, listOf("quick play", "fab", "floating button", "random")),
@@ -1543,26 +1536,6 @@ object SearchablePreferences {
         anchorItemIndex = 3,
         SearchEntrySpec(R.string.pref_player_show_buffered_range_title, listOf("buffer", "seekbar", "cache", "range")),
         SearchEntrySpec(R.string.pref_player_show_chapter_indicators_title, listOf("chapter", "seekbar", "markers", "indicator")),
-        SearchEntrySpec(
-          R.string.pref_custom_intro_keywords_enabled,
-          listOf("custom", "intro", "opening", "keywords", "chapters"),
-          R.string.pref_chapter_detect_title,
-        ),
-        SearchEntrySpec(
-          R.string.pref_custom_intro_keywords_title,
-          listOf("custom", "intro", "opening", "keywords", "chapters"),
-          R.string.pref_chapter_detect_title,
-        ),
-        SearchEntrySpec(
-          R.string.pref_custom_outro_keywords_enabled,
-          listOf("custom", "outro", "ending", "keywords", "chapters"),
-          R.string.pref_chapter_detect_title,
-        ),
-        SearchEntrySpec(
-          R.string.pref_custom_outro_keywords_title,
-          listOf("custom", "outro", "ending", "keywords", "chapters"),
-          R.string.pref_chapter_detect_title,
-        ),
       )
       addSearchEntries(
         category = "Player",
@@ -1765,6 +1738,477 @@ object SearchablePreferences {
         SearchEntrySpec(R.string.secure_folder_hide_settings, listOf("secure", "folder", "hide", "entry")),
         SearchEntrySpec(R.string.secure_folder_restore_on_destroy_title, listOf("secure", "folder", "restore", "destroy", "uninstall")),
         SearchEntrySpec(R.string.secure_folder_destroy_title, listOf("secure", "folder", "destroy", "delete", "reset")),
+      )
+
+      // Additional settings indexed so every control is discoverable via Settings Search
+      // Appearance
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_appearance_custom_wallpaper_title,
+          keywords = listOf("wallpaper", "background", "image", "photo", "appearance", "theme"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_appearance_custom_wallpaper_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_dual_hero_scale_title,
+          keywords = listOf("hero", "spotlight", "audio pulsing", "size", "scale", "home"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_dual_hero_scale_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_hero_spotlight_seekbar_style_title,
+          summaryRes = R.string.pref_hero_spotlight_seekbar_style_summary,
+          keywords = listOf("continue watching", "hero", "seekbar", "progress", "style", "home"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_hero_spotlight_seekbar_style_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_library_show_music_tab_title,
+          summaryRes = R.string.pref_library_show_music_tab_summary,
+          keywords = listOf("library", "music", "tab", "hide", "show"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_library_show_music_tab_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_library_show_movies_tab_title,
+          summaryRes = R.string.pref_library_show_movies_tab_summary,
+          keywords = listOf("movies", "tab", "library", "show", "hide", "posters"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_library_show_movies_tab_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_hide_movies_in_video_folders_title,
+          summaryRes = R.string.pref_hide_movies_in_video_folders_summary,
+          keywords = listOf("movies", "series", "anime", "hide", "video folders", "library"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_hide_movies_in_video_folders_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_open_movie_details_on_tap_title,
+          summaryRes = R.string.pref_open_movie_details_on_tap_summary,
+          keywords = listOf("movie", "details", "tap", "synopsis", "poster", "series"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_open_movie_details_on_tap_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.ui_delete_folder_all_contents,
+          keywords = listOf("delete", "folder", "all files", "media only"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.ui_delete_folder_all_contents,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_shrink_navigation_bar_on_scroll_title,
+          summaryRes = R.string.pref_shrink_navigation_bar_on_scroll_summary,
+          keywords = listOf("navigation bar", "shrink", "collapse", "scroll", "labels", "bottom bar"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_shrink_navigation_bar_on_scroll_title,
+        ),
+      )
+
+      // Audio & Lyrics
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_immersive_artwork_title,
+          summaryRes = R.string.pref_audio_immersive_artwork_summary,
+          keywords = listOf("immersive", "artwork", "cover", "blur", "music player", "audio"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_audio_immersive_artwork_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_orientation_title,
+          keywords = listOf("audio", "music", "orientation", "portrait", "landscape", "rotate"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_audio_orientation_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_spatial_mode,
+          keywords = listOf("spatial", "audio", "surround", "3d", "sound", "mode"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_audio_spatial_mode,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_sources_category,
+          keywords = listOf("lyrics", "online", "sources", "providers", "lrclib", "spotify"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_sources_category,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_auto_fetch_online,
+          summaryRes = R.string.pref_lyrics_auto_fetch_online_summary,
+          keywords = listOf("lyrics", "auto fetch", "online", "download", "music"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_auto_fetch_online,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_providers_title,
+          keywords = listOf("lyrics", "providers", "sources", "lrclib", "musixmatch", "spotify"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_providers_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_paxsenix_api_key,
+          summaryRes = R.string.pref_paxsenix_api_key_summary,
+          keywords = listOf("paxsenix", "api key", "lyrics", "spotify", "musixmatch"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_paxsenix_api_key,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_translation_category,
+          keywords = listOf("lyrics", "translation", "romanization", "language"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_translation_category,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_auto_translate,
+          summaryRes = R.string.pref_lyrics_auto_translate_summary,
+          keywords = listOf("lyrics", "translate", "foreign", "auto", "language"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_auto_translate,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_target_language,
+          keywords = listOf("lyrics", "target", "language", "translate", "hindi", "english"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_target_language,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_lyrics_display_mode,
+          keywords = listOf("lyrics", "translation", "style", "display", "romanize"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+          targetRes = R.string.pref_lyrics_display_mode,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Reset Channel Balance to Center",
+          keywords = listOf("audio", "channel", "balance", "left", "right", "center", "reset"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "AutoEQ Target Curve",
+          keywords = listOf("autoeq", "target", "curve", "harman", "eq", "equalizer"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Choose Headphones / IEM",
+          keywords = listOf("autoeq", "headphones", "iem", "earphones", "eq", "preset"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Import ParametricEQ (.txt)",
+          keywords = listOf("autoeq", "import", "parametric", "eq", "txt", "equalizer"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Clear Imported ParametricEQ",
+          keywords = listOf("autoeq", "clear", "remove", "parametric", "eq", "equalizer"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+
+      // Decoder
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_decoder_hw_mode_title,
+          summaryRes = R.string.pref_decoder_hw_mode_summary,
+          keywords = listOf("hardware", "decoder", "mediacodec", "copy", "hw", "stutter", "2x"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+          targetRes = R.string.pref_decoder_hw_mode_title,
+        ),
+      )
+
+      // Folders & Library
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_hidden_scan_enable_in,
+          keywords = listOf("hidden", "scan", "nomedia", "folders", "library", "enable"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_hidden_scan_enable_in,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_library_clear_cache,
+          summaryRes = R.string.pref_library_clear_cache_summary,
+          keywords = listOf("clear", "metadata", "cache", "thumbnail", "library", "folders"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_library_clear_cache,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_library_force_rescan,
+          summaryRes = R.string.pref_library_force_rescan_summary,
+          keywords = listOf("rescan", "refresh", "library", "folders", "index", "storage"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_library_force_rescan,
+        ),
+      )
+
+      // Player Controls & Persistent Status Bar
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_hud_style_title,
+          summaryRes = R.string.pref_hud_style_summary,
+          keywords = listOf("volume", "brightness", "indicator", "hud", "style", "slider", "overlay"),
+          category = "Player",
+          screen = PlayerControlsPreferencesScreen,
+          targetRes = R.string.pref_hud_style_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_persistent_status_title,
+          summaryRes = R.string.pref_persistent_status_summary,
+          keywords = listOf("persistent", "status bar", "hud", "clock", "battery", "time", "progress"),
+          category = "Player",
+          screen = PlayerControlsPreferencesScreen,
+          targetRes = R.string.pref_persistent_status_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_persistent_status_enable,
+          summaryRes = R.string.pref_persistent_status_enable_summary,
+          keywords = listOf("persistent", "status bar", "enable", "hud", "clock", "battery"),
+          category = "Player",
+          screen = PersistentStatusBarPreferencesScreen,
+          targetRes = R.string.pref_persistent_status_enable,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_persistent_status_position,
+          keywords = listOf("persistent", "status bar", "position", "top", "bottom", "corner"),
+          category = "Player",
+          screen = PersistentStatusBarPreferencesScreen,
+          targetRes = R.string.pref_persistent_status_position,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_persistent_status_speed,
+          keywords = listOf("persistent", "status bar", "speed", "tag", "1.0x"),
+          category = "Player",
+          screen = PersistentStatusBarPreferencesScreen,
+          targetRes = R.string.pref_persistent_status_speed,
+        ),
+      )
+
+      // Gestures
+      add(
+        SearchablePreference(
+          title = "Left Tap MPV Macro",
+          keywords = listOf("gesture", "tap", "left", "mpv", "macro", "command"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Center Tap MPV Macro",
+          keywords = listOf("gesture", "tap", "center", "mpv", "macro", "command"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Right Tap MPV Macro",
+          keywords = listOf("gesture", "tap", "right", "mpv", "macro", "command"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+
+      // Subtitles
+      add(
+        SearchablePreference(
+          title = "OpenSubtitles API Key",
+          keywords = listOf("subtitles", "opensubtitles", "api key", "online", "download"),
+          category = "Subtitles",
+          screen = SubtitlesPreferencesScreen,
+        ),
+      )
+
+      // Downloader & Streaming
+      add(
+        SearchablePreference(
+          titleRes = R.string.downloads_location_reset,
+          keywords = listOf("download", "location", "folder", "reset", "storage"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Online Streaming links folder",
+          keywords = listOf("streaming", "online", "links", "folder", "download", "location"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Social video extractor API (Optional)",
+          keywords = listOf("extractor", "api", "social", "video", "downloader", "streaming"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Built-in browser & auto-mix",
+          keywords = listOf("browser", "auto-mix", "sniffer", "stream", "download"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Install Media Plugin",
+          keywords = listOf("plugin", "media", "yt-dlp", "install", "downloader"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Uninstall Media Plugin",
+          keywords = listOf("plugin", "media", "yt-dlp", "uninstall", "remove"),
+          category = "Downloader",
+          screen = DownloaderPreferencesScreen,
+        ),
+      )
+
+      // Advanced & Backup
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_advanced_verbose_logging_title,
+          summaryRes = R.string.pref_advanced_verbose_logging_summary,
+          keywords = listOf("verbose", "logging", "logs", "debug", "advanced"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+          targetRes = R.string.pref_advanced_verbose_logging_title,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_auto_cache_clean_now_title,
+          summaryRes = R.string.pref_auto_cache_clean_now_summary,
+          keywords = listOf("cache", "clean", "clear", "auto-clean", "storage", "temp"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Encrypted Full Backup (.hzbackup)",
+          keywords = listOf("backup", "encrypted", "export", "hzbackup", "restore", "save"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          title = "Restore Encrypted Backup",
+          keywords = listOf("backup", "restore", "encrypted", "import", "hzbackup"),
+          category = "Advanced",
+          screen = AdvancedPreferencesScreen,
+        ),
+      )
+
+      // Updates
+      add(
+        SearchablePreference(
+          titleRes = R.string.ui_auto_check_for_updates,
+          summaryRes = R.string.ui_check_on_startup,
+          keywords = listOf("update", "auto check", "startup", "version", "release"),
+          category = "Updates",
+          screen = UpdatePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.update_auto_install,
+          summaryRes = R.string.update_auto_install_summary,
+          keywords = listOf("update", "auto install", "download", "unmetered", "wifi"),
+          category = "Updates",
+          screen = UpdatePreferencesScreen,
+        ),
       )
 
       // About

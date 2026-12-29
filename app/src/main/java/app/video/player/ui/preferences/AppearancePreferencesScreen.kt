@@ -141,7 +141,6 @@ object AppearancePreferencesScreen : Screen {
     val maximumThumbnailParallelism = remember { maxThumbnailParallelism() }
     var isThumbnailParallelismDialogOpen by rememberSaveable { mutableStateOf(false) }
     val dualPaneForTablet by browserPreferences.dualPaneForTablet.collectAsState()
-    val treeFlattenDepth by browserPreferences.treeFlattenDepth.collectAsState()
     val thumbnailCacheClearedMessage = stringResource(R.string.pref_thumbnail_cache_cleared)
     var thumbnailCacheSize by remember { mutableStateOf(0L) }
 
@@ -299,11 +298,9 @@ object AppearancePreferencesScreen : Screen {
             // belong to the per-item connected background group.
             Column(modifier = Modifier.fillMaxWidth()) {
               val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
-              val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
               val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
               val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
               val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
-              val swipeBetweenMainTabs by preferences.swipeBetweenMainTabs.collectAsState()
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = true) {
                   ListPreference(
@@ -316,25 +313,6 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(settingsScreenStyle.titleRes),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-              }
-
-              PreferenceCard {
-                ExpressivePreferenceItem(standalone = true) {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_border_style_title),
-                    value = surfaceBorderStyle,
-                    onValueChange = preferences.surfaceBorderStyle::set,
-                    values = SurfaceBorderStyle.entries,
-                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
-                    title = { Text(stringResource(R.string.pref_border_style_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(surfaceBorderStyle.summaryRes),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },
@@ -391,23 +369,6 @@ object AppearancePreferencesScreen : Screen {
                     summary = {
                       Text(
                         text = stringResource(R.string.pref_home_festival_wishes_summary),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-              }
-
-              PreferenceCard {
-                ExpressivePreferenceItem(standalone = true) {
-                  SwitchPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_swipe_between_main_tabs_title),
-                    value = swipeBetweenMainTabs,
-                    onValueChange = preferences.swipeBetweenMainTabs::set,
-                    title = { Text(stringResource(R.string.pref_swipe_between_main_tabs_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(R.string.pref_swipe_between_main_tabs_summary),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     },
@@ -838,7 +799,7 @@ object AppearancePreferencesScreen : Screen {
 
           item {
             ExpressivePreferenceGroup {
-              val itemCount = 8
+              val itemCount = 6
               val unlimitedNameLines by preferences.unlimitedNameLines.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unlimited_name_lines_title),
@@ -957,26 +918,6 @@ object AppearancePreferencesScreen : Screen {
                 groupSize = itemCount,
               )
 
-              ExpressivePreferenceTile(index = 5, itemCount = itemCount) {
-                ListPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_tree_flatten_depth_title),
-                  value = treeFlattenDepth,
-                  onValueChange = browserPreferences.treeFlattenDepth::set,
-                  values = TreeFlattenDepth.entries,
-                  valueToText = { AnnotatedString(it.displayName) },
-                  title = { Text(stringResource(R.string.pref_tree_flatten_depth_title)) },
-                  summary = {
-                    Text(
-                      stringResource(
-                        R.string.pref_tree_flatten_depth_summary,
-                        treeFlattenDepth.displayName,
-                      ),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                )
-              }
-
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.ui_dual_pane_view),
                 value = dualPaneForTablet,
@@ -998,34 +939,7 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
-                groupIndex = 6,
-                groupSize = itemCount,
-              )
-
-              val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_delete_folder_all_contents),
-                value = deleteFolderAllContents,
-                onValueChange = { browserPreferences.deleteFolderAllContents.set(it) },
-                title = {
-                  Text(
-                    androidx.compose.ui.res.stringResource(
-                      app.video.player.R.string.ui_delete_folder_all_contents,
-                    ),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      if (deleteFolderAllContents) {
-                        "Deletes entire folder (all files)"
-                      } else {
-                        "Only media files (audio/video) are deleted"
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                groupIndex = 7,
+                groupIndex = 5,
                 groupSize = itemCount,
               )
             }
@@ -1323,7 +1237,7 @@ object AppearancePreferencesScreen : Screen {
           }
 
           item {
-            val dualHorizonItemCount = 9
+            val dualHorizonItemCount = 4
 
             ExpressivePreferenceGroup {
               val cinematicShowHeroSpotlight by browserPreferences.cinematicShowHeroSpotlight.collectAsState()
@@ -1412,71 +1326,6 @@ object AppearancePreferencesScreen : Screen {
                   },
                 )
               }
-
-              val libraryShowMusicTab by browserPreferences.libraryShowMusicTab.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_music_tab_title),
-                value = libraryShowMusicTab,
-                onValueChange = { browserPreferences.libraryShowMusicTab.set(it) },
-                title = { Text(stringResource(R.string.pref_library_show_music_tab_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_library_show_music_tab_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                groupIndex = 4,
-                groupSize = dualHorizonItemCount,
-              )
-
-              val libraryShowMoviesTab by browserPreferences.libraryShowMoviesTab.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_movies_tab_title),
-                value = libraryShowMoviesTab,
-                onValueChange = { browserPreferences.libraryShowMoviesTab.set(it) },
-                title = { Text(stringResource(R.string.pref_library_show_movies_tab_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_library_show_movies_tab_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                groupIndex = 5,
-                groupSize = dualHorizonItemCount,
-              )
-
-              val hideMoviesInVideoFolders by browserPreferences.hideMoviesInVideoFolders.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_hide_movies_in_video_folders_title),
-                value = hideMoviesInVideoFolders,
-                onValueChange = { browserPreferences.hideMoviesInVideoFolders.set(it) },
-                title = { Text(stringResource(R.string.pref_hide_movies_in_video_folders_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_hide_movies_in_video_folders_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                enabled = libraryShowMoviesTab,
-                groupIndex = 6,
-                groupSize = dualHorizonItemCount,
-              )
-
-              val openMovieDetailsOnTap by browserPreferences.openMovieDetailsOnTap.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_open_movie_details_on_tap_title),
-                value = openMovieDetailsOnTap,
-                onValueChange = { browserPreferences.openMovieDetailsOnTap.set(it) },
-                title = { Text(stringResource(R.string.pref_open_movie_details_on_tap_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_open_movie_details_on_tap_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                groupIndex = 7,
-                groupSize = dualHorizonItemCount,
-              )
             }
           }
 
@@ -1755,6 +1604,9 @@ object AppearancePreferencesScreen : Screen {
             item {
               ExpressivePreferenceGroup {
                 val navBarItemCount = 7
+                val gesturePreferences = koinInject<app.video.player.preferences.GesturePreferences>()
+                val swipeBetweenMainTabs by preferences.swipeBetweenMainTabs.collectAsState()
+                val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
                 val showQuickPlayFab by preferences.showQuickPlayFab.collectAsState()
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_title),
@@ -1786,16 +1638,6 @@ object AppearancePreferencesScreen : Screen {
                   groupIndex = 1,
                   groupSize = navBarItemCount,
                 )
-                val navigationBarGlow by preferences.navigationBarGlow.collectAsState()
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.navbar_glow_title),
-                  value = navigationBarGlow,
-                  onValueChange = preferences.navigationBarGlow::set,
-                  title = { Text(stringResource(R.string.navbar_glow_title)) },
-                  summary = { Text(stringResource(R.string.navbar_glow_summary), color = MaterialTheme.colorScheme.outline) },
-                  groupIndex = 2,
-                  groupSize = navBarItemCount,
-                )
                 val showContinueWatchingBadges by preferences.showContinueWatchingBadges.collectAsState()
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_continue_watching_badges_title),
@@ -1808,7 +1650,7 @@ object AppearancePreferencesScreen : Screen {
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  groupIndex = 3,
+                  groupIndex = 2,
                   groupSize = navBarItemCount,
                 )
                 val hideNavigationBarLabels by preferences.hideNavigationBarLabels.collectAsState()
@@ -1818,7 +1660,7 @@ object AppearancePreferencesScreen : Screen {
                   onValueChange = preferences.hideNavigationBarLabels::set,
                   title = { Text(stringResource(R.string.pref_hide_navigation_bar_labels_title)) },
                   summary = { Text(stringResource(R.string.pref_hide_navigation_bar_labels_summary), color = MaterialTheme.colorScheme.outline) },
-                  groupIndex = 4,
+                  groupIndex = 3,
                   groupSize = navBarItemCount,
                 )
                 val shrinkNavigationBarOnScroll by preferences.shrinkNavigationBarOnScroll.collectAsState()
@@ -1829,16 +1671,34 @@ object AppearancePreferencesScreen : Screen {
                   enabled = !hideNavigationBarLabels,
                   title = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_title)) },
                   summary = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_summary), color = MaterialTheme.colorScheme.outline) },
+                  groupIndex = 4,
+                  groupSize = navBarItemCount,
+                )
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_swipe_between_main_tabs_title),
+                  value = swipeBetweenMainTabs,
+                  onValueChange = preferences.swipeBetweenMainTabs::set,
+                  title = { Text(stringResource(R.string.pref_swipe_between_main_tabs_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_swipe_between_main_tabs_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
                   groupIndex = 5,
                   groupSize = navBarItemCount,
                 )
-                val progressiveNavigationBlur by preferences.progressiveNavigationBlur.collectAsState()
                 SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.progressive_navigation_blur_title),
-                  value = progressiveNavigationBlur,
-                  onValueChange = preferences.progressiveNavigationBlur::set,
-                  title = { Text(stringResource(R.string.progressive_navigation_blur_title)) },
-                  summary = { Text(stringResource(R.string.progressive_navigation_blur_summary), color = MaterialTheme.colorScheme.outline) },
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_nested_tab_swipes_title),
+                  value = nestedTabSwipesEnabled,
+                  onValueChange = gesturePreferences.nestedTabSwipesEnabled::set,
+                  title = { Text(stringResource(R.string.pref_nested_tab_swipes_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_nested_tab_swipes_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
                   groupIndex = 6,
                   groupSize = navBarItemCount,
                 )

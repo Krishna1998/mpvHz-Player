@@ -118,16 +118,6 @@ object GesturePreferencesScreen : Screen {
               )
               PreferenceDivider()
 
-              val nestedTabSwipesEnabled by preferences.nestedTabSwipesEnabled.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_nested_tab_swipes_title),
-                value = nestedTabSwipesEnabled,
-                onValueChange = preferences.nestedTabSwipesEnabled::set,
-                title = { Text(stringResource(R.string.pref_nested_tab_swipes_title)) },
-                summary = { Text(stringResource(R.string.pref_nested_tab_swipes_summary)) },
-              )
-              PreferenceDivider()
-
               val confirmBackToExit by preferences.confirmBackToExit.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_confirm_back_to_exit_title),

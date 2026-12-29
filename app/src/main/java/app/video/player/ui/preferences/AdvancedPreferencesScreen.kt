@@ -57,6 +57,7 @@ import app.video.player.preferences.AdvancedPreferences
 import app.video.player.preferences.FoldersPreferences
 import app.video.player.preferences.SettingsManager
 import app.video.player.preferences.SubtitlesPreferences
+import androidx.compose.runtime.collectAsState
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
 import app.video.player.presentation.components.ConfirmDialog
@@ -379,6 +380,23 @@ object AdvancedPreferencesScreen : Screen {
     ) { padding ->
       ProvideExpressivePreferenceLocals {
         val mpvConfStorageLocation = configurationFolderUri
+        val searchTarget by SettingsSearchNavigation.target.collectAsState()
+        var developerToolsExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val devSearchTargets = remember {
+          setOf(
+            "res:${R.string.pref_advanced_mpv_conf_storage_location}",
+            "res:${R.string.pref_advanced_mpv_conf}",
+            "res:${R.string.pref_mpv_conf_overrides_title}",
+            "res:${R.string.pref_advanced_input_conf}",
+            "res:${R.string.pref_advanced_verbose_logging_title}",
+            "res:${R.string.pref_advanced_dump_logs_title}",
+          )
+        }
+        LaunchedEffect(searchTarget) {
+          if (searchTarget?.screen == AdvancedPreferencesScreen && searchTarget?.key in devSearchTargets) {
+            developerToolsExpanded = true
+          }
+        }
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(AdvancedPreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
@@ -531,158 +549,9 @@ object AdvancedPreferencesScreen : Screen {
             }
           }
 
-          // Storage Root Section
+          // Data & Cache Section (moved directly under Backup & Restore)
           item {
-            PreferenceSectionHeader(position = PreferenceSectionPosition.Middle, title = stringResource(R.string.pref_section_storage_root))
-          }
-
-          item {
-            PreferenceCard {
-              ExpressivePreferenceItem {
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_mpv_conf_storage_location),
-                title = { Text(stringResource(R.string.pref_advanced_mpv_conf_storage_location)) },
-                summary = {
-                  Text(
-                    text =
-                      if (baseStorageFolder.isNotEmpty()) {
-                        getSimplifiedStoragePath(baseStorageFolder)
-                      } else {
-                        stringResource(R.string.pref_base_storage_folder_summary)
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                },
-                icon = {
-                  Icon(
-                    Icons.RoundedFilled.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
-                },
-                onClick = { storageRootPicker.launch(null) },
-              )
-              }
-
-              if (baseStorageFolder.isNotEmpty()) {
-                PreferenceDivider()
-                ExpressivePreferenceItem {
-                Preference(
-                  title = { Text(stringResource(R.string.pref_clear_storage_root_title)) },
-                  icon = {
-                    Icon(
-                      Icons.RoundedFilled.Clear,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.error,
-                    )
-                  },
-                  onClick = {
-                    if (subtitlesPreferences.fontsFolder.get() == baseStorageFolder) {
-                      subtitlesPreferences.fontsFolder.set("")
-                    }
-                    foldersPreferences.baseStorageFolder.set("")
-                    preferences.mpvConfStorageUri.set("")
-                    subtitlesPreferences.subtitleSaveFolder.set("")
-                  },
-                )
-                }
-              }
-            }
-          }
-
-          // MPV Configuration Section
-          item {
-            PreferenceSectionHeader(position = PreferenceSectionPosition.Middle, title = stringResource(R.string.pref_section_mpv_config))
-          }
-
-          item {
-            PreferenceCard {
-              var mpvConf by remember { mutableStateOf(preferences.mpvConf.get()) }
-              var inputConf by remember { mutableStateOf(preferences.inputConf.get()) }
-
-              // Load config files when storage location changes
-              LaunchedEffect(mpvConfStorageLocation) {
-                if (mpvConfStorageLocation.isBlank()) return@LaunchedEffect
-                withContext(Dispatchers.IO) {
-                  val tree = runCatching { DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri()) }.getOrNull()
-                    ?: return@withContext
-                  fun readConfig(fileName: String): String? =
-                    runCatching {
-                      tree.findFile(fileName)?.takeIf { it.exists() }?.let { configFile ->
-                        context.contentResolver.openInputStream(configFile.uri)?.bufferedReader()?.use { reader ->
-                          reader.readText()
-                        }
-                      }
-                    }.getOrNull()
-
-                  val loadedMpvConf = readConfig("mpv.conf")
-                  val loadedInputConf = readConfig("input.conf")
-                  loadedMpvConf?.let(mpvConfigCache::update)
-                  loadedInputConf?.let { content ->
-                    preferences.inputConf.set(content)
-                    File(context.filesDir, "input.conf").writeText(content)
-                  }
-                  withContext(Dispatchers.Main) {
-                    if (loadedMpvConf != null) mpvConf = loadedMpvConf
-                    if (loadedInputConf != null) inputConf = loadedInputConf
-                  }
-                }
-              }
-
-              ExpressivePreferenceItem {
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_mpv_conf),
-                title = { Text(stringResource(R.string.pref_advanced_mpv_conf)) },
-                summary = {
-                  val firstLine = mpvConf.lines().firstOrNull()
-                  if (firstLine != null && firstLine.isNotBlank()) {
-                    Text(firstLine, color = MaterialTheme.colorScheme.outline)
-                  } else {
-                    Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
-                  }
-                },
-                onClick = {
-                  backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.MPV_CONF))
-                },
-              )
-              }
-
-              PreferenceDivider()
-
-              MpvConfigOverridePreference(
-                preferences = preferences,
-                modifier = Modifier.settingsSearchTarget(R.string.pref_mpv_conf_overrides_title),
-              )
-
-              PreferenceDivider()
-
-              ExpressivePreferenceItem {
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_input_conf),
-                title = { Text(stringResource(R.string.pref_advanced_input_conf)) },
-                summary = {
-                  val firstLine = inputConf.lines().firstOrNull()
-                  if (firstLine != null && firstLine.isNotBlank()) {
-                    Text(firstLine, color = MaterialTheme.colorScheme.outline)
-                  } else {
-                    Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
-                  }
-                },
-                onClick = {
-                  backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.INPUT_CONF))
-                },
-              )
-              }
-            }
-          }
-
-
-
-          // Data & Cache Section
-          item {
-            PreferenceSectionHeader(position = PreferenceSectionPosition.Last, title = stringResource(R.string.pref_section_data_cache))
+            PreferenceSectionHeader(position = PreferenceSectionPosition.Middle, title = stringResource(R.string.pref_section_data_cache))
           }
 
           item {
@@ -1110,9 +979,11 @@ object AdvancedPreferencesScreen : Screen {
             }
           }
 
+          // Collapsed Developer Tools section (Storage Root, MPV Config & Logging)
           item {
             PreferenceSectionHeader(
-              title = stringResource(R.string.pref_advanced_section_logging),
+              position = PreferenceSectionPosition.Last,
+              title = "Developer Tools",
             )
           }
 
@@ -1121,51 +992,200 @@ object AdvancedPreferencesScreen : Screen {
             @Suppress("DEPRECATION")
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             val verboseLogging by preferences.verboseLogging.collectAsState()
+            var mpvConf by remember { mutableStateOf(preferences.mpvConf.get()) }
+            var inputConf by remember { mutableStateOf(preferences.inputConf.get()) }
+
+            LaunchedEffect(mpvConfStorageLocation) {
+              if (mpvConfStorageLocation.isBlank()) return@LaunchedEffect
+              withContext(Dispatchers.IO) {
+                val tree = runCatching { DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri()) }.getOrNull()
+                  ?: return@withContext
+                fun readConfig(fileName: String): String? =
+                  runCatching {
+                    tree.findFile(fileName)?.takeIf { it.exists() }?.let { configFile ->
+                      context.contentResolver.openInputStream(configFile.uri)?.bufferedReader()?.use { reader ->
+                        reader.readText()
+                      }
+                    }
+                  }.getOrNull()
+
+                val loadedMpvConf = readConfig("mpv.conf")
+                val loadedInputConf = readConfig("input.conf")
+                loadedMpvConf?.let(mpvConfigCache::update)
+                loadedInputConf?.let { content ->
+                  preferences.inputConf.set(content)
+                  File(context.filesDir, "input.conf").writeText(content)
+                }
+                withContext(Dispatchers.Main) {
+                  if (loadedMpvConf != null) mpvConf = loadedMpvConf
+                  if (loadedInputConf != null) inputConf = loadedInputConf
+                }
+              }
+            }
 
             PreferenceCard {
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_verbose_logging_title),
-                value = verboseLogging,
-                onValueChange = preferences.verboseLogging::set,
-                title = { Text(stringResource(R.string.pref_advanced_verbose_logging_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_advanced_verbose_logging_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
               ExpressivePreferenceItem {
                 Preference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_dump_logs_title),
-                  title = { Text(stringResource(R.string.pref_advanced_dump_logs_title)) },
+                  title = { Text("Developer Tools") },
                   summary = {
                     Text(
-                      stringResource(R.string.pref_advanced_dump_logs_summary),
+                      text = "mpv.conf, input.conf, storage root, verbose logs & debug dump",
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  onClick = {
-                    scope.launch(Dispatchers.IO) {
-                      val deviceInfo = app.video.player.presentation.crash.CrashActivity.collectDeviceInfo()
-                      val logcat = app.video.player.presentation.crash.CrashActivity.collectLogcat()
-                      val combined = app.video.player.presentation.crash.CrashActivity.concatLogs(deviceInfo, null, logcat)
-                      val clipText = if (combined.length > 200_000) combined.takeLast(200_000) else combined
-                      withContext(Dispatchers.Main) {
-                        try {
-                          clipboard.setText(androidx.compose.ui.text.AnnotatedString(clipText))
-                        } catch (_: Exception) {
+                  icon = {
+                    Icon(
+                      if (developerToolsExpanded) Icons.RoundedFilled.ExpandLess else Icons.RoundedFilled.ExpandMore,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
+                  onClick = { developerToolsExpanded = !developerToolsExpanded },
+                )
+              }
+
+              if (developerToolsExpanded) {
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_mpv_conf_storage_location),
+                    title = { Text(stringResource(R.string.pref_advanced_mpv_conf_storage_location)) },
+                    summary = {
+                      Text(
+                        text =
+                          if (baseStorageFolder.isNotEmpty()) {
+                            getSimplifiedStoragePath(baseStorageFolder)
+                          } else {
+                            stringResource(R.string.pref_base_storage_folder_summary)
+                          },
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = { storageRootPicker.launch(null) },
+                  )
+                }
+
+                if (baseStorageFolder.isNotEmpty()) {
+                  PreferenceDivider()
+                  ExpressivePreferenceItem {
+                    Preference(
+                      title = { Text(stringResource(R.string.pref_clear_storage_root_title)) },
+                      icon = {
+                        Icon(
+                          Icons.RoundedFilled.Clear,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.error,
+                        )
+                      },
+                      onClick = {
+                        if (subtitlesPreferences.fontsFolder.get() == baseStorageFolder) {
+                          subtitlesPreferences.fontsFolder.set("")
                         }
+                        foldersPreferences.baseStorageFolder.set("")
+                        preferences.mpvConfStorageUri.set("")
+                        subtitlesPreferences.subtitleSaveFolder.set("")
+                      },
+                    )
+                  }
+                }
+
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_mpv_conf),
+                    title = { Text(stringResource(R.string.pref_advanced_mpv_conf)) },
+                    summary = {
+                      val firstLine = mpvConf.lines().firstOrNull()
+                      if (firstLine != null && firstLine.isNotBlank()) {
+                        Text(firstLine, color = MaterialTheme.colorScheme.outline)
+                      } else {
+                        Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
                       }
-                      activity?.let {
-                        app.video.player.presentation.crash.CrashActivity.shareLogs(deviceInfo, null, logcat, it)
+                    },
+                    onClick = {
+                      backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.MPV_CONF))
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+                MpvConfigOverridePreference(
+                  preferences = preferences,
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_mpv_conf_overrides_title),
+                )
+
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_input_conf),
+                    title = { Text(stringResource(R.string.pref_advanced_input_conf)) },
+                    summary = {
+                      val firstLine = inputConf.lines().firstOrNull()
+                      if (firstLine != null && firstLine.isNotBlank()) {
+                        Text(firstLine, color = MaterialTheme.colorScheme.outline)
+                      } else {
+                        Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
                       }
-                    }
+                    },
+                    onClick = {
+                      backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.INPUT_CONF))
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_verbose_logging_title),
+                  value = verboseLogging,
+                  onValueChange = preferences.verboseLogging::set,
+                  title = { Text(stringResource(R.string.pref_advanced_verbose_logging_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_advanced_verbose_logging_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
                   },
                 )
+
+                PreferenceDivider()
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_dump_logs_title),
+                    title = { Text(stringResource(R.string.pref_advanced_dump_logs_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_advanced_dump_logs_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = {
+                      scope.launch(Dispatchers.IO) {
+                        val deviceInfo = app.video.player.presentation.crash.CrashActivity.collectDeviceInfo()
+                        val logcat = app.video.player.presentation.crash.CrashActivity.collectLogcat()
+                        val combined = app.video.player.presentation.crash.CrashActivity.concatLogs(deviceInfo, null, logcat)
+                        val clipText = if (combined.length > 200_000) combined.takeLast(200_000) else combined
+                        withContext(Dispatchers.Main) {
+                          try {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(clipText))
+                          } catch (_: Exception) {
+                          }
+                        }
+                        activity?.let {
+                          app.video.player.presentation.crash.CrashActivity.shareLogs(deviceInfo, null, logcat, it)
+                        }
+                      }
+                    },
+                  )
+                }
               }
             }
           }

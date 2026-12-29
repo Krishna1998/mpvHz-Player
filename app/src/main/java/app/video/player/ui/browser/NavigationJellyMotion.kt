@@ -42,7 +42,7 @@ internal data class NavigationJellyFrame(
 
 @Stable
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
-  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 680.0, 0.76)
+  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 620.0, 0.72)
   private val velocity = NavigationJellySpring(0.0, 340.0, 0.65)
   private val press = NavigationJellySpring(0.0, 760.0, 0.76)
   private val scaleX = NavigationJellySpring(1.0, 380.0, 0.50)
@@ -296,7 +296,7 @@ internal fun DrawScope.navigationJellyPath(
   val tabWidth = ((size.width - 2 * inset) / count.coerceAtLeast(1)).coerceAtLeast(0f)
   val itemHeight = (size.height - 2 * inset).coerceAtLeast(0f)
   val centerX = inset + (frame.position + 0.5f) * tabWidth
-  val maxHalfHeight = ((size.height / 2f) - inset).coerceAtLeast(0f)
+  val maxHalfHeight = ((size.height / 2f) - inset * 0.75f).coerceAtLeast(0f)
   val halfWidth = (tabWidth * frame.pillScaleX / 2f).coerceAtLeast(0f)
   val halfHeight = (itemHeight * frame.pillScaleY / 2f).coerceIn(0f, maxHalfHeight)
   val radius = when {
@@ -304,8 +304,8 @@ internal fun DrawScope.navigationJellyPath(
     cornerRadiusPx != null -> cornerRadiusPx.coerceIn(0f, min(halfWidth, halfHeight))
     else -> min(halfWidth, halfHeight)
   }
-  val left = (centerX - halfWidth).coerceAtLeast(inset)
-  val right = (centerX + halfWidth).coerceAtMost((size.width - inset).coerceAtLeast(left))
+  val left = (centerX - halfWidth).coerceAtLeast(inset * 0.5f)
+  val right = (centerX + halfWidth).coerceAtMost((size.width - inset * 0.5f).coerceAtLeast(left))
   val rx = if (cornerRadiusPx != null) radius else (radius * frame.pillScaleX).coerceIn(0f, min((right - left) / 2f, halfHeight))
   val ry = if (cornerRadiusPx != null) radius else (radius * frame.pillScaleY).coerceIn(0f, min((right - left) / 2f, halfHeight))
   return Path().apply {

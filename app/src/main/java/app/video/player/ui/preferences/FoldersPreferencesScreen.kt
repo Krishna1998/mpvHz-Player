@@ -517,6 +517,92 @@ object FoldersPreferencesScreen : Screen {
               }
             }
           }
+          item(key = "library-tabs-and-movies") {
+            Column {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = "Library Tabs & Movies",
+                topPadding = 24.dp,
+              )
+              val libraryShowMusicTab by browserPreferences.libraryShowMusicTab.collectAsState()
+              val libraryShowMoviesTab by browserPreferences.libraryShowMoviesTab.collectAsState()
+              val hideMoviesInVideoFolders by browserPreferences.hideMoviesInVideoFolders.collectAsState()
+              val openMovieDetailsOnTap by browserPreferences.openMovieDetailsOnTap.collectAsState()
+              val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
+              PreferenceCard {
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_music_tab_title),
+                  value = libraryShowMusicTab,
+                  onValueChange = { browserPreferences.libraryShowMusicTab.set(it) },
+                  title = { Text(stringResource(R.string.pref_library_show_music_tab_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_library_show_music_tab_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_movies_tab_title),
+                  value = libraryShowMoviesTab,
+                  onValueChange = { browserPreferences.libraryShowMoviesTab.set(it) },
+                  title = { Text(stringResource(R.string.pref_library_show_movies_tab_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_library_show_movies_tab_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_hide_movies_in_video_folders_title),
+                  value = hideMoviesInVideoFolders,
+                  onValueChange = { browserPreferences.hideMoviesInVideoFolders.set(it) },
+                  enabled = libraryShowMoviesTab,
+                  title = { Text(stringResource(R.string.pref_hide_movies_in_video_folders_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_hide_movies_in_video_folders_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_open_movie_details_on_tap_title),
+                  value = openMovieDetailsOnTap,
+                  onValueChange = { browserPreferences.openMovieDetailsOnTap.set(it) },
+                  title = { Text(stringResource(R.string.pref_open_movie_details_on_tap_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_open_movie_details_on_tap_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.ui_delete_folder_all_contents),
+                  value = deleteFolderAllContents,
+                  onValueChange = { browserPreferences.deleteFolderAllContents.set(it) },
+                  title = { Text(stringResource(R.string.ui_delete_folder_all_contents)) },
+                  summary = {
+                    Text(
+                      text =
+                        if (deleteFolderAllContents) {
+                          "Deletes entire folder (all files)"
+                        } else {
+                          "Only media files (audio/video) are deleted"
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
+            }
+          }
           item(key = "library-maintenance") {
             Column {
               PreferenceSectionHeader(

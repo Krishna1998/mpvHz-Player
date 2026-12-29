@@ -229,6 +229,8 @@ internal fun SettingsScaffold(
 @Composable
 fun PreferenceCard(
   modifier: Modifier = Modifier,
+  horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+  verticalPadding: androidx.compose.ui.unit.Dp? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -280,7 +282,7 @@ fun PreferenceCard(
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = if (playerPanel) 0.dp else 6.dp)
+      .padding(horizontal = horizontalPadding, vertical = verticalPadding ?: if (playerPanel) 0.dp else 6.dp)
       .then(if (lowEnd || reduceMotion) Modifier else Modifier.animateContentSize(AppMotion.IntSizeSpring)),
   ) {
     val columnScope = this

@@ -168,7 +168,7 @@ object UpdatePreferencesScreen : Screen {
             Column(modifier = Modifier.fillMaxWidth()) {
               SectionHeaderLabel(stringResource(R.string.ui_auto_check_for_updates))
               Spacer(Modifier.height(8.dp))
-              PreferenceCard {
+              PreferenceCard(horizontalPadding = 0.dp, verticalPadding = 0.dp) {
                 SwitchPreference(
                   value = isAutoUpdate,
                   onValueChange = { updateViewModel?.toggleAutoUpdate(it) },

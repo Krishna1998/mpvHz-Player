@@ -4043,7 +4043,8 @@ private fun CarDrivingModeOverlay(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
         ) {}
-        .padding(horizontal = 24.dp, vertical = 32.dp),
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 24.dp, vertical = 20.dp),
   ) {
     Column(
       modifier = Modifier.fillMaxSize(),

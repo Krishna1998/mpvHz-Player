@@ -193,26 +193,11 @@ object PersistentStatusBarPreferencesScreen : Screen {
           item {
             PreferenceCard {
               SwitchPreference(
-                value = preferFinishTime,
-                onValueChange = prefs.persistentStatusPreferFinishTime::set,
-                title = { Text(stringResource(R.string.pref_persistent_status_finish_time)) },
-                summary = { Text(stringResource(R.string.pref_persistent_status_finish_summary)) },
-              )
-              PreferenceDivider()
-              SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_persistent_status_speed),
                 value = showSpeed,
                 onValueChange = prefs.persistentStatusShowSpeed::set,
                 title = { Text(stringResource(R.string.pref_persistent_status_speed)) },
               )
-              DevicePreference(R.string.pref_persistent_status_micro_battery) {
-                PreferenceDivider()
-                SwitchPreference(
-                  value = microBattery,
-                  onValueChange = prefs.persistentStatusMicroBattery::set,
-                  title = { Text(stringResource(R.string.pref_persistent_status_micro_battery)) },
-                )
-              }
             }
           }
           item { Box(Modifier.height(24.dp)) }
