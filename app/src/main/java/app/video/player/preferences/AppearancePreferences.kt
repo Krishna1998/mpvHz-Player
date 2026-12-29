@@ -239,20 +239,35 @@ class AppearancePreferences(
       }
     }
 
-    // One-time seamless migration from legacy 3 separate Retro style entries to unified Retro + RetroColorPalette.
+    // Seamless migration: Retro now lives directly as Retro Arcade / Retro SNES inside Surface interface style.
     when (surfaceInterfaceStyle.get()) {
+      SurfaceInterfaceStyle.Retro -> {
+        if (retroColorPalette.get() == app.video.player.ui.theme.RetroColorPalette.Snes) {
+          surfaceInterfaceStyle.set(SurfaceInterfaceStyle.RetroSnes)
+        } else {
+          retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Arcade)
+          surfaceInterfaceStyle.set(SurfaceInterfaceStyle.RetroArcade)
+        }
+      }
       SurfaceInterfaceStyle.RetroArcade -> {
         retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Arcade)
-        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
       }
       SurfaceInterfaceStyle.RetroGameBoy -> {
-        retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.GameBoy)
-        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
+        retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Arcade)
+        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.RetroArcade)
       }
       SurfaceInterfaceStyle.RetroSnes -> {
         retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Snes)
-        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
       }
+      // Migrate removed interface styles to the default Liquid Glass style.
+      SurfaceInterfaceStyle.AmoledMatte,
+      SurfaceInterfaceStyle.MaterialExpressive,
+      SurfaceInterfaceStyle.SwissStudio,
+      SurfaceInterfaceStyle.CozySepiaPaper,
+      SurfaceInterfaceStyle.NordicAurora,
+      SurfaceInterfaceStyle.BlueprintHud,
+      SurfaceInterfaceStyle.SoftClay3D,
+      -> surfaceInterfaceStyle.set(SurfaceInterfaceStyle.LiquidGlass)
       else -> Unit
     }
     app.video.player.ui.theme.ActiveRetroColorPalette.value = retroColorPalette.get()

@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -368,6 +370,32 @@ internal fun YouTubeMusicHubContent(
           }
 
         val showInlineLoading = uiState.isLoading && home != null
+        val hasLikedShelf = likedSongs.isNotEmpty() && uiState.selectedMusicChipParams == null
+        val firstQuickPicksShelfId = remember(shelves) {
+          shelves.firstOrNull { shelf ->
+            shelf.style == YouTubeMusicShelfStyle.QUICK_PICKS &&
+              shelf.items.any { it is YouTubeMusicShelfItem.Track }
+          }?.id
+        }
+        val showStandaloneMoodRow = chips.isNotEmpty() && !hasLikedShelf && firstQuickPicksShelfId == null
+        val moodPillSlot: (@Composable () -> Unit)? =
+          if (chips.isNotEmpty()) {
+            {
+              MusicMoodSplitPill(
+                activeChip = activeChip,
+                style = style,
+                isDark = isDark,
+                borderScale = borderScale,
+                wallpaperActive = wallpaperActive,
+                reduceMotion = reduceMotion,
+                onOpenSheet = { showMoodSheet = true },
+                onClearMood = { onSelectChip(null) },
+              )
+            }
+          } else {
+            null
+          }
+
         LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxSize(),
@@ -386,26 +414,17 @@ internal fun YouTubeMusicHubContent(
             }
           }
 
-          // Compact single-row mood trigger (For you bento grid removed to avoid duplicating tracks above Song mixes)
-          if (chips.isNotEmpty() || showInlineLoading) {
+          // Inline mood pill sits on the first Song mixes / Liked music header row (fallback row only if no shelf exists)
+          if (showStandaloneMoodRow || showInlineLoading) {
             item(key = "music_hub_header", contentType = "music_hub_header") {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (chips.isNotEmpty()) {
+                if (showStandaloneMoodRow) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    MusicMoodSplitPill(
-                      activeChip = activeChip,
-                      style = style,
-                      isDark = isDark,
-                      borderScale = borderScale,
-                      wallpaperActive = wallpaperActive,
-                      reduceMotion = reduceMotion,
-                      onOpenSheet = { showMoodSheet = true },
-                      onClearMood = { onSelectChip(null) },
-                    )
+                    moodPillSlot?.invoke()
                   }
                 }
                 AnimatedVisibility(
@@ -432,7 +451,7 @@ internal fun YouTubeMusicHubContent(
           }
 
     // Account Quick Access: Liked Music
-    if (likedSongs.isNotEmpty() && uiState.selectedMusicChipParams == null) {
+    if (hasLikedShelf) {
       item(key = "music_liked_songs_shelf", contentType = "music_quick_picks") {
         val previewTracks = remember(likedSongs) { likedSongs.take(12) }
         MusicQuickPicksShelfBlock(
@@ -442,6 +461,7 @@ internal fun YouTubeMusicHubContent(
           resolvingVideoId = uiState.musicResolvingVideoId,
           activeVideoId = activeVideoId,
           actionLabel = "See all",
+          headerTrailing = moodPillSlot,
           onHeaderAction = onOpenLikedMusic,
           onShuffleAll = { onPlayTracks(likedSongs, 0, true) },
           onPlayAll = { onPlayTracks(likedSongs, 0, false) },
@@ -467,6 +487,7 @@ internal fun YouTubeMusicHubContent(
               tracks = tracks,
               resolvingVideoId = uiState.musicResolvingVideoId,
               activeVideoId = activeVideoId,
+              headerTrailing = if (!hasLikedShelf && shelf.id == firstQuickPicksShelfId) moodPillSlot else null,
               onShuffleAll = { onPlayTracks(tracks, 0, true) },
               onPlayAll = { onPlayTracks(tracks, 0, false) },
               onTrackClick = { idx -> onPlayTracks(tracks, idx, false) },
@@ -599,16 +620,18 @@ private fun MusicMoodSplitPill(
     border = borderStroke,
     modifier =
       Modifier
-        .height(34.dp)
+        .height(32.dp)
+        .widthIn(max = 132.dp)
         .then(if (reduceMotion) Modifier else Modifier.animateContentSize(AppMotion.IntSizeSpring)),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Row(
         modifier =
           Modifier
+            .weight(1f, fill = false)
             .fillMaxHeight()
             .clickable(onClick = onOpenSheet)
-            .padding(start = 11.dp, end = if (isFiltered) 8.dp else 9.dp),
+            .padding(start = 9.dp, end = if (isFiltered) 6.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
       ) {
@@ -1006,6 +1029,7 @@ private fun MusicQuickPicksShelfBlock(
   resolvingVideoId: String?,
   activeVideoId: String? = null,
   actionLabel: String = "Play all",
+  headerTrailing: (@Composable () -> Unit)? = null,
   onHeaderAction: (() -> Unit)? = null,
   onShuffleAll: (() -> Unit)? = null,
   onPlayAll: () -> Unit,
@@ -1090,6 +1114,7 @@ private fun MusicQuickPicksShelfBlock(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        headerTrailing?.invoke()
         if (onShuffleAll != null && tracks.size > 1) {
           val shuffleBg =
             retro?.surfaceAlt

@@ -176,6 +176,11 @@ object PreferencesScreen : Screen {
         onSelect = { style ->
           val wasBlur = surfaceInterfaceStyle.usesBlurBackdrop
           appearancePreferences.surfaceInterfaceStyle.set(style)
+          if (style == SurfaceInterfaceStyle.RetroArcade) {
+            appearancePreferences.setRetroColorPalette(RetroColorPalette.Arcade)
+          } else if (style == SurfaceInterfaceStyle.RetroSnes) {
+            appearancePreferences.setRetroColorPalette(RetroColorPalette.Snes)
+          }
           // Only Liquid Glass activates optical Liquid Glass mode; Frosted Satin is fully separate.
           appearancePreferences.liquidGlassEnabled.set(style.usesLiquidGlass)
           if (!wasBlur && style.usesBlurBackdrop && decoderPreferences.alwaysCoolThermalMode.get()) {
@@ -480,7 +485,6 @@ object PreferencesScreen : Screen {
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
     val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
-    val retroColorPalette by appearancePreferences.retroColorPalette.collectAsState()
     val retroScanlinesEnabled by appearancePreferences.retroScanlinesEnabled.collectAsState()
     val retroScanlineIntensity by appearancePreferences.retroScanlineIntensity.collectAsState()
     val tryHwDecoding by decoderPreferences.tryHWDecoding.collectAsState()
@@ -518,40 +522,13 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_surface_style_title),
-            summary = if (surfaceInterfaceStyle.isRetro) {
-              "Retro • ${retroColorPalette.label} (9 color palettes)"
-            } else {
-              "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}"
-            },
+            summary = "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}",
             icon = Icons.RoundedFilled.AutoAwesome,
             screen = PreferencesScreen,
             gradient = listOf(Color(0xFF40C4FF), Color(0xFF536DFE)),
             pastelColor = Color(0xFFC2DCFF),
             onCustomClick = onSurfaceStyleClick,
           ),
-          if (surfaceInterfaceStyle.isRetro) {
-            SettingsDestination(
-              title = "Retro Color",
-              summary = "${retroColorPalette.label} • ${retroColorPalette.summary}",
-              icon = Icons.RoundedFilled.Palette,
-              screen = PreferencesScreen,
-              gradient = listOf(Color(0xFFFFB000), Color(0xFFFF4FD8)),
-              pastelColor = Color(0xFFFFE5B4),
-              onCustomClick = {
-                val all = RetroColorPalette.entries
-                val next = all[(all.indexOf(retroColorPalette) + 1) % all.size]
-                appearancePreferences.setRetroColorPalette(next)
-              },
-              footerContent = {
-                RetroColorSwatchGrid(
-                  selected = retroColorPalette,
-                  onSelect = { appearancePreferences.setRetroColorPalette(it) },
-                )
-              },
-            )
-          } else {
-            null
-          },
           if (surfaceInterfaceStyle.isRetro) {
             SettingsDestination(
               title = "Retro Scanlines",
@@ -1675,24 +1652,20 @@ private fun SurfaceInterfaceStylePickerDialog(
   onDismiss: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val effectiveCurrent = if (currentStyle.isRetro) SurfaceInterfaceStyle.Retro else currentStyle
+  val effectiveCurrent = currentStyle
   val groups = remember {
     listOf(
       "Core Styles" to listOf(
         SurfaceInterfaceStyle.LiquidGlass,
-        SurfaceInterfaceStyle.AmoledMatte,
-        SurfaceInterfaceStyle.MaterialExpressive,
         SurfaceInterfaceStyle.FrostedSatin,
         SurfaceInterfaceStyle.MinimalOutline,
       ),
-      "Retro (9 Color Palettes)" to listOf(SurfaceInterfaceStyle.Retro),
-      "New Signature Styles" to listOf(
+      "Retro" to listOf(
+        SurfaceInterfaceStyle.RetroArcade,
+        SurfaceInterfaceStyle.RetroSnes,
+      ),
+      "Signature Style" to listOf(
         SurfaceInterfaceStyle.NeoBrutalPop,
-        SurfaceInterfaceStyle.SwissStudio,
-        SurfaceInterfaceStyle.CozySepiaPaper,
-        SurfaceInterfaceStyle.NordicAurora,
-        SurfaceInterfaceStyle.BlueprintHud,
-        SurfaceInterfaceStyle.SoftClay3D,
       ),
     )
   }
@@ -1760,15 +1733,15 @@ private fun SurfaceInterfaceStylePickerDialog(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                  if (styleOption == SurfaceInterfaceStyle.Retro) {
+                  if (styleOption == SurfaceInterfaceStyle.RetroArcade || styleOption == SurfaceInterfaceStyle.RetroSnes) {
+                    val swatches =
+                      if (styleOption == SurfaceInterfaceStyle.RetroArcade) {
+                        listOf(Color(0xFF0F1426), Color(0xFF38F2FF), Color(0xFFFF4FD8))
+                      } else {
+                        listOf(Color(0xFFECE8DF), Color(0xFFC83E37), Color(0xFF2B4C7E))
+                      }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                      listOf(
-                        Color(0xFF38F2FF),
-                        Color(0xFFFFB000),
-                        Color(0xFF39FF7A),
-                        Color(0xFFFF7A3D),
-                        Color(0xFFC83E37),
-                      ).forEach { c ->
+                      swatches.forEach { c ->
                         Box(
                           modifier = Modifier
                             .size(9.dp)
