@@ -402,6 +402,13 @@ internal fun StreamBrowserDialog(
     onDismissRequest = { (exitHandler ?: onDismiss).invoke() },
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
+    val dialogView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(dialogView) {
+      val win = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+      @Suppress("DEPRECATION")
+      win?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+      onDispose {}
+    }
     StreamBrowserContent(
       initialUrl = initialUrl,
       refreshTargetTitle = refreshTargetTitle,
@@ -1475,8 +1482,9 @@ internal fun StreamBrowserContent(
             .distinctBy { it.second }
             .take(5)
         } else {
+          val recentHistory = history.take(80)
           (bookmarks.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { it.title to it.url } +
-            history.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { it.title to it.url })
+            recentHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { it.title to it.url })
             .distinctBy { it.second }
             .take(5)
         }
@@ -2083,16 +2091,17 @@ internal fun StreamBrowserContent(
       Modifier
         .fillMaxSize()
         .then(if (settings.fullscreenMode) Modifier else Modifier.statusBarsPadding())
-        .navigationBarsPadding()
-        .imePadding(),
+        .navigationBarsPadding(),
   ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      if (!settings.bottomAddressBar) {
-        AddressChromeBar()
-      }
+    Box(modifier = Modifier.fillMaxSize()) {
+      Column(modifier = Modifier.fillMaxSize()) {
+        if (!settings.bottomAddressBar) {
+          AddressChromeBar()
+        }
 
-      // Main Content Area
-      Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // Main Content Area — never wrapped in imePadding() so WebView never resizes/relayouts
+        // on every frame of the keyboard open/close animation.
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         val tab = activeTab
         if (tab == null || tab.url.isBlank()) {
           // Homepage / Speed Dial
@@ -2319,8 +2328,8 @@ internal fun StreamBrowserContent(
           }
         }
 
-        // Address bar autocomplete dropdown overlay
-        if (addressFocused && suggestions.isNotEmpty()) {
+        // Address bar autocomplete dropdown overlay (top mode)
+        if (!settings.bottomAddressBar && addressFocused && suggestions.isNotEmpty()) {
           Surface(
             shape = cardShape,
             color = retro?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2329,7 +2338,7 @@ internal fun StreamBrowserContent(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .align(if (settings.bottomAddressBar) Alignment.BottomCenter else Alignment.TopCenter)
+                .align(Alignment.TopCenter)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
           ) {
             Column {
@@ -2354,8 +2363,49 @@ internal fun StreamBrowserContent(
         }
       }
 
+        if (settings.bottomAddressBar) {
+          Spacer(Modifier.height(60.dp))
+        }
+      }
+
       if (settings.bottomAddressBar) {
-        AddressChromeBar()
+        Column(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .align(Alignment.BottomCenter)
+              .imePadding(),
+        ) {
+          if (addressFocused && suggestions.isNotEmpty()) {
+            Surface(
+              shape = cardShape,
+              color = retro?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+              border = borderStroke,
+              shadowElevation = if (retro != null) 0.dp else 6.dp,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Column {
+                suggestions.forEachIndexed { idx, (title, url) ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth().clickable { navigateActive(url) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Icon(Icons.RoundedFilled.Search, contentDescription = null, tint = mutedColor, modifier = Modifier.size(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = inkColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text(url, style = MaterialTheme.typography.labelSmall, color = mutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                  }
+                  if (idx < suggestions.lastIndex) {
+                    HorizontalDivider(color = retro?.border?.copy(alpha = 0.25f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                  }
+                }
+              }
+            }
+          }
+          AddressChromeBar()
+        }
       }
     }
   }
