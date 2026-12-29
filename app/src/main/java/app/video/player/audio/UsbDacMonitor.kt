@@ -413,7 +413,7 @@ class UsbDacMonitor(
       card.addView(subView)
 
       val warnView = TextView(activity).apply {
-        text = "⚠ Important: Pause playback here before playing video or audio in another app so sound switches over cleanly."
+        text = "⚠ Important: Accept only if you have a USB DAC. Pause playback here before playing video or audio in another app so sound switches over cleanly."
         setTextColor(warnText)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         setTypeface(typeface, Typeface.BOLD)
@@ -460,7 +460,9 @@ class UsbDacMonitor(
       }
 
       val acceptBtn = TextView(activity).apply {
-        text = "Accept"
+        text = "Accept (5s)"
+        isEnabled = false
+        alpha = 0.45f
         setTextColor(acceptText)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
         setTypeface(typeface, Typeface.BOLD)
@@ -471,6 +473,7 @@ class UsbDacMonitor(
           setColor(acceptBg)
         }
         setOnClickListener {
+          if (!isEnabled) return@setOnClickListener
           pendingPromptDacName = null
           acceptedThisConnection = true
           activePromptDialog = null
@@ -489,6 +492,21 @@ class UsbDacMonitor(
         }
       }
 
+      var remainingSec = 5
+      val countdownRunnable = object : Runnable {
+        override fun run() {
+          remainingSec--
+          if (remainingSec > 0) {
+            acceptBtn.text = "Accept (${remainingSec}s)"
+            mainHandler.postDelayed(this, 1_000L)
+          } else {
+            acceptBtn.text = "Accept"
+            acceptBtn.isEnabled = true
+            acceptBtn.alpha = 1f
+          }
+        }
+      }
+
       buttonRow.addView(
         refuseBtn,
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -502,8 +520,12 @@ class UsbDacMonitor(
       card.addView(buttonRow)
 
       dialog.setOnCancelListener {
+        mainHandler.removeCallbacks(countdownRunnable)
         pendingPromptDacName = null
         activePromptDialog = null
+      }
+      dialog.setOnDismissListener {
+        mainHandler.removeCallbacks(countdownRunnable)
       }
       dialog.setContentView(card)
 
@@ -512,7 +534,11 @@ class UsbDacMonitor(
       runCatching {
         dialog.show()
         dialog.window?.setLayout(maxWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
-      }.onFailure { activePromptDialog = null }
+        mainHandler.postDelayed(countdownRunnable, 1_000L)
+      }.onFailure {
+        mainHandler.removeCallbacks(countdownRunnable)
+        activePromptDialog = null
+      }
     }
   }
 
