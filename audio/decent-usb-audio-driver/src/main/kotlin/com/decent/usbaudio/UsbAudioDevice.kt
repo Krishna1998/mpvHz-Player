@@ -942,22 +942,30 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
     fun closeDevice() {
         cachedDeviceInfo = null
-        // Safely unmute and restore the DAC's pre-Bit-Perfect hardware volume before handing back
-        // to snd-usb-audio so Android's software mixer doesn't double-attenuate into silence.
+        // Always unmute and restore the DAC's hardware Feature Unit to unity gain (effectiveMaxRaw,
+        // usually 0.0 dB) before handing back to snd-usb-audio. Relying on a prior GET_CUR value
+        // skips restoration when GET_CUR fails or restores a stale attenuated level from a previous
+        // Bit-Perfect track, causing Android's software mixer to double-attenuate into low volume.
         val restoreConn = connection
         val restoreHw = hardwareVolume
-        val restoreVolRaw = initialHwVolumeRaw
-        val wasMuted = lastHwMuted == true
+        val prevInitialRaw = initialHwVolumeRaw
+        val prevLastRaw = lastHwVolumeRaw
         if (restoreConn != null && restoreHw != null) {
             val wIndex = (restoreHw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
-            if (wasMuted && restoreHw.muteChannels.isNotEmpty()) {
+            if (restoreHw.muteChannels.isNotEmpty()) {
                 runCatching { writeFeatureControl(restoreConn, wIndex, 0x01, restoreHw.muteChannels, byteArrayOf(0)) }
             }
-            if (restoreVolRaw != null && restoreVolRaw != lastHwVolumeRaw && restoreHw.volumeChannels.isNotEmpty()) {
+            if (restoreHw.volumeChannels.isNotEmpty()) {
+                val targetRaw = restoreHw.effectiveMaxRaw
                 val restoredOk = runCatching {
-                    writeFeatureControl(restoreConn, wIndex, 0x02, restoreHw.volumeChannels, encodeSigned16Le(restoreVolRaw))
+                    writeFeatureControl(restoreConn, wIndex, 0x02, restoreHw.volumeChannels, encodeSigned16Le(targetRaw))
                 }.getOrDefault(false)
-                Log.i(TAG, "closeDevice: restored pre-Bit-Perfect hwVol=${"%.1f".format(restoreVolRaw / 256f)} dB ok=$restoredOk")
+                Log.i(
+                    TAG,
+                    "closeDevice: restored hwVol=${"%.1f".format(targetRaw / 256f)} dB " +
+                        "(last=${if (prevLastRaw != Int.MIN_VALUE) "%.1f".format(prevLastRaw / 256f) else "unset"}, " +
+                        "initial=${prevInitialRaw?.let { "%.1f".format(it / 256f) } ?: "unknown"}) ok=$restoredOk",
+                )
             }
         }
         runCatching { hwRestorePrefs.edit().putBoolean("dirty", false).apply() }
@@ -1501,7 +1509,6 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
     private fun persistDirtyHardwareVolume(hw: HardwareVolumeControl) {
         val key = activeDeviceKey ?: return
-        val initRaw = initialHwVolumeRaw ?: hw.effectiveMaxRaw
         runCatching {
             hwRestorePrefs.edit()
                 .putBoolean("dirty", true)
@@ -1510,7 +1517,9 @@ class UsbAudioDevice private constructor(private val context: Context) {
                 .putInt("ctrl_iface", audioControlInterfaceId)
                 .putString("vol_channels", hw.volumeChannels.joinToString(","))
                 .putString("mute_channels", hw.muteChannels.joinToString(","))
-                .putInt("initial_raw", initRaw)
+                // Always restore to unity gain (effectiveMaxRaw, capped at 0 dB) after a killed
+                // session instead of a possibly stale attenuated GET_CUR reading.
+                .putInt("initial_raw", hw.effectiveMaxRaw)
                 .apply()
         }
     }
