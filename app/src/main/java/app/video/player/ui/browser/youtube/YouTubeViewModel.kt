@@ -215,6 +215,13 @@ class YouTubeViewModel(
   private var recognitionJob: Job? = null
   private var rawFeedVideos: List<YouTubeVideoItem> = emptyList()
   private var cachedSubscriptionVideos: List<YouTubeVideoItem> = emptyList()
+  private var lastSubscriptionsFeedFetchAtMs: Long = 0L
+  private var lastSubscriptionsFeedChannelCount: Int = 0
+  private var subscriptionsFeedLoadingAll: Boolean = false
+
+  private companion object {
+    const val SUBS_AUTO_REFRESH_COOLDOWN_MS = 2 * 60_000L
+  }
 
   init {
     repository.regionCode = store.config.value.countryCode
@@ -702,7 +709,7 @@ class YouTubeViewModel(
         selectedCh == null && YouTubeAuthHelper.hasAuthenticatedSession() -> {
           syncAccountSubscriptions(silent = true, forceFeedReload = true)
         }
-        else -> loadSubscriptionsFeed(selectedCh)
+        else -> loadSubscriptionsFeed(selectedCh, forceRefresh = true)
       }
     } else {
       selectCategory(state.selectedCategory)
@@ -1386,10 +1393,54 @@ class YouTubeViewModel(
     resolveMissingAvatars(items.map { it.channelId })
   }
 
-  private fun loadSubscriptionsFeed(channelIdOverride: String? = _uiState.value.selectedSubscriptionChannelId) {
+  private fun loadSubscriptionsFeed(
+    channelIdOverride: String? = _uiState.value.selectedSubscriptionChannelId,
+    forceRefresh: Boolean = false,
+  ) {
+    val allSubs = store.subscriptions.value
+    val singleSub =
+      if (!channelIdOverride.isNullOrBlank()) {
+        allSubs.firstOrNull { it.channelId == channelIdOverride }
+      } else {
+        null
+      }
+
+    // Prevent startup/silent double-loads from cancelling an in-flight all-subscriptions fetch
+    // or churning the feed within the freshness cooldown window.
+    if (singleSub == null && !forceRefresh && allSubs.isNotEmpty()) {
+      if (subscriptionsFeedLoadingAll && feedJob?.isActive == true) {
+        return
+      }
+      val ageMs = System.currentTimeMillis() - lastSubscriptionsFeedFetchAtMs
+      if (cachedSubscriptionVideos.isNotEmpty() &&
+        lastSubscriptionsFeedFetchAtMs > 0L &&
+        ageMs in 0L until SUBS_AUTO_REFRESH_COOLDOWN_MS &&
+        allSubs.size == lastSubscriptionsFeedChannelCount
+      ) {
+        val stableFiltered = filterShorts(cachedSubscriptionVideos)
+        rawFeedVideos = cachedSubscriptionVideos
+        val currentState = _uiState.value
+        val sameIds =
+          currentState.videos.size == stableFiltered.size &&
+            currentState.videos.indices.all { currentState.videos[it].videoId == stableFiltered[it].videoId }
+        if (!sameIds || currentState.isLoading || currentState.errorMessage != null) {
+          _uiState.update {
+            it.copy(
+              videos = stableFiltered,
+              isLoading = false,
+              errorMessage = null,
+              channelContinuationToken = null,
+              isLoadingMore = false,
+            )
+          }
+        }
+        return
+      }
+    }
+
     feedJob?.cancel()
     loadMoreJob?.cancel()
-    val allSubs = store.subscriptions.value
+    subscriptionsFeedLoadingAll = false
     if (allSubs.isEmpty()) {
       rawFeedVideos = emptyList()
       _uiState.update {
@@ -1403,26 +1454,27 @@ class YouTubeViewModel(
       }
       return
     }
-    val singleSub =
-      if (!channelIdOverride.isNullOrBlank()) {
-        allSubs.firstOrNull { it.channelId == channelIdOverride }
-      } else {
-        null
-      }
 
     val inMemoryCachedSubsFeed =
       if (singleSub == null) normalizeAndSortSubscriptions(cachedSubscriptionVideos, emptyList(), allSubs) else emptyList()
 
     if (singleSub == null && inMemoryCachedSubsFeed.isNotEmpty()) {
       rawFeedVideos = inMemoryCachedSubsFeed
-      _uiState.update {
-        it.copy(
-          videos = filterShorts(inMemoryCachedSubsFeed),
-          isLoading = false,
-          errorMessage = null,
-          channelContinuationToken = null,
-          isLoadingMore = false,
-        )
+      val filteredCached = filterShorts(inMemoryCachedSubsFeed)
+      val currentState = _uiState.value
+      val sameIds =
+        currentState.videos.size == filteredCached.size &&
+          currentState.videos.indices.all { currentState.videos[it].videoId == filteredCached[it].videoId }
+      if (!sameIds || currentState.isLoading || currentState.errorMessage != null) {
+        _uiState.update {
+          it.copy(
+            videos = filteredCached,
+            isLoading = false,
+            errorMessage = null,
+            channelContinuationToken = null,
+            isLoadingMore = false,
+          )
+        }
       }
     } else {
       rawFeedVideos = emptyList()
@@ -1437,84 +1489,107 @@ class YouTubeViewModel(
       }
     }
 
+    subscriptionsFeedLoadingAll = singleSub == null
     feedJob =
       viewModelScope.launch {
-        if (singleSub != null) {
-          repository
-            .fetchChannelVideosPage(singleSub)
-            .onSuccess { page ->
-              rawFeedVideos = page.videos
-              val filtered = filterShorts(page.videos)
-              _uiState.update {
-                it.copy(
-                  videos = filtered,
-                  isLoading = false,
-                  channelContinuationToken = page.continuationToken,
-                  errorMessage =
-                    when {
-                      page.videos.isEmpty() -> "No uploads found for ${singleSub.name}"
-                      filtered.isEmpty() -> "No full-length videos found (Shorts are hidden in YouTube Options)"
-                      else -> null
-                    },
-                )
-              }
-            }.onFailure { err ->
-              _uiState.update {
-                it.copy(
-                  isLoading = false,
-                  errorMessage = err.message ?: "Unable to load channel videos",
-                )
-              }
-            }
-        } else {
-          if (inMemoryCachedSubsFeed.isEmpty()) {
-            val diskCached = store.loadCachedSubscriptionsFeedAsync()
-            if (diskCached.isNotEmpty()) {
-              val sortedDisk = normalizeAndSortSubscriptions(diskCached, emptyList(), allSubs)
-              cachedSubscriptionVideos = sortedDisk
-              rawFeedVideos = sortedDisk
-              _uiState.update {
-                it.copy(
-                  videos = filterShorts(sortedDisk),
-                  isLoading = false,
-                  errorMessage = null,
-                  channelContinuationToken = null,
-                  isLoadingMore = false,
-                )
-              }
-            }
-          }
-          repository
-            .fetchSubscriptionsFeed(allSubs)
-            .onSuccess { items ->
-              val stabilized = normalizeAndSortSubscriptions(items, cachedSubscriptionVideos, allSubs)
-              cachedSubscriptionVideos = stabilized
-              rawFeedVideos = stabilized
-              store.saveCachedSubscriptionsFeed(stabilized)
-              val filtered = filterShorts(stabilized)
-              _uiState.update {
-                it.copy(
-                  videos = filtered,
-                  isLoading = false,
-                  channelContinuationToken = null,
-                  errorMessage =
-                    when {
-                      stabilized.isEmpty() -> "No recent uploads found for subscribed channels"
-                      filtered.isEmpty() -> "No full-length videos found (Shorts are hidden in YouTube Options)"
-                      else -> null
-                    },
-                )
-              }
-            }.onFailure { err ->
-              if (rawFeedVideos.isEmpty()) {
+        try {
+          if (singleSub != null) {
+            repository
+              .fetchChannelVideosPage(singleSub)
+              .onSuccess { page ->
+                rawFeedVideos = page.videos
+                val filtered = filterShorts(page.videos)
+                _uiState.update {
+                  it.copy(
+                    videos = filtered,
+                    isLoading = false,
+                    channelContinuationToken = page.continuationToken,
+                    errorMessage =
+                      when {
+                        page.videos.isEmpty() -> "No uploads found for ${singleSub.name}"
+                        filtered.isEmpty() -> "No full-length videos found (Shorts are hidden in YouTube Options)"
+                        else -> null
+                      },
+                  )
+                }
+              }.onFailure { err ->
                 _uiState.update {
                   it.copy(
                     isLoading = false,
-                    errorMessage = err.message ?: "Unable to load subscriptions feed",
+                    errorMessage = err.message ?: "Unable to load channel videos",
+                  )
+                }
+              }
+          } else {
+            if (inMemoryCachedSubsFeed.isEmpty()) {
+              val diskCached = store.loadCachedSubscriptionsFeedAsync()
+              if (diskCached.isNotEmpty()) {
+                val sortedDisk = normalizeAndSortSubscriptions(diskCached, emptyList(), allSubs)
+                cachedSubscriptionVideos = sortedDisk
+                rawFeedVideos = sortedDisk
+                _uiState.update {
+                  it.copy(
+                    videos = filterShorts(sortedDisk),
+                    isLoading = false,
+                    errorMessage = null,
+                    channelContinuationToken = null,
+                    isLoadingMore = false,
                   )
                 }
               }
             }
+            repository
+              .fetchSubscriptionsFeed(allSubs)
+              .onSuccess { items ->
+                // Never wipe a populated feed with a transient empty response.
+                if (items.isEmpty() && cachedSubscriptionVideos.isNotEmpty()) {
+                  lastSubscriptionsFeedFetchAtMs = System.currentTimeMillis()
+                  lastSubscriptionsFeedChannelCount = allSubs.size
+                  _uiState.update { it.copy(isLoading = false) }
+                  return@onSuccess
+                }
+                val stabilized = normalizeAndSortSubscriptions(items, cachedSubscriptionVideos, allSubs)
+                cachedSubscriptionVideos = stabilized
+                rawFeedVideos = stabilized
+                lastSubscriptionsFeedFetchAtMs = System.currentTimeMillis()
+                lastSubscriptionsFeedChannelCount = allSubs.size
+                store.saveCachedSubscriptionsFeed(stabilized)
+                val filtered = filterShorts(stabilized)
+                val currentState = _uiState.value
+                val sameIds =
+                  currentState.videos.size == filtered.size &&
+                    currentState.videos.indices.all { currentState.videos[it].videoId == filtered[it].videoId }
+                val nextError =
+                  when {
+                    stabilized.isEmpty() -> "No recent uploads found for subscribed channels"
+                    filtered.isEmpty() -> "No full-length videos found (Shorts are hidden in YouTube Options)"
+                    else -> null
+                  }
+                if (!sameIds || currentState.isLoading || currentState.errorMessage != nextError) {
+                  _uiState.update {
+                    it.copy(
+                      videos = filtered,
+                      isLoading = false,
+                      channelContinuationToken = null,
+                      errorMessage = nextError,
+                    )
+                  }
+                }
+              }.onFailure { err ->
+                if (rawFeedVideos.isEmpty()) {
+                  _uiState.update {
+                    it.copy(
+                      isLoading = false,
+                      errorMessage = err.message ?: "Unable to load subscriptions feed",
+                    )
+                  }
+                }
+              }
+          }
+        } finally {
+          if (singleSub == null) {
+            subscriptionsFeedLoadingAll = false
+          }
         }
       }
   }
@@ -1588,10 +1663,12 @@ class YouTubeViewModel(
     fun enrich(item: YouTubeVideoItem): YouTubeVideoItem {
       val prev = existingById[item.videoId]
       val parsedNow = parseUploadEpochMs(item.uploadedText, nowMs)
+      // Prefer an already-locked timestamp from cache over freshly recomputed relative strings
+      // ("2d ago") so videos never shuffle position between refreshes.
       val bestEpoch =
         when {
-          item.publishedEpochMs > 0L -> item.publishedEpochMs
           prev != null && prev.publishedEpochMs > 0L -> prev.publishedEpochMs
+          item.publishedEpochMs > 0L -> item.publishedEpochMs
           parsedNow > 0L -> parsedNow
           else -> 0L
         }
@@ -1607,8 +1684,9 @@ class YouTubeViewModel(
       val enriched = enrich(item)
       merged[enriched.videoId] = enriched
     }
-    // Preserve recent known uploads from subscribed channels if a transient refresh returned a smaller subset.
-    if (incoming.size < 40 && existing.isNotEmpty()) {
+    // Always preserve known uploads from still-subscribed channels so partial refreshes or
+    // account-vs-RSS response variations never make channels flicker in and out at a 40-item cliff.
+    if (existing.isNotEmpty()) {
       existing.forEach { old ->
         if (old.videoId !in merged && (old.channelId.isBlank() || old.channelId in allowedChannelIds)) {
           merged[old.videoId] = enrich(old)
@@ -1706,11 +1784,12 @@ class YouTubeViewModel(
 
   fun removeSubscription(channelId: String) {
     store.removeSubscription(channelId)
+    cachedSubscriptionVideos = cachedSubscriptionVideos.filterNot { it.channelId == channelId }
     if (_uiState.value.selectedSubscriptionChannelId == channelId) {
       _uiState.update { it.copy(selectedSubscriptionChannelId = null) }
     }
     if (_uiState.value.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS) {
-      loadSubscriptionsFeed()
+      loadSubscriptionsFeed(forceRefresh = true)
     }
   }
 
@@ -1828,7 +1907,9 @@ class YouTubeViewModel(
               )
             }
             if ((added > 0 || forceFeedReload) && _uiState.value.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS) {
-              loadSubscriptionsFeed()
+              if (forceFeedReload || !subscriptionsFeedLoadingAll) {
+                loadSubscriptionsFeed(forceRefresh = forceFeedReload)
+              }
             } else if (forceFeedReload) {
               refreshCurrent()
             }
@@ -1839,7 +1920,7 @@ class YouTubeViewModel(
                 it.copy(statusBanner = "Subscription sync failed: ${err.message ?: "Unable to fetch channels"}")
               }
             } else if (forceFeedReload && _uiState.value.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS) {
-              loadSubscriptionsFeed(_uiState.value.selectedSubscriptionChannelId)
+              loadSubscriptionsFeed(_uiState.value.selectedSubscriptionChannelId, forceRefresh = true)
             }
           }
       }
@@ -2963,6 +3044,9 @@ class YouTubeViewModel(
     loadMoreJob?.cancel()
     accountSyncJob?.cancel()
     cachedSubscriptionVideos = emptyList()
+    lastSubscriptionsFeedFetchAtMs = 0L
+    lastSubscriptionsFeedChannelCount = 0
+    subscriptionsFeedLoadingAll = false
     store.clearSubscriptions()
     _uiState.update { state ->
       val onSubs = state.selectedCategory == YouTubeFeedCategory.SUBSCRIPTIONS && state.activeSearchLabel.isBlank()

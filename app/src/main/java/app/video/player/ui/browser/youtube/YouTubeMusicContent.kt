@@ -311,76 +311,9 @@ internal fun YouTubeMusicHubContent(
             }
           }
 
-        // Build swipeable Featured Hero Deck (max 5 real playable/openable items)
-        val heroData =
-          remember(shelves, likedSongs, uiState.selectedMusicChipParams) {
-            val picked = ArrayList<MusicDeckItem>(5)
-            val seenIds = HashSet<String>(8)
-            // Prefer collections from first carousel shelf for gorgeous editorial hero cards
-            shelves.asSequence()
-              .filter { it.style == YouTubeMusicShelfStyle.CAROUSEL_CARDS }
-              .flatMap { it.items.asSequence() }
-              .forEach { item ->
-                if (picked.size >= 3) return@forEach
-                when (item) {
-                  is YouTubeMusicShelfItem.Collection -> {
-                    val key = "c:${item.collection.browseId}"
-                    if (item.collection.thumbnailUrl.isNotBlank() && seenIds.add(key)) {
-                      picked.add(MusicDeckItem.Collection(item.collection))
-                    }
-                  }
-                  is YouTubeMusicShelfItem.Track -> {
-                    val key = "t:${item.video.videoId}"
-                    if (item.video.thumbnailUrl.isNotBlank() && seenIds.add(key)) {
-                      picked.add(MusicDeckItem.Track(item.video, listOf(item.video)))
-                    }
-                  }
-                }
-              }
-            // Top up with Liked Songs (when unfiltered) or first Quick Picks tracks
-            val quickTracks =
-              shelves.firstOrNull { it.style == YouTubeMusicShelfStyle.QUICK_PICKS }
-                ?.items
-                ?.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
-                .orEmpty()
-            val seedTracks =
-              if (uiState.selectedMusicChipParams == null && likedSongs.isNotEmpty()) {
-                likedSongs + quickTracks
-              } else {
-                quickTracks
-              }
-            for (track in seedTracks) {
-              if (picked.size >= 5) break
-              val key = "t:${track.videoId}"
-              if (track.thumbnailUrl.isNotBlank() && seenIds.add(key)) {
-                picked.add(MusicDeckItem.Track(track, seedTracks))
-              }
-            }
-            // If still empty, accept any remaining items
-            if (picked.isEmpty()) {
-              shelves.asSequence().flatMap { it.items.asSequence() }.forEach { item ->
-                if (picked.size >= 5) return@forEach
-                when (item) {
-                  is YouTubeMusicShelfItem.Collection ->
-                    if (seenIds.add("c:${item.collection.browseId}")) picked.add(MusicDeckItem.Collection(item.collection))
-                  is YouTubeMusicShelfItem.Track ->
-                    if (seenIds.add("t:${item.video.videoId}")) picked.add(MusicDeckItem.Track(item.video, listOf(item.video)))
-                }
-              }
-            }
-            picked
-          }
-
         // Build Spotify-style 2×3 Bento Quick-Tap Grid (6 distinct items)
         val bentoData =
-          remember(shelves, likedSongs, uiState.selectedMusicChipParams, heroData) {
-            val heroIds =
-              heroData.mapTo(HashSet()) { item ->
-                when (item) {
-                  is MusicDeckItem.Track -> "t:${item.video.videoId}"
-                  is MusicDeckItem.Collection -> "c:${item.collection.browseId}"
-                }
-              }
+          remember(shelves, likedSongs, uiState.selectedMusicChipParams) {
             val result = ArrayList<MusicDeckItem>(6)
             val seen = HashSet<String>(12)
             val quickTracks =
@@ -397,7 +330,7 @@ internal fun YouTubeMusicHubContent(
             for (track in primaryTracks) {
               if (result.size >= 4) break
               val k = "t:${track.videoId}"
-              if (k !in heroIds && seen.add(k)) {
+              if (seen.add(k)) {
                 result.add(MusicDeckItem.Track(track, primaryTracks))
               }
             }
@@ -409,13 +342,13 @@ internal fun YouTubeMusicHubContent(
                 when (item) {
                   is YouTubeMusicShelfItem.Collection -> {
                     val k = "c:${item.collection.browseId}"
-                    if (k !in heroIds && seen.add(k)) {
+                    if (seen.add(k)) {
                       result.add(MusicDeckItem.Collection(item.collection))
                     }
                   }
                   is YouTubeMusicShelfItem.Track -> {
                     val k = "t:${item.video.videoId}"
-                    if (k !in heroIds && seen.add(k)) {
+                    if (seen.add(k)) {
                       result.add(MusicDeckItem.Track(item.video, listOf(item.video)))
                     }
                   }
@@ -503,28 +436,6 @@ internal fun YouTubeMusicHubContent(
                   )
                 }
               }
-            }
-          }
-
-          // Swipeable Featured Hero Deck
-          if (heroData.isNotEmpty()) {
-            item(key = "music_hero_deck_${uiState.selectedMusicChipParams.orEmpty()}", contentType = "music_hero_deck") {
-              MusicHeroDeck(
-                items = heroData,
-                activeVideoId = activeVideoId,
-                resolvingVideoId = uiState.musicResolvingVideoId,
-                isCompactPhone = isCompactPhone,
-                lowEnd = lowEnd,
-                reduceMotion = reduceMotion,
-                style = style,
-                isDark = isDark,
-                borderScale = borderScale,
-                onPlayTrack = { track, queue ->
-                  val idx = queue.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
-                  onPlayTracks(queue, idx, false)
-                },
-                onOpenCollection = onOpenCollection,
-              )
             }
           }
 
@@ -645,7 +556,6 @@ private val MusicTrackRowShape = RoundedCornerShape(14.dp)
 private val MusicTrackArtShape = RoundedCornerShape(10.dp)
 private val MusicCollectionRowShape = RoundedCornerShape(10.dp)
 private val MusicCollectionArtShape = RoundedCornerShape(8.dp)
-private val MusicHeroCardShape = RoundedCornerShape(22.dp)
 private val MusicBentoTileShape = RoundedCornerShape(14.dp)
 
 private sealed interface MusicDeckItem {
@@ -708,8 +618,13 @@ private fun MusicMoodSplitPill(
       else -> style.styledBorderStroke(isDark, borderScale)
     }
 
+  val moodSig = style.signaturePaletteOrNull()
   Surface(
-    shape = CircleShape,
+    shape = when {
+      style.isRetro -> RoundedCornerShape(0.dp)
+      moodSig != null -> RoundedCornerShape(moodSig.controlCornerRadius)
+      else -> CircleShape
+    },
     color = containerColor,
     border = borderStroke,
     modifier =
@@ -943,237 +858,6 @@ private fun musicMoodGradient(title: String): List<Color> =
     title.contains("sad", ignoreCase = true) -> listOf(Color(0xFF3D4B5C), Color(0xFF1A212B))
     else -> listOf(Color(0xFF474E5E), Color(0xFF222630))
   }
-
-/**
- * Swipeable Featured Hero Deck with rich bottom scrim for guaranteed readability on any artwork.
- */
-@Composable
-private fun MusicHeroDeck(
-  items: List<MusicDeckItem>,
-  activeVideoId: String?,
-  resolvingVideoId: String?,
-  isCompactPhone: Boolean,
-  lowEnd: Boolean,
-  reduceMotion: Boolean,
-  style: SurfaceInterfaceStyle,
-  isDark: Boolean,
-  borderScale: Float,
-  onPlayTrack: (YouTubeVideoItem, List<YouTubeVideoItem>) -> Unit,
-  onOpenCollection: (YouTubeMusicCollection) -> Unit,
-) {
-  val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size })
-  val cardHeight = if (isCompactPhone) 174.dp else 208.dp
-  val deckBorder =
-    when (style) {
-      SurfaceInterfaceStyle.MinimalOutline -> BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
-      SurfaceInterfaceStyle.LiquidGlass ->
-        if (borderScale > 0f) BorderStroke(0.85.dp, Color.White.copy(alpha = 0.22f * borderScale)) else null
-      else -> style.styledBorderStroke(isDark, borderScale)
-    }
-
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    HorizontalPager(
-      state = pagerState,
-      pageSpacing = 12.dp,
-      contentPadding = PaddingValues(end = if (items.size > 1 && isCompactPhone) 28.dp else 0.dp),
-      beyondViewportPageCount = if (lowEnd) 0 else 1,
-      modifier = Modifier.fillMaxWidth(),
-    ) { page ->
-      val item = items[page]
-      val title: String
-      val subtitle: String
-      val badge: String
-      val imageUrl: String
-      val isPlaying: Boolean
-      val isResolving: Boolean
-      when (item) {
-        is MusicDeckItem.Track -> {
-          title = item.video.title
-          subtitle = item.video.channelName.ifBlank { item.video.durationText }
-          badge = if (activeVideoId == item.video.videoId) "NOW PLAYING" else "FEATURED"
-          imageUrl = item.video.thumbnailUrl
-          isPlaying = activeVideoId == item.video.videoId
-          isResolving = resolvingVideoId == item.video.videoId
-        }
-        is MusicDeckItem.Collection -> {
-          title = item.collection.title
-          subtitle = item.collection.subtitle
-          badge = if (item.collection.isArtist) "ARTIST" else if (item.collection.isAlbum) "ALBUM" else "MIX"
-          imageUrl = item.collection.thumbnailUrl
-          isPlaying = false
-          isResolving = false
-        }
-      }
-
-      val pageModifier =
-        if (!lowEnd && !reduceMotion) {
-          Modifier.graphicsLayer {
-            val pageOffset =
-              ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-            val scale = lerp(0.95f, 1f, 1f - pageOffset)
-            scaleX = scale
-            scaleY = scale
-            alpha = lerp(0.84f, 1f, 1f - pageOffset)
-          }
-        } else {
-          Modifier
-        }
-
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .height(cardHeight)
-            .then(pageModifier)
-            .clip(MusicHeroCardShape)
-            .background(Color(0xFF12161C))
-            .then(if (deckBorder != null) Modifier.border(deckBorder, MusicHeroCardShape) else Modifier)
-            .clickable {
-              when (item) {
-                is MusicDeckItem.Track -> onPlayTrack(item.video, item.queue)
-                is MusicDeckItem.Collection -> onOpenCollection(item.collection)
-              }
-            },
-      ) {
-        if (imageUrl.isNotBlank()) {
-          RemoteImage(
-            url = imageUrl,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
-            maxDimensionPx = 640,
-            modifier = Modifier.fillMaxSize(),
-          )
-        } else {
-          Box(
-            modifier = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF283044), Color(0xFF11141C)))),
-          )
-        }
-        // Deep readable bottom scrim — guarantees crisp contrast on every bright/white thumbnail
-        Box(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .background(
-                Brush.verticalGradient(
-                  0.0f to Color.Black.copy(alpha = 0.22f),
-                  0.38f to Color.Black.copy(alpha = 0.30f),
-                  0.72f to Color.Black.copy(alpha = 0.74f),
-                  1.0f to Color.Black.copy(alpha = 0.92f),
-                ),
-              ),
-        )
-        // Badge pill
-        Surface(
-          shape = CircleShape,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.62f),
-          border = if (isPlaying) null else BorderStroke(0.6.dp, Color.White.copy(alpha = 0.28f)),
-          modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-        ) {
-          Text(
-            text = badge,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (isPlaying) MaterialTheme.colorScheme.onPrimary else Color.White,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
-        }
-        // Title + Play button
-        Row(
-          modifier =
-            Modifier
-              .align(Alignment.BottomStart)
-              .fillMaxWidth()
-              .padding(start = 14.dp, end = 12.dp, bottom = 12.dp),
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            Text(
-              text = title,
-              style =
-                MaterialTheme.typography.titleMedium.copy(
-                  shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset(0f, 1.5f), 8f),
-                ),
-              fontWeight = FontWeight.ExtraBold,
-              color = Color.White,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-              Text(
-                text = subtitle,
-                style =
-                  MaterialTheme.typography.bodySmall.copy(
-                    shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1f), 6f),
-                  ),
-                color = Color.White.copy(alpha = 0.86f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(42.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              if (isResolving) {
-                CircularProgressIndicator(
-                  modifier = Modifier.size(20.dp),
-                  strokeWidth = 2.dp,
-                  color = MaterialTheme.colorScheme.onPrimary,
-                )
-              } else {
-                Icon(
-                  imageVector = if (isPlaying) Icons.RoundedFilled.Equalizer else Icons.RoundedFilled.PlayArrow,
-                  contentDescription = "Play $title",
-                  tint = MaterialTheme.colorScheme.onPrimary,
-                  modifier = Modifier.size(22.dp),
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-
-    if (items.size > 1) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        repeat(items.size) { index ->
-          val active = pagerState.currentPage == index
-          val dotWidth by animateDpAsState(
-            targetValue = if (active) 20.dp else 6.dp,
-            animationSpec = tween(if (reduceMotion) 0 else 220),
-            label = "heroDotWidth",
-          )
-          Box(
-            modifier =
-              Modifier
-                .padding(horizontal = 3.dp)
-                .height(6.dp)
-                .width(dotWidth)
-                .clip(CircleShape)
-                .background(
-                  if (active) {
-                    MaterialTheme.colorScheme.primary
-                  } else {
-                    Color.White.copy(alpha = 0.36f)
-                  },
-                ),
-          )
-        }
-      }
-    }
-  }
-}
 
 /**
  * Spotify-style 2×3 quick-tap Bento grid with crisp high-readability tiles across every surface style.
