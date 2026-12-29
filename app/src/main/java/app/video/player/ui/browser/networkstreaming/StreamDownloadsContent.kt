@@ -720,6 +720,7 @@ private fun DownloadQueueCard(
                 buildList {
                   if (totalBytes > 0L) add("${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}")
                   if (speed > 0L) add("${formatBytes(speed)}/s")
+                  else snapshot?.statusText?.takeIf { it.isNotBlank() }?.let(::add)
                 }.joinToString(" • ").ifBlank {
                   snapshot?.statusText?.takeIf { it.isNotBlank() } ?: "Connecting…"
                 }

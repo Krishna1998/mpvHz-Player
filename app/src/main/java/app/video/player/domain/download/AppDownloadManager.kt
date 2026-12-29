@@ -55,6 +55,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
 import okhttp3.Request
@@ -113,14 +115,19 @@ class AppDownloadManager(
           maxRequestsPerHost = 32
         },
       )
-      connectTimeout(30, TimeUnit.SECONDS)
-      readTimeout(60, TimeUnit.SECONDS)
+      connectTimeout(25, TimeUnit.SECONDS)
+      readTimeout(35, TimeUnit.SECONDS)
+      writeTimeout(30, TimeUnit.SECONDS)
+      pingInterval(15, TimeUnit.SECONDS)
+      retryOnConnectionFailure(true)
     }
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val pausedIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val activeJobs = ConcurrentHashMap<Long, Job>()
   private val activeCalls = ConcurrentHashMap<Long, okhttp3.Call>()
+  private val activeMultiCalls = ConcurrentHashMap<Long, MutableSet<okhttp3.Call>>()
+  private val partConcurrencyOverrides = ConcurrentHashMap<Long, Int>()
   private val queueWorkerJobs = ConcurrentHashMap<Long, Job>()
   private val inFlightIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val externalActiveCount = AtomicInteger(0)
@@ -1173,7 +1180,24 @@ class AppDownloadManager(
         // 2. Fresh transfer with >1 configured part: probe HEAD for Range support.
         var resumeFrom = if (partFile.isFile && !partsMetaFile.exists()) partFile.length() else 0L
         if (resumeFrom == 0L) {
-          val probe = probeRangeSupport(entity.url, headers)
+          val connectingSnap =
+            ActiveSnapshot(
+              id = id,
+              title = entity.title.ifBlank { entity.fileName },
+              progress = entity.progress,
+              downloadedBytes = 0L,
+              totalBytes = entity.totalBytes,
+              speedBytesPerSec = 0L,
+              resumable = true,
+              partsCount = 1,
+              statusText = "Connecting…",
+              etaText = "Connecting",
+            )
+          publishSnapshot(connectingSnap)
+          onUpdate(connectingSnap)
+          val probe = probeRangeSupport(id, entity.url, headers)
+          if (id in cancelledIds) throw CancelledDownloadException()
+          if (id in pausedIds) throw PausedDownloadException()
           if (probe != null) {
             if (probe.first) {
               _nonResumableIds.value = _nonResumableIds.value - id
@@ -1183,11 +1207,30 @@ class AppDownloadManager(
           }
           if (configuredParts > 1 && probe != null && probe.first && probe.second >= MIN_MULTIPART_BYTES) {
             val totalBytes = probe.second
+            val freeSpace = runCatching { directory.usableSpace }.getOrDefault(Long.MAX_VALUE)
+            if (freeSpace in 1L until totalBytes) {
+              throw IOException("Not enough storage space (need ${formatBytes(totalBytes)}, free ${formatBytes(freeSpace)})")
+            }
             val effectiveParts =
               configuredParts
                 .coerceAtMost((totalBytes / MIN_PART_SLICE_BYTES).toInt().coerceAtLeast(1))
                 .coerceIn(1, MAX_PARTS)
             if (effectiveParts > 1) {
+              val preparingSnap =
+                ActiveSnapshot(
+                  id = id,
+                  title = entity.title.ifBlank { entity.fileName },
+                  progress = 0,
+                  downloadedBytes = 0L,
+                  totalBytes = totalBytes,
+                  speedBytesPerSec = 0L,
+                  resumable = true,
+                  partsCount = effectiveParts,
+                  statusText = "Preparing file…",
+                  etaText = "Starting",
+                )
+              publishSnapshot(preparingSnap)
+              onUpdate(preparingSnap)
               val segments = buildSegments(totalBytes, effectiveParts)
               RandomAccessFile(partFile, "rw").use { it.setLength(totalBytes) }
               writePartsMeta(partsMetaFile, entity.url, totalBytes, segments)
@@ -1212,7 +1255,11 @@ class AppDownloadManager(
         var totalFromStream = 0L
         var retriedWithoutRange = false
         while (true) {
-          val requestBuilder = Request.Builder().url(entity.url).get()
+          val requestBuilder =
+            Request.Builder()
+              .url(entity.url)
+              .get()
+              .header("Accept-Encoding", "identity")
           headers.forEach { (key, value) -> requestBuilder.header(key, value) }
           if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
 
@@ -1354,12 +1401,14 @@ class AppDownloadManager(
           )
         }
         retryAttempts.remove(id)
+        partConcurrencyOverrides.remove(id)
         notifyCompletedMedia(context, savedFile)
       }.onFailure { error ->
         if (error is CancellationException) throw error
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
             retryAttempts.remove(id)
+            partConcurrencyOverrides.remove(id)
             runCatching { partFile.delete() }
             runCatching { File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX).delete() }
             _nonResumableIds.value = _nonResumableIds.value - id
@@ -1381,35 +1430,52 @@ class AppDownloadManager(
             (retryAttempts[id] ?: 0) < MAX_AUTO_RETRIES -> {
             val attempt = (retryAttempts[id] ?: 0) + 1
             retryAttempts[id] = attempt
+            // Adaptively step down parallel connections when servers/5G drop concurrent streams.
+            val nextConcurrency = when (attempt) {
+              1 -> 4
+              2 -> 2
+              else -> 1
+            }
+            partConcurrencyOverrides[id] = nextConcurrency
             val backoffMs = when (attempt) {
               1 -> 2_000L
               2 -> 5_000L
               else -> 10_000L
             }
-            Log.w(TAG, "Transient download error for item $id (retry $attempt/$MAX_AUTO_RETRIES in ${backoffMs}ms): ${error.message}")
+            val partsMetaFile = File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX)
+            val savedBytes =
+              readPartsMeta(partsMetaFile, entity.url)?.second?.sumOf { it.written }
+                ?: if (partFile.isFile && !partsMetaFile.exists()) partFile.length() else 0L
+            val curEntity = dao.findById(id) ?: entity
+            val pct =
+              if (curEntity.totalBytes > 0L) ((savedBytes * 100L) / curEntity.totalBytes).toInt().coerceIn(0, 99)
+              else curEntity.progress
+            Log.w(TAG, "Transient download error for item $id (retry $attempt/$MAX_AUTO_RETRIES, workers=$nextConcurrency in ${backoffMs}ms): ${error.message}")
             publishSnapshot(
               ActiveSnapshot(
                 id = id,
-                title = entity.title.ifBlank { entity.fileName },
-                progress = entity.progress,
-                downloadedBytes = 0L,
-                totalBytes = entity.totalBytes,
+                title = curEntity.title.ifBlank { curEntity.fileName },
+                progress = pct,
+                downloadedBytes = savedBytes,
+                totalBytes = curEntity.totalBytes,
                 speedBytesPerSec = 0L,
                 resumable = id !in _nonResumableIds.value,
-                partsCount = 1,
+                partsCount = nextConcurrency,
                 statusText = "Network drop — retrying ($attempt/$MAX_AUTO_RETRIES)...",
+                etaText = "Retrying",
               ),
             )
             delay(backoffMs)
             if (id !in pausedIds && id !in cancelledIds) {
               dao.findById(id)?.let { cur ->
-                dao.update(cur.copy(status = AppDownloadStatus.QUEUED.name, failureReason = null))
+                dao.update(cur.copy(status = AppDownloadStatus.QUEUED.name, progress = pct, failureReason = null))
               }
               notifyQueueChanged()
             }
           }
           else -> {
             retryAttempts.remove(id)
+            partConcurrencyOverrides.remove(id)
             Log.e(TAG, "Download failed for ${entity.url}", error)
             // Keep the .part file so retry resumes from where it stopped.
             dao.findById(id)?.let {
@@ -1513,7 +1579,8 @@ class AppDownloadManager(
     val fraction: Float get() = if (length > 0L) (written.toFloat() / length.toFloat()).coerceIn(0f, 1f) else 0f
   }
 
-  private fun probeRangeSupport(
+  private suspend fun probeRangeSupport(
+    id: Long,
     url: String,
     headers: Map<String, String>,
   ): Pair<Boolean, Long>? =
@@ -1522,13 +1589,20 @@ class AppDownloadManager(
         Request.Builder()
           .url(url)
           .head()
+          .header("Accept-Encoding", "identity")
           .apply { headers.forEach { (k, v) -> header(k, v) } }
           .build()
-      httpClient.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) return@use null
-        val acceptRanges = resp.header("Accept-Ranges").orEmpty().lowercase()
-        val length = resp.header("Content-Length")?.toLongOrNull() ?: resp.body.contentLength()
-        (acceptRanges.contains("bytes") && length > 0L) to length
+      val call = httpClient.newCall(req)
+      activeCalls[id] = call
+      try {
+        call.awaitResponse().use { resp ->
+          if (!resp.isSuccessful) return@use null
+          val acceptRanges = resp.header("Accept-Ranges").orEmpty().lowercase()
+          val length = resp.header("Content-Length")?.toLongOrNull() ?: resp.body.contentLength()
+          (acceptRanges.contains("bytes") && length > 0L) to length
+        }
+      } finally {
+        activeCalls.remove(id, call)
       }
     }.getOrNull()
 
@@ -1600,7 +1674,11 @@ class AppDownloadManager(
     val windowStart = AtomicLong(System.currentTimeMillis())
     val lastDbWrite = AtomicLong(0L)
     val metaWriteLock = Any()
-    val failedRange = AtomicBoolean(false)
+    val unsupportedRange = AtomicBoolean(false)
+    val maxWorkers = (partConcurrencyOverrides[id] ?: segments.size).coerceIn(1, segments.size)
+    val workerSemaphore = Semaphore(maxWorkers)
+    val callSet = Collections.synchronizedSet(mutableSetOf<okhttp3.Call>())
+    activeMultiCalls[id] = callSet
 
     dao.findById(id)?.let { dao.update(it.copy(totalBytes = totalBytes)) }
 
@@ -1610,70 +1688,125 @@ class AppDownloadManager(
           segments.map { segment ->
             async(Dispatchers.IO) {
               if (segment.written >= segment.length) return@async
-              val rangeStart = segment.start + segment.written
-              val rangeEnd = segment.end
-              val req =
-                Request.Builder()
-                  .url(entity.url)
-                  .get()
-                  .header("Range", "bytes=$rangeStart-$rangeEnd")
-                  .apply { headers.forEach { (k, v) -> header(k, v) } }
-                  .build()
-              httpClient.newCall(req).awaitResponse().use { response ->
-                if (response.code != 206) {
-                  failedRange.set(true)
-                  throw IllegalStateException("Range HTTP ${response.code}")
-                }
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                response.body.byteStream().use { input ->
-                  RandomAccessFile(partFile, "rw").use { raf ->
-                    raf.seek(rangeStart)
-                    var remaining = rangeEnd - rangeStart + 1L
-                    while (remaining > 0L) {
-                      currentCoroutineContext().ensureActive()
-                      if (id in cancelledIds) throw CancelledDownloadException()
-                      if (id in pausedIds) throw PausedDownloadException()
-                      val toRead = minOf(buffer.size.toLong(), remaining).toInt()
-                      val read = input.read(buffer, 0, toRead)
-                      if (read < 0) break
-                      raf.write(buffer, 0, read)
-                      segment.written += read
-                      remaining -= read
-                      val curTotal = totalDownloaded.addAndGet(read.toLong())
-                      windowBytes.addAndGet(read.toLong())
-                      applySpeedLimit(read)
+              workerSemaphore.withPermit {
+                var segmentAttempts = 0
+                while (segment.written < segment.length) {
+                  currentCoroutineContext().ensureActive()
+                  if (id in cancelledIds) throw CancelledDownloadException()
+                  if (id in pausedIds) throw PausedDownloadException()
+                  val rangeStart = segment.start + segment.written
+                  val rangeEnd = segment.end
+                  val req =
+                    Request.Builder()
+                      .url(entity.url)
+                      .get()
+                      .header("Accept-Encoding", "identity")
+                      .header("Range", "bytes=$rangeStart-$rangeEnd")
+                      .apply { headers.forEach { (k, v) -> header(k, v) } }
+                      .build()
+                  val call = httpClient.newCall(req)
+                  callSet.add(call)
+                  var bytesThisAttempt = 0L
+                  try {
+                    call.awaitResponse().use { response ->
+                      val code = response.code
+                      if (code == 200 || code == 416) {
+                        unsupportedRange.set(true)
+                        throw IllegalStateException("Range unsupported (HTTP $code)")
+                      }
+                      if (code != 206) {
+                        // Transient server/proxy limit (e.g. 429, 500, 502, 503, 504): never wipe progress.
+                        throw IOException("Range HTTP $code")
+                      }
+                      val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                      response.body.byteStream().use { input ->
+                        RandomAccessFile(partFile, "rw").use { raf ->
+                          raf.seek(rangeStart)
+                          var remaining = rangeEnd - rangeStart + 1L
+                          while (remaining > 0L) {
+                            currentCoroutineContext().ensureActive()
+                            if (id in cancelledIds) throw CancelledDownloadException()
+                            if (id in pausedIds) throw PausedDownloadException()
+                            val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                            val read = input.read(buffer, 0, toRead)
+                            if (read < 0) break
+                            raf.write(buffer, 0, read)
+                            segment.written += read
+                            bytesThisAttempt += read
+                            remaining -= read
+                            val curTotal = totalDownloaded.addAndGet(read.toLong())
+                            windowBytes.addAndGet(read.toLong())
+                            applySpeedLimit(read)
 
-                      val now = System.currentTimeMillis()
-                      val startMs = windowStart.get()
-                      if (now - startMs >= PROGRESS_INTERVAL_MS && windowStart.compareAndSet(startMs, now)) {
-                        val bytesInWindow = windowBytes.getAndSet(0L)
-                        val speed = bytesInWindow * 1000 / (now - startMs).coerceAtLeast(1L)
-                        val progress = ((curTotal * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                        val snapshot =
-                          ActiveSnapshot(
-                            id = id,
-                            title = entity.title.ifBlank { entity.fileName },
-                            progress = progress,
-                            downloadedBytes = curTotal,
-                            totalBytes = totalBytes,
-                            speedBytesPerSec = speed,
-                            resumable = true,
-                            partsCount = segments.size,
-                            segmentProgress = segments.map { it.fraction },
-                          )
-                        publishSnapshot(snapshot)
-                        onUpdate(snapshot)
-                        val prevDb = lastDbWrite.get()
-                        if (now - prevDb >= DB_WRITE_INTERVAL_MS && lastDbWrite.compareAndSet(prevDb, now)) {
-                          synchronized(metaWriteLock) {
-                            writePartsMeta(partsMetaFile, entity.url, totalBytes, segments)
-                          }
-                          dao.findById(id)?.let {
-                            dao.update(it.copy(progress = progress, totalBytes = totalBytes))
+                            val now = System.currentTimeMillis()
+                            val startMs = windowStart.get()
+                            if (now - startMs >= PROGRESS_INTERVAL_MS && windowStart.compareAndSet(startMs, now)) {
+                              val bytesInWindow = windowBytes.getAndSet(0L)
+                              val speed = bytesInWindow * 1000 / (now - startMs).coerceAtLeast(1L)
+                              val progress = ((curTotal * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                              val snapshot =
+                                ActiveSnapshot(
+                                  id = id,
+                                  title = entity.title.ifBlank { entity.fileName },
+                                  progress = progress,
+                                  downloadedBytes = curTotal,
+                                  totalBytes = totalBytes,
+                                  speedBytesPerSec = speed,
+                                  resumable = true,
+                                  partsCount = segments.size,
+                                  segmentProgress = segments.map { it.fraction },
+                                )
+                              publishSnapshot(snapshot)
+                              onUpdate(snapshot)
+                              val prevDb = lastDbWrite.get()
+                              if (now - prevDb >= DB_WRITE_INTERVAL_MS && lastDbWrite.compareAndSet(prevDb, now)) {
+                                synchronized(metaWriteLock) {
+                                  writePartsMeta(partsMetaFile, entity.url, totalBytes, segments)
+                                }
+                                dao.findById(id)?.let {
+                                  dao.update(it.copy(progress = progress, totalBytes = totalBytes))
+                                }
+                              }
+                            }
                           }
                         }
                       }
                     }
+                    if (segment.written < segment.length) {
+                      // Premature EOF from router/proxy timeout: resume only remaining bytes of this segment.
+                      if (bytesThisAttempt > 0L) {
+                        segmentAttempts = 0
+                      } else {
+                        segmentAttempts++
+                        if (segmentAttempts > MAX_SEGMENT_RETRIES) {
+                          throw IOException("Incomplete segment EOF (${segment.written}/${segment.length} bytes)")
+                        }
+                        delay(1_200L * segmentAttempts)
+                      }
+                    } else {
+                      break
+                    }
+                  } catch (e: Throwable) {
+                    if (e is CancellationException || e is CancelledDownloadException || e is PausedDownloadException ||
+                      unsupportedRange.get() || id in cancelledIds || id in pausedIds ||
+                      !isTransientNetworkError(e)
+                    ) {
+                      throw e
+                    }
+                    // Reset retry counter if this attempt actually streamed data before dropping.
+                    if (bytesThisAttempt > 0L) {
+                      segmentAttempts = 1
+                    } else {
+                      segmentAttempts++
+                    }
+                    if (segmentAttempts > MAX_SEGMENT_RETRIES) throw e
+                    synchronized(metaWriteLock) {
+                      writePartsMeta(partsMetaFile, entity.url, totalBytes, segments)
+                    }
+                    Log.w(TAG, "Segment drop for item $id (retry $segmentAttempts/$MAX_SEGMENT_RETRIES): ${e.message}")
+                    delay(1_200L * segmentAttempts)
+                  } finally {
+                    callSet.remove(call)
                   }
                 }
               }
@@ -1685,12 +1818,14 @@ class AppDownloadManager(
       synchronized(metaWriteLock) {
         if (id !in cancelledIds) writePartsMeta(partsMetaFile, entity.url, totalBytes, segments)
       }
-      if (failedRange.get()) {
+      if (unsupportedRange.get()) {
         _nonResumableIds.value = _nonResumableIds.value + id
         runCatching { partsMetaFile.delete() }
         runCatching { partFile.delete() }
       }
       throw e
+    } finally {
+      activeMultiCalls.remove(id)?.forEach { call -> runCatching { call.cancel() } }
     }
 
     if (id in pausedIds) {
@@ -1798,7 +1933,9 @@ class AppDownloadManager(
   fun cancel(id: Long) {
     pausedIds.remove(id)
     cancelledIds.add(id)
+    partConcurrencyOverrides.remove(id)
     activeCalls.remove(id)?.let { call -> runCatching { call.cancel() } }
+    activeMultiCalls.remove(id)?.forEach { call -> runCatching { call.cancel() } }
     activeJobs.remove(id)?.cancel()
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
@@ -1813,6 +1950,7 @@ class AppDownloadManager(
   fun pause(id: Long) {
     pausedIds.add(id)
     activeCalls.remove(id)?.let { call -> runCatching { call.cancel() } }
+    activeMultiCalls.remove(id)?.forEach { call -> runCatching { call.cancel() } }
     activeJobs.remove(id)?.cancel()
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
@@ -1846,6 +1984,7 @@ class AppDownloadManager(
     pausedIds.remove(id)
     cancelledIds.remove(id)
     retryAttempts.remove(id)
+    partConcurrencyOverrides.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
       if (isPluginEntity(entity) || isManifestUrl(entity.url)) {
@@ -1881,6 +2020,7 @@ class AppDownloadManager(
         ),
       )
       DirectDownloadService.start(context)
+      notifyQueueChanged()
     }
   }
 
@@ -1889,11 +2029,19 @@ class AppDownloadManager(
     download: AppDownload,
     deleteFile: Boolean,
   ) {
+    val id = download.entity.id
+    if (download.isActive) {
+      cancelledIds.add(id)
+      activeCalls.remove(id)?.let { call -> runCatching { call.cancel() } }
+      activeMultiCalls.remove(id)?.forEach { call -> runCatching { call.cancel() } }
+      activeJobs.remove(id)?.cancel()
+    }
+    partConcurrencyOverrides.remove(id)
     scope.launch {
       val entity = download.entity
-      if (download.isActive) cancelledIds.add(entity.id)
       dao.delete(entity.id)
       runCatching { partialFile(entity).delete() }
+      runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
       if (deleteFile) {
         ownedSidecars(download).forEach {
           runCatching {
@@ -2027,6 +2175,7 @@ class AppDownloadManager(
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
     private const val MAX_AUTO_RETRIES = 3
+    private const val MAX_SEGMENT_RETRIES = 4
     const val MAX_CONCURRENT_DOWNLOADS = 5
 
     fun isPluginDownload(entity: DownloadItemEntity): Boolean = isPluginEntity(entity)
