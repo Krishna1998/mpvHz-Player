@@ -218,6 +218,14 @@ class UsbDacMonitor(
       audioPreferences.bitPerfectAudio.set(false)
       PlaybackSession.onBitPerfectToggled(false, pauseOnSwitch = true)
     }
+    // Pause active video or standard libmpv audio playback too — HyperOS / Android 17 can
+    // reroute USB_HEADSET / USB_DEVICE streams directly to the phone speaker without delivering
+    // ACTION_AUDIO_BECOMING_NOISY (especially in PiP or when Bit-Perfect is inactive).
+    val sessionState = PlaybackSession.state.value
+    if (sessionState.currentItem != null && !sessionState.paused) {
+      Log.i(TAG, "USB DAC disconnected while playing; pausing active playback")
+      PlaybackSession.setPropertyBoolean("pause", true)
+    }
   }
 
   fun start() {
@@ -732,6 +740,23 @@ class UsbDacMonitor(
       return runCatching {
         UsbAudioDevice.getInstance(context).findUsbAudioDevice()?.productName?.takeIf { it.isNotBlank() }
       }.getOrNull()
+    }
+
+    /** Returns true if any USB audio output sink or UAC host device is currently attached. */
+    fun hasAnyUsbAudioDevice(context: Context): Boolean {
+      val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      val outputs = manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+      val hasAudioSink =
+        outputs.any {
+          it.isSink &&
+            (it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+              it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+              it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY)
+        }
+      if (hasAudioSink) return true
+      return runCatching {
+        UsbAudioDevice.getInstance(context).findUsbAudioDevice() != null
+      }.getOrDefault(false)
     }
   }
 }

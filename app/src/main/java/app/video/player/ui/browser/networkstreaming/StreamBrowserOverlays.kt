@@ -954,6 +954,9 @@ internal fun BrowserSniffedMediaDialog(
   items: List<SniffedMediaUrl>,
   surfaceStyle: SurfaceInterfaceStyle,
   cardPalette: UnifiedMediaCardPalette,
+  youtubePageUrl: String? = null,
+  onYouTubeStream: ((String) -> Unit)? = null,
+  onYouTubeDownload: ((String) -> Unit)? = null,
   onStream: (SniffedMediaUrl) -> Unit,
   onDownload: (SniffedMediaUrl) -> Unit,
   onClear: () -> Unit,
@@ -965,19 +968,86 @@ internal fun BrowserSniffedMediaDialog(
 
   AppAlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Detected Media (${items.size})") },
+    title = { Text(if (youtubePageUrl != null) "YouTube Media (${items.size})" else "Detected Media (${items.size})") },
     text = {
-      if (items.isEmpty()) {
-        Text(
-          "No audio/video streams detected on this page yet. Start playing a video and it will appear here automatically.",
-          style = MaterialTheme.typography.bodySmall,
-          color = retro?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (youtubePageUrl != null && (onYouTubeStream != null || onYouTubeDownload != null)) {
+          Surface(
+            shape = rowShape,
+            color = (retro?.primary ?: MaterialTheme.colorScheme.primary).copy(alpha = if (retro != null) 0.14f else 0.12f),
+            border = BorderStroke(if (retro != null) 1.5.dp else 1.dp, retro?.primary ?: MaterialTheme.colorScheme.primary),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                "YouTube Engine (Recommended)",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = retro?.ink ?: cardPalette.titleColor,
+              )
+              Text(
+                "YouTube splits audio & video into SABR chunks. Use the built-in engine for 1080p/720p/Audio with proper muxing.",
+                style = MaterialTheme.typography.labelSmall,
+                color = retro?.muted ?: cardPalette.subtitleColor,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onYouTubeStream != null) {
+                  Button(
+                    onClick = {
+                      onYouTubeStream(youtubePageUrl)
+                      onDismiss()
+                    },
+                    shape = pillShape,
+                    border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = retro?.primary ?: MaterialTheme.colorScheme.primary,
+                        contentColor = retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+                      ),
+                  ) {
+                    Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Stream", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                  }
+                }
+                if (onYouTubeDownload != null) {
+                  FilledTonalButton(
+                    onClick = {
+                      onYouTubeDownload(youtubePageUrl)
+                      onDismiss()
+                    },
+                    shape = pillShape,
+                    border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                  ) {
+                    Icon(Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Qualities", style = MaterialTheme.typography.labelMedium)
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (items.isEmpty()) {
+          if (youtubePageUrl == null) {
+            Text(
+              "No audio/video streams detected on this page yet. Start playing a video and it will appear here automatically.",
+              style = MaterialTheme.typography.bodySmall,
+              color = retro?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = if (youtubePageUrl != null) 280.dp else 380.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
           items(items, key = { it.url }) { item ->
             Surface(
               shape = rowShape,
@@ -1057,6 +1127,7 @@ internal fun BrowserSniffedMediaDialog(
             }
           }
         }
+      }
       }
     },
     confirmButton = {

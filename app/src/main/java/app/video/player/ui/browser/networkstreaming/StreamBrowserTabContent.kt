@@ -250,6 +250,21 @@ private fun Context.findActivity(): Activity? {
   return null
 }
 
+private const val MAX_LIVE_WEBVIEWS = 5
+private const val CREATE_WINDOW_TIMEOUT_MS = 4_500L
+
+private class PendingWebPermission(
+  val request: PermissionRequest,
+  val resourcesToGrant: Array<String>,
+  val originHost: String,
+  val labels: String,
+)
+
+private class PendingGeoPermission(
+  val origin: String,
+  val callback: GeolocationPermissions.Callback,
+)
+
 private fun isCloudflareChallenge(url: String, pageTitle: String = ""): Boolean {
   val lowerTitle = pageTitle.lowercase()
   return url.contains("challenges.cloudflare.com", true) ||
@@ -265,6 +280,8 @@ internal fun StreamBrowserDialog(
   onDismiss: () -> Unit,
   onStreamUrl: (SniffedMediaUrl, List<SniffedMediaUrl>) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
+  onYouTubeStream: ((String) -> Unit)? = null,
+  onYouTubeDownload: ((String) -> Unit)? = null,
 ) {
   var exitHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
   Dialog(
@@ -278,6 +295,8 @@ internal fun StreamBrowserDialog(
       onRegisterExit = { handler -> exitHandler = handler },
       onStreamUrl = onStreamUrl,
       onDownloadUrl = onDownloadUrl,
+      onYouTubeStream = onYouTubeStream,
+      onYouTubeDownload = onYouTubeDownload,
     )
   }
 }
@@ -292,6 +311,8 @@ internal fun StreamBrowserContent(
   onRegisterExit: ((() -> Unit) -> Unit)? = null,
   onStreamUrl: (SniffedMediaUrl, List<SniffedMediaUrl>) -> Unit,
   onDownloadUrl: (SniffedMediaUrl) -> Unit,
+  onYouTubeStream: ((String) -> Unit)? = null,
+  onYouTubeDownload: ((String) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val activity = remember(context) { context.findActivity() }
@@ -357,8 +378,9 @@ internal fun StreamBrowserContent(
     runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(StreamBrowserSettings.ANDROID_MOBILE_UA)
   }
 
-  // Per-tab WebView cache & navigation/sniff state
+  // Per-tab WebView cache & navigation/sniff state (LRU capped to prevent OOM kills)
   val webViews = remember { mutableMapOf<String, WebView>() }
+  val tabLastActiveMs = remember { mutableMapOf<String, Long>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
   val progressByTab = remember { mutableStateMapOf<String, Int>() }
   val canBackByTab = remember { mutableStateMapOf<String, Boolean>() }
@@ -385,6 +407,8 @@ internal fun StreamBrowserContent(
   var showDialEditor by remember { mutableStateOf(false) }
   var pageSourceText by remember { mutableStateOf<String?>(null) }
   var pendingExternalAppUri by remember { mutableStateOf<String?>(null) }
+  var pendingWebPermission by remember { mutableStateOf<PendingWebPermission?>(null) }
+  var pendingGeoPermission by remember { mutableStateOf<PendingGeoPermission?>(null) }
   var customFullscreenView by remember { mutableStateOf<View?>(null) }
   var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
   var refreshBannerTitle by remember { mutableStateOf(refreshTargetTitle) }
@@ -510,8 +534,9 @@ internal fun StreamBrowserContent(
     if (!latestSettings.captureMediaEnabled) return
     val cleanUrl = MediaUrlClassifier.stripByteRangeParams(rawUrl)
     if (!cleanUrl.startsWith("http", ignoreCase = true)) return
+    val dedupeKey = MediaUrlClassifier.streamDedupeKey(cleanUrl)
     val existing = sniffedByTab[tabId].orEmpty()
-    if (existing.any { it.url == cleanUrl }) return
+    if (existing.any { MediaUrlClassifier.streamDedupeKey(it.url) == dedupeKey }) return
     val ua = latestSettings.resolveUserAgent(defaultSystemUa)
     val headers =
       buildMap {
@@ -679,26 +704,55 @@ internal fun StreamBrowserContent(
           override fun onPermissionRequest(request: PermissionRequest?) {
             val req = request ?: return
             val s = latestSettings
-            val granted =
-              req.resources.filter { res ->
-                when (res) {
-                  PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
-                    (if (isIncognito) s.cameraIncognito else s.cameraNormal) == BrowserPermissionMode.ASK
-                  PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
-                    (if (isIncognito) s.micIncognito else s.micNormal) == BrowserPermissionMode.ASK
-                  PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> true
-                  else -> false
+            val autoGrant = mutableListOf<String>()
+            val askResources = mutableListOf<String>()
+            val askLabels = mutableListOf<String>()
+            for (res in req.resources) {
+              when (res) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                  if ((if (isIncognito) s.cameraIncognito else s.cameraNormal) == BrowserPermissionMode.ASK) {
+                    askResources.add(res)
+                    askLabels.add("Camera")
+                  }
                 }
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                  if ((if (isIncognito) s.micIncognito else s.micNormal) == BrowserPermissionMode.ASK) {
+                    askResources.add(res)
+                    askLabels.add("Microphone")
+                  }
+                }
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> autoGrant.add(res)
               }
-            if (granted.isEmpty()) req.deny() else req.grant(granted.toTypedArray())
+            }
+            if (askResources.isNotEmpty()) {
+              pendingWebPermission?.let { runCatching { it.request.deny() } }
+              val host = req.origin?.host?.takeIf { it.isNotBlank() } ?: tabUrlRef.get().orEmpty()
+              pendingWebPermission =
+                PendingWebPermission(
+                  request = req,
+                  resourcesToGrant = (autoGrant + askResources).toTypedArray(),
+                  originHost = host.ifBlank { "This website" },
+                  labels = askLabels.distinct().joinToString(" & "),
+                )
+            } else if (autoGrant.isNotEmpty()) {
+              req.grant(autoGrant.toTypedArray())
+            } else {
+              req.deny()
+            }
           }
 
           override fun onGeolocationPermissionsShowPrompt(
             origin: String?,
             callback: GeolocationPermissions.Callback?,
           ) {
+            val cb = callback ?: return
             val mode = if (isIncognito) latestSettings.locationIncognito else latestSettings.locationNormal
-            callback?.invoke(origin, mode == BrowserPermissionMode.ASK, false)
+            if (mode == BrowserPermissionMode.BLOCK || origin.isNullOrBlank()) {
+              cb.invoke(origin, false, false)
+              return
+            }
+            pendingGeoPermission?.let { runCatching { it.callback.invoke(it.origin, false, false) } }
+            pendingGeoPermission = PendingGeoPermission(origin = origin, callback = cb)
           }
 
           override fun onCreateWindow(
@@ -728,35 +782,45 @@ internal fun StreamBrowserContent(
             // For JS-driven or <a target="_blank"> clicks where hitTestResult.extra is empty,
             // capture the real destination URL via WebViewTransport and open it cleanly if safe.
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-            val captureView = WebView(context).apply {
-              webViewClient = object : WebViewClient() {
-                private var handled = false
-                private fun handleDest(dest: String) {
-                  if (handled) return
-                  handled = true
-                  if (dest.startsWith("http", true)) {
-                    val cur = latestSettings
-                    if (cur.popupBlockEnabled &&
-                      BrowserAdBlocker.shouldBlockNavigation(dest, pageNow, popupBlockEnabled = true, adBlockEnabled = cur.adBlockEnabled)
-                    ) {
-                      blockedCount++
-                    } else {
-                      StreamBrowserStore.createTab(url = dest, incognito = isIncognito)
-                    }
-                  }
-                  post { runCatching { destroy() } }
-                }
-
-                override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                  handleDest(req?.url?.toString().orEmpty())
-                  return true
-                }
-
-                override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
-                  handleDest(url.orEmpty())
+            val captureView = WebView(context)
+            var handled = false
+            val timeoutRunnable = Runnable {
+              if (!handled) {
+                handled = true
+                runCatching {
+                  captureView.stopLoading()
+                  captureView.destroy()
                 }
               }
             }
+            captureView.webViewClient = object : WebViewClient() {
+              private fun handleDest(dest: String) {
+                if (handled) return
+                handled = true
+                captureView.removeCallbacks(timeoutRunnable)
+                if (dest.startsWith("http", true)) {
+                  val cur = latestSettings
+                  if (cur.popupBlockEnabled &&
+                    BrowserAdBlocker.shouldBlockNavigation(dest, pageNow, popupBlockEnabled = true, adBlockEnabled = cur.adBlockEnabled)
+                  ) {
+                    blockedCount++
+                  } else {
+                    StreamBrowserStore.createTab(url = dest, incognito = isIncognito)
+                  }
+                }
+                captureView.post { runCatching { captureView.destroy() } }
+              }
+
+              override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                handleDest(req?.url?.toString().orEmpty())
+                return true
+              }
+
+              override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                handleDest(url.orEmpty())
+              }
+            }
+            captureView.postDelayed(timeoutRunnable, CREATE_WINDOW_TIMEOUT_MS)
             transport.webView = captureView
             resultMsg.sendToTarget()
             return true
@@ -927,6 +991,38 @@ internal fun StreamBrowserContent(
             }
           }
 
+          override fun onReceivedSslError(
+            view: WebView?,
+            handler: android.webkit.SslErrorHandler?,
+            error: android.net.http.SslError?,
+          ) {
+            handler?.cancel()
+            val badHost = runCatching { Uri.parse(error?.url.orEmpty()).host }.getOrNull().orEmpty().ifBlank { "website" }
+            android.util.Log.w("StreamBrowser", "SSL error code=${error?.primaryError} url=${error?.url}")
+            post {
+              AppToast.makeText(context, "Blocked unsafe SSL certificate for $badHost", AppToast.LENGTH_SHORT).show()
+            }
+          }
+
+          override fun onRenderProcessGone(
+            view: WebView?,
+            detail: android.webkit.RenderProcessGoneDetail?,
+          ): Boolean {
+            val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) detail?.didCrash() == true else true
+            android.util.Log.e("StreamBrowser", "WebView renderer gone (crashed=$crashed) tab=$tabId")
+            post {
+              webViews.remove(tabId)?.let { dead ->
+                (dead.parent as? ViewGroup)?.removeView(dead)
+                runCatching { dead.destroy() }
+              }
+              tabLastActiveMs.remove(tabId)
+              if (tabId == latestActiveTabId) {
+                AppToast.makeText(context, "Tab stopped due to memory pressure — tap reload", AppToast.LENGTH_SHORT).show()
+              }
+            }
+            return true
+          }
+
           override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?,
@@ -960,7 +1056,7 @@ internal fun StreamBrowserContent(
         }
 
       setDownloadListener(
-        DownloadListener { dlUrl, _, _, _, _ ->
+        DownloadListener { dlUrl, _, contentDisposition, mimeType, _ ->
           if (dlUrl.startsWith("http", true)) {
             val clean = MediaUrlClassifier.stripByteRangeParams(dlUrl)
             val ref = this.url.orEmpty()
@@ -975,9 +1071,18 @@ internal fun StreamBrowserContent(
                   ?.let { put("Cookie", it) }
               }
             val meta = MediaUrlClassifier.classify(clean)
+            val guessedName =
+              runCatching { android.webkit.URLUtil.guessFileName(clean, contentDisposition, mimeType) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() && !it.equals("downloadfile.bin", ignoreCase = true) }
             val dlTitle =
-              if (latestSettings.usePageTitleAsFilename && !title.isNullOrBlank()) title.orEmpty().take(50)
-              else "download"
+              when {
+                latestSettings.usePageTitleAsFilename && meta.isManifest && !title.isNullOrBlank() ->
+                  title.orEmpty().take(50)
+                guessedName != null -> guessedName.substringBeforeLast('.').ifBlank { guessedName }.take(80)
+                latestSettings.usePageTitleAsFilename && !title.isNullOrBlank() -> title.orEmpty().take(50)
+                else -> "download"
+              }
             val item =
               SniffedMediaUrl(
                 url = clean,
@@ -1021,6 +1126,25 @@ internal fun StreamBrowserContent(
     loadUrlClean(wv, url, latestSettings)
   }
 
+  fun evictOldWebViewsIfNeeded(keepTabId: String) {
+    if (webViews.size <= MAX_LIVE_WEBVIEWS) return
+    val toEvict =
+      webViews.keys
+        .filter { it != keepTabId }
+        .sortedBy { tabLastActiveMs[it] ?: 0L }
+        .take(webViews.size - MAX_LIVE_WEBVIEWS)
+    toEvict.forEach { oldId ->
+      webViews.remove(oldId)?.let { oldWv ->
+        (oldWv.parent as? ViewGroup)?.removeView(oldWv)
+        runCatching {
+          oldWv.stopLoading()
+          oldWv.destroy()
+        }
+      }
+      tabLastActiveMs.remove(oldId)
+    }
+  }
+
   fun destroyTabWebView(tabId: String) {
     webViews.remove(tabId)?.let { wv ->
       (wv.parent as? ViewGroup)?.removeView(wv)
@@ -1028,6 +1152,7 @@ internal fun StreamBrowserContent(
       wv.clearHistory()
       wv.destroy()
     }
+    tabLastActiveMs.remove(tabId)
     sniffedByTab.remove(tabId)
     progressByTab.remove(tabId)
     canBackByTab.remove(tabId)
@@ -1036,6 +1161,10 @@ internal fun StreamBrowserContent(
 
   DisposableEffect(Unit) {
     onDispose {
+      pendingWebPermission?.let { runCatching { it.request.deny() } }
+      pendingWebPermission = null
+      pendingGeoPermission?.let { runCatching { it.callback.invoke(it.origin, false, false) } }
+      pendingGeoPermission = null
       savedOrientation?.let { orig ->
         activity?.requestedOrientation = orig
         savedOrientation = null
@@ -1048,6 +1177,7 @@ internal fun StreamBrowserContent(
         wv.destroy()
       }
       webViews.clear()
+      tabLastActiveMs.clear()
     }
   }
 
@@ -1850,7 +1980,9 @@ internal fun StreamBrowserContent(
               }
             },
             update = { container ->
+              tabLastActiveMs[tab.id] = android.os.SystemClock.elapsedRealtime()
               val wv = webViews.getOrPut(tab.id) { createWebViewForTab(tab) }
+              evictOldWebViewsIfNeeded(keepTabId = tab.id)
               if (container.childCount != 1 || container.getChildAt(0) !== wv) {
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 container.removeAllViews()
@@ -1952,6 +2084,73 @@ internal fun StreamBrowserContent(
         factory = { (fsView.parent as? ViewGroup)?.removeView(fsView); fsView },
       )
     }
+  }
+
+  // Website Camera / Microphone Permission Dialog (ASK mode)
+  pendingWebPermission?.let { perm ->
+    AppAlertDialog(
+      onDismissRequest = {
+        runCatching { perm.request.deny() }
+        pendingWebPermission = null
+      },
+      title = { Text("Allow ${perm.labels}?") },
+      text = {
+        Text(
+          text = "${perm.originHost} wants to access your ${perm.labels.lowercase()}.",
+          style = MaterialTheme.typography.bodySmall,
+        )
+      },
+      confirmButton = {
+        AppDialogTextButton(
+          onClick = {
+            runCatching { perm.request.grant(perm.resourcesToGrant) }
+            pendingWebPermission = null
+          },
+        ) { Text("Allow") }
+      },
+      dismissButton = {
+        AppDialogTextButton(
+          onClick = {
+            runCatching { perm.request.deny() }
+            pendingWebPermission = null
+          },
+        ) { Text("Deny") }
+      },
+    )
+  }
+
+  // Website Location Permission Dialog (ASK mode)
+  pendingGeoPermission?.let { geo ->
+    val host = runCatching { Uri.parse(geo.origin).host }.getOrNull().orEmpty().ifBlank { geo.origin }
+    AppAlertDialog(
+      onDismissRequest = {
+        runCatching { geo.callback.invoke(geo.origin, false, false) }
+        pendingGeoPermission = null
+      },
+      title = { Text("Allow Location?") },
+      text = {
+        Text(
+          text = "$host wants to access your device location.",
+          style = MaterialTheme.typography.bodySmall,
+        )
+      },
+      confirmButton = {
+        AppDialogTextButton(
+          onClick = {
+            runCatching { geo.callback.invoke(geo.origin, true, false) }
+            pendingGeoPermission = null
+          },
+        ) { Text("Allow") }
+      },
+      dismissButton = {
+        AppDialogTextButton(
+          onClick = {
+            runCatching { geo.callback.invoke(geo.origin, false, false) }
+            pendingGeoPermission = null
+          },
+        ) { Text("Deny") }
+      },
+    )
   }
 
   // External App Launch Confirmation Dialog (ASK mode)
@@ -2096,10 +2295,18 @@ internal fun StreamBrowserContent(
   }
 
   if (showSniffed) {
+    val activeYtUrl =
+      activeTab?.url?.takeIf { url ->
+        app.video.player.utils.media.HttpUtils.isYouTubeUrl(url) &&
+          Regex("""(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)[A-Za-z0-9_-]{11}""").containsMatchIn(url)
+      }
     BrowserSniffedMediaDialog(
       items = activeSniffed,
       surfaceStyle = surfaceStyle,
       cardPalette = cardPalette,
+      youtubePageUrl = activeYtUrl,
+      onYouTubeStream = onYouTubeStream,
+      onYouTubeDownload = onYouTubeDownload,
       onStream = { chosen -> onStreamUrl(chosen, activeSniffed); onCloseDialog() },
       onDownload = { chosen ->
         onDownloadUrl(chosen)

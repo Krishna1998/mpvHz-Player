@@ -2079,6 +2079,8 @@ internal const val UNIVERSAL_MEDIA_SCAN_JS = """
 """
 
 internal fun buildSniffedLabel(url: String, pageTitle: String): String {
+  val rich = MediaUrlClassifier.describeStream(url)
+  if (!rich.isNullOrBlank()) return rich
   val ext =
     when {
       MediaUrlClassifier.isAudioOnlyUrl(url) -> "Audio"

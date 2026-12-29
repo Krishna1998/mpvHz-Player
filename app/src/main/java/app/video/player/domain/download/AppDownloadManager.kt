@@ -1937,6 +1937,20 @@ class AppDownloadManager(
     val oldFile = download.file
     val contentUri = entity.stagingPath?.takeIf { it.startsWith("content://") }?.let(android.net.Uri::parse)
 
+    // Guard against renaming a file that is currently active in PlaybackSession so position
+    // tracking and MediaStore links cannot break mid-playback.
+    val activeItem = app.video.player.ui.player.PlaybackSession.state.value.currentItem
+    if (activeItem != null) {
+      val activeOrig = activeItem.originalUri
+      val activePlayable = activeItem.playableUri
+      val isPlayingThisFile =
+        (oldFile.isFile && (activeOrig == oldFile.absolutePath || activeOrig == oldFile.toURI().toString() || activePlayable == oldFile.absolutePath)) ||
+          (contentUri != null && (activeOrig == contentUri.toString() || activePlayable == contentUri.toString()))
+      if (isPlayingThisFile) {
+        return@withContext Result.failure(IllegalStateException("Stop or switch playback before renaming this file"))
+      }
+    }
+
     if (oldFile.isFile) {
       val targetFile = File(oldFile.parentFile ?: File(entity.dirPath), newFileName)
       if (targetFile.absolutePath.equals(oldFile.absolutePath, ignoreCase = false)) {

@@ -1332,6 +1332,19 @@ object NetworkStreamingScreen : Screen {
             showWebSniffer = false
             webSnifferRefreshTarget = null
           },
+          onYouTubeStream = { ytUrl ->
+            showWebSniffer = false
+            webSnifferRefreshTarget = null
+            proceedToPlay(ytUrl)
+          },
+          onYouTubeDownload = { ytUrl ->
+            val ytId = extractYouTubeVideoId(ytUrl)
+            if (!ytId.isNullOrBlank()) {
+              showWebSniffer = false
+              webSnifferRefreshTarget = null
+              openYouTubeQualityPicker(ytId, ytUrl, {})
+            }
+          },
           onStreamUrl = { sniffed, allChoices ->
             showWebSniffer = false
             webSnifferRefreshTarget = null

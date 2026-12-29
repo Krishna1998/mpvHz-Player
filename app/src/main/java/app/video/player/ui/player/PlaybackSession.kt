@@ -1932,8 +1932,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
               }
             },
             onError = { error ->
+              val msg = error.message.orEmpty()
               val isDisconnectError =
-                error.message?.contains("disconnected", ignoreCase = true) == true
+                msg.contains("disconnected", ignoreCase = true) ||
+                  msg.contains("no such device", ignoreCase = true) ||
+                  msg.contains("enodev", ignoreCase = true) ||
+                  msg.contains("errno=19", ignoreCase = true) ||
+                  !app.video.player.audio.UsbDacMonitor.hasAnyUsbAudioDevice(ctx)
               Log.w(TAG, "BitPerfectLocalAudioPlayer failed (disconnect=$isDisconnectError), falling back to libmpv", error)
               var resumePosSec = 0.0
               val shouldFallback =

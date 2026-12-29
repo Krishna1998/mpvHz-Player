@@ -171,6 +171,123 @@ object MediaUrlClassifier {
     }.getOrDefault(rawUrl)
   }
 
+  private val VOLATILE_STREAM_PARAMS =
+    setOf("bytestart", "byteend", "range", "rn", "rbuf", "alr", "ump", "sabr", "cver", "rqh", "txp")
+
+  /**
+   * Produces a stable deduplication key so repeated YouTube/DASH chunk requests (which only vary
+   * by `range`, `rn`, `rbuf`, etc.) collapse into a single entry per actual stream/itag.
+   */
+  fun streamDedupeKey(rawUrl: String): String {
+    val cleaned = stripByteRangeParams(rawUrl)
+    return runCatching {
+      val uri = Uri.parse(cleaned)
+      val host = uri.host?.lowercase().orEmpty()
+      val path = uri.path.orEmpty()
+      val isVideoPlayback = path.contains("videoplayback", ignoreCase = true) || host.contains("googlevideo.com")
+      if (!isVideoPlayback) return cleaned
+      val builder = uri.buildUpon().clearQuery()
+      val sortedKeys = uri.queryParameterNames.sorted()
+      for (key in sortedKeys) {
+        if (key.lowercase() in VOLATILE_STREAM_PARAMS) continue
+        for (value in uri.getQueryParameters(key)) {
+          builder.appendQueryParameter(key, value)
+        }
+      }
+      builder.build().toString()
+    }.getOrDefault(cleaned)
+  }
+
+  private val ITAG_LABELS: Map<String, String> =
+    mapOf(
+      "18" to "360p MP4 (V+A)",
+      "22" to "720p MP4 (V+A)",
+      "37" to "1080p MP4 (V+A)",
+      "160" to "144p AVC · Video-only",
+      "133" to "240p AVC · Video-only",
+      "134" to "360p AVC · Video-only",
+      "135" to "480p AVC · Video-only",
+      "136" to "720p AVC · Video-only",
+      "137" to "1080p AVC · Video-only",
+      "298" to "720p60 AVC · Video-only",
+      "299" to "1080p60 AVC · Video-only",
+      "278" to "144p VP9 · Video-only",
+      "242" to "240p VP9 · Video-only",
+      "243" to "360p VP9 · Video-only",
+      "244" to "480p VP9 · Video-only",
+      "247" to "720p VP9 · Video-only",
+      "248" to "1080p VP9 · Video-only",
+      "302" to "720p60 VP9 · Video-only",
+      "303" to "1080p60 VP9 · Video-only",
+      "271" to "1440p VP9 · Video-only",
+      "308" to "1440p60 VP9 · Video-only",
+      "313" to "2160p VP9 · Video-only",
+      "315" to "2160p60 VP9 · Video-only",
+      "394" to "144p AV1 · Video-only",
+      "395" to "240p AV1 · Video-only",
+      "396" to "360p AV1 · Video-only",
+      "397" to "480p AV1 · Video-only",
+      "398" to "720p AV1 · Video-only",
+      "399" to "1080p AV1 · Video-only",
+      "400" to "1440p AV1 · Video-only",
+      "401" to "2160p AV1 · Video-only",
+      "139" to "Audio · AAC 48k",
+      "140" to "Audio · AAC 128k",
+      "141" to "Audio · AAC 256k",
+      "249" to "Audio · Opus 50k",
+      "250" to "Audio · Opus 70k",
+      "251" to "Audio · Opus 160k",
+    )
+
+  /**
+   * Builds a human-readable quality/codec/size descriptor for a sniffed media URL when query
+   * params (`itag`, `mime`, `clen`) or resolution hints are available.
+   */
+  fun describeStream(rawUrl: String): String? {
+    val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return null
+    val itag = parsed.getQueryParameter("itag")
+    val clenBytes = parsed.getQueryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
+    val sizeText =
+      clenBytes?.let { bytes ->
+        when {
+          bytes >= 1_073_741_824L -> "%.2f GB".format(bytes / 1_073_741_824.0)
+          bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)
+          bytes >= 1_024L -> "${bytes / 1_024L} KB"
+          else -> "$bytes B"
+        }
+      }
+    val itagDesc = itag?.let { ITAG_LABELS[it] }
+    if (itagDesc != null) {
+      return if (sizeText != null) "$itagDesc · $sizeText" else itagDesc
+    }
+    val meta = classify(rawUrl)
+    val parts = mutableListOf<String>()
+    val mime = safeDecode(parsed.getQueryParameter("mime").orEmpty()).lowercase()
+    when {
+      meta.kind == MediaTrackKind.AUDIO_ONLY -> parts.add("Audio")
+      rawUrl.contains(".m3u8", true) -> parts.add("HLS")
+      rawUrl.contains(".mpd", true) -> parts.add("DASH")
+      mime.contains("webm") || rawUrl.contains(".webm", true) -> parts.add("WEBM")
+      rawUrl.contains(".mkv", true) -> parts.add("MKV")
+      else -> parts.add("MP4")
+    }
+    if (meta.qualityScore > 0 && meta.kind != MediaTrackKind.AUDIO_ONLY) {
+      parts.add("${meta.qualityScore}p")
+    }
+    if (meta.kind == MediaTrackKind.VIDEO_ONLY) {
+      parts.add("Video-only")
+    }
+    if (sizeText != null) parts.add(sizeText)
+    return if (parts.size > 1 || itag != null) {
+      if (itag != null && parts.none { it.contains("p") || it.contains("Audio") }) {
+        parts.add("itag $itag")
+      }
+      parts.joinToString(" · ")
+    } else {
+      null
+    }
+  }
+
   fun decodeEfgJson(rawUrl: String): String {
     return runCatching {
       val efg = Uri.parse(rawUrl).getQueryParameter("efg") ?: return ""
