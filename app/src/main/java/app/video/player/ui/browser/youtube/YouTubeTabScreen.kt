@@ -195,8 +195,6 @@ fun YouTubeTabScreen(
   modifier: Modifier = Modifier,
   onExitYouTube: (() -> Unit)? = null,
 ) {
-  val gesturePreferences = koinInject<app.video.player.preferences.GesturePreferences>()
-  val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val config by viewModel.config.collectAsStateWithLifecycle()
   val watchHistory by viewModel.history.collectAsStateWithLifecycle()
@@ -1512,13 +1510,8 @@ fun YouTubeTabScreen(
       val categorySwipeThresholdPx = with(swipeDensity) { 54.dp.toPx() }
       val categorySwipeFlingPx = with(swipeDensity) { 360.dp.toPx() }
       val categoryMaxVisualDragPx = with(swipeDensity) { 84.dp.toPx() }
-      val canSwipeCategories =
-        nestedTabSwipesEnabled &&
-          !isSearching &&
-          uiState.activeSearchLabel.isBlank() &&
-          uiState.selectedSubscriptionChannelId.isNullOrBlank() &&
-          uiState.selectedPlaylistId.isNullOrBlank() &&
-          categories.size > 1
+      // Disable horizontal swipe switching between YouTube subcategories (switch via title dropdown).
+      val canSwipeCategories = false
       val latestCategories by androidx.compose.runtime.rememberUpdatedState(categories)
       val latestSelectedCategory by androidx.compose.runtime.rememberUpdatedState(uiState.selectedCategory)
       val categoryDragOffsetPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }

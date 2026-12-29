@@ -149,6 +149,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.video.player.domain.media.model.Video
+import app.video.player.domain.movies.MovieClassifier
+import app.video.player.domain.movies.MovieMetadataRepository
 import app.video.player.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import android.net.Uri
 import app.video.player.preferences.AudioPreferences
@@ -263,6 +265,57 @@ private val HOME_RELEASE_TAG_REGEX = Regex(
   """(?i)\b(2160p|1080p|720p|480p|4k|uhd|fhd|hd|bluray|blu-ray|bdrip|brrip|web-dl|webdl|webrip|hdtv|remux|hdr10\+?|hdr|dv|dolby\.?vision|x265|x264|h\.?265|h\.?264|hevc|av1|10bit|10-bit|8bit|aac|ac3|eac3|dts(?:-hd)?|truehd|atmos|flac|mp3|opus|yts|rarbg|amzn|nf)\b.*$""",
 )
 private val HOME_YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
+private val HOME_SERIES_EP_SUFFIX_REGEX =
+  Regex("""(?i)[\s._-]*(?:(?:season|series|s)[\s._-]*\d{1,2}[\s._-]*)?(?:S\d{1,2}[\s._-]*E\d{1,4}|\d{1,2}[xX]\d{1,4}|(?:EP?|Episode)[\s._-]*\d{1,4})(?![\p{L}\p{N}]).*$""")
+
+private fun groupHomeVideoItemsForRail(
+  items: List<VideoWithPlaybackInfo>,
+): Pair<List<VideoWithPlaybackInfo>, Map<String, List<VideoWithPlaybackInfo>>> {
+  val indexByPath = items.withIndex().associate { (i, it) -> it.video.path to i }
+  val episodesByRep = mutableMapOf<String, List<VideoWithPlaybackInfo>>()
+  val grouped = MovieClassifier.groupSeriesForDisplay(
+    items = items,
+    videoSelector = { it.video },
+    mergeGroup = { rep, eps ->
+      if (eps.size > 1) {
+        episodesByRep[rep.video.path] = eps
+      }
+      val allWatched = eps.isNotEmpty() && eps.all { it.isWatched }
+      val anyStarted = eps.any { (it.progressPercentage ?: 0f) > 0f || it.isWatched }
+      val combinedProgress = when {
+        allWatched -> 1f
+        anyStarted -> eps.count { it.isWatched }.toFloat() / eps.size.toFloat()
+        else -> 0f
+      }
+      rep.copy(
+        isWatched = allWatched,
+        progressPercentage = if (anyStarted) combinedProgress.coerceAtLeast(0.01f) else null,
+      )
+    },
+  )
+  val ordered = grouped.sortedBy { item ->
+    val group = episodesByRep[item.video.path]
+    if (!group.isNullOrEmpty()) {
+      group.minOf { indexByPath[it.video.path] ?: Int.MAX_VALUE }
+    } else {
+      indexByPath[item.video.path] ?: Int.MAX_VALUE
+    }
+  }
+  return ordered to episodesByRep.toMap()
+}
+
+private fun buildHomeSeriesSeasonBadge(
+  mergedSeriesEpisodes: List<VideoWithPlaybackInfo>,
+): String? {
+  val seasons = mergedSeriesEpisodes
+    .mapNotNull { MovieClassifier.extractSeriesEpisodeInfo(it.video)?.season }
+    .distinct()
+  return when {
+    seasons.size > 1 -> "${seasons.size}S"
+    seasons.size == 1 -> "S${seasons.first().toString().padStart(2, '0')}"
+    else -> null
+  }
+}
 
 private fun extractYearToken(raw: String): String? =
   HOME_YEAR_REGEX.find(raw)?.groupValues?.get(1)
@@ -813,6 +866,9 @@ private fun CinematicHorizonContent(
   val portraitHeroHeight = (290f * spotlightScale.coerceIn(0.7f, 1.3f)).dp
 
   val hasDualHeroLandscape = isLandscape && showSpotlight && spotlightItem != null && showAudioPulsing && heroToDisplay != null
+  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(videoItems) {
+    groupHomeVideoItemsForRail(videoItems)
+  }
 
   @Composable
   fun RenderAudioPulsingCard(
@@ -1035,13 +1091,13 @@ private fun CinematicHorizonContent(
     orderedSections.forEach { sectionId ->
       when (sectionId) {
         "VIDEO" -> {
-          // Movies / Videos Carousel Rail
-          if (showVideoRail && videoItems.isNotEmpty()) {
+          // Movies / Videos Carousel Rail (series episodes merged to match Movies tab)
+          if (showVideoRail && groupedVideoItems.isNotEmpty()) {
             HorizonRailSection(
               title = "Movies / Videos",
               icon = "🎬",
               accentColor = MaterialTheme.colorScheme.primary,
-              count = videoItems.size,
+              count = groupedVideoItems.size,
               style = dualHorizonHeaderStyle,
               onSeeAllClick = onFilterSelected?.let { cb -> { cb(MediaLibraryType.Video) } },
             ) {
@@ -1049,11 +1105,16 @@ private fun CinematicHorizonContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                items(items = videoItems, key = { it.video.path }, contentType = { "bento_video" }) { item ->
+                items(items = groupedVideoItems, key = { it.video.path }, contentType = { "bento_video" }) { item ->
+                  val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
                   BentoHorizonVideoCard(
                     item = item,
+                    mergedSeriesEpisodes = mergedEpisodes,
                     scale = videoRailScale,
-                    onClick = { onPlayMedia(item.video, null, videoItems.map { it.video }) },
+                    onClick = {
+                      val queue = mergedEpisodes?.map { it.video } ?: groupedVideoItems.map { it.video }
+                      onPlayMedia(item.video, null, queue)
+                    },
                     onLongClick = { onVideoAction(item.video) },
                     modifier = mediaItemMotion(),
                   )
@@ -1129,6 +1190,9 @@ fun DualHorizonRails(
   val videoItems = remember(videosWithInfo, minVideoDurationMs) {
     videosWithInfo.filter { !it.video.isAudio && (minVideoDurationMs <= 0L || it.video.duration >= minVideoDurationMs) }
   }
+  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(videoItems) {
+    groupHomeVideoItemsForRail(videoItems)
+  }
   val allAudioItems = remember(videosWithInfo) {
     videosWithInfo.filter { it.video.isAudio }
   }
@@ -1146,13 +1210,13 @@ fun DualHorizonRails(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    // 1. Movies / Videos
-    if (showVideoRail && videoItems.isNotEmpty()) {
+    // 1. Movies / Videos (series episodes merged to match Movies tab)
+    if (showVideoRail && groupedVideoItems.isNotEmpty()) {
       HorizonRailSection(
         title = "Movies / Videos",
         icon = "🎬",
         accentColor = MaterialTheme.colorScheme.primary,
-        count = videoItems.size,
+        count = groupedVideoItems.size,
         style = dualHorizonHeaderStyle,
       ) {
         LazyRow(
@@ -1160,13 +1224,18 @@ fun DualHorizonRails(
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           items(
-            items = videoItems,
+            items = groupedVideoItems,
             key = { it.video.path },
             contentType = { "bento_video" },
           ) { item ->
+            val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
             BentoHorizonVideoCard(
               item = item,
-              onClick = { onPlayMedia(item.video, null, videoItems.map { it.video }) },
+              mergedSeriesEpisodes = mergedEpisodes,
+              onClick = {
+                val queue = mergedEpisodes?.map { it.video } ?: groupedVideoItems.map { it.video }
+                onPlayMedia(item.video, null, queue)
+              },
               onLongClick = onItemLongClick?.let { { it(item.video) } },
               modifier = mediaItemMotion(),
             )
@@ -1492,6 +1561,7 @@ private fun HorizonRailSection(
 @Composable
 private fun BentoHorizonVideoCard(
   item: VideoWithPlaybackInfo,
+  mergedSeriesEpisodes: List<VideoWithPlaybackInfo>? = null,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
   scale: Float = 1.0f,
@@ -1600,9 +1670,27 @@ private fun BentoHorizonVideoCard(
       }
 
       // Metadata Area (flat, no decorative gradient)
-      val episodeTag = remember(video.displayName) { extractEpisodeTag(video.displayName) }
-      val cleanTitle = remember(video.displayName) {
-        cleanHomeMediaTitle(FileTypeUtils.stripExtension(video.displayName))
+      val movieMetadataRepo = koinInject<MovieMetadataRepository>()
+      val metadataRevision by movieMetadataRepo.metadataRevision.collectAsState()
+      val isMergedSeries = !mergedSeriesEpisodes.isNullOrEmpty()
+      val episodeTag = remember(video.displayName, mergedSeriesEpisodes) {
+        if (!mergedSeriesEpisodes.isNullOrEmpty()) {
+          buildHomeSeriesSeasonBadge(mergedSeriesEpisodes)
+        } else {
+          extractEpisodeTag(video.displayName)
+        }
+      }
+      val cleanTitle = remember(video.path, video.displayName, isMergedSeries, metadataRevision) {
+        val baseTitle = cleanHomeMediaTitle(FileTypeUtils.stripExtension(video.displayName))
+        if (isMergedSeries) {
+          val cachedTitle = movieMetadataRepo.getMemoryCachedMetadata(video)?.title?.takeIf { it.isNotBlank() }
+          cachedTitle ?: baseTitle
+            .replace(HOME_SERIES_EP_SUFFIX_REGEX, "")
+            .trim(' ', '-', '–', '—', '.', '_')
+            .ifBlank { baseTitle }
+        } else {
+          baseTitle
+        }
       }
       Column(
         modifier = Modifier

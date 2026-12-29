@@ -1386,8 +1386,8 @@ fun MediaLibraryContent(
                 NavigationPager(
                   state = moviesPagerState,
                   modifier = Modifier.fillMaxSize(),
-                  allowNestedSwipes = true,
-                  userScrollEnabled = !selectionManager.isInSelectionMode,
+                  allowNestedSwipes = false,
+                  userScrollEnabled = false,
                 ) { subPage ->
                   when (subPage) {
                     0 -> {

@@ -1008,7 +1008,8 @@ object NetworkStreamingScreen : Screen {
       ) {
         app.video.player.ui.utils.NavigationPager(
           state = subPagerState,
-          allowNestedSwipes = true,
+          allowNestedSwipes = false,
+          userScrollEnabled = false,
           modifier = Modifier.fillMaxSize(),
         ) { page ->
           if (page == 0) {
