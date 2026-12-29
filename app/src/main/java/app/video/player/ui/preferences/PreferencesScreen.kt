@@ -99,6 +99,7 @@ import app.video.player.ui.theme.LocalEmphasizedTypography
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.RetroColorPalette
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
@@ -173,14 +174,15 @@ object PreferencesScreen : Screen {
       SurfaceInterfaceStylePickerDialog(
         currentStyle = surfaceInterfaceStyle,
         onSelect = { style ->
+          val wasBlur = surfaceInterfaceStyle.usesBlurBackdrop
           appearancePreferences.surfaceInterfaceStyle.set(style)
           // Only Liquid Glass activates optical Liquid Glass mode; Frosted Satin is fully separate.
           appearancePreferences.liquidGlassEnabled.set(style.usesLiquidGlass)
-          if (style.usesBlurBackdrop && decoderPreferences.alwaysCoolThermalMode.get()) {
+          if (!wasBlur && style.usesBlurBackdrop && decoderPreferences.alwaysCoolThermalMode.get()) {
             android.widget.Toast.makeText(
               context,
-              "Always-Cool Thermal Mode is ON: video player stays cool (no blur/refraction)",
-              android.widget.Toast.LENGTH_LONG,
+              "Thermal Cool ON: player stays blur-free",
+              android.widget.Toast.LENGTH_SHORT,
             ).show()
           }
           showSurfaceStyleDialog = false
@@ -1369,6 +1371,7 @@ private fun SettingsSectionBlock(
           val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
           val cardColor = if (isSelected) selectedCardColor else baseCardColor
 
+          val itemStyleNow = rememberSurfaceInterfaceStyle()
           Surface(
             modifier = Modifier
               .fillMaxWidth()
@@ -1381,7 +1384,11 @@ private fun SettingsSectionBlock(
             color = if (glassEnabled) Color.Transparent else cardColor,
             border = cardBorder,
           ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .softClayHighlight(itemStyleNow, cornerRadius = itemStyleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
+            ) {
               SettingsDestinationRowContent(
                 destination = destination,
                 settingsStyle = settingsStyle,
@@ -1409,7 +1416,8 @@ private fun SettingsSectionBlock(
         border = containerBorder,
         modifier = Modifier
           .fillMaxWidth()
-          .appGlassSurface(shape = containerShape, containerColor = containerColor, enabled = glassEnabled),
+          .appGlassSurface(shape = containerShape, containerColor = containerColor, enabled = glassEnabled)
+          .softClayHighlight(styleNow, cornerRadius = styleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
           section.items.forEachIndexed { index, destination ->
@@ -1689,13 +1697,20 @@ private fun SurfaceInterfaceStylePickerDialog(
 
   app.video.player.presentation.components.AppAlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.pref_surface_style_title)) },
+    title = {
+      Text(
+        text = stringResource(R.string.pref_surface_style_title),
+        style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    },
     text = {
       Column(
         modifier = Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         groups.forEach { (groupTitle, items) ->
           Text(
@@ -1707,7 +1722,7 @@ private fun SurfaceInterfaceStylePickerDialog(
             color = colorScheme.primary,
             modifier = Modifier.padding(top = 2.dp),
           )
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items.forEach { styleOption ->
               val isSelected = styleOption == effectiveCurrent
               val sigPreview = styleOption.signaturePaletteOrNull()
@@ -1739,7 +1754,7 @@ private fun SurfaceInterfaceStylePickerDialog(
                 Row(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1769,20 +1784,19 @@ private fun SurfaceInterfaceStylePickerDialog(
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
                     )
                   }
-                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                       text = stringResource(styleOption.titleRes),
                       style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                        fontSize = 13.sp,
                       ),
                       color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                     )
                     Text(
                       text = stringResource(styleOption.summaryRes),
-                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
                       color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant,
-                      maxLines = 2,
-                      overflow = TextOverflow.Ellipsis,
                     )
                   }
                   if (isSelected) {

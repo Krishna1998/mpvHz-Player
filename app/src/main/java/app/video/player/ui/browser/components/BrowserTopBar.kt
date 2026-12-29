@@ -156,10 +156,12 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
 import app.video.player.ui.theme.LocalAppWallpaperActive
@@ -432,7 +434,12 @@ internal fun Modifier.fullDockedTopBarSurface(
 ): Modifier {
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val retroPalette = interfaceStyle.retroPaletteOrNull()
-  val effectiveBottomRadius = if (retroPalette != null) 0.dp else bottomCornerRadius
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  val effectiveBottomRadius = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.cardCornerRadius
+    else -> bottomCornerRadius
+  }
   val shape = RoundedCornerShape(
     topStart = 0.dp,
     topEnd = 0.dp,
@@ -508,6 +515,51 @@ internal fun Modifier.fullDockedTopBarSurface(
         )
       }
       .background(retroPalette.surface)
+  }
+
+  if (sigPalette != null) {
+    val barShape = RoundedCornerShape(
+      topStart = 0.dp,
+      topEnd = 0.dp,
+      bottomStart = effectiveBottomRadius,
+      bottomEnd = effectiveBottomRadius,
+    )
+    return this
+      .then(if (sigPalette.hardShadowColor != null) Modifier.padding(bottom = 3.dp) else Modifier)
+      .clip(barShape)
+      .background(sigPalette.surface, barShape)
+      .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = effectiveBottomRadius))
+      .drawWithCache {
+        val r = effectiveBottomRadius.toPx().coerceIn(0f, minOf(size.width / 2f, size.height))
+        val strokeW = sigPalette.borderWidth.toPx().coerceAtLeast(1f)
+        val half = strokeW / 2f
+        val edgePath = Path().apply {
+          if (r > half) {
+            moveTo(half, size.height - r)
+            arcTo(
+              rect = Rect(half, size.height - 2f * r + half, 2f * r - half, size.height - half),
+              startAngleDegrees = 180f,
+              sweepAngleDegrees = -90f,
+              forceMoveTo = false,
+            )
+            lineTo(size.width - r, size.height - half)
+            arcTo(
+              rect = Rect(size.width - 2f * r + half, size.height - 2f * r + half, size.width - half, size.height - half),
+              startAngleDegrees = 90f,
+              sweepAngleDegrees = -90f,
+              forceMoveTo = false,
+            )
+          } else {
+            moveTo(0f, size.height - half)
+            lineTo(size.width, size.height - half)
+          }
+        }
+        val edgeStroke = Stroke(width = strokeW, cap = StrokeCap.Butt)
+        onDrawWithContent {
+          drawContent()
+          drawPath(path = edgePath, color = sigPalette.border, style = edgeStroke)
+        }
+      }
   }
 
   return this
@@ -676,13 +728,26 @@ internal fun Modifier.subCategoryGlassSurface(
   return when {
     !usesBlur -> {
       val retroPal = interfaceStyle.retroPaletteOrNull()
-      val effectiveShape = if (retroPal != null) RoundedCornerShape(0.dp) else shape
-      val effectiveBg = retroPal?.surfaceAlt ?: frostedTint
+      val sigPal = interfaceStyle.signaturePaletteOrNull()
+      val effectiveShape = when {
+        retroPal != null -> RoundedCornerShape(0.dp)
+        sigPal != null -> RoundedCornerShape(sigPal.controlCornerRadius)
+        else -> shape
+      }
+      val effectiveBg = retroPal?.surfaceAlt ?: sigPal?.surfaceAlt ?: frostedTint
       val effectiveBorder = if (retroPal != null) BorderStroke(2.dp, retroPal.border) else styledSolidBorder
       this
-        .then(if (retroPal != null) Modifier.retroHardShadow(interfaceStyle, offset = 2.dp) else Modifier)
+        .then(
+          when {
+            retroPal != null -> Modifier.retroHardShadow(interfaceStyle, offset = 2.dp)
+            sigPal?.hardShadowColor != null ->
+              Modifier.neoBrutalShadow(interfaceStyle, offset = 2.dp, cornerRadius = sigPal.controlCornerRadius)
+            else -> Modifier
+          },
+        )
         .clip(effectiveShape)
         .background(effectiveBg, effectiveShape)
+        .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigPal?.controlCornerRadius ?: 0.dp))
         .then(if (effectiveBorder != null) Modifier.border(effectiveBorder, effectiveShape) else Modifier)
     }
     (glassActive || isSatin) && sceneBackdrop != null -> {
@@ -1283,7 +1348,12 @@ fun SubCategoryTabChip(
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_exp_fg",
       )
-      val chipShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+      val chipSig = surfaceStyle.signaturePaletteOrNull()
+      val chipShape = when {
+        retroPalette != null -> RoundedCornerShape(0.dp)
+        chipSig != null -> RoundedCornerShape(chipSig.controlCornerRadius)
+        else -> CircleShape
+      }
       Row(
         modifier = modifier
           .graphicsLayer {
@@ -1325,7 +1395,12 @@ fun SubCategoryTabChip(
     }
 
     SubCategoryBarStyle.SlimChips -> {
-      val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(9.dp)
+      val slimSig = surfaceStyle.signaturePaletteOrNull()
+      val shape = when {
+        retroPalette != null -> RoundedCornerShape(0.dp)
+        slimSig != null -> RoundedCornerShape(slimSig.controlCornerRadius)
+        else -> RoundedCornerShape(9.dp)
+      }
       val bg by animateColorAsState(
         targetValue = if (selected) primary else unselectedChipBg,
         animationSpec = AppMotion.Effect.Color,
@@ -1372,7 +1447,12 @@ fun SubCategoryTabChip(
         animationSpec = AppMotion.Effect.Color,
         label = "sub_cat_tonal_fg",
       )
-      val tonalShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+      val tonalSig = surfaceStyle.signaturePaletteOrNull()
+      val tonalShape = when {
+        retroPalette != null -> RoundedCornerShape(0.dp)
+        tonalSig != null -> RoundedCornerShape(tonalSig.controlCornerRadius)
+        else -> CircleShape
+      }
       Row(
         modifier = modifier
           .graphicsLayer {

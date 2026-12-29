@@ -184,6 +184,7 @@ import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -963,7 +964,17 @@ internal fun ExpressivePillNavigationBar(
   val glowEnabled by appearancePreferences.navigationBarGlow.collectAsState()
   val isFullDocked = navBarStyle.isFullDockedBar
   val isFullDockedClean = navBarStyle == BottomNavigationBarStyle.FullDockedClean
-  val isTabGlowStyle = navBarStyle == BottomNavigationBarStyle.FloatingGlow || navBarStyle == BottomNavigationBarStyle.FullDocked
+  val navStylePreview = rememberSurfaceInterfaceStyle()
+  val navSigPreview = navStylePreview.signaturePaletteOrNull()
+  val suppressNeonGlow =
+    navStylePreview.isRetro ||
+      navStylePreview == SurfaceInterfaceStyle.NeoBrutalPop ||
+      navStylePreview == SurfaceInterfaceStyle.SwissStudio ||
+      navStylePreview == SurfaceInterfaceStyle.CozySepiaPaper ||
+      navStylePreview == SurfaceInterfaceStyle.BlueprintHud
+  val isTabGlowStyle =
+    !suppressNeonGlow &&
+      (navBarStyle == BottomNavigationBarStyle.FloatingGlow || navBarStyle == BottomNavigationBarStyle.FullDocked)
   val glowStrength by animateFloatAsState(
     targetValue = if (glowEnabled) 1f else 0f,
     animationSpec = if (reducedMotion) snap() else tween(420, easing = NavigationBarEasing),
@@ -997,6 +1008,14 @@ internal fun ExpressivePillNavigationBar(
   val retroNavPalette = navInterfaceStyle.retroPaletteOrNull()
   val navigationShape = when {
     retroNavPalette != null -> RoundedCornerShape(0.dp)
+    navSigPreview != null && isFullDocked ->
+      RoundedCornerShape(
+        topStart = navSigPreview.cardCornerRadius,
+        topEnd = navSigPreview.cardCornerRadius,
+        bottomStart = 0.dp,
+        bottomEnd = 0.dp,
+      )
+    navSigPreview != null -> RoundedCornerShape(navSigPreview.cardCornerRadius)
     isFullDocked -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     dockProgress <= 0f -> CircleShape
     else -> RoundedCornerShape(
@@ -1029,8 +1048,13 @@ internal fun ExpressivePillNavigationBar(
 
   val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
-  val accentColor = if (isTabGlowStyle) activeTabGlowColor else MaterialTheme.colorScheme.primary
+  val accentColor = when {
+    navSigPreview != null -> navSigPreview.primary
+    isTabGlowStyle -> activeTabGlowColor
+    else -> MaterialTheme.colorScheme.primary
+  }
   val selectedSurface = when {
+    navSigPreview != null -> navSigPreview.primary.copy(alpha = if (navSigPreview.isDark) 0.24f else 0.16f)
     isTabGlowStyle -> activeTabGlowColor.copy(alpha = if (isDarkTheme) 0.22f else 0.14f)
     isFullDockedClean -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.60f else 0.75f)
     isDarkTheme -> Color.White.copy(alpha = 0.22f)
@@ -1167,6 +1191,7 @@ internal fun ExpressivePillNavigationBar(
           )
           .clip(navigationShape)
           .background(styledBg, navigationShape)
+          .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigNavPalette?.cardCornerRadius ?: 0.dp))
           .then(if (effectiveNavBorder != null) Modifier.border(effectiveNavBorder, navigationShape) else Modifier)
           .drawWithContent {
             drawContent()
@@ -1429,18 +1454,20 @@ internal fun ExpressivePillNavigationBar(
           },
         )
       }
-      val isRetroNav = retroNavPalette != null
+      val isSharpNav = retroNavPalette != null || (navSigPreview != null && navSigPreview.cardCornerRadius <= 4.dp)
       Box(Modifier.matchParentSize().drawWithContent {
-        clipPath(navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isRetroNav), ClipOp.Difference) {
+        clipPath(navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav), ClipOp.Difference) {
           this@drawWithContent.drawContent()
         }
       }) { tabRow(false) }
       Box(Modifier.matchParentSize().drawWithContent {
-        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isRetroNav)
+        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav)
         // Outer pill fill (solid sharp retro block when in Retro theme)
         drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
         if (retroNavPalette != null) {
           drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 2.dp.toPx()))
+        } else if (navSigPreview != null) {
+          drawPath(pillPath, color = navSigPreview.primary.copy(alpha = 0.85f), style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)))
         } else {
           if (isTabGlowStyle) {
             clipPath(pillPath) {

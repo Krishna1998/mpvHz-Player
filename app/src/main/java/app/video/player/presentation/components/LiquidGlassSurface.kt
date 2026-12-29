@@ -44,6 +44,7 @@ import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.koin.compose.koinInject
 import com.kyant.backdrop.Backdrop
@@ -255,6 +256,7 @@ fun LiquidGlassSurface(
         .then(if (showShadow) Modifier.outsideShadow(effectiveShape, radius = shadowElevation) else Modifier)
         .clip(effectiveShape)
         .background(styledBg, effectiveShape)
+        .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigPalette?.cardCornerRadius ?: 0.dp))
         .then(if (styledBorder != null) Modifier.border(styledBorder, effectiveShape) else Modifier)
     }
 

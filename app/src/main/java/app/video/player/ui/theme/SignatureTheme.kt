@@ -172,23 +172,23 @@ val BlueprintHudPalette = SignatureThemePalette(
 
 val SoftClay3DPalette = SignatureThemePalette(
   isDark = true,
-  background = Color(0xFF1E1B29),
-  surface = Color(0xFF272336),
-  surfaceAlt = Color(0xFF312C43),
-  surfaceHighest = Color(0xFF3B3552),
+  background = Color(0xFF1A1724),
+  surface = Color(0xFF2B263D),
+  surfaceAlt = Color(0xFF36304C),
+  surfaceHighest = Color(0xFF423A5C),
   ink = Color(0xFFF7F3FF),
-  muted = Color(0xFFB5ACC9),
+  muted = Color(0xFFC0B6D6),
   primary = Color(0xFFFF8B73),
   onPrimary = Color(0xFF260D08),
   secondary = Color(0xFF9BF0D0),
   onSecondary = Color(0xFF08241A),
   tertiary = Color(0xFFFFD670),
   onTertiary = Color(0xFF241B00),
-  border = Color.White.copy(alpha = 0.11f),
-  borderWidth = 1.dp,
+  border = Color.White.copy(alpha = 0.16f),
+  borderWidth = 1.2.dp,
   borderRespectsScale = true,
   cardCornerRadius = 20.dp,
-  controlCornerRadius = 13.dp,
+  controlCornerRadius = 14.dp,
   typographyStyle = SignatureTypographyStyle.Sans,
 )
 
@@ -324,13 +324,13 @@ fun signatureTypography(base: Typography, palette: SignatureThemePalette): Typog
 /** GPU-tiled cyan technical drafting grid for Blueprint HUD mode (1 draw call/frame). */
 fun Modifier.blueprintGridOverlay(): Modifier =
   drawWithCache {
-    val gridPx = 20.dp.toPx().roundToInt().coerceAtLeast(10)
+    val gridPx = 22.dp.toPx().roundToInt().coerceAtLeast(12)
     val bitmap = ImageBitmap(gridPx, gridPx)
     val canvas = Canvas(bitmap)
     val paint =
       Paint().apply {
-        color = Color(0xFF4CC9F0).copy(alpha = 0.085f)
-        strokeWidth = 1f
+        color = Color(0xFF4CC9F0).copy(alpha = 0.15f)
+        strokeWidth = 1.2f
       }
     canvas.drawLine(Offset(0.5f, 0f), Offset(0.5f, gridPx.toFloat()), paint)
     canvas.drawLine(Offset(0f, 0.5f), Offset(gridPx.toFloat(), 0.5f), paint)
@@ -340,6 +340,27 @@ fun Modifier.blueprintGridOverlay(): Modifier =
       drawRect(brush = brush)
     }
   }
+
+/** Soft top-lit clay bevel rim + inner sheen for Soft Clay 3D surfaces. */
+fun Modifier.softClayHighlight(
+  style: SurfaceInterfaceStyle,
+  cornerRadius: Dp = 20.dp,
+): Modifier {
+  if (style != SurfaceInterfaceStyle.SoftClay3D) return this
+  return drawBehind {
+    val cr = cornerRadius.toPx()
+    drawRoundRect(
+      brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        colors = listOf(
+          Color.White.copy(alpha = 0.13f),
+          Color.Transparent,
+          Color.Black.copy(alpha = 0.24f),
+        ),
+      ),
+      cornerRadius = CornerRadius(cr, cr),
+    )
+  }
+}
 
 /** Hard offset pop shadow used by Neo-Brutal Pop cards and floating surfaces. */
 fun Modifier.neoBrutalShadow(
