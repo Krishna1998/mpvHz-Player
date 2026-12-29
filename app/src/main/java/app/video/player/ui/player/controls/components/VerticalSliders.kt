@@ -328,12 +328,19 @@ private fun DynamicIslandHud(
           .weight(1f)
           .height(if (retroPalette != null) 12.dp else 10.dp)
           .clip(shape)
-          .background(retroPalette?.surfaceHighest ?: Color.White.copy(alpha = 0.22f))
+          .background(
+            when {
+              retroPalette != null -> retroPalette.surfaceHighest
+              sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.22f)
+              sigPalette != null -> sigPalette.surfaceHighest
+              else -> Color.White.copy(alpha = 0.22f)
+            },
+          )
           .then(
-            if (retroPalette != null) {
-              Modifier.border(1.5.dp, retroPalette.border, shape)
-            } else {
-              Modifier
+            when {
+              retroPalette != null -> Modifier.border(1.5.dp, retroPalette.border, shape)
+              sigPalette != null -> Modifier.border(sigPalette.borderWidth.coerceAtMost(1.5.dp), sigPalette.border, shape)
+              else -> Modifier
             },
           ),
       ) {
@@ -360,7 +367,7 @@ private fun DynamicIslandHud(
         style = MaterialTheme.typography.titleSmall.withTabularDigits().copy(fontSize = 15.sp),
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.End,
-        color = if (overflow > 0f) colors.error else (retroPalette?.ink ?: Color.White),
+        color = if (overflow > 0f) colors.error else (retroPalette?.ink ?: sigPalette?.ink ?: Color.White),
         maxLines = 1,
         modifier = Modifier.stableNumericWidth(label),
       )
@@ -553,9 +560,23 @@ private fun HyperNotchMatrixHud(
         Box(
           modifier = Modifier
             .weight(1f)
-            .height(9.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f)),
+            .height(if (retroPalette != null) 11.dp else 9.dp)
+            .clip(shape)
+            .background(
+              when {
+                retroPalette != null -> retroPalette.surfaceHighest
+                sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.22f)
+                sigPalette != null -> sigPalette.surfaceHighest
+                else -> Color.White.copy(alpha = 0.14f)
+              },
+            )
+            .then(
+              when {
+                retroPalette != null -> Modifier.border(1.5.dp, retroPalette.border, shape)
+                sigPalette != null -> Modifier.border(sigPalette.borderWidth.coerceAtMost(1.5.dp), sigPalette.border, shape)
+                else -> Modifier
+              },
+            ),
         ) {
           Box(
             modifier = Modifier
@@ -580,7 +601,7 @@ private fun HyperNotchMatrixHud(
           style = MaterialTheme.typography.titleSmall.withTabularDigits().copy(fontSize = 14.5.sp),
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.End,
-          color = if (overflow > 0f) colors.error else Color.White,
+          color = if (overflow > 0f) colors.error else (retroPalette?.ink ?: sigPalette?.ink ?: Color.White),
           maxLines = 1,
           modifier = Modifier.stableNumericWidth(label),
         )
@@ -589,7 +610,7 @@ private fun HyperNotchMatrixHud(
           Spacer(modifier = Modifier.width(4.dp))
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
+              .clip(if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp))
               .background(colors.error.copy(alpha = 0.22f))
               .padding(horizontal = 3.dp, vertical = 1.dp),
           ) {
@@ -618,17 +639,41 @@ private fun AeroDualToneHud(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = RoundedCornerShape(20.dp)
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+    else -> RoundedCornerShape(20.dp)
+  }
+  val innerShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> RoundedCornerShape(16.dp)
+  }
+  val trackShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape((sigPalette.controlCornerRadius * 0.5f).coerceIn(0.dp, 6.dp))
+    else -> CircleShape
+  }
+  val inkColor = retroPalette?.ink ?: sigPalette?.ink ?: Color.White
+  val mutedColor = retroPalette?.muted ?: sigPalette?.muted ?: Color.White.copy(alpha = 0.65f)
+  val accentColor = retroPalette?.primary ?: sigPalette?.primary ?: colors.primary
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "aero_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "aero_overflow")
 
-  val fillBrush = remember(colors.primaryContainer, colors.primary) {
-    Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette, sigPalette) {
+    when {
+      retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      sigPalette != null -> Brush.horizontalGradient(listOf(sigPalette.primary, sigPalette.primary))
+      else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+    }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
     Brush.horizontalGradient(listOf(colors.error, colors.errorContainer))
@@ -639,29 +684,45 @@ private fun AeroDualToneHud(
       .width(336.dp)
       .height(78.dp)
       .then(
-        if (glassBackdrop != null) {
-          Modifier.drawBackdrop(
-            backdrop = glassBackdrop,
-            shape = { shape },
-            effects = {
-              liquidGlassEffects(
-                glassSettings,
-                with(density) { 12.dp.toPx() },
-                with(density) { 12.dp.toPx() },
-                with(density) { 18.dp.toPx() },
-              )
-            },
-            highlight = { glassSettings.highlight(Highlight.Default) },
-            shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 12.dp) },
-            innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.16f), radius = 1.5.dp) },
-          )
-        } else {
-          Modifier
+        when {
+          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          sigPalette?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(surfaceStyle, offset = 3.dp, cornerRadius = sigPalette.cardCornerRadius)
+          glassBackdrop != null ->
+            Modifier.drawBackdrop(
+              backdrop = glassBackdrop,
+              shape = { shape },
+              effects = {
+                liquidGlassEffects(
+                  glassSettings,
+                  with(density) { 12.dp.toPx() },
+                  with(density) { 12.dp.toPx() },
+                  with(density) { 18.dp.toPx() },
+                )
+              },
+              highlight = { glassSettings.highlight(Highlight.Default) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 12.dp) },
+              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.16f), radius = 1.5.dp) },
+            )
+          else -> Modifier
         },
       )
       .clip(shape)
-      .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.32f else 0.65f))
-      .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+      .background(
+        retroPalette?.surfaceAlt
+          ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.32f else 0.65f),
+      )
+      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.cardCornerRadius ?: 0.dp))
+      .border(
+        when {
+          retroPalette != null -> 2.5.dp
+          sigPalette != null -> sigPalette.borderWidth
+          else -> 1.dp
+        },
+        retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.16f),
+        shape,
+      )
       .padding(horizontal = 14.dp, vertical = 10.dp),
   ) {
     Row(
@@ -671,16 +732,24 @@ private fun AeroDualToneHud(
       Box(
         modifier = Modifier
           .size(56.dp)
-          .clip(RoundedCornerShape(16.dp))
+          .clip(innerShape)
           .background(
-            if (overflow > 0f) colors.errorContainer.copy(alpha = 0.28f)
-            else colors.primaryContainer.copy(alpha = 0.28f),
+            when {
+              overflow > 0f -> colors.errorContainer.copy(alpha = 0.28f)
+              retroPalette != null -> retroPalette.surfaceHighest
+              sigPalette != null -> sigPalette.surface
+              else -> colors.primaryContainer.copy(alpha = 0.28f)
+            },
           )
           .border(
-            1.dp,
-            if (overflow > 0f) colors.error.copy(alpha = 0.35f)
-            else Color.White.copy(alpha = 0.15f),
-            RoundedCornerShape(16.dp),
+            if (retroPalette != null) 1.5.dp else (sigPalette?.borderWidth?.coerceAtMost(1.5.dp) ?: 1.dp),
+            when {
+              overflow > 0f -> colors.error.copy(alpha = 0.35f)
+              retroPalette != null -> retroPalette.border
+              sigPalette != null -> sigPalette.border
+              else -> Color.White.copy(alpha = 0.15f)
+            },
+            innerShape,
           ),
         contentAlignment = Alignment.Center,
       ) {
@@ -691,7 +760,7 @@ private fun AeroDualToneHud(
           Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (overflow > 0f) colors.error else colors.primary,
+            tint = if (overflow > 0f) colors.error else accentColor,
             modifier = Modifier.size(23.dp),
           )
           Text(
@@ -701,7 +770,7 @@ private fun AeroDualToneHud(
               fontWeight = FontWeight.ExtraBold,
               letterSpacing = 0.5.sp,
             ),
-            color = if (overflow > 0f) colors.error else Color.White.copy(alpha = 0.7f),
+            color = if (overflow > 0f) colors.error else mutedColor,
           )
         }
       }
@@ -723,7 +792,7 @@ private fun AeroDualToneHud(
               fontSize = 12.5.sp,
               fontWeight = FontWeight.SemiBold,
             ),
-            color = Color.White.copy(alpha = 0.65f),
+            color = mutedColor,
           )
 
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -731,14 +800,14 @@ private fun AeroDualToneHud(
               text = label,
               style = MaterialTheme.typography.titleMedium.withTabularDigits().copy(fontSize = 15.sp),
               fontWeight = FontWeight.Black,
-              color = if (overflow > 0f) colors.error else Color.White,
+              color = if (overflow > 0f) colors.error else inkColor,
             )
 
             if (overflow > 0f && isVolume) {
               Spacer(modifier = Modifier.width(4.dp))
               Box(
                 modifier = Modifier
-                  .clip(RoundedCornerShape(4.dp))
+                  .clip(if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp))
                   .background(colors.error.copy(alpha = 0.22f))
                   .padding(horizontal = 3.dp, vertical = 1.dp),
               ) {
@@ -759,8 +828,22 @@ private fun AeroDualToneHud(
           modifier = Modifier
             .fillMaxWidth()
             .height(9.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f)),
+            .clip(trackShape)
+            .background(
+              when {
+                retroPalette != null -> retroPalette.surfaceHighest
+                sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.22f)
+                sigPalette != null -> sigPalette.surfaceHighest
+                else -> Color.White.copy(alpha = 0.14f)
+              },
+            )
+            .then(
+              when {
+                retroPalette != null -> Modifier.border(1.dp, retroPalette.border, trackShape)
+                sigPalette != null -> Modifier.border(sigPalette.borderWidth.coerceAtMost(1.2.dp), sigPalette.border, trackShape)
+                else -> Modifier
+              },
+            ),
         ) {
           Box(
             modifier = Modifier
@@ -795,11 +878,31 @@ private fun SegmentedBlocksHud(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = RoundedCornerShape(16.dp)
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+    else -> RoundedCornerShape(16.dp)
+  }
+  val blockShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape((sigPalette.controlCornerRadius * 0.4f).coerceIn(0.dp, 4.dp))
+    else -> RoundedCornerShape(3.5.dp)
+  }
+  val accentColor = retroPalette?.primary ?: sigPalette?.primary ?: colors.primary
+  val inkColor = retroPalette?.ink ?: sigPalette?.ink ?: accentColor
+  val inactiveBlock = when {
+    retroPalette != null -> retroPalette.surfaceHighest
+    sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.18f)
+    sigPalette != null -> sigPalette.surfaceHighest
+    else -> Color.White.copy(alpha = 0.10f)
+  }
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "seg_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "seg_overflow")
@@ -813,29 +916,45 @@ private fun SegmentedBlocksHud(
       .width(48.dp)
       .height(232.dp)
       .then(
-        if (glassBackdrop != null) {
-          Modifier.drawBackdrop(
-            backdrop = glassBackdrop,
-            shape = { shape },
-            effects = {
-              liquidGlassEffects(
-                glassSettings,
-                with(density) { 10.dp.toPx() },
-                with(density) { 10.dp.toPx() },
-                with(density) { 16.dp.toPx() },
-              )
-            },
-            highlight = { glassSettings.highlight(Highlight.Default) },
-            shadow = { Shadow(color = Color.Black.copy(alpha = 0.3f), radius = 8.dp) },
-            innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
-          )
-        } else {
-          Modifier
+        when {
+          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          sigPalette?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(surfaceStyle, offset = 3.dp, cornerRadius = sigPalette.cardCornerRadius)
+          glassBackdrop != null ->
+            Modifier.drawBackdrop(
+              backdrop = glassBackdrop,
+              shape = { shape },
+              effects = {
+                liquidGlassEffects(
+                  glassSettings,
+                  with(density) { 10.dp.toPx() },
+                  with(density) { 10.dp.toPx() },
+                  with(density) { 16.dp.toPx() },
+                )
+              },
+              highlight = { glassSettings.highlight(Highlight.Default) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.3f), radius = 8.dp) },
+              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
+            )
+          else -> Modifier
         },
       )
       .clip(shape)
-      .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.30f else 0.58f))
-      .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+      .background(
+        retroPalette?.surfaceAlt
+          ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.30f else 0.58f),
+      )
+      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.cardCornerRadius ?: 0.dp))
+      .border(
+        when {
+          retroPalette != null -> 2.5.dp
+          sigPalette != null -> sigPalette.borderWidth
+          else -> 1.dp
+        },
+        retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.14f),
+        shape,
+      )
       .padding(vertical = 10.dp),
     contentAlignment = Alignment.Center,
   ) {
@@ -849,7 +968,7 @@ private fun SegmentedBlocksHud(
         style = MaterialTheme.typography.labelSmall.withTabularDigits(),
         fontWeight = FontWeight.ExtraBold,
         textAlign = TextAlign.Center,
-        color = if (overflow > 0f) colors.error else colors.primary,
+        color = if (overflow > 0f) colors.error else inkColor,
         maxLines = 1,
         modifier = Modifier.stableNumericWidth(label),
       )
@@ -863,15 +982,15 @@ private fun SegmentedBlocksHud(
           val isBoosted = overflowSegments > 0 && i >= (totalSegments - overflowSegments)
           val blockColor = when {
             isBoosted -> colors.error
-            isActive -> colors.primary
-            else -> Color.White.copy(alpha = 0.10f)
+            isActive -> accentColor
+            else -> inactiveBlock
           }
 
           Box(
             modifier = Modifier
               .width(30.dp)
               .height(8.5.dp)
-              .clip(RoundedCornerShape(3.5.dp))
+              .clip(blockShape)
               .background(blockColor),
           )
         }
@@ -880,7 +999,7 @@ private fun SegmentedBlocksHud(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (overflow > 0f) colors.error else colors.primary,
+        tint = if (overflow > 0f) colors.error else inkColor,
         modifier = Modifier.size(19.dp),
       )
     }
@@ -900,17 +1019,41 @@ private fun SoundStageBentoHud(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = RoundedCornerShape(18.dp)
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+    else -> RoundedCornerShape(18.dp)
+  }
+  val iconShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
+  val trackShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape((sigPalette.controlCornerRadius * 0.5f).coerceIn(0.dp, 6.dp))
+    else -> CircleShape
+  }
+  val inkColor = retroPalette?.ink ?: sigPalette?.ink ?: Color.White
+  val mutedColor = retroPalette?.muted ?: sigPalette?.muted ?: Color.White.copy(alpha = 0.7f)
+  val accentColor = retroPalette?.primary ?: sigPalette?.primary ?: colors.primary
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "bento_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "bento_overflow")
 
-  val fillBrush = remember(colors.primaryContainer, colors.primary) {
-    Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette, sigPalette) {
+    when {
+      retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      sigPalette != null -> Brush.horizontalGradient(listOf(sigPalette.primary, sigPalette.primary))
+      else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
+    }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
     Brush.horizontalGradient(listOf(colors.error, colors.errorContainer))
@@ -921,29 +1064,45 @@ private fun SoundStageBentoHud(
       .width(334.dp)
       .height(76.dp)
       .then(
-        if (glassBackdrop != null) {
-          Modifier.drawBackdrop(
-            backdrop = glassBackdrop,
-            shape = { shape },
-            effects = {
-              liquidGlassEffects(
-                glassSettings,
-                with(density) { 12.dp.toPx() },
-                with(density) { 12.dp.toPx() },
-                with(density) { 18.dp.toPx() },
-              )
-            },
-            highlight = { glassSettings.highlight(Highlight.Default) },
-            shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 12.dp) },
-            innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.16f), radius = 1.5.dp) },
-          )
-        } else {
-          Modifier
+        when {
+          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          sigPalette?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(surfaceStyle, offset = 3.dp, cornerRadius = sigPalette.cardCornerRadius)
+          glassBackdrop != null ->
+            Modifier.drawBackdrop(
+              backdrop = glassBackdrop,
+              shape = { shape },
+              effects = {
+                liquidGlassEffects(
+                  glassSettings,
+                  with(density) { 12.dp.toPx() },
+                  with(density) { 12.dp.toPx() },
+                  with(density) { 18.dp.toPx() },
+                )
+              },
+              highlight = { glassSettings.highlight(Highlight.Default) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 12.dp) },
+              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.16f), radius = 1.5.dp) },
+            )
+          else -> Modifier
         },
       )
       .clip(shape)
-      .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.32f else 0.62f))
-      .border(1.dp, Color.White.copy(alpha = 0.15f), shape)
+      .background(
+        retroPalette?.surfaceAlt
+          ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.32f else 0.62f),
+      )
+      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.cardCornerRadius ?: 0.dp))
+      .border(
+        when {
+          retroPalette != null -> 2.5.dp
+          sigPalette != null -> sigPalette.borderWidth
+          else -> 1.dp
+        },
+        retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.15f),
+        shape,
+      )
       .padding(horizontal = 16.dp, vertical = 11.dp),
   ) {
     Column(
@@ -959,17 +1118,21 @@ private fun SoundStageBentoHud(
           Box(
             modifier = Modifier
               .size(32.dp)
-              .clip(CircleShape)
+              .clip(iconShape)
               .background(
-                if (overflow > 0f) colors.errorContainer.copy(alpha = 0.35f)
-                else colors.primaryContainer.copy(alpha = 0.35f)
+                when {
+                  overflow > 0f -> colors.errorContainer.copy(alpha = 0.35f)
+                  retroPalette != null -> retroPalette.surfaceHighest
+                  sigPalette != null -> sigPalette.surface
+                  else -> colors.primaryContainer.copy(alpha = 0.35f)
+                },
               ),
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = icon,
               contentDescription = null,
-              tint = if (overflow > 0f) colors.error else colors.primary,
+              tint = if (overflow > 0f) colors.error else accentColor,
               modifier = Modifier.size(19.dp),
             )
           }
@@ -981,7 +1144,7 @@ private fun SoundStageBentoHud(
               letterSpacing = 0.8.sp,
               fontWeight = FontWeight.Bold,
             ),
-            color = Color.White.copy(alpha = 0.7f),
+            color = mutedColor,
             modifier = Modifier.padding(start = 8.dp),
           )
         }
@@ -991,14 +1154,14 @@ private fun SoundStageBentoHud(
             text = label,
             style = MaterialTheme.typography.titleMedium.withTabularDigits().copy(fontSize = 15.sp),
             fontWeight = FontWeight.ExtraBold,
-            color = if (overflow > 0f) colors.error else Color.White,
+            color = if (overflow > 0f) colors.error else inkColor,
           )
 
           if (overflow > 0f && isVolume) {
             Spacer(modifier = Modifier.width(4.dp))
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
+                .clip(if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp))
                 .background(colors.error.copy(alpha = 0.22f))
                 .padding(horizontal = 3.dp, vertical = 1.dp),
             ) {
@@ -1016,8 +1179,22 @@ private fun SoundStageBentoHud(
         modifier = Modifier
           .fillMaxWidth()
           .height(9.dp)
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.14f)),
+          .clip(trackShape)
+          .background(
+            when {
+              retroPalette != null -> retroPalette.surfaceHighest
+              sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.22f)
+              sigPalette != null -> sigPalette.surfaceHighest
+              else -> Color.White.copy(alpha = 0.14f)
+            },
+          )
+          .then(
+            when {
+              retroPalette != null -> Modifier.border(1.dp, retroPalette.border, trackShape)
+              sigPalette != null -> Modifier.border(sigPalette.borderWidth.coerceAtMost(1.2.dp), sigPalette.border, trackShape)
+              else -> Modifier
+            },
+          ),
       ) {
         Box(
           modifier = Modifier

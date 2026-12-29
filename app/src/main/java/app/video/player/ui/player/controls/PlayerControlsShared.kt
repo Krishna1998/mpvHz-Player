@@ -38,6 +38,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Brush
 import app.video.player.ui.liquidglass.outsideShadow
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -184,8 +190,19 @@ fun RenderPlayerButton(
       val playlistModeEnabled = viewModel.hasPlaylistSupport()
       val titleHeight = playerTitleHeight(buttonSize, MaterialTheme.typography.bodyMedium.lineHeight)
 
+      val titleStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+      val titleRetro = titleStyle.retroPaletteOrNull()
+      val titleSig = titleStyle.signaturePaletteOrNull()
+      val titleBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+      val useStyledSolidTitle = titleRetro != null || titleSig != null
+      val titleFontFamily = when {
+        titleRetro != null -> androidx.compose.ui.text.font.FontFamily.Monospace
+        titleSig?.typographyStyle == app.video.player.ui.theme.SignatureTypographyStyle.Mono -> androidx.compose.ui.text.font.FontFamily.Monospace
+        titleSig?.typographyStyle == app.video.player.ui.theme.SignatureTypographyStyle.Serif -> androidx.compose.ui.text.font.FontFamily.Serif
+        else -> null
+      }
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      if (enableLiquidGlass) {
+      if (enableLiquidGlass && !useStyledSolidTitle) {
         LiquidPillButton(
           onClick = {
             if (playlistModeEnabled) {
@@ -215,33 +232,57 @@ fun RenderPlayerButton(
         }
       } else {
         val titleInteractionSource = remember { MutableInteractionSource() }
-        val isRetroTitle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
-        val titleShape = if (isRetroTitle) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
+        val titleShape = when {
+          titleRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+          titleSig != null -> androidx.compose.foundation.shape.RoundedCornerShape(titleSig.controlCornerRadius)
+          else -> CircleShape
+        }
+        val titleInk = when {
+          borderless -> controlColor
+          titleRetro != null -> titleRetro.ink
+          titleSig != null -> titleSig.ink
+          else -> MaterialTheme.colorScheme.onSurface
+        }
 
         Surface(
           shape = titleShape,
           color =
-            if (borderless) {
-              Color.Transparent
-            } else {
-              playerButtonContainerColor()
+            when {
+              borderless -> Color.Transparent
+              titleRetro != null -> titleRetro.surfaceAlt.copy(alpha = 0.94f)
+              titleSig != null -> titleSig.surfaceAlt.copy(alpha = 0.94f)
+              else -> playerButtonContainerColor()
             },
-          contentColor = if (borderless) controlColor else MaterialTheme.colorScheme.onSurface,
+          contentColor = titleInk,
           tonalElevation = 0.dp,
           shadowElevation = 0.dp,
           border =
-            if (borderless) {
-              null
-            } else {
-              BorderStroke(
-                if (isRetroTitle) 2.dp else 1.dp,
-                if (isRetroTitle) MaterialTheme.colorScheme.outline else playerButtonBorderColor(),
-              )
+            when {
+              borderless -> null
+              titleRetro != null -> BorderStroke(2.dp, titleRetro.border)
+              titleSig != null -> titleSig.toBorderStroke(titleBorderScale)
+              else -> BorderStroke(1.dp, playerButtonBorderColor())
             },
           modifier =
             Modifier
               .heightIn(min = titleHeight)
+              .then(
+                when {
+                  borderless -> Modifier
+                  titleRetro != null -> Modifier.retroHardShadow(titleStyle, offset = 2.dp)
+                  titleSig?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(titleStyle, offset = 2.dp, cornerRadius = titleSig.controlCornerRadius)
+                  else -> Modifier
+                },
+              )
               .clip(titleShape)
+              .then(
+                if (!borderless && titleSig != null) {
+                  Modifier.softClayHighlight(titleStyle, cornerRadius = titleSig.controlCornerRadius)
+                } else {
+                  Modifier
+                },
+              )
               .clickable(
                 interactionSource = titleInteractionSource,
                 indication =
@@ -261,7 +302,7 @@ fun RenderPlayerButton(
               Modifier
                 .heightIn(min = titleHeight)
                 .padding(
-                  horizontal = MaterialTheme.spacing.extraSmall,
+                  horizontal = 12.dp,
                   vertical = 4.dp,
                 ),
           ) {
@@ -269,7 +310,7 @@ fun RenderPlayerButton(
               mediaTitle ?: "",
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              style = MaterialTheme.typography.bodyMedium,
+              style = MaterialTheme.typography.bodyMedium.let { if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily) else it },
               modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
             )
             viewModel.getPlaylistInfo()?.let { playlistInfo ->
@@ -277,7 +318,7 @@ fun RenderPlayerButton(
                 " • $playlistInfo",
                 maxLines = 1,
                 overflow = TextOverflow.Visible,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.let { if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily) else it },
               )
             }
           }

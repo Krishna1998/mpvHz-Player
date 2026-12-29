@@ -21,9 +21,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.SignatureTypographyStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import androidx.compose.foundation.layout.RowScope
 import app.video.player.ui.liquidglass.liquidGlassActive
 import androidx.compose.foundation.clickable
@@ -112,7 +118,12 @@ fun TopLeftPlayerControlsLandscape(
               }
             },
           ) {
-            if (enableLiquidGlass) {
+            val titleSurfaceStyle = rememberSurfaceInterfaceStyle()
+            val titleRetroPalette = titleSurfaceStyle.retroPaletteOrNull()
+            val titleSigPalette = titleSurfaceStyle.signaturePaletteOrNull()
+            val titleBorderScale = rememberSurfaceBorderScale()
+            val useStyledSolidTitle = titleRetroPalette != null || titleSigPalette != null
+            if (enableLiquidGlass && !useStyledSolidTitle) {
                 LiquidPillButton(
                   onClick = {
                     if (playlistModeEnabled) {
@@ -132,19 +143,24 @@ fun TopLeftPlayerControlsLandscape(
                 }
               } else {
               val titleInteractionSource = remember { MutableInteractionSource() }
-              val titleSurfaceStyle = rememberSurfaceInterfaceStyle()
-              val titleRetroPalette = titleSurfaceStyle.retroPaletteOrNull()
-              val titleShape = if (titleRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+              val titleShape = when {
+                titleRetroPalette != null -> RoundedCornerShape(0.dp)
+                titleSigPalette != null -> RoundedCornerShape(titleSigPalette.controlCornerRadius)
+                else -> CircleShape
+              }
+              val titleInk = titleRetroPalette?.ink ?: titleSigPalette?.ink ?: playerButtonContentColor()
 
               Box(
                 modifier =
                   Modifier
                     .heightIn(min = titleHeight)
                     .then(
-                      if (titleRetroPalette != null && !LocalBorderlessPlayerControls.current) {
-                        Modifier.retroHardShadow(titleSurfaceStyle, offset = 2.5.dp)
-                      } else {
-                        Modifier
+                      when {
+                        LocalBorderlessPlayerControls.current -> Modifier
+                        titleRetroPalette != null -> Modifier.retroHardShadow(titleSurfaceStyle, offset = 2.5.dp)
+                        titleSigPalette?.hardShadowColor != null ->
+                          Modifier.neoBrutalShadow(titleSurfaceStyle, offset = 2.5.dp, cornerRadius = titleSigPalette.controlCornerRadius)
+                        else -> Modifier
                       },
                     )
                     .clip(titleShape)
@@ -163,17 +179,25 @@ fun TopLeftPlayerControlsLandscape(
                   color =
                     when {
                       LocalBorderlessPlayerControls.current -> Color.Transparent
-                      titleRetroPalette != null -> titleRetroPalette.surfaceAlt
+                      titleRetroPalette != null -> titleRetroPalette.surfaceAlt.copy(alpha = 0.94f)
+                      titleSigPalette != null -> titleSigPalette.surfaceAlt.copy(alpha = 0.94f)
                       else -> playerButtonContainerColor()
                     },
-                  contentColor = titleRetroPalette?.ink ?: playerButtonContentColor(),
+                  contentColor = titleInk,
                   tonalElevation = 0.dp,
                   shadowElevation = 0.dp,
                   border =
                     when {
                       LocalBorderlessPlayerControls.current -> null
                       titleRetroPalette != null -> BorderStroke(2.5.dp, titleRetroPalette.border)
+                      titleSigPalette != null -> titleSigPalette.toBorderStroke(titleBorderScale)
                       else -> BorderStroke(1.dp, playerButtonBorderColor())
+                    },
+                  modifier =
+                    if (!LocalBorderlessPlayerControls.current && titleSigPalette != null) {
+                      Modifier.softClayHighlight(titleSurfaceStyle, cornerRadius = titleSigPalette.controlCornerRadius)
+                    } else {
+                      Modifier
                     },
                 ) {
                   Row(
@@ -189,7 +213,7 @@ fun TopLeftPlayerControlsLandscape(
                     AnimatedVideoTitleRow(
                       mediaTitle = mediaTitle,
                       playlistInfo = viewModel.getPlaylistInfo(),
-                      playlistColor = titleRetroPalette?.ink ?: playerButtonContentColor(),
+                      playlistColor = titleInk,
                     )
                   }
                 }
@@ -215,6 +239,15 @@ internal fun RowScope.AnimatedVideoTitleRow(
   playlistColor: Color,
 ) {
   val reduceMotion = app.video.player.ui.theme.AppMotion.playerReducedMotion()
+  val titleStyle = rememberSurfaceInterfaceStyle()
+  val titleRetro = titleStyle.retroPaletteOrNull()
+  val titleSig = titleStyle.signaturePaletteOrNull()
+  val titleFontFamily = when {
+    titleRetro != null -> androidx.compose.ui.text.font.FontFamily.Monospace
+    titleSig?.typographyStyle == SignatureTypographyStyle.Mono -> androidx.compose.ui.text.font.FontFamily.Monospace
+    titleSig?.typographyStyle == SignatureTypographyStyle.Serif -> androidx.compose.ui.text.font.FontFamily.Serif
+    else -> null
+  }
   AnimatedContent(
     targetState = (mediaTitle ?: "") to playlistInfo,
     contentKey = { it.first },
@@ -238,7 +271,7 @@ internal fun RowScope.AnimatedVideoTitleRow(
         titleText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMedium.let { if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily) else it },
         modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
       )
       infoText?.let { info ->
@@ -246,7 +279,7 @@ internal fun RowScope.AnimatedVideoTitleRow(
           " • $info",
           maxLines = 1,
           overflow = TextOverflow.Visible,
-          style = MaterialTheme.typography.bodySmall,
+          style = MaterialTheme.typography.bodySmall.let { if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily) else it },
           color = playlistColor,
         )
       }

@@ -944,9 +944,17 @@ class YouTubeStreamProxy(
   private fun newUpstreamRequestBuilder(
     entry: RegisteredStream,
     urlOverride: String? = null,
+    includeYouTubeOrigin: Boolean = false,
   ): Request.Builder {
-    val builder = Request.Builder().url(urlOverride ?: entry.url)
+    val targetUrl = urlOverride ?: entry.url
+    val builder = Request.Builder().url(targetUrl)
     entry.userAgent?.let { builder.header("User-Agent", it) }
+    val isGoogleVideo = targetUrl.contains("googlevideo.com", ignoreCase = true)
+    val isWebUa = entry.userAgent?.contains("Mozilla", ignoreCase = true) == true
+    if (isGoogleVideo && (includeYouTubeOrigin || entry.useAuthCookies || isWebUa)) {
+      builder.header("Origin", "https://www.youtube.com")
+      builder.header("Referer", "https://www.youtube.com/")
+    }
     return builder
   }
 
@@ -1126,6 +1134,10 @@ class YouTubeStreamProxy(
       var attempt = 0
       var triedRangeQuery = useRangeQueryParam
       var triedOpenEnded = useOpenEndedRange
+      var triedAltCookies = false
+      var useAuthCookies = entry.useAuthCookies
+      var triedOriginHeader = entry.useAuthCookies || entry.userAgent?.contains("Mozilla", ignoreCase = true) == true
+      var forceYouTubeOrigin = false
       while (attempt <= MAX_CHUNK_RETRIES) {
         if (closed) throw IOException("Stream closed")
         val requestRangeQuery = useRangeQueryParam
@@ -1136,7 +1148,12 @@ class YouTubeStreamProxy(
           } else {
             entry.url
           }
-        val reqBuilder = newUpstreamRequestBuilder(entry, urlOverride = effectiveUrl)
+        val reqBuilder =
+          newUpstreamRequestBuilder(
+            entry = entry,
+            urlOverride = effectiveUrl,
+            includeYouTubeOrigin = forceYouTubeOrigin,
+          )
         if (!requestRangeQuery) {
           val rangeValue =
             if (requestOpenEnded) "bytes=$chunkStart-" else "bytes=$chunkStart-$effectiveChunkEnd"
@@ -1144,14 +1161,22 @@ class YouTubeStreamProxy(
         }
         val req = reqBuilder.get().build()
         try {
-          val call = httpClientFor(entry.useAuthCookies).newCall(req)
+          val call = httpClientFor(useAuthCookies).newCall(req)
           val resp = call.execute()
           if (!resp.isSuccessful) {
             val code = resp.code
             resp.close()
             val err = TerminalChunkException("Upstream chunk HTTP $code for bytes=$chunkStart-$effectiveChunkEnd")
             if (code == 403) {
-              // 1) Try YouTube's native ?range=start-end query param when HTTP Range header is blocked.
+              // 1) Try adding YouTube Origin/Referer headers if not yet forced.
+              if (!triedOriginHeader && entry.url.contains("googlevideo.com", ignoreCase = true)) {
+                triedOriginHeader = true
+                forceYouTubeOrigin = true
+                Log.w(TAG, "Chunk HTTP 403 at $chunkStart; retrying with YouTube Origin/Referer")
+                lastError = err
+                continue
+              }
+              // 2) Try YouTube's native ?range=start-end query param when HTTP Range header is blocked.
               if (!triedRangeQuery && withRangeQueryParam(entry.url, chunkStart, effectiveChunkEnd) != null) {
                 triedRangeQuery = true
                 useRangeQueryParam = true
@@ -1160,22 +1185,30 @@ class YouTubeStreamProxy(
                 lastError = err
                 continue
               }
-              // 2) Try open-ended Range: bytes=start- if bounded chunking is rejected past 1 MiB.
+              // 3) Try toggling cookie jar (handles cookie/IP-bound mismatch on googlevideo URLs).
+              if (!triedAltCookies) {
+                triedAltCookies = true
+                useAuthCookies = !useAuthCookies
+                Log.w(TAG, "Chunk HTTP 403 at $chunkStart; retrying with useAuthCookies=$useAuthCookies")
+                lastError = err
+                continue
+              }
+              // 4) Fall back to smaller adaptive chunk size down to 256 KiB before trying open-ended Range.
+              val currentSize = effectiveChunkEnd - chunkStart + 1L
+              if (!requestOpenEnded && currentSize > MIN_ADAPTIVE_CHUNK_BYTES) {
+                val smallerSize = maxOf(MIN_ADAPTIVE_CHUNK_BYTES, currentSize / 2L)
+                activeChunkSizeBytes = smallerSize
+                effectiveChunkEnd = minOf(chunkStart + smallerSize - 1L, endInclusive)
+                lastError = err
+                continue
+              }
+              // 5) Last resort: try open-ended Range: bytes=start- if bounded chunking is rejected.
               if (!triedOpenEnded && chunkStart < endInclusive) {
                 triedOpenEnded = true
                 useRangeQueryParam = false
                 useOpenEndedRange = true
                 effectiveChunkEnd = endInclusive
                 Log.w(TAG, "Chunk HTTP 403 at $chunkStart; retrying with open-ended Range header")
-                lastError = err
-                continue
-              }
-              // 3) Fall back to smaller adaptive chunk size down to 256 KiB.
-              val currentSize = effectiveChunkEnd - chunkStart + 1L
-              if (!requestOpenEnded && currentSize > MIN_ADAPTIVE_CHUNK_BYTES) {
-                val smallerSize = maxOf(MIN_ADAPTIVE_CHUNK_BYTES, currentSize / 2L)
-                activeChunkSizeBytes = smallerSize
-                effectiveChunkEnd = minOf(chunkStart + smallerSize - 1L, endInclusive)
                 lastError = err
                 continue
               }

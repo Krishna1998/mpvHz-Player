@@ -3225,8 +3225,11 @@ fun AudioPlayerControls(
           }
         }
         val playPillShape =
-          if (transportRetroPalette != null) RoundedCornerShape(0.dp)
-          else RoundedCornerShape(playCorner)
+          when {
+            transportRetroPalette != null -> RoundedCornerShape(0.dp)
+            transportSigPalette != null -> RoundedCornerShape(transportSigPalette.controlCornerRadius)
+            else -> RoundedCornerShape(playCorner)
+          }
         val borderScale = rememberSurfaceBorderScale()
         ReactiveSurfaceButton(
           onClick = {
@@ -3239,7 +3242,7 @@ fun AudioPlayerControls(
             viewModel.pauseUnpause()
           },
           shape = playPillShape,
-          color = transportRetroPalette?.primary ?: MaterialTheme.colorScheme.primary,
+          color = transportRetroPalette?.primary ?: transportSigPalette?.primary ?: MaterialTheme.colorScheme.primary,
           boxModifier = Modifier,
           tooltipTitle = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
           tooltipDescription = if (isPlaying) "Pause audio playback" else "Resume audio playback",
@@ -3252,30 +3255,47 @@ fun AudioPlayerControls(
                 scaleY = s
               }
               .then(
-                if (transportRetroPalette != null) {
-                  Modifier
-                    .retroHardShadow(transportSurfaceStyle, offset = 3.dp)
-                    .border(2.5.dp, transportRetroPalette.border, playPillShape)
-                } else {
-                  Modifier
-                    .outsideShadow(playPillShape, radius = 6.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-                    .then(
-                      if (borderScale > 0f) {
-                        Modifier.border(
-                          1.dp,
-                          Brush.verticalGradient(
-                            listOf(
-                              Color.White.copy(alpha = 0.36f * borderScale),
-                              Color.White.copy(alpha = 0.12f * borderScale),
-                              MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * borderScale),
+                when {
+                  transportRetroPalette != null ->
+                    Modifier
+                      .retroHardShadow(transportSurfaceStyle, offset = 3.dp)
+                      .border(2.5.dp, transportRetroPalette.border, playPillShape)
+                  transportSigPalette != null -> {
+                    val sigPlayBorder = transportSigPalette.toBorderStroke(borderScale)
+                    Modifier
+                      .then(
+                        if (transportSigPalette.hardShadowColor != null) {
+                          Modifier.neoBrutalShadow(
+                            transportSurfaceStyle,
+                            offset = 3.dp,
+                            cornerRadius = transportSigPalette.controlCornerRadius,
+                          )
+                        } else {
+                          Modifier
+                        },
+                      )
+                      .then(if (sigPlayBorder != null) Modifier.border(sigPlayBorder, playPillShape) else Modifier)
+                  }
+                  else ->
+                    Modifier
+                      .outsideShadow(playPillShape, radius = 6.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                      .then(
+                        if (borderScale > 0f) {
+                          Modifier.border(
+                            1.dp,
+                            Brush.verticalGradient(
+                              listOf(
+                                Color.White.copy(alpha = 0.36f * borderScale),
+                                Color.White.copy(alpha = 0.12f * borderScale),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * borderScale),
+                              ),
                             ),
-                          ),
-                          playPillShape,
-                        )
-                      } else {
-                        Modifier
-                      },
-                    )
+                            playPillShape,
+                          )
+                        } else {
+                          Modifier
+                        },
+                      )
                 },
               )
               .width(playButtonWidth)
@@ -3286,7 +3306,7 @@ fun AudioPlayerControls(
             AnimatedIcon(
               imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
               contentDescription = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
-              tint = MaterialTheme.colorScheme.onPrimary,
+              tint = transportRetroPalette?.onPrimary ?: transportSigPalette?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size((if (isPortrait) 32.dp else 30.dp) * audioButtonScale),
               reduceMotion = reduceTransportMotion,
             )

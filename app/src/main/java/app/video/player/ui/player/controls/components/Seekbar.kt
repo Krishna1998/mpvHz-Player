@@ -1023,7 +1023,8 @@ private fun SignatureSeekbar(
   val thumbCornerDp = (sig.controlCornerRadius * 0.5f).coerceIn(0.dp, 5.dp)
   val hardShadow = sig.hardShadowColor
   val borderColor = if (hardShadow != null) sig.border else sig.border.copy(alpha = sig.border.alpha.coerceAtLeast(0.55f))
-  val trackBgColor = if (sig.isDark) sig.surfaceAlt.copy(alpha = 0.88f) else sig.surface.copy(alpha = 0.92f)
+  // Keep unplayed track dark enough to read cleanly over bright video scenes and light canvases alike.
+  val trackBgColor = if (sig.isDark) sig.surfaceAlt.copy(alpha = 0.90f) else sig.ink.copy(alpha = 0.42f)
   val playedColor = sig.primary
   val bufferedColor = sig.primary.copy(alpha = 0.34f)
   val trackHeightDp by animateDpAsState(
