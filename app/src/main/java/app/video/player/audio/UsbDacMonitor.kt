@@ -186,10 +186,12 @@ class UsbDacMonitor(
         mainHandler.postDelayed(recheckDisconnectRunnable, (suppressUntil - now + 150L).coerceAtLeast(150L))
         return
       }
+      val removedUsbDac = removedDevices.any { it.isUsbDacSink() }
       val stillConnected = hasConnectedUsbDac()
-      _isUsbDacConnected.value = stillConnected
       if (!stillConnected) {
-        handleDacDisconnected()
+        handleDacDisconnected(forcePause = removedUsbDac)
+      } else {
+        _isUsbDacConnected.value = true
       }
     }
   }
@@ -200,7 +202,16 @@ class UsbDacMonitor(
       .getOrDefault(false)
   }
 
-  private fun handleDacDisconnected() {
+  private fun hasAnyDacSessionState(): Boolean =
+    _isUsbDacConnected.value ||
+      acceptedThisConnection ||
+      pendingPromptDacName != null ||
+      PlaybackSession.currentBitPerfectUserspaceUsb ||
+      audioPreferences.bitPerfectAudio.get() ||
+      audioPreferences.bitPerfectAutoEnabled.get()
+
+  private fun handleDacDisconnected(forcePause: Boolean = false) {
+    val wasConnected = hasAnyDacSessionState()
     mainHandler.removeCallbacks(recheckDisconnectRunnable)
     _isUsbDacConnected.value = false
     acceptedThisConnection = false
@@ -218,13 +229,14 @@ class UsbDacMonitor(
       audioPreferences.bitPerfectAudio.set(false)
       PlaybackSession.onBitPerfectToggled(false, pauseOnSwitch = true)
     }
-    // Pause active video or standard libmpv audio playback too — HyperOS / Android 17 can
-    // reroute USB_HEADSET / USB_DEVICE streams directly to the phone speaker without delivering
-    // ACTION_AUDIO_BECOMING_NOISY (especially in PiP or when Bit-Perfect is inactive).
-    val sessionState = PlaybackSession.state.value
-    if (sessionState.currentItem != null && !sessionState.paused) {
-      Log.i(TAG, "USB DAC disconnected while playing; pausing active playback")
-      PlaybackSession.setPropertyBoolean("pause", true)
+    // Pause active video or standard libmpv audio playback ONLY when a USB DAC actually
+    // disconnected (never on an ordinary app resume when no DAC was plugged in).
+    if (wasConnected || forcePause) {
+      val sessionState = PlaybackSession.state.value
+      if (sessionState.currentItem != null && !sessionState.paused) {
+        Log.i(TAG, "USB DAC disconnected while playing; pausing active playback")
+        PlaybackSession.setPropertyBoolean("pause", true)
+      }
     }
   }
 
@@ -309,7 +321,11 @@ class UsbDacMonitor(
   fun onActivityResumed(activity: Activity) {
     currentActivityRef = WeakReference(activity)
     if (!isAnyUsbDacConnected()) {
-      handleDacDisconnected()
+      // Only handle disconnect when a DAC was actually connected/active before; otherwise
+      // returning from another app while listening on phone speaker would pause playback.
+      if (hasAnyDacSessionState()) {
+        handleDacDisconnected()
+      }
       return
     }
     if (pendingPromptDacName != null && !audioPreferences.bitPerfectAudio.get()) {

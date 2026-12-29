@@ -4157,6 +4157,7 @@ private fun BentoMediaThumbnail(
   highDefinition: Boolean = false,
 ) {
   val thumbnailRepository = koinInject<ThumbnailRepository>()
+  val context = LocalContext.current
   val density = LocalDensity.current
   val isAudio = video.isAudio
   val thumbWidthPx = with(density) {
@@ -4174,13 +4175,32 @@ private fun BentoMediaThumbnail(
     }
   }
 
-  var thumbnail by remember(video.path, highDefinition) {
-    mutableStateOf<Bitmap?>(thumbnailRepository.peekThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx))
+  val artworkUrl = video.artworkUrl
+  var thumbnail by remember(video.path, artworkUrl, highDefinition) {
+    val cachedRemote =
+      artworkUrl
+        ?.takeIf { it.isNotBlank() }
+        ?.let { app.video.player.presentation.components.RemoteImageLoader.getFromMemory(it) }
+    mutableStateOf(
+      cachedRemote ?: thumbnailRepository.peekThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx),
+    )
   }
 
-  LaunchedEffect(video.path, highDefinition) {
+  LaunchedEffect(video.path, artworkUrl, highDefinition) {
     if (thumbnail == null) {
-      val loaded = thumbnailRepository.getThumbnail(video, thumbWidthPx, thumbHeightPx)
+      val resolved =
+        if (!artworkUrl.isNullOrBlank()) {
+          withContext(Dispatchers.IO) {
+            app.video.player.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+              context = context,
+              artworkUri = artworkUrl,
+              maxSize = maxOf(thumbWidthPx, thumbHeightPx).coerceAtLeast(320),
+            )
+          }
+        } else {
+          null
+        }
+      val loaded = resolved ?: thumbnailRepository.getThumbnail(video, thumbWidthPx, thumbHeightPx)
       if (loaded != null) thumbnail = loaded
     }
   }
