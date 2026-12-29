@@ -1,10 +1,9 @@
-Horizon Player is a lightweight, high-performance video and music player for Android powered by mpv and FFmpeg with a modern Material 3 / Liquid Glass interface.
+Horizon Player is a lightweight, high-performance video and music player for Android powered by mpv, libplacebo, and FFmpeg with 7 curated interface styles including Liquid Glass, Frosted Satin, Minimal Outline, Retro Arcade/SNES, Neo-Brutal Pop, and Void Dot-Red (OLED).
 
 Features:
-- mpv native core with hardware decoding (mediacodec) and wide codec support
-- Full ASS, SSA, SRT, and PGS subtitle styling
-- Gesture controls for brightness, volume, and seeking
-- Picture-in-Picture & background audio playback
-- Dedicated Movies, Series, and Music library with MediaInfo format badges
-- Synchronized lyrics support and multi-pane tablet layout
-- 100% private with zero telemetry
+- mpv native core with HW+ decoding, Vulkan + GLES (Android 9.0+), and OpenGL ES No-Vulkan (Android 8.0+) builds
+- Bit-Perfect USB DAC output with Accept-first prompt, 2s disconnect cooldown warning, live 15-band AutoEQ, and FFT spectrogram analysis
+- Unified Music Hub, portrait audio player, synced lyrics, .cue chapters, Smart Playlists, Car Mode, and Android Auto
+- Built-in tabbed browser with Ad Blocker, per-page SmartMediaSniffer, 1-32 part parallel downloader, social link resolver, and lossless MKV muxer
+- Ad-free YouTube & YouTube Music hub with SponsorBlock, Moods, description toggle, floating mini player, and offline downloads
+- Movies & Series grouping with TMDB/Cinemeta metadata, OpenSubtitles, DLNA/UPnP casting, Biometric Vault, and zero telemetry

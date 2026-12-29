@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -343,7 +344,7 @@ internal fun BrowserHostsAndFiltersDialog(
             }
 
             // Custom Added Filter URLs
-            items(customUrls, key = { "custom_$it" }) { url ->
+            itemsIndexed(customUrls, key = { idx, url -> "custom_${url}#$idx" }) { _, url ->
               Surface(
                 shape = cardShape,
                 color = cardBg,

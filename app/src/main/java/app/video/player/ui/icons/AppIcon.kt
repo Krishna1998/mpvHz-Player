@@ -74,12 +74,14 @@ fun Icon(
         modifier
       }
 
-    MaterialIcon(
-      imageVector = imageVector.resolve(isRtl)!!,
-      contentDescription = contentDescription,
-      modifier = mirroredModifier.iconShadow(LocalIconShadow.current),
-      tint = tint,
-    )
+    imageVector.resolve(isRtl)?.let { resolvedVector ->
+      MaterialIcon(
+        imageVector = resolvedVector,
+        contentDescription = contentDescription,
+        modifier = mirroredModifier.iconShadow(LocalIconShadow.current),
+        tint = tint,
+      )
+    }
   }
 }
 

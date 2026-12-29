@@ -29,8 +29,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -525,7 +527,7 @@ private inline fun LazyGridScope.browserSection(
         BrowserSectionHeader(header, topPadding)
       }
     }
-    items(items, key = { it.path }) { itemContent(it) }
+    gridItemsIndexed(items, key = { idx, item -> "${item.path}#$idx" }) { _, item -> itemContent(item) }
   }
 }
 
@@ -541,7 +543,7 @@ private inline fun LazyListScope.browserSection(
         BrowserSectionHeader(header, topPadding)
       }
     }
-    items(items, key = { it.path }) { itemContent(it) }
+    itemsIndexed(items, key = { idx, item -> "${item.path}#$idx" }) { _, item -> itemContent(item) }
   }
 }
 

@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -763,8 +764,9 @@ fun DualHorizonHeader(
   }
 
   // Rename Dialog
-  if (isRenameOpen && videoToRename != null) {
-    val target = videoToRename!!
+  val renameTarget = videoToRename
+  if (isRenameOpen && renameTarget != null) {
+    val target = renameTarget
     RenameDialog(
       isOpen = isRenameOpen,
       currentName = target.displayName,
@@ -796,8 +798,9 @@ fun DualHorizonHeader(
   }
 
   // Delete Dialog
-  if (isDeleteOpen && videoToDelete != null) {
-    val target = videoToDelete!!
+  val deleteTarget = videoToDelete
+  if (isDeleteOpen && deleteTarget != null) {
+    val target = deleteTarget
     DeleteConfirmationDialog(
       isOpen = isDeleteOpen,
       itemCount = 1,
@@ -882,9 +885,12 @@ private fun CinematicHorizonContent(
     }
     val savedPos = heroToDisplay.timeRemaining?.let { rem ->
       ((heroToDisplay.video.duration / 1000L) - rem).coerceAtLeast(0L).toDouble()
-    } ?: if ((heroToDisplay.progressPercentage ?: 0f) > 0f && heroToDisplay.video.duration > 0L) {
-      (((heroToDisplay.progressPercentage!! * heroToDisplay.video.duration) / 1000L).toLong()).toDouble()
-    } else 0.0
+    } ?: run {
+      val pct = heroToDisplay.progressPercentage ?: 0f
+      if (pct > 0f && heroToDisplay.video.duration > 0L) {
+        (((pct * heroToDisplay.video.duration) / 1000L).toLong()).toDouble()
+      } else 0.0
+    }
 
     val audioResumePos = savedPos
     fun resolveAudioResumePos(): Double {
@@ -1023,9 +1029,12 @@ private fun CinematicHorizonContent(
       val resumePos =
         spotlightItem.timeRemaining?.let { rem ->
           ((video.duration / 1000L) - rem).coerceAtLeast(0L).toDouble()
-        } ?: if ((spotlightItem.progressPercentage ?: 0f) > 0f && video.duration > 0L) {
-          (((spotlightItem.progressPercentage!! * video.duration) / 1000L).toLong()).toDouble()
-        } else 0.0
+        } ?: run {
+          val pct = spotlightItem.progressPercentage ?: 0f
+          if (pct > 0f && video.duration > 0L) {
+            (((pct * video.duration) / 1000L).toLong()).toDouble()
+          } else 0.0
+        }
 
       Row(
         modifier = Modifier
@@ -1058,9 +1067,12 @@ private fun CinematicHorizonContent(
       val resumePos =
         spotlightItem.timeRemaining?.let { rem ->
           ((video.duration / 1000L) - rem).coerceAtLeast(0L).toDouble()
-        } ?: if ((spotlightItem.progressPercentage ?: 0f) > 0f && video.duration > 0L) {
-          (((spotlightItem.progressPercentage!! * video.duration) / 1000L).toLong()).toDouble()
-        } else 0.0
+        } ?: run {
+          val pct = spotlightItem.progressPercentage ?: 0f
+          if (pct > 0f && video.duration > 0L) {
+            (((pct * video.duration) / 1000L).toLong()).toDouble()
+          } else 0.0
+        }
 
       Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1105,7 +1117,7 @@ private fun CinematicHorizonContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                items(items = groupedVideoItems, key = { it.video.path }, contentType = { "bento_video" }) { item ->
+                itemsIndexed(items = groupedVideoItems, key = { idx, item -> "${item.video.path}#$idx" }, contentType = { _, _ -> "bento_video" }) { _, item ->
                   val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
                   BentoHorizonVideoCard(
                     item = item,
@@ -1146,7 +1158,7 @@ private fun CinematicHorizonContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                items(items = sortedAudioByTitle, key = { it.video.path }, contentType = { "bento_audio" }) { item ->
+                itemsIndexed(items = sortedAudioByTitle, key = { idx, item -> "${item.video.path}#$idx" }, contentType = { _, _ -> "bento_audio" }) { _, item ->
                   BentoHorizonAudioCard(
                     item = item,
                     scale = musicRailScale,
@@ -1223,11 +1235,11 @@ fun DualHorizonRails(
           contentPadding = PaddingValues(horizontal = 16.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          items(
+          itemsIndexed(
             items = groupedVideoItems,
-            key = { it.video.path },
-            contentType = { "bento_video" },
-          ) { item ->
+            key = { idx, item -> "${item.video.path}#$idx" },
+            contentType = { _, _ -> "bento_video" },
+          ) { _, item ->
             val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
             BentoHorizonVideoCard(
               item = item,
@@ -1257,11 +1269,11 @@ fun DualHorizonRails(
           contentPadding = PaddingValues(horizontal = 16.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          items(
+          itemsIndexed(
             items = sortedAudioByTitle,
-            key = { it.video.path },
-            contentType = { "bento_audio" },
-          ) { item ->
+            key = { idx, item -> "${item.video.path}#$idx" },
+            contentType = { _, _ -> "bento_audio" },
+          ) { _, item ->
             BentoHorizonAudioCard(
               item = item,
               onClick = { onPlayMedia(item.video, null, sortedAudioByTitle.map { it.video }) },
@@ -2807,11 +2819,11 @@ private fun HeroSpotlightCard(
                   .then(if (cardHeight != null) Modifier.fillMaxHeight() else Modifier),
                 verticalArrangement = if (cardHeight != null) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
               ) {
-                val (artist, title) = if (isCurrentlyPlayingInSession && playbackSessionState.currentItem != null) {
-                  val cur = playbackSessionState.currentItem!!
-                  val displayTitle = cur.title?.takeIf { it.isNotBlank() }
+                val currentItemSnapshot = playbackSessionState.currentItem
+                val (artist, title) = if (isCurrentlyPlayingInSession && currentItemSnapshot != null) {
+                  val displayTitle = currentItemSnapshot.title?.takeIf { it.isNotBlank() }
                     ?: (if (item.video.title.isNotBlank()) item.video.title else FileTypeUtils.stripExtension(item.video.displayName))
-                  val displayArtist = cur.artist?.takeIf { it.isNotBlank() } ?: item.video.artist
+                  val displayArtist = currentItemSnapshot.artist?.takeIf { it.isNotBlank() } ?: item.video.artist
                   Pair(displayArtist, displayTitle)
                 } else if (isAudio) {
                   SortUtils.getAudioArtistAndTitle(item.video)
@@ -2854,8 +2866,9 @@ private fun HeroSpotlightCard(
                 if (isAudio) {
                   val isPaused by PlaybackSession.propBoolean["pause"].collectAsState()
                   val isPlaying = isCurrentlyPlayingInSession && (isPaused == false)
-                  val targetProgress = if (isCurrentlyPlayingInSession && totalSec > 0L && livePositionSec != null) {
-                    (livePositionSec!!.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+                  val livePos = livePositionSec
+                  val targetProgress = if (isCurrentlyPlayingInSession && totalSec > 0L && livePos != null) {
+                    (livePos.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
                   } else if (progress > 0f) {
                     progress
                   } else {
@@ -3026,18 +3039,19 @@ private fun LandscapeAudioPulsingConcept3(
 
   val isPlaying = isCurrentlyPlayingInSession && (isPaused == false)
 
-  val (artist, title) = if (isCurrentlyPlayingInSession && playbackSessionState.currentItem != null) {
-    val cur = playbackSessionState.currentItem!!
-    val displayTitle = cur.title?.takeIf { it.isNotBlank() }
+  val currentItemSnapshot = playbackSessionState.currentItem
+  val (artist, title) = if (isCurrentlyPlayingInSession && currentItemSnapshot != null) {
+    val displayTitle = currentItemSnapshot.title?.takeIf { it.isNotBlank() }
       ?: (if (item.video.title.isNotBlank()) item.video.title else FileTypeUtils.stripExtension(item.video.displayName))
-    val displayArtist = cur.artist?.takeIf { it.isNotBlank() } ?: item.video.artist
+    val displayArtist = currentItemSnapshot.artist?.takeIf { it.isNotBlank() } ?: item.video.artist
     Pair(displayArtist, displayTitle)
   } else {
     SortUtils.getAudioArtistAndTitle(item.video)
   }
 
-  val targetProgress = if (isCurrentlyPlayingInSession && totalSec > 0L && livePositionSec != null) {
-    (livePositionSec!!.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+  val livePos = livePositionSec
+  val targetProgress = if (isCurrentlyPlayingInSession && totalSec > 0L && livePos != null) {
+    (livePos.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
   } else if (progress > 0f) {
     progress
   } else {
@@ -3056,8 +3070,8 @@ private fun LandscapeAudioPulsingConcept3(
   )
   val currentProgress = if (isPlaying && !reduceMotion) animatedProgress else targetProgress
 
-  val elapsedSec = if (isCurrentlyPlayingInSession && livePositionSec != null) {
-    livePositionSec!!.toLong().coerceAtLeast(0L)
+  val elapsedSec = if (isCurrentlyPlayingInSession && livePos != null) {
+    livePos.toLong().coerceAtLeast(0L)
   } else if (progress > 0f && totalSec > 0L) {
     (progress * totalSec).toLong().coerceAtLeast(0L)
   } else {

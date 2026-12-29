@@ -60,8 +60,8 @@ internal object LocalPlaylistScanner {
       )
     }.isSuccess
     awaitClose {
-      if (observingFiles) context.contentResolver.unregisterContentObserver(observer)
-      if (observingMounts) context.unregisterReceiver(receiver)
+      if (observingFiles) runCatching { context.contentResolver.unregisterContentObserver(observer) }
+      if (observingMounts) runCatching { context.unregisterReceiver(receiver) }
     }
   }
 

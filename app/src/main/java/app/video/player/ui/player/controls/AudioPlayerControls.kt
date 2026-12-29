@@ -985,10 +985,10 @@ fun AudioPlayerControls(
    val currentDurSec =
      if (preciseDuration > 0f) {
        preciseDuration
-     } else if ((duration ?: 0) > 0) {
-       duration!!.toFloat()
      } else {
-       currentItem?.durationSeconds?.takeIf { it > 0 }?.toFloat() ?: 0f
+       duration?.takeIf { it > 0 }?.toFloat()
+         ?: currentItem?.durationSeconds?.takeIf { it > 0 }?.toFloat()
+         ?: 0f
      }
    val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, 1f)
 
@@ -4388,7 +4388,7 @@ private fun UpNextPlaylistContent(
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          items(chapters.size, key = { index -> "${chapters[index].name}_${chapters[index].start}" }) { index ->
+          items(chapters.size, key = { index -> "${chapters[index].name}_${chapters[index].start}_$index" }) { index ->
             val chapter = chapters[index]
             val isSelected = currentChapterIndex == index
             val bgColor = if (isSelected) {

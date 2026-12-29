@@ -477,10 +477,10 @@ fun PlayerControls(
   val seekbarDuration =
     if (preciseDuration > 0) {
       preciseDuration
-    } else if ((duration ?: 0) > 0) {
-      duration!!.toFloat()
     } else {
-      currentQueueItem?.durationSeconds?.takeIf { it > 0 }?.toFloat() ?: 0f
+      duration?.takeIf { it > 0 }?.toFloat()
+        ?: currentQueueItem?.durationSeconds?.takeIf { it > 0 }?.toFloat()
+        ?: 0f
     }
   val seekState by viewModel.seekState.collectAsState()
   val brightness by viewModel.currentBrightness.collectAsState()

@@ -553,6 +553,7 @@ internal object SmartMediaSniffer {
             .thenByDescending { it.isH264 },
         )
         .distinctBy { it.masterUrl?.let { m -> "m:${MediaUrlClassifier.streamDedupeKey(m)}:${it.qualityScore}" } ?: MediaUrlClassifier.streamDedupeKey(it.url) }
+        .distinctBy { MediaUrlClassifier.streamDedupeKey(it.url) }
 
     // 3. Audio-only streams
     val sortedAudio =
@@ -578,6 +579,8 @@ internal object SmartMediaSniffer {
           )
         }
 
-    return (sortedPlayable + sortedAudio).take(40)
+    return (sortedPlayable + sortedAudio)
+      .distinctBy { MediaUrlClassifier.streamDedupeKey(it.url) }
+      .take(40)
   }
 }

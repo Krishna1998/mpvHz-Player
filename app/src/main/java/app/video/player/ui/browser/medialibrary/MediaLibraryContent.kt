@@ -320,7 +320,7 @@ fun MediaLibraryContent(
   var moviesSubTab by rememberSaveable { mutableIntStateOf(0) }
   var audioSubTabId by rememberSaveable { mutableStateOf<String?>(null) }
   val currentAudioSubTab = remember(activeMusicSubTabs, audioSubTabId) {
-    if (audioSubTabId != null && audioSubTabId in activeMusicSubTabs) audioSubTabId!! else activeMusicSubTabs.first()
+    audioSubTabId?.takeIf { it in activeMusicSubTabs } ?: activeMusicSubTabs.first()
   }
   val sortedVideos =
     remember(videos, videoSortType, videoSortOrder) {

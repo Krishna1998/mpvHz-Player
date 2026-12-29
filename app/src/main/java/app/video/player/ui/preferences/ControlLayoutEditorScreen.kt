@@ -369,7 +369,7 @@ data class ControlLayoutEditorScreen(
             } else {
               items(
                 count = selectedButtons.size,
-                key = { selectedButtons[it] },
+                key = { "${selectedButtons[it]}#$it" },
                 span = { index ->
                   val button = selectedButtons[index]
                   if (button == PlayerButton.CURRENT_CHAPTER || button == PlayerButton.VIDEO_TITLE) {

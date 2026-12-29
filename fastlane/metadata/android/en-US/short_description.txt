@@ -1,1 +1,1 @@
-High-performance video & music player powered by mpv with Liquid Glass UI.
+mpv video & Hi-Res music player with Bit-Perfect DAC, Browser & 7 UI styles.

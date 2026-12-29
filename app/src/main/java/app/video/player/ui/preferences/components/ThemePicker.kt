@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -117,7 +118,7 @@ fun ThemePicker(
       item(key = "add_custom_theme") {
         AddCustomThemeCard(onClick = onAddCustomTheme)
       }
-      items(customThemes, key = { "custom_${it.name}" }) { theme ->
+      itemsIndexed(customThemes, key = { idx, theme -> "custom_${theme.name}#$idx" }) { _, theme ->
         val isSelected = theme.name == selectedCustomThemeName
         ThemePreviewCard(
           label = theme.name,

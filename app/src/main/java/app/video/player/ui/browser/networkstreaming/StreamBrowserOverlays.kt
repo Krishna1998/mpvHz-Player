@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.video.player.domain.download.MediaUrlClassifier
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
@@ -965,10 +967,11 @@ internal fun BrowserSniffedMediaDialog(
   val retro = surfaceStyle.retroPaletteOrNull()
   val rowShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp)
   val pillShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape
+  val uniqueItems = remember(items) { items.distinctBy { MediaUrlClassifier.streamDedupeKey(it.url) } }
 
   AppAlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (youtubePageUrl != null) "YouTube Media (${items.size})" else "Detected Media (${items.size})") },
+    title = { Text(if (youtubePageUrl != null) "YouTube Media (${uniqueItems.size})" else "Detected Media (${uniqueItems.size})") },
     text = {
       Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1048,7 +1051,7 @@ internal fun BrowserSniffedMediaDialog(
             modifier = Modifier.fillMaxWidth().heightIn(max = if (youtubePageUrl != null) 280.dp else 380.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-          items(items, key = { it.url }) { item ->
+          itemsIndexed(uniqueItems, key = { index, item -> "${index}_${item.kind.name}_${item.url}" }) { _, item ->
             Surface(
               shape = rowShape,
               color = retro?.surfaceAlt ?: cardPalette.containerColor,
@@ -1134,7 +1137,7 @@ internal fun BrowserSniffedMediaDialog(
       AppDialogTextButton(onClick = onDismiss) { Text("Close") }
     },
     dismissButton = {
-      if (items.isNotEmpty()) {
+      if (uniqueItems.isNotEmpty()) {
         AppDialogTextButton(onClick = onClear) { Text("Clear") }
       }
     },
@@ -1230,7 +1233,7 @@ internal fun BrowserPageResourcesDialog(
             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            items(filtered, key = { "${it.kind}:${it.url}" }) { item ->
+            itemsIndexed(filtered, key = { index, item -> "${index}_${item.kind}:${item.url}" }) { _, item ->
               val checked = selected[item.url] == true
               Surface(
                 onClick = { selected[item.url] = !checked },

@@ -1629,8 +1629,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             val resolvedItem = item ?: PlaybackItem.fromUri(playableUri)
             loadedPlaybackItem = null
             if (resolvedItem.audiobook != null) AudiobookPlayback.ensureStarted()
-            if (resolvedItem.audiobook == null && speedBeforeAudiobook != null) {
-              if (!MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) MPVLib.setPropertyDouble("speed", speedBeforeAudiobook!!.toDouble())
+            val savedAudiobookSpeed = speedBeforeAudiobook
+            if (resolvedItem.audiobook == null && savedAudiobookSpeed != null) {
+              if (!MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) MPVLib.setPropertyDouble("speed", savedAudiobookSpeed.toDouble())
               speedBeforeAudiobook = null
             } else if (resolvedItem.audiobook == null && !MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) {
               val targetSpeed = if (resolvedItem.isDefinitelyAudioOnly()) {
@@ -1776,7 +1777,11 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             MPVLib.setPropertyBoolean("pause", true)
             MPVLib.command("stop")
           }
-          val ctx = applicationContext!!
+          val ctx = applicationContext ?: run {
+            stateLock.withLock { stopBitPerfectLocked() }
+            MPVLib.command("loadfile", playableUri, "replace", "-1", loadOptions)
+            return@withLock generation
+          }
           val startPaused = pendingPositionRestoreGeneration == generation || desiredPaused
           val startPosMs = (itemAndPos.second * 1000.0).toLong().coerceAtLeast(0L)
           val player = bitPerfectPlayer ?: BitPerfectLocalAudioPlayer(ctx).also { bitPerfectPlayer = it }
@@ -2383,8 +2388,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         }
         return@withCore
       }
-      if (property in ambientTransformProperties && ambientVideoTransform != null) {
-        ambientVideoTransform!![property] = value
+      val transformMap = ambientVideoTransform
+      if (property in ambientTransformProperties && transformMap != null) {
+        transformMap[property] = value
         return@withCore
       }
       when (property) {
@@ -2419,8 +2425,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     withCore(Unit) {
-      if (property in ambientTransformProperties && ambientVideoTransform != null) {
-        ambientVideoTransform!![property] = value.toDouble()
+      val transformMap = ambientVideoTransform
+      if (property in ambientTransformProperties && transformMap != null) {
+        transformMap[property] = value.toDouble()
       } else {
         MPVLib.setPropertyFloat(property, value)
       }

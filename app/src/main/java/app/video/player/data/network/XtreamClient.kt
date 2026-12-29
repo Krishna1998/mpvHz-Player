@@ -187,14 +187,16 @@ class XtreamClient(
     value.takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) } ?: "mp4"
 
   private fun streamUrl(server: String, username: String, password: String, kind: String, id: Long, extension: String): String =
-    "$server/".toHttpUrlOrNull()!!.newBuilder().addPathSegment(kind)
+    ("$server/".toHttpUrlOrNull() ?: throw XtreamResponseException("Invalid Xtream server URL"))
+      .newBuilder().addPathSegment(kind)
       .addPathSegment(username).addPathSegment(password).addPathSegment("$id.$extension").build().toString()
 
   private fun apiUrl(server: String, username: String, password: String, action: String): HttpUrl =
     endpoint(server, "player_api.php", username, password).newBuilder().addQueryParameter("action", action).build()
 
   private fun endpoint(server: String, file: String, username: String, password: String): HttpUrl =
-    "$server/".toHttpUrlOrNull()!!.newBuilder().addPathSegment(file)
+    ("$server/".toHttpUrlOrNull() ?: throw XtreamResponseException("Invalid Xtream server URL"))
+      .newBuilder().addPathSegment(file)
       .addQueryParameter("username", username).addQueryParameter("password", password).build()
 
   private suspend fun readJson(url: HttpUrl, limit: Int): JsonElement {

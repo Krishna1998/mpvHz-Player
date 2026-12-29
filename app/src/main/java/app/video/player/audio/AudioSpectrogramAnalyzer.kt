@@ -104,7 +104,7 @@ object AudioSpectrogramAnalyzer {
         require(audioTrackIndex >= 0 && inputFormat != null) { "No audio track found in media" }
         extractor.selectTrack(audioTrackIndex)
 
-        val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
+        val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Missing audio MIME type")
         var sampleRate = inputFormat.getIntegerOrDefault(MediaFormat.KEY_SAMPLE_RATE, 48_000)
         var channels = inputFormat.getIntegerOrDefault(MediaFormat.KEY_CHANNEL_COUNT, 2).coerceIn(1, 8)
         val durationUs = inputFormat.getLongOrDefault(MediaFormat.KEY_DURATION, 0L)
@@ -144,7 +144,11 @@ object AudioSpectrogramAnalyzer {
           if (!sawInputEos) {
             val inIdx = codec.dequeueInputBuffer(10_000)
             if (inIdx >= 0) {
-              val inBuf = codec.getInputBuffer(inIdx)!!
+              val inBuf = codec.getInputBuffer(inIdx)
+              if (inBuf == null) {
+                codec.queueInputBuffer(inIdx, 0, 0, 0L, 0)
+                continue
+              }
               val sampleSize = extractor.readSampleData(inBuf, 0)
               if (sampleSize < 0) {
                 codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

@@ -482,12 +482,16 @@ object AboutScreen : Screen {
 
                   FilledTonalButton(
                     onClick = {
-                      context.startActivity(
-                        Intent(
-                          Intent.ACTION_VIEW,
-                          githubRepoUrl.toUri(),
-                        ),
-                      )
+                      runCatching {
+                        context.startActivity(
+                          Intent(
+                            Intent.ACTION_VIEW,
+                            githubRepoUrl.toUri(),
+                          ),
+                        )
+                      }.onFailure {
+                        android.widget.Toast.makeText(context, "No browser app found to open link", android.widget.Toast.LENGTH_SHORT).show()
+                      }
                     },
                     modifier =
                       Modifier

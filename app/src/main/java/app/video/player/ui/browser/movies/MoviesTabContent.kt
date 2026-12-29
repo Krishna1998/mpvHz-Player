@@ -35,9 +35,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -253,10 +255,10 @@ fun MoviesTabContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
-            items(
+            itemsIndexed(
               items = filteredMovies,
-              key = { it.video.path },
-            ) { item ->
+              key = { idx, item -> "${item.video.path}#$idx" },
+            ) { _, item ->
               val isSelected = selectionManager?.isSelected(item.video) == true
               val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
               MovieListItemCard(
@@ -284,10 +286,10 @@ fun MoviesTabContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
-            items(
+            gridItemsIndexed(
               items = filteredMovies,
-              key = { it.video.path },
-            ) { item ->
+              key = { idx, item -> "${item.video.path}#$idx" },
+            ) { _, item ->
               val isSelected = selectionManager?.isSelected(item.video) == true
               val mergedEpisodes = seriesEpisodesByRepPath[item.video.path]
               MoviePosterCard(
@@ -420,6 +422,7 @@ private fun MoviePosterCard(
           .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
         val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
+        val thumb = fallbackThumbnail
         if (!posterUrl.isNullOrBlank()) {
           RemoteImage(
             url = posterUrl,
@@ -428,9 +431,9 @@ private fun MoviePosterCard(
             maxDimensionPx = 2048,
             modifier = Modifier.fillMaxSize(),
           )
-        } else if (fallbackThumbnail != null) {
+        } else if (thumb != null) {
           Image(
-            bitmap = fallbackThumbnail!!.asImageBitmap(),
+            bitmap = thumb.asImageBitmap(),
             contentDescription = displayTitle,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -603,6 +606,7 @@ private fun MovieListItemCard(
           .background(MaterialTheme.colorScheme.surfaceContainerHighest),
       ) {
         val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
+        val thumb = fallbackThumbnail
         if (!posterUrl.isNullOrBlank()) {
           RemoteImage(
             url = posterUrl,
@@ -611,9 +615,9 @@ private fun MovieListItemCard(
             maxDimensionPx = 1024,
             modifier = Modifier.fillMaxSize(),
           )
-        } else if (fallbackThumbnail != null) {
+        } else if (thumb != null) {
           Image(
-            bitmap = fallbackThumbnail!!.asImageBitmap(),
+            bitmap = thumb.asImageBitmap(),
             contentDescription = displayTitle,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -858,6 +862,7 @@ private fun SeriesEpisodesBottomSheet(
           contentAlignment = Alignment.Center,
         ) {
           val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
+          val poster = fallbackPoster
           if (!posterUrl.isNullOrBlank()) {
             RemoteImage(
               url = posterUrl,
@@ -866,9 +871,9 @@ private fun SeriesEpisodesBottomSheet(
               maxDimensionPx = 400,
               modifier = Modifier.fillMaxSize(),
             )
-          } else if (fallbackPoster != null) {
+          } else if (poster != null) {
             Image(
-              bitmap = fallbackPoster!!.asImageBitmap(),
+              bitmap = poster.asImageBitmap(),
               contentDescription = seriesTitle,
               contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize(),
@@ -974,10 +979,10 @@ private fun SeriesEpisodesBottomSheet(
         modifier = Modifier.weight(1f, fill = false),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(
+        itemsIndexed(
           items = seasonEpisodes,
-          key = { it.first.video.path },
-        ) { (epItem, seasonNum, epNum) ->
+          key = { idx, ep -> "${ep.first.video.path}#$idx" },
+        ) { _, (epItem, seasonNum, epNum) ->
           val epVideo = epItem.video
           val epProgress = epItem.progressPercentage ?: 0f
           val epIsWatched = epItem.isWatched

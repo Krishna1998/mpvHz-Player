@@ -285,9 +285,10 @@ fun AudioPropertiesSheet(
             }
           }
 
-          if (AudioSpectrogramAnalyzer.isSupportedUri(mediaUri)) {
+          val activeMediaUri = mediaUri
+          if (activeMediaUri != null && AudioSpectrogramAnalyzer.isSupportedUri(activeMediaUri)) {
             AudioAnalysisSection(
-              mediaUri = mediaUri!!,
+              mediaUri = activeMediaUri,
               mediaTitle = mediaTitle ?: "audio",
             )
           }

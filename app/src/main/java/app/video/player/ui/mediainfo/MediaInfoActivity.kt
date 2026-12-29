@@ -331,7 +331,7 @@ class MediaInfoActivity : AppCompatActivity() {
           }
           startActivity(Intent.createChooser(shareIntent, "Share Media Info"))
         }
-      } catch (error: java.io.IOException) {
+      } catch (error: Exception) {
         withContext(Dispatchers.Main) {
           Toast.makeText(this@MediaInfoActivity, "Failed to share: ${error.message}", Toast.LENGTH_LONG).show()
         }

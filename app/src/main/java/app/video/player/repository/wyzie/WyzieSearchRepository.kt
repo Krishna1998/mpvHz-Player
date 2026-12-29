@@ -375,12 +375,14 @@ class WyzieSearchRepository(
   private val cinemetaBase = "https://v3-cinemeta.strem.io"
   private val idToTtCache = ConcurrentHashMap<Int, String>()
 
+  @Volatile
   private var cachedSourcesResponse: WyzieSourcesResponse? = null
 
   suspend fun getSources(forceRefresh: Boolean = false): Result<WyzieSourcesResponse> =
     withContext(Dispatchers.IO) {
-      if (!forceRefresh && cachedSourcesResponse != null) {
-        return@withContext Result.success(cachedSourcesResponse!!)
+      val memCached = cachedSourcesResponse
+      if (!forceRefresh && memCached != null) {
+        return@withContext Result.success(memCached)
       }
 
       // Try to load from preference cache first if memory cache is empty
@@ -396,8 +398,9 @@ class WyzieSearchRepository(
       }
 
       // If not forcing refresh and we just loaded from preference cache, return it
-      if (!forceRefresh && cachedSourcesResponse != null) {
-        return@withContext Result.success(cachedSourcesResponse!!)
+      val loadedCached = cachedSourcesResponse
+      if (!forceRefresh && loadedCached != null) {
+        return@withContext Result.success(loadedCached)
       }
 
       try {

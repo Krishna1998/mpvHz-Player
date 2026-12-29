@@ -124,9 +124,10 @@ fun FolderPickerDialog(
       selectedPath != null && selectedPath == currentPath
     }
 
-  if (showCreateFolderDialog && selectedPath != null) {
+  val currentSelectedPath = selectedPath
+  if (showCreateFolderDialog && currentSelectedPath != null) {
     CreateFolderDialog(
-      parentPath = selectedPath!!,
+      parentPath = currentSelectedPath,
       onDismiss = { showCreateFolderDialog = false },
       onFolderCreated = { newFolderPath ->
         selectedPath = newFolderPath
@@ -401,9 +402,10 @@ private fun CreateFolderDialog(
             ),
           shape = MaterialTheme.shapes.extraLarge,
         )
-        if (error != null) {
+        val errorMsg = error
+        if (errorMsg != null) {
           Text(
-            text = error!!,
+            text = errorMsg,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.error,

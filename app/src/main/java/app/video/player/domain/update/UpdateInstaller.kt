@@ -131,8 +131,10 @@ object UpdateInstaller {
       resumeAfterPermission = true
       UpdateWork.update(context) { it.copy(stage = UpdateStage.PERMISSION, automatic = false) }
       withContext(Dispatchers.Main) {
-        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        runCatching {
+          context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
       }
       return
     }

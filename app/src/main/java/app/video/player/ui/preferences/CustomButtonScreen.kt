@@ -748,8 +748,8 @@ fun ButtonSlotCard(
     }
   }
 
-  if (activeScriptField != null) {
-    val fieldKey = activeScriptField!!
+  val fieldKey = activeScriptField
+  if (fieldKey != null) {
     val fieldLabel =
       when (fieldKey) {
         "content" -> "Tap action  ·  $slotLabel"

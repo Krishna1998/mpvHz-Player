@@ -794,18 +794,22 @@ private fun shareDebugLogsFile(
 ) {
   if (!file.isFile) return
 
-  val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-  context.startActivity(
-    Intent.createChooser(
-      Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        clipData = android.content.ClipData.newRawUri(file.name, uri)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      },
-      chooserTitle,
-    ),
-  )
+  runCatching {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+    context.startActivity(
+      Intent.createChooser(
+        Intent(Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          clipData = android.content.ClipData.newRawUri(file.name, uri)
+          putExtra(Intent.EXTRA_STREAM, uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        },
+        chooserTitle,
+      ),
+    )
+  }.onFailure { err ->
+    android.widget.Toast.makeText(context, "Unable to share log: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+  }
 }
 
 /**

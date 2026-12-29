@@ -818,9 +818,11 @@ private fun MiniPlayerContent(
         showVideoControls = false
       }
     }
+    val vw = videoWidth
+    val vh = videoHeight
     val sourceAspect = videoAspectRaw?.toFloat()?.takeIf { it.isFinite() && it > 0f }
-      ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
-        videoWidth!!.toFloat() / videoHeight!!.toFloat()
+      ?: if (vw != null && vh != null && vw > 0L && vh > 0L) {
+        vw.toFloat() / vh.toFloat()
       } else {
         16f / 9f
       }

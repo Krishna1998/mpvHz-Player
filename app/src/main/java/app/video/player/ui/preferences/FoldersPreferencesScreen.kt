@@ -1541,7 +1541,7 @@ private fun HiddenScanSettingsCard(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        items(orderedMarkers, key = { it }) { marker ->
+        itemsIndexed(orderedMarkers, key = { idx, marker -> "$marker#$idx" }) { _, marker ->
           InputChip(
             selected = markerEnabled && marker !in ignoredMarkers,
             enabled = enabled && markerEnabled,
@@ -1823,7 +1823,7 @@ private fun AddFolderDialog(
             placeholder = stringResource(R.string.folder_search_hint),
           )
           LazyColumn(modifier = Modifier.fillMaxWidth().height(280.dp)) {
-            items(filteredFolders, key = { it.path }) { folder ->
+            itemsIndexed(filteredFolders, key = { idx, folder -> "${folder.path}#$idx" }) { _, folder ->
               Row(
                 modifier =
                   Modifier
