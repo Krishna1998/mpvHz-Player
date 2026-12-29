@@ -956,6 +956,7 @@ internal fun ExpressivePillNavigationBar(
   val glowEnabled by appearancePreferences.navigationBarGlow.collectAsState()
   val isFullDocked = navBarStyle.isFullDockedBar
   val isFullDockedClean = navBarStyle == BottomNavigationBarStyle.FullDockedClean
+  val isSlimHairline = navBarStyle == BottomNavigationBarStyle.FloatingSlimHairline
   val navStylePreview = rememberSurfaceInterfaceStyle()
   val navSigPreview = navStylePreview.signaturePaletteOrNull()
   val suppressNeonGlow =
@@ -987,7 +988,7 @@ internal fun ExpressivePillNavigationBar(
     animationSpec = if (reducedMotion) snap() else tween(300, easing = NavigationBarEasing),
     label = "navigation_labels",
   )
-  val effectiveLabelFraction = labelFraction ?: animatedLabelFraction
+  val effectiveLabelFraction = if (isSlimHairline) 0f else (labelFraction ?: animatedLabelFraction)
   val dockProgress = NavigationBarState.dockProgress
   val standaloneCorner = (48.dp + labelHeight * effectiveLabelFraction) / 2f
   val joiningCorner = standaloneCorner * (1f - dockProgress) + NavigationBarState.connectedDockCorner * dockProgress
@@ -1066,6 +1067,9 @@ internal fun ExpressivePillNavigationBar(
             }
             val activeContentColor =
               when {
+                isSlimHairline && retroNavPalette != null -> retroNavPalette.primary
+                isSlimHairline && navSigPreview != null -> navSigPreview.primary
+                isSlimHairline -> if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
                 retroNavPalette != null -> retroNavPalette.onPrimary
                 navSigPreview != null -> navSigPreview.primary
                 isTabGlowStyle ->
@@ -1074,6 +1078,9 @@ internal fun ExpressivePillNavigationBar(
               }
             val inactiveContentColor =
               when {
+                isSlimHairline && retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.54f)
+                isSlimHairline && navSigPreview != null -> navSigPreview.muted.copy(alpha = 0.72f)
+                isSlimHairline -> if (isDarkTheme) Color.White.copy(alpha = 0.52f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f)
                 retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
                 navSigPreview != null -> navSigPreview.muted
                 isDarkTheme ->
@@ -1094,6 +1101,9 @@ internal fun ExpressivePillNavigationBar(
                     val contentScale = 1f + (motion.frame.contentScale - 1f) * proximity
                     scaleX = contentScale
                     scaleY = contentScale
+                    if (isSlimHairline) {
+                      translationY = -2.dp.toPx() * proximity
+                    }
                   },
               contentAlignment = Alignment.Center,
             ) {
@@ -1206,7 +1216,7 @@ internal fun ExpressivePillNavigationBar(
                   isDarkTheme,
                   drawAccentBar = isTabGlowStyle,
                 )
-              } else {
+              } else if (!isSlimHairline) {
                 drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
               }
             }
@@ -1263,7 +1273,7 @@ internal fun ExpressivePillNavigationBar(
                   isDarkTheme,
                   drawAccentBar = isTabGlowStyle,
                 )
-              } else {
+              } else if (!isSlimHairline) {
                 drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
               }
             },
@@ -1297,10 +1307,12 @@ internal fun ExpressivePillNavigationBar(
           .clip(navigationShape)
           .drawWithContent {
             drawContent()
-            drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+            if (!isSlimHairline) {
+              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+            }
           },
       ) {
-        NavigationGlassSurface(hazeBackdrop, surfaceColor, if (isSatin) 0f else glowStrength, Modifier.matchParentSize(), navigationShape, dockProgress)
+        NavigationGlassSurface(hazeBackdrop, surfaceColor, if (isSatin || isSlimHairline) 0f else glowStrength, Modifier.matchParentSize(), navigationShape, dockProgress)
       }
     }
   }
@@ -1468,37 +1480,61 @@ internal fun ExpressivePillNavigationBar(
         innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
         else -> CircleShape
       }
-      // Draw sliding jelly pill cleanly beneath ONE unified tab row (no split/sliced icons or text).
+      // Draw sliding indicator cleanly beneath ONE unified tab row (no split/sliced icons or text).
       Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx)
-        drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
-        if (retroNavPalette != null) {
-          drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 1.5.dp.toPx()))
-        } else if (navSigPreview != null) {
-          drawPath(
-            pillPath,
-            color = navSigPreview.primary.copy(alpha = 0.85f),
-            style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
+        if (isSlimHairline) {
+          val horizontalInsetPx = 4.dp.toPx()
+          val usableW = (size.width - horizontalInsetPx * 2f).coerceAtLeast(0f)
+          val slotW = if (visibleTabs.isNotEmpty()) usableW / visibleTabs.size else 0f
+          val centerX = horizontalInsetPx + slotW * (motion.frame.position + 0.5f)
+          val barW = 16.dp.toPx()
+          val barH = 2.5.dp.toPx()
+          val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
+          val indicatorColor =
+            when {
+              retroNavPalette != null -> retroNavPalette.primary
+              navSigPreview != null -> navSigPreview.primary
+              isDarkTheme -> Color.White
+              else -> accentColor
+            }
+          val cornerR = if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
+          drawRoundRect(
+            color = indicatorColor,
+            topLeft = androidx.compose.ui.geometry.Offset(centerX - barW / 2f, topY),
+            size = androidx.compose.ui.geometry.Size(barW, barH),
+            cornerRadius = cornerR,
           )
         } else {
-          if (isTabGlowStyle) {
-            clipPath(pillPath) {
-              drawNavigationInnerTabGlow(
-                motion.frame,
-                visibleTabs.size,
-                activeTabGlowColor,
-                isDarkTheme,
-                intensity = if (isFullDocked) 0.90f else 1f,
-              )
+          val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx)
+          drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
+          if (retroNavPalette != null) {
+            drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 1.5.dp.toPx()))
+          } else if (navSigPreview != null) {
+            drawPath(
+              pillPath,
+              color = navSigPreview.primary.copy(alpha = 0.85f),
+              style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
+            )
+          } else {
+            if (isTabGlowStyle) {
+              clipPath(pillPath) {
+                drawNavigationInnerTabGlow(
+                  motion.frame,
+                  visibleTabs.size,
+                  activeTabGlowColor,
+                  isDarkTheme,
+                  intensity = if (isFullDocked) 0.90f else 1f,
+                )
+              }
             }
-          }
-          if (!isFullDockedClean) {
-            drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
-            drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
-          }
-          if (!isFullDockedClean) {
-            clipPath(pillPath) {
-              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+            if (!isFullDockedClean) {
+              drawPath(pillPath, brush = pillBorderBrush, style = pillBorderStroke)
+              drawLiquidBubbleHighlight(pillPath, isDarkTheme, accentColor, intensity = 1f)
+            }
+            if (!isFullDockedClean) {
+              clipPath(pillPath) {
+                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+              }
             }
           }
         }

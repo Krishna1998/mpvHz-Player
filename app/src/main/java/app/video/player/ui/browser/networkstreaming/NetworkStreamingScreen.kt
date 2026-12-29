@@ -966,6 +966,7 @@ object NetworkStreamingScreen : Screen {
                       modifier = Modifier.size(21.dp),
                     )
                   }
+                  app.video.player.ui.browser.components.TopBarIslandDivider()
                 },
                 subCategoryVisible = subCatAutoHide.visible,
                 subCategoryDropdownOptions = listOf(

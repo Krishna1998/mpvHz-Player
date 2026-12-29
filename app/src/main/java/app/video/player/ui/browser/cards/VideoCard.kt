@@ -583,7 +583,13 @@ fun VideoCard(
               // The pin always stays visible, including on a selected card: it says the video is
               // pinned, not anything about the current selection.
               isPinned = isPinned,
-              showNewLabel = showUnplayedOldVideoLabel && isOldAndUnplayed && !showSelectionBadge,
+              showNewLabel =
+                showUnplayedOldVideoLabel &&
+                  isOldAndUnplayed &&
+                  !isWatched &&
+                  !isRecentlyPlayed &&
+                  (progressPercentage ?: 0f) <= 0f &&
+                  !showSelectionBadge,
               modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             )
 
@@ -1025,7 +1031,13 @@ fun VideoCard(
               // The pin always stays visible, including on a selected card: it says the video is
               // pinned, not anything about the current selection.
               isPinned = isPinned,
-              showNewLabel = showUnplayedOldVideoLabel && isOldAndUnplayed && !showSelectionBadge,
+              showNewLabel =
+                showUnplayedOldVideoLabel &&
+                  isOldAndUnplayed &&
+                  !isWatched &&
+                  !isRecentlyPlayed &&
+                  (progressPercentage ?: 0f) <= 0f &&
+                  !showSelectionBadge,
               modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             )
 

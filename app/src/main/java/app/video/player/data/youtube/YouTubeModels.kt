@@ -395,6 +395,7 @@ data class YouTubeTabConfig(
   val preferJioSaavn320kbps: Boolean = true,
   val preferHighQualityYouTubeAudio: Boolean = true,
   val askQualityOnPlay: Boolean = true,
+  val showDescription: Boolean = true,
   val showShorts: Boolean = false,
   val autoPlayNext: Boolean = false,
   val viewMode: YouTubeViewMode = YouTubeViewMode.CARD,
@@ -684,6 +685,7 @@ class YouTubeTabStore(
       .putBoolean(KEY_PREFER_JIOSAAVN_320KBPS, updated.preferJioSaavn320kbps)
       .putBoolean(KEY_PREFER_HIGH_QUALITY_YT_AUDIO, updated.preferHighQualityYouTubeAudio)
       .putBoolean(KEY_OPEN_DETAILS_ON_TAP, updated.askQualityOnPlay)
+      .putBoolean(KEY_SHOW_DESCRIPTION, updated.showDescription)
       .putBoolean(KEY_SHOW_SHORTS, updated.showShorts)
       .putBoolean(KEY_AUTO_PLAY_NEXT, updated.autoPlayNext)
       .putString(KEY_VIEW_MODE, updated.viewMode.name)
@@ -1439,6 +1441,7 @@ class YouTubeTabStore(
       preferJioSaavn320kbps = prefs.getBoolean(KEY_PREFER_JIOSAAVN_320KBPS, true),
       preferHighQualityYouTubeAudio = prefs.getBoolean(KEY_PREFER_HIGH_QUALITY_YT_AUDIO, true),
       askQualityOnPlay = prefs.getBoolean(KEY_OPEN_DETAILS_ON_TAP, true),
+      showDescription = prefs.getBoolean(KEY_SHOW_DESCRIPTION, true),
       showShorts = prefs.getBoolean(KEY_SHOW_SHORTS, false),
       autoPlayNext = prefs.getBoolean(KEY_AUTO_PLAY_NEXT, false),
       viewMode = baseViewMode,
@@ -1487,6 +1490,7 @@ class YouTubeTabStore(
     private const val KEY_PREFER_JIOSAAVN_320KBPS = "prefer_jiosaavn_320kbps"
     private const val KEY_PREFER_HIGH_QUALITY_YT_AUDIO = "prefer_high_quality_yt_audio"
     private const val KEY_OPEN_DETAILS_ON_TAP = "open_details_on_tap"
+    private const val KEY_SHOW_DESCRIPTION = "show_description"
     private const val KEY_SHOW_SHORTS = "show_shorts"
     private const val KEY_SHORTS_DEFAULT_MIGRATED_V2 = "shorts_default_migrated_v2"
     private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"

@@ -204,6 +204,27 @@ private fun SeasonalTitleIcon(event: SeasonalEvent, modifier: Modifier = Modifie
   }
 }
 
+@Composable
+fun TopBarIslandDivider(modifier: Modifier = Modifier) {
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val isDark = rememberSurfaceIsDark()
+  val color = when {
+    retro != null -> retro.border.copy(alpha = 0.85f)
+    sig != null -> sig.border.copy(alpha = 0.65f)
+    isDark -> Color.White.copy(alpha = 0.18f)
+    else -> Color.Black.copy(alpha = 0.14f)
+  }
+  Box(
+    modifier = modifier
+      .padding(horizontal = 2.dp)
+      .width(if (retro != null) 1.5.dp else 1.dp)
+      .height(20.dp)
+      .background(color),
+  )
+}
+
 private val LocalInsideSplitIsland = compositionLocalOf { false }
 
 /**
@@ -992,6 +1013,8 @@ private fun NormalTopBar(
                   )
                 }
                 Spacer(modifier = Modifier.width(2.dp))
+                TopBarIslandDivider()
+                Spacer(modifier = Modifier.width(6.dp))
               }
               if (customTitle != null) {
                 customTitle()
@@ -1166,8 +1189,11 @@ private fun NormalTopBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 5.dp),
           ) {
+            val hasSearch = onSearchClick != null && showTopBarSearch
+            val hasSort = onSortClick != null
+            val hasSettings = onSettingsClick != null
             preSearchActions()
-            if (onSearchClick != null && showTopBarSearch) {
+            if (hasSearch) {
               val searchLabel = stringResource(R.string.settings_search_title)
               val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
               AppTooltipIconButton(
@@ -1187,9 +1213,12 @@ private fun NormalTopBar(
                   tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                 )
               }
+              if (hasSort || hasSettings) {
+                TopBarIslandDivider()
+              }
             }
             postSearchActions()
-            if (onSortClick != null) {
+            if (hasSort) {
               val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
               AppTooltipIconButton(
                 tooltipTitle = stringResource(R.string.sort),
@@ -1208,9 +1237,12 @@ private fun NormalTopBar(
                   tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                 )
               }
+              if (hasSettings) {
+                TopBarIslandDivider()
+              }
             }
             additionalActions()
-            if (onSettingsClick != null) {
+            if (hasSettings) {
               val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
               val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
               AppTooltipIconButton(

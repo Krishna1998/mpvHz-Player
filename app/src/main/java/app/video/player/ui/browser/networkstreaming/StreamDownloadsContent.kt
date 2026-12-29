@@ -95,13 +95,6 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
-private enum class StreamDownloadFilter(val label: String) {
-  ALL("All"),
-  ACTIVE("Active"),
-  DONE("Done"),
-  FAILED("Failed"),
-}
-
 @Composable
 internal fun StreamDownloadsContent(
   onAutoRefreshLink: (AppDownload) -> Unit,
@@ -136,7 +129,6 @@ internal fun StreamDownloadsContent(
       else -> cardPalette.border
     }
 
-  var filter by remember { mutableStateOf(StreamDownloadFilter.ALL) }
   var replaceTarget by remember { mutableStateOf<AppDownload?>(null) }
   var replaceUrlDraft by remember { mutableStateOf("") }
   var renameTarget by remember { mutableStateOf<AppDownload?>(null) }
@@ -164,20 +156,6 @@ internal fun StreamDownloadsContent(
   val hasQueued = statusCounts.second
   val hasPaused = statusCounts.third
 
-  val filtered =
-    remember(downloads, filter) {
-      when (filter) {
-        StreamDownloadFilter.ALL -> downloads
-        StreamDownloadFilter.ACTIVE ->
-          downloads.filter {
-            it.status == AppDownloadStatus.RUNNING || it.status == AppDownloadStatus.QUEUED || it.status == AppDownloadStatus.PAUSED
-          }
-        StreamDownloadFilter.DONE -> downloads.filter { it.status == AppDownloadStatus.SUCCESS }
-        StreamDownloadFilter.FAILED ->
-          downloads.filter { it.status == AppDownloadStatus.FAILED || it.status == AppDownloadStatus.CANCELLED }
-      }
-    }
-
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding =
@@ -189,95 +167,29 @@ internal fun StreamDownloadsContent(
       ),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Status Filters + slim IDM live controls (only shown when active/paused tasks exist)
-    item(key = "dl_filters", contentType = "download_filters") {
-      val totalSpeedBytes = remember(activeSnapshots) { activeSnapshots.values.sumOf { it.speedBytesPerSec } }
-      val waitingWifi = wifiOnly && hasQueued && !downloadManager.isWifiConnected()
+    // Slim live controls (only shown when active/paused tasks exist)
+    if (hasRunningOrQueued || hasPaused) {
+      item(key = "dl_live_controls", contentType = "download_filters") {
+        val totalSpeedBytes = remember(activeSnapshots) { activeSnapshots.values.sumOf { it.speedBytesPerSec } }
+        val waitingWifi = wifiOnly && hasQueued && !downloadManager.isWifiConnected()
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items(StreamDownloadFilter.entries, key = { it.name }) { chip ->
-            val selected = filter == chip
-            val chipInteraction = remember { MutableInteractionSource() }
-            val chipBg by animateColorAsState(
-              targetValue =
-                when {
-                  retro != null && selected -> retro.primary
-                  retro != null -> retro.surfaceAlt
-                  selected -> MaterialTheme.colorScheme.primary
-                  isMinimalOutline -> Color.Transparent
-                  else -> cardPalette.containerColor
-                },
-              animationSpec = if (reduceMotion) snap() else tween(160),
-              label = "dl_filter_bg",
-            )
-            val chipFg by animateColorAsState(
-              targetValue =
-                when {
-                  retro != null && selected -> retro.onPrimary
-                  retro != null -> retro.ink
-                  selected -> MaterialTheme.colorScheme.onPrimary
-                  else -> cardPalette.titleColor
-                },
-              animationSpec = if (reduceMotion) snap() else tween(160),
-              label = "dl_filter_fg",
-            )
-            val chipBorder =
-              when {
-                retro != null -> BorderStroke(1.5.dp, retro.border)
-                selected -> null
-                isMinimalOutline -> BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f))
-                else -> BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-              }
-            Box(
-              modifier = Modifier
-                .then(
-                  if (retro != null) {
-                    Modifier.padding(end = 2.dp, bottom = 2.dp)
-                      .retroKeycapPress(chipInteraction, enabled = true, offset = 1.dp)
-                      .retroHardShadow(surfaceStyle, offset = 2.dp)
-                  } else {
-                    Modifier
-                  },
-                )
-                .clip(pillOrSquareShape)
-                .background(chipBg, pillOrSquareShape)
-                .then(if (chipBorder != null) Modifier.border(chipBorder, pillOrSquareShape) else Modifier)
-                .clickable(interactionSource = chipInteraction, indication = null) { filter = chip }
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-              contentAlignment = Alignment.Center,
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (totalSpeedBytes > 0L) {
+            Surface(
+              shape = pillOrSquareShape,
+              color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+              border = BorderStroke(
+                if (retro != null) 1.5.dp else 0.75.dp,
+                retro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+              ),
             ) {
               Text(
-                text = chip.label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = chipFg,
-              )
-            }
-          }
-        }
-        AnimatedVisibility(
-          visible = hasRunningOrQueued || hasPaused,
-          enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(200)),
-          exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(140)) + shrinkVertically(tween(160)),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            if (totalSpeedBytes > 0L) {
-              Surface(
-                shape = pillOrSquareShape,
-                color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                border = BorderStroke(
-                  if (retro != null) 1.5.dp else 0.75.dp,
-                  retro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                ),
-              ) {
-                Text(
-                  text = "↓ ${formatBytes(totalSpeedBytes)}/s",
-                  style = MaterialTheme.typography.labelSmall,
+                text = "↓ ${formatBytes(totalSpeedBytes)}/s",
+                style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
                   color = retro?.primary ?: MaterialTheme.colorScheme.primary,
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -357,11 +269,10 @@ internal fun StreamDownloadsContent(
               }
             }
           }
-        }
       }
     }
 
-    if (filtered.isEmpty()) {
+    if (downloads.isEmpty()) {
       item(key = "dl_empty", contentType = "download_empty") {
         Surface(
           shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp),
@@ -404,7 +315,7 @@ internal fun StreamDownloadsContent(
         }
       }
     } else {
-      items(filtered, key = { it.entity.id }, contentType = { "download_card" }) { download ->
+      items(downloads, key = { it.entity.id }, contentType = { "download_card" }) { download ->
         val isYtManaged = youTubeDownloadHelper.handlesDownload(download.entity.id)
         val snap = activeSnapshots[download.entity.id]
         val ytSnap = ytLiveProgress[download.entity.id]

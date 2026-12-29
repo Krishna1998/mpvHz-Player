@@ -113,6 +113,10 @@ internal fun buildVideoWithPlaybackInfo(
   val isWatched =
     playbackState?.hasBeenWatched == true ||
       (watchedThreshold > 0 && progressValue != null && progressValue >= watchedThreshold / 100f)
+  val hasStartedPlaying =
+    isWatched ||
+      (playbackState?.lastPosition ?: 0) > 0 ||
+      (progressValue ?: 0f) > 0f
   val newLabelWindowMillis = newLabelDays.toLong() * 24L * 60L * 60L * 1000L
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
   val isWithinNewLabelWindow = newLabelDays == 0 || videoAgeMillis <= newLabelWindowMillis
@@ -121,7 +125,12 @@ internal fun buildVideoWithPlaybackInfo(
     video = displayVideo,
     timeRemaining = playbackState?.timeRemaining?.toLong(),
     progressPercentage = progressValue?.takeIf { it in 0.01f..0.99f },
-    isOldAndUnplayed = !isWatched && (playbackState?.newLabelOverride ?: isWithinNewLabelWindow),
+    isOldAndUnplayed =
+      when (playbackState?.newLabelOverride) {
+        true -> true
+        false -> false
+        null -> !hasStartedPlaying && isWithinNewLabelWindow
+      },
     isWatched = isWatched,
   )
 }

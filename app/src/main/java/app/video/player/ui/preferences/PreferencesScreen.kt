@@ -491,6 +491,7 @@ object PreferencesScreen : Screen {
         BottomNavigationBarStyle.FullDocked -> "Full Navigation Bar (Glow)"
         BottomNavigationBarStyle.FullDockedClean -> "Full Navigation Bar (Clean)"
         BottomNavigationBarStyle.FloatingLiquidGlass -> "Floating (Liquid Glass)"
+        BottomNavigationBarStyle.FloatingSlimHairline -> "Slim Hairline Pill"
       }
 
     return listOf(
@@ -1105,6 +1106,7 @@ private fun ExpressiveQuickChipStrip(
         BottomNavigationBarStyle.FullDocked -> "Nav • Full Glow"
         BottomNavigationBarStyle.FullDockedClean -> "Nav • Full"
         BottomNavigationBarStyle.FloatingLiquidGlass -> "Nav • Glass"
+        BottomNavigationBarStyle.FloatingSlimHairline -> "Nav • Slim"
       },
       accent = Color(0xFF38BDF8),
       active = navBarStyle != BottomNavigationBarStyle.FloatingLiquidGlass,

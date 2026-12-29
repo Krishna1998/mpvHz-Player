@@ -295,6 +295,10 @@ enum class BottomNavigationBarStyle(
   FullDockedClean(
     R.string.pref_nav_bar_style_full_clean_title,
     R.string.pref_nav_bar_style_full_clean_summary,
+  ),
+  FloatingSlimHairline(
+    R.string.pref_nav_bar_style_slim_hairline_title,
+    R.string.pref_nav_bar_style_slim_hairline_summary,
   );
 
   val isFullDockedBar: Boolean

@@ -1520,7 +1520,7 @@ internal fun YouTubeWatchSheet(
       }
 
       val cleanDesc = description.trim()
-      if (cleanDesc.isNotEmpty() || isLoadingDescription) {
+      if (config.showDescription && (cleanDesc.isNotEmpty() || isLoadingDescription)) {
         item(key = "watch_description", contentType = "watch_description") {
           YouTubeDescriptionCard(
             videoId = selected.videoId,

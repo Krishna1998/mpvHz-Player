@@ -228,7 +228,7 @@ internal fun UnifiedMusicHomeContent(
 
   // Compute song section header offset so scrollbar glyphs map accurately to All Songs rows
   val preSongsItemCount = remember(artists.isNotEmpty()) {
-    var count = 2 // quick_strip + songs_header
+    var count = 1 // songs_header
     if (artists.isNotEmpty()) count += 1
     count
   }
@@ -245,67 +245,11 @@ internal fun UnifiedMusicHomeContent(
       ),
       verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
     ) {
-      // 1. Slim Horizontal Quick Actions Strip (Favorites, Playlists, Folders, Shuffle)
-      item(key = "quick_library_strip", contentType = "quick_strip") {
-        val quickStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
-        val quickSig = quickStyle.signaturePaletteOrNull()
-        val chipShape = when {
-          quickStyle.isRetro -> RoundedCornerShape(0.dp)
-          quickSig != null -> RoundedCornerShape(quickSig.controlCornerRadius)
-          else -> CircleShape
-        }
-        LazyRow(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp)
-            .nestedScroll(horizontalEdgeTrap),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          contentPadding = PaddingValues(horizontal = 2.dp),
-        ) {
-          item(key = "quick_favorites") {
-            SlimQuickActionChip(
-              label = "Favorites",
-              icon = Icons.RoundedFilled.Favorite,
-              iconTint = MaterialTheme.colorScheme.error,
-              shape = chipShape,
-              onClick = onOpenFavorites,
-            )
-          }
-          item(key = "quick_playlists") {
-            SlimQuickActionChip(
-              label = "Playlists",
-              icon = Icons.RoundedFilled.QueueMusic,
-              iconTint = MaterialTheme.colorScheme.primary,
-              shape = chipShape,
-              onClick = onOpenPlaylists,
-            )
-          }
-          item(key = "quick_folders") {
-            SlimQuickActionChip(
-              label = "Folders",
-              icon = Icons.RoundedFilled.Folder,
-              iconTint = MaterialTheme.colorScheme.tertiary,
-              shape = chipShape,
-              onClick = onOpenFolders,
-            )
-          }
-          item(key = "quick_shuffle") {
-            SlimQuickActionChip(
-              label = "Shuffle",
-              icon = Icons.RoundedFilled.Shuffle,
-              iconTint = MaterialTheme.colorScheme.secondary,
-              shape = chipShape,
-              onClick = onShuffleAll,
-            )
-          }
-        }
-      }
-
-      // 2. Artists Horizontal Rail (tactile spring press + contentType for recycler reuse)
+      // 1. Artists Horizontal Rail (quick links moved into Music ▾ top bar dropdown)
       if (artists.isNotEmpty()) {
         item(key = "artists_rail", contentType = "artists_rail") {
           val reduceMotion = AppMotion.shouldReduceMotion()
-          Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             SectionTitleRow(title = "Artists")
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(

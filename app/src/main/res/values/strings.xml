@@ -2699,6 +2699,8 @@
   <string name="pref_nav_bar_style_full_summary">Flat bottom header bar with colorful per-tab active glow</string>
   <string name="pref_nav_bar_style_full_clean_title">Full Navigation Bar (Clean)</string>
   <string name="pref_nav_bar_style_full_clean_summary">Flat bottom header bar without color glow</string>
+  <string name="pref_nav_bar_style_slim_hairline_title">Slim Hairline Pill</string>
+  <string name="pref_nav_bar_style_slim_hairline_summary">Ultra-compact icon-only floating capsule with a sliding bottom hairline</string>
   <string name="pref_settings_style_title">Settings screen style</string>
   <string name="pref_settings_style_aurora_title">Aurora Liquid Glass</string>
   <string name="pref_settings_style_aurora_summary">Hero profile card, 2x2 quick grid, and glowing glass pods</string>

@@ -331,11 +331,10 @@ private fun buildMovieEpisodeBadge(
     val seasons = mergedSeriesEpisodes
       .mapNotNull { MovieClassifier.extractSeriesEpisodeInfo(it.video)?.season }
       .distinct()
-    val count = mergedSeriesEpisodes.size
     return when {
-      seasons.size > 1 -> "${seasons.size}S · $count EP"
-      seasons.size == 1 -> "S${seasons.first().toString().padStart(2, '0')} · $count EP"
-      else -> "$count EP"
+      seasons.size > 1 -> "${seasons.size}S"
+      seasons.size == 1 -> "S${seasons.first().toString().padStart(2, '0')}"
+      else -> null
     }
   }
   val parsedInfo = MediaInfoParser.parse(video.displayName.ifBlank { video.title })

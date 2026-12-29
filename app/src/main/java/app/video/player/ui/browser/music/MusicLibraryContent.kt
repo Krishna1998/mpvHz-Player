@@ -659,6 +659,34 @@ fun MusicLibraryContent(
               titleTrailing = null,
               subCategoryVisible = false,
               subCategoryContent = null,
+              subCategoryDropdownOptions = if (!activeSelectionManager.isInSelectionMode) {
+                listOf(
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = "Music",
+                    icon = Icons.RoundedFilled.Audiotrack,
+                    selected = activeInlineSection == null,
+                    onClick = { activeInlineSection = null },
+                  ),
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = "Favorites",
+                    icon = Icons.RoundedFilled.Favorite,
+                    selected = activeInlineSection == "favorites",
+                    onClick = { activeInlineSection = "favorites" },
+                  ),
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = "Playlists",
+                    icon = Icons.RoundedFilled.QueueMusic,
+                    selected = activeInlineSection == "playlists",
+                    onClick = { activeInlineSection = "playlists" },
+                  ),
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = "Folders",
+                    icon = Icons.RoundedFilled.Folder,
+                    selected = activeInlineSection == "folders",
+                    onClick = { activeInlineSection = "folders" },
+                  ),
+                )
+              } else null,
             )
           }
         }
@@ -950,13 +978,7 @@ fun MusicLibraryContent(
           ) { section ->
           when (section) {
             "favorites" -> {
-              Column(modifier = Modifier.fillMaxSize()) {
-                InlineMusicBackStrip(
-                  title = "Favorites (${favoriteSongs.size})",
-                  onBackClick = { activeInlineSection = null },
-                )
-                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
-                  SongsTabContent(
+                SongsTabContent(
                     songs = favoriteSongs,
                     viewMode = viewMode,
                     recentlyPlayedFilePath = recentlyPlayedFilePath,
@@ -982,18 +1004,10 @@ fun MusicLibraryContent(
                     onPlayAll = { musicViewModel.playAllSongs(context, favoriteSongs, shuffle = false) },
                     showHeroCarousel = false,
                   )
-                }
-              }
             }
 
             "playlists" -> {
-              Column(modifier = Modifier.fillMaxSize()) {
-                InlineMusicBackStrip(
-                  title = "Playlists",
-                  onBackClick = { activeInlineSection = null },
-                )
-                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
-                  PlaylistsTabContent(
+                PlaylistsTabContent(
                     playlists = playlists,
                     songs = songs,
                     viewMode = viewMode,
@@ -1012,24 +1026,14 @@ fun MusicLibraryContent(
                     listState = playlistsListState,
                     gridState = playlistsGridState,
                   )
-                }
-              }
             }
 
             "folders" -> {
-              Column(modifier = Modifier.fillMaxSize()) {
-                InlineMusicBackStrip(
-                  title = "Folders",
-                  onBackClick = { activeInlineSection = null },
-                )
-                CompositionLocalProvider(LocalBrowserTopBarContentPadding provides 0.dp) {
-                  FolderListScreen.MediaStoreFolderListContent(
+                FolderListScreen.MediaStoreFolderListContent(
                     audioOnly = true,
                     embedded = true,
                     searchQuery = searchQuery,
                   )
-                }
-              }
             }
 
             else -> {
