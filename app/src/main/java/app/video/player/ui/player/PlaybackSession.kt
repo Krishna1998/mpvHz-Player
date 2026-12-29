@@ -1597,7 +1597,6 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           stateLock.withLock {
             if (!nativeCoreReady || _state.value.phase == PlaybackPhase.STOPPING) return@withLock null
             val wasBitPerfectBeforeStop = bitPerfectActive
-            val wasMpvPlaying = !wasBitPerfectBeforeStop && loadedGeneration > 0L
             val nextWillUseBitPerfect =
               audioPreferences.bitPerfectAudio.get() &&
                 (item ?: PlaybackItem.fromUri(playableUri)).isDefinitelyAudioOnly() &&
@@ -1745,15 +1744,18 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             Triple(
               generation to wasBitPerfectBeforeStop,
               loadOptions,
-              Triple(useBitPerfectLocal, wasMpvPlaying, resolvedItem to (initialPosition ?: 0.0)),
+              useBitPerfectLocal to (resolvedItem to (initialPosition ?: 0.0)),
             )
           } ?: return@withLock -1L
         val (genPair, loadOptions, bitPerfectMeta) = loadParams
         val (generation, wasBitPerfectBeforeStop) = genPair
-        val (useBitPerfectLocal, wasMpvPlaying, itemAndPos) = bitPerfectMeta
+        val (useBitPerfectLocal, itemAndPos) = bitPerfectMeta
         if (useBitPerfectLocal) {
-          if (wasMpvPlaying) {
-            runCatching { MPVLib.command("stop") }
+          // Always pause and stop libmpv before claiming the USB DAC so no orphaned AudioTrack
+          // can play simultaneously out of the phone speaker or reroute back to the DAC on pause.
+          runCatching {
+            MPVLib.setPropertyBoolean("pause", true)
+            MPVLib.command("stop")
           }
           val ctx = applicationContext!!
           val startPaused = pendingPositionRestoreGeneration == generation || desiredPaused
@@ -1981,15 +1983,47 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 // Allow snd-usb-audio & AudioFlinger to finish binding the DAC after closeDevice()
                 // so the fallback libmpv AudioTrack is audible immediately instead of silent.
                 runCatching { Thread.sleep(220L) }
-                val fallbackUri =
-                  if (unusedFdClosed.get() &&
-                    itemAndPos.first.originalUri.startsWith("content://", ignoreCase = true)
-                  ) {
-                    Uri.parse(itemAndPos.first.originalUri).openContentFd(ctx) ?: playableUri
-                  } else {
-                    playableUri
+                // Re-verify generation and ownership under loadStopLock -> stateLock so a stale
+                // onError fallback can NEVER fire loadfile after a newer Bit-Perfect or stop request
+                // started during the 220ms settle window (prevents dual speaker + DAC output).
+                withNativeRead(Unit) {
+                  loadStopLock.withLock {
+                    val stillOwnsFallback =
+                      stateLock.withLock {
+                        val current = _state.value
+                        if (!nativeCoreReady ||
+                          bitPerfectActive ||
+                          current.generation != generation ||
+                          current.phase in setOf(PlaybackPhase.STOPPING, PlaybackPhase.IDLE)
+                        ) {
+                          null
+                        } else {
+                          isDisconnectError || desiredPaused
+                        }
+                      } ?: run {
+                        Log.i(TAG, "Aborting stale Bit-Perfect libmpv fallback for gen=$generation")
+                        return@withLock
+                      }
+                    val effectiveOptions =
+                      if (stillOwnsFallback && !isDisconnectError) {
+                        buildList {
+                          addAll(fallbackOptions.split(',').filterNot { it.isBlank() || it.startsWith("pause=") })
+                          add("pause=yes")
+                        }.joinToString(",")
+                      } else {
+                        fallbackOptions
+                      }
+                    val fallbackUri =
+                      if (unusedFdClosed.get() &&
+                        itemAndPos.first.originalUri.startsWith("content://", ignoreCase = true)
+                      ) {
+                        Uri.parse(itemAndPos.first.originalUri).openContentFd(ctx) ?: playableUri
+                      } else {
+                        playableUri
+                      }
+                    MPVLib.command("loadfile", fallbackUri, "replace", "-1", effectiveOptions)
                   }
-                MPVLib.command("loadfile", fallbackUri, "replace", "-1", fallbackOptions)
+                }
               }
             },
             onCompleted = {
@@ -2453,7 +2487,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             AudiobookPlayback.onPauseRequested(value)
             if (bitPerfectActive) {
               desiredPaused = value
-              if (value) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+              if (value) {
+                bitPerfectPlayer?.pause()
+                // Safety belt: guarantee libmpv cannot remain unpaused behind Bit-Perfect mode.
+                runCatching { MPVLib.setPropertyBoolean("pause", true) }
+              } else {
+                bitPerfectPlayer?.resume()
+              }
               updateState { it.copy(paused = value) }
               propBoolean.emit(property, value)
               notifyPausePos = bitPerfectPositionSec
@@ -2561,7 +2601,12 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             if (bitPerfectActive) {
               val next = !desiredPaused
               desiredPaused = next
-              if (next) bitPerfectPlayer?.pause() else bitPerfectPlayer?.resume()
+              if (next) {
+                bitPerfectPlayer?.pause()
+                if (nativeCoreReady) runCatching { MPVLib.setPropertyBoolean("pause", true) }
+              } else {
+                bitPerfectPlayer?.resume()
+              }
               updateState { it.copy(paused = next) }
               propBoolean.emit("pause", next)
               notifyPausePos = bitPerfectPositionSec
@@ -3035,6 +3080,12 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                 sendStopCommand = true
                 return@withLock true
               }
+              if (bitPerfectActive) {
+                // Never let a stale libmpv load unpause or hijack audio while Bit-Perfect owns output.
+                runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                sendStopCommand = true
+                return@withLock false
+              }
             supersededStopGeneration = 0L
             loadedGeneration = current.generation
             pendingEofSeekGeneration = null
@@ -3107,6 +3158,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             true
           }
           MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+            if (bitPerfectActive) {
+              runCatching { MPVLib.setPropertyBoolean("pause", true) }
+              return@withLock false
+            }
             val current = _state.value
             if (pendingEofSeekGeneration == current.generation && loadedGeneration == current.generation &&
               (current.phase == PlaybackPhase.READY || current.phase == PlaybackPhase.BACKGROUND)
@@ -3124,6 +3179,9 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             true
           }
           MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
+            if (bitPerfectActive) {
+              return@withLock false
+            }
             pendingEofSeekGeneration = null
             val current = _state.value
             val reason = parseEndFileReason(data)

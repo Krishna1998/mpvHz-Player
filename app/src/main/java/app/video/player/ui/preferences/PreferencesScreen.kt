@@ -77,7 +77,6 @@ import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.BottomNavigationBarStyle
 import app.video.player.preferences.DecoderPreferences
 import app.video.player.preferences.SecureFolderPreferences
-import app.video.player.preferences.SettingsScreenStyle
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
@@ -148,7 +147,6 @@ object PreferencesScreen : Screen {
     val appearancePreferences = koinInject<AppearancePreferences>()
     val decoderPreferences = koinInject<DecoderPreferences>()
     val secureFolderPreferences = koinInject<SecureFolderPreferences>()
-    val settingsStyle by appearancePreferences.settingsScreenStyle.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
     val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
     var showNavBarStyleDialog by remember { mutableStateOf(false) }
@@ -226,7 +224,6 @@ object PreferencesScreen : Screen {
         Box(modifier = Modifier.weight(categoryPaneFraction).tvFocusGroup()) {
           SettingsPane(
             sections = sections,
-            settingsStyle = settingsStyle,
             selectedScreen = selectedScreen,
             modifier = Modifier.focusRequester(categoryFocusRequester),
             onScreenSelected = { screen ->
@@ -274,7 +271,6 @@ object PreferencesScreen : Screen {
     } else {
       SettingsPane(
         sections = sections,
-        settingsStyle = settingsStyle,
         selectedScreen = null,
         onScreenSelected = { backstack.navigateTo(it) },
       )
@@ -285,7 +281,6 @@ object PreferencesScreen : Screen {
   @Composable
   private fun SettingsPane(
     sections: List<SettingsSection>,
-    settingsStyle: SettingsScreenStyle,
     selectedScreen: Screen?,
     onScreenSelected: (Screen) -> Unit,
     modifier: Modifier = Modifier,
@@ -296,40 +291,27 @@ object PreferencesScreen : Screen {
     val wallpaperActive = LocalAppWallpaperActive.current
 
     val appearancePreferences = koinInject<AppearancePreferences>()
-    val decoderPreferences = koinInject<DecoderPreferences>()
-    val secureFolderPreferences = koinInject<SecureFolderPreferences>()
 
     val profileName by appearancePreferences.profileName.collectAsState()
-    val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
-    val bottomNavBarStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
-    val tryHWDecoding by decoderPreferences.tryHWDecoding.collectAsState()
-    val isSecureFolderEntryHidden by secureFolderPreferences.isEntryPointHidden.collectAsState()
 
     val containerBg = wallpaperAwareBackgroundColor()
 
-    Box(modifier = Modifier.fillMaxSize().settingsScreenBackdrop(settingsStyle)) {
+    Box(modifier = Modifier.fillMaxSize().settingsScreenBackdrop()) {
       Scaffold(
-        containerColor = if (settingsStyle == SettingsScreenStyle.Android17Blur && !wallpaperActive) Color.Transparent else containerBg,
+        containerColor = if (!wallpaperActive) Color.Transparent else containerBg,
         topBar = {
           TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(
-              containerColor = if (wallpaperActive || settingsStyle == SettingsScreenStyle.Android17Blur) Color.Transparent else containerBg,
+              containerColor = Color.Transparent,
             ),
             title = {
               Text(
                 text = stringResource(R.string.pref_preferences),
                 style = emphasizedTypography.titleLarge.copy(
-                  fontWeight = if (settingsStyle == SettingsScreenStyle.AuroraBento || settingsStyle == SettingsScreenStyle.ExpressivePills) {
-                    FontWeight.ExtraBold
-                  } else {
-                    FontWeight.SemiBold
-                  },
+                  fontWeight = FontWeight.SemiBold,
                   fontSize = 24.sp,
                 ),
-                color = when (settingsStyle) {
-                  SettingsScreenStyle.Android17Blur -> colorScheme.onSurface
-                  else -> colorScheme.primary
-                },
+                color = colorScheme.onSurface,
               )
             },
             navigationIcon = {
@@ -342,27 +324,8 @@ object PreferencesScreen : Screen {
                 Icon(
                   Icons.RoundedFilled.ArrowBack,
                   contentDescription = stringResource(R.string.back),
-                  tint = if (settingsStyle == SettingsScreenStyle.Android17Blur) colorScheme.onSurface else colorScheme.primary,
+                  tint = colorScheme.onSurface,
                 )
-              }
-            },
-            actions = {
-              if (settingsStyle == SettingsScreenStyle.ExpressivePills) {
-                Box(
-                  modifier = Modifier
-                    .padding(end = 10.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                      Brush.linearGradient(
-                        listOf(colorScheme.primary.copy(alpha = 0.35f), colorScheme.secondary.copy(alpha = 0.35f)),
-                      ),
-                    )
-                    .clickable { onScreenSelected(ProfileScreen) },
-                  contentAlignment = Alignment.Center,
-                ) {
-                  ProfileAvatar(size = 30.dp, tint = colorScheme.primary, contentDescription = stringResource(R.string.ui_profile))
-                }
               }
             },
           )
@@ -381,85 +344,27 @@ object PreferencesScreen : Screen {
           ),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          // 1. Search pill bar (all 4 concepts)
+          // 1. Search pill bar
           item(key = "settings_search_pill") {
             SettingsSearchPillBar(
-              settingsStyle = settingsStyle,
               onClick = { backstack.navigateTo(SettingsSearchScreen) },
             )
           }
 
-          // 2. Top concept hero / quick strip
-          when (settingsStyle) {
-            SettingsScreenStyle.AuroraBento -> {
-              item(key = "aurora_hub_hero_profile") {
-                AuroraProfileHeroCard(
-                  profileName = profileName,
-                  onClick = { onScreenSelected(ProfileScreen) },
-                )
-              }
-              item(key = "aurora_hub_quick_grid") {
-                AuroraHubQuickGrid(
-                  onAppearanceClick = { onScreenSelected(AppearancePreferencesScreen) },
-                  onEngineClick = { onScreenSelected(DecoderPreferencesScreen) },
-                  onControlsClick = { onScreenSelected(PlayerControlsPreferencesScreen) },
-                  onVaultClick = {
-                    if (!isSecureFolderEntryHidden) {
-                      onScreenSelected(SecureFolderSettingsScreen)
-                    } else {
-                      onScreenSelected(FoldersPreferencesScreen)
-                    }
-                  },
-                  tryHwDecoding = tryHWDecoding,
-                  isSecureFolderHidden = isSecureFolderEntryHidden,
-                )
-              }
-            }
-
-            SettingsScreenStyle.ExpressivePills -> {
-              item(key = "expressive_quick_pills") {
-                ExpressiveQuickChipStrip(
-                  liquidGlassEnabled = liquidGlassEnabled,
-                  tryHwDecoding = tryHWDecoding,
-                  navBarStyle = bottomNavBarStyle,
-                  onToggleLiquidGlass = { appearancePreferences.liquidGlassEnabled.set(!liquidGlassEnabled) },
-                  onDecoderClick = { onScreenSelected(DecoderPreferencesScreen) },
-                  onCycleNavStyle = {
-                    val entries = BottomNavigationBarStyle.entries
-                    val next = entries[(bottomNavBarStyle.ordinal + 1) % entries.size]
-                    appearancePreferences.bottomNavigationBarStyle.set(next)
-                  },
-                )
-              }
-              item(key = "expressive_engine_spotlight") {
-                EngineSpotlightBanner(
-                  tryHwDecoding = tryHWDecoding,
-                  onEngineClick = { onScreenSelected(DecoderPreferencesScreen) },
-                  onStatsClick = { onScreenSelected(ProfileScreen) },
-                )
-              }
-            }
-
-            SettingsScreenStyle.MatteExpressive,
-            SettingsScreenStyle.Android17Blur,
-            -> {
-              item(key = "clean_profile_summary") {
-                ExpressiveProfileSummaryCard(
-                  profileName = profileName,
-                  subtitle = stringResource(R.string.profile_edit),
-                  isAndroid17 = settingsStyle == SettingsScreenStyle.Android17Blur,
-                  onClick = { onScreenSelected(ProfileScreen) },
-                )
-              }
-            }
+          // 2. Profile summary row (Android 17 Frosted Depth)
+          item(key = "clean_profile_summary") {
+            ExpressiveProfileSummaryCard(
+              profileName = profileName,
+              subtitle = stringResource(R.string.profile_edit),
+              onClick = { onScreenSelected(ProfileScreen) },
+            )
           }
 
-          // 3. Unified categorized destinations rendered in the selected concept style
+          // 3. Unified categorized destinations
           sections.forEach { section ->
             item(key = section.title) {
               SettingsSectionBlock(
                 section = section,
-                settingsStyle = settingsStyle,
                 selectedScreen = selectedScreen,
                 onItemClick = { destination ->
                   destination.onCustomClick?.invoke() ?: onScreenSelected(destination.screen)
@@ -681,14 +586,6 @@ object PreferencesScreen : Screen {
             pastelColor = Color(0xFFB9C8DF),
           ),
           SettingsDestination(
-            title = stringResource(R.string.pref_downloader_title),
-            summary = stringResource(R.string.pref_downloader_summary),
-            icon = Icons.RoundedFilled.Download,
-            screen = DownloaderPreferencesScreen,
-            gradient = listOf(Color(0xFF00B8D4), Color(0xFF0277BD)),
-            pastelColor = Color(0xFFB3E5FC),
-          ),
-          SettingsDestination(
             title = stringResource(R.string.pref_advanced),
             summary = listOf(
               stringResource(R.string.pref_section_backup_restore),
@@ -729,19 +626,17 @@ object PreferencesScreen : Screen {
 
 @Composable
 private fun SettingsSearchPillBar(
-  settingsStyle: SettingsScreenStyle,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val glassEnabled = liquidGlassActive() &&
-    (settingsStyle == SettingsScreenStyle.AuroraBento || settingsStyle == SettingsScreenStyle.Android17Blur)
+  val glassEnabled = liquidGlassActive()
   val bg = settingsFrostedCardColor(
     selected = false,
-    isAndroid17 = settingsStyle != SettingsScreenStyle.MatteExpressive,
+    isAndroid17 = true,
   )
   val border = settingsFrostedCardBorder(
-    isAndroid17 = settingsStyle != SettingsScreenStyle.MatteExpressive,
+    isAndroid17 = true,
   )
 
   val searchRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
@@ -780,449 +675,20 @@ private fun SettingsSearchPillBar(
 }
 
 /**
- * Concept 1: Aurora Hero Profile Card with active theme badge pill.
- */
-@Composable
-private fun AuroraProfileHeroCard(
-  profileName: String,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-  val glassEnabled = liquidGlassActive()
-
-  Surface(
-    modifier = modifier
-      .fillMaxWidth()
-      .tvFocusMemory(ProfileScreen)
-      .tvFocusHighlight(RoundedCornerShape(26.dp), focusedScale = 1.02f)
-      .appGlassSurface(shape = RoundedCornerShape(26.dp), containerColor = colorScheme.surfaceContainerLow, enabled = glassEnabled)
-      .clip(RoundedCornerShape(26.dp))
-      .clickable(onClick = onClick),
-    shape = RoundedCornerShape(26.dp),
-    color = if (glassEnabled) Color.Transparent else colorScheme.surfaceContainerLow,
-    border = BorderStroke(
-      width = 1.dp,
-      brush = Brush.linearGradient(
-        colors = listOf(
-          colorScheme.primary.copy(alpha = 0.50f),
-          colorScheme.tertiary.copy(alpha = 0.35f),
-          colorScheme.outlineVariant.copy(alpha = 0.65f),
-        ),
-      ),
-    ),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Box(
-        modifier = Modifier
-          .size(54.dp)
-          .clip(CircleShape)
-          .background(
-            Brush.linearGradient(
-              listOf(colorScheme.primary.copy(alpha = 0.38f), colorScheme.tertiary.copy(alpha = 0.38f)),
-            ),
-          )
-          .padding(2.5.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        ProfileAvatar(size = 50.dp, tint = colorScheme.primary, contentDescription = null)
-      }
-
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = profileName.ifBlank { stringResource(R.string.ui_profile) },
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp),
-          color = colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = stringResource(R.string.profile_edit),
-          style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-          color = colorScheme.onSurfaceVariant,
-        )
-      }
-
-      Surface(
-        shape = CircleShape,
-        color = colorScheme.surfaceContainerHighest.copy(alpha = 0.60f),
-        modifier = Modifier.size(32.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.RoundedFilled.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-    }
-  }
-}
-
-/**
- * Concept 1: Aurora Hub 2x2 Quick-Look Bento Grid
- */
-@Composable
-private fun AuroraHubQuickGrid(
-  onAppearanceClick: () -> Unit,
-  onEngineClick: () -> Unit,
-  onControlsClick: () -> Unit,
-  onVaultClick: () -> Unit,
-  tryHwDecoding: Boolean,
-  isSecureFolderHidden: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-
-  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      AuroraHubTile(
-        title = stringResource(R.string.pref_appearance_title),
-        subtitle = "Optics & Theme",
-        statusBadge = "ACTIVE",
-        badgeColor = colorScheme.primary,
-        icon = Icons.RoundedFilled.Palette,
-        iconGradient = listOf(Color(0xFFB388FF), Color(0xFF7C4DFF)),
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        onClick = onAppearanceClick,
-        bottomContent = {
-          Row(modifier = Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(colorScheme.primary))
-            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(colorScheme.tertiary))
-            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(colorScheme.secondary))
-          }
-        },
-      )
-
-      AuroraHubTile(
-        title = stringResource(R.string.pref_decoder),
-        subtitle = if (tryHwDecoding) "mpv • HW+ Direct" else "mpv • Software",
-        statusBadge = if (tryHwDecoding) "HW+" else "SW",
-        badgeColor = Color(0xFF00E676),
-        icon = Icons.RoundedFilled.DeveloperBoard,
-        iconGradient = listOf(Color(0xFF00E676), Color(0xFF00B0FF)),
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        onClick = onEngineClick,
-      )
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      AuroraHubTile(
-        title = stringResource(R.string.pref_layout_title),
-        subtitle = stringResource(R.string.pref_gesture),
-        statusBadge = "CUSTOM",
-        badgeColor = Color(0xFFFF4081),
-        icon = Icons.RoundedFilled.GridView,
-        iconGradient = listOf(Color(0xFFFF4081), Color(0xFFC51162)),
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        onClick = onControlsClick,
-      )
-
-      if (!isSecureFolderHidden) {
-        AuroraHubTile(
-          title = stringResource(R.string.secure_folder_settings_title),
-          subtitle = "Biometric Vault",
-          statusBadge = "VAULT",
-          badgeColor = Color(0xFFFFB300),
-          icon = Icons.RoundedFilled.Lock,
-          iconGradient = listOf(Color(0xFFFFB300), Color(0xFFFF6D00)),
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-          onClick = onVaultClick,
-        )
-      } else {
-        AuroraHubTile(
-          title = stringResource(R.string.pref_folders_title),
-          subtitle = "Storage Folders",
-          statusBadge = "STORAGE",
-          badgeColor = Color(0xFF2979FF),
-          icon = Icons.RoundedFilled.Folder,
-          iconGradient = listOf(Color(0xFF2979FF), Color(0xFF1565C0)),
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-          onClick = onVaultClick,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun AuroraHubTile(
-  title: String,
-  subtitle: String,
-  statusBadge: String,
-  badgeColor: Color,
-  icon: AppIcon,
-  iconGradient: List<Color>,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-  bottomContent: (@Composable () -> Unit)? = null,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val glassEnabled = retro == null && liquidGlassActive()
-  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
-  val cardBg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
-  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = true)
-
-  Surface(
-    modifier = modifier
-      .tvFocusHighlight(shape, focusedScale = 1.02f)
-      .appGlassSurface(shape = shape, containerColor = cardBg, enabled = glassEnabled)
-      .clip(shape)
-      .clickable(onClick = onClick),
-    shape = shape,
-    color = if (glassEnabled) Color.Transparent else cardBg,
-    border = cardBorder,
-    tonalElevation = if (retro != null) 0.dp else 1.dp,
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-              Brush.linearGradient(iconGradient.map { it.copy(alpha = 0.28f) }),
-            ),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = Color.White,
-          )
-        }
-
-        Surface(
-          shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape,
-          color = badgeColor.copy(alpha = 0.16f),
-          border = BorderStroke(if (retro != null) 1.dp else 0.8.dp, if (retro != null) retro.border else badgeColor.copy(alpha = 0.40f)),
-        ) {
-          Text(
-            text = statusBadge,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 9.sp, letterSpacing = 0.5.sp),
-            color = badgeColor,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-          )
-        }
-      }
-
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
-          color = colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-          color = colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      bottomContent?.invoke()
-    }
-  }
-}
-
-/**
- * Concept 2: Expressive Quick-Toggle Pill Strip & Horizon Engine Spotlight Card.
- */
-@Composable
-private fun ExpressiveQuickChipStrip(
-  liquidGlassEnabled: Boolean,
-  tryHwDecoding: Boolean,
-  navBarStyle: BottomNavigationBarStyle,
-  onToggleLiquidGlass: () -> Unit,
-  onDecoderClick: () -> Unit,
-  onCycleNavStyle: () -> Unit,
-) {
-  Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    QuickPillChip(
-      label = if (liquidGlassEnabled) "Liquid Glass • ON" else "Liquid Glass • OFF",
-      accent = MaterialTheme.colorScheme.primary,
-      active = liquidGlassEnabled,
-      onClick = onToggleLiquidGlass,
-    )
-    QuickPillChip(
-      label = if (tryHwDecoding) "Decoder • HW+" else "Decoder • SW",
-      accent = Color(0xFF00E676),
-      active = tryHwDecoding,
-      onClick = onDecoderClick,
-    )
-    QuickPillChip(
-      label = when (navBarStyle) {
-        BottomNavigationBarStyle.FloatingGlow -> "Nav • Glow"
-        BottomNavigationBarStyle.FullDocked -> "Nav • Full Glow"
-        BottomNavigationBarStyle.FullDockedClean -> "Nav • Full"
-        BottomNavigationBarStyle.FloatingLiquidGlass -> "Nav • Glass"
-        BottomNavigationBarStyle.FloatingSlimHairline -> "Nav • Slim"
-      },
-      accent = Color(0xFF38BDF8),
-      active = navBarStyle != BottomNavigationBarStyle.FloatingLiquidGlass,
-      onClick = onCycleNavStyle,
-    )
-  }
-}
-
-@Composable
-private fun QuickPillChip(
-  label: String,
-  accent: Color,
-  active: Boolean,
-  onClick: () -> Unit,
-) {
-  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val chipShape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape
-  val chipBg = when {
-    retro != null && active -> retro.primary
-    retro != null -> retro.surface
-    active -> accent.copy(alpha = 0.16f)
-    else -> settingsFrostedCardColor(isAndroid17 = true)
-  }
-  val chipBorder = when {
-    retro != null -> BorderStroke(1.5.dp, if (active) retro.border else retro.border.copy(alpha = 0.85f))
-    active -> BorderStroke(1.dp, accent.copy(alpha = 0.65f))
-    else -> settingsFrostedCardBorder(isAndroid17 = true)
-  }
-  Surface(
-    modifier = Modifier.clip(chipShape).clickable(onClick = onClick),
-    shape = chipShape,
-    color = chipBg,
-    border = chipBorder,
-  ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-      color = when {
-        retro != null && active -> retro.onPrimary
-        retro != null -> retro.ink
-        active -> Color.White
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-      },
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-  }
-}
-
-@Composable
-private fun EngineSpotlightBanner(
-  tryHwDecoding: Boolean,
-  onEngineClick: () -> Unit,
-  onStatsClick: () -> Unit,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
-  Surface(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(shape)
-      .clickable(onClick = onEngineClick),
-    shape = shape,
-    color = retro?.surface ?: colorScheme.surfaceContainerLow,
-    border = if (retro != null) {
-      BorderStroke(1.5.dp, retro.border)
-    } else {
-      BorderStroke(
-        1.dp,
-        Brush.horizontalGradient(listOf(colorScheme.primary.copy(alpha = 0.5f), Color(0xFF38BDF8).copy(alpha = 0.55f))),
-      )
-    },
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Box(
-        modifier = Modifier
-          .size(40.dp)
-          .clip(RoundedCornerShape(12.dp))
-          .background(colorScheme.primary.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = Icons.RoundedFilled.DeveloperBoard,
-          contentDescription = null,
-          modifier = Modifier.size(22.dp),
-          tint = Color(0xFF67E8F9),
-        )
-      }
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = "Horizon Engine • mpv",
-          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-          color = colorScheme.onSurface,
-        )
-        Text(
-          text = if (tryHwDecoding) "HW+ Active • Watch Stats & Codecs" else "Software • Watch Stats & Codecs",
-          style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-          color = colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Surface(
-        modifier = Modifier.clip(if (retro != null) RoundedCornerShape(0.dp) else CircleShape).clickable(onClick = onStatsClick),
-        shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape,
-        color = retro?.primary ?: Color(0xFF67E8F9),
-        border = retro?.let { BorderStroke(1.dp, it.border) },
-      ) {
-        Text(
-          text = "VIEW STATS",
-          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
-          color = Color(0xFF042029),
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
-      }
-    }
-  }
-}
-
-/**
- * Concepts 3 & 4: Clean Profile Summary Row (Matte Expressive or Android 17 Frosted).
+ * Clean Profile Summary Row (Android 17 Frosted Depth).
  */
 @Composable
 private fun ExpressiveProfileSummaryCard(
   profileName: String,
   subtitle: String,
-  isAndroid17: Boolean,
   onClick: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val glassEnabled = retro == null && isAndroid17 && liquidGlassActive()
+  val glassEnabled = retro == null && liquidGlassActive()
   val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp)
-  val bg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = isAndroid17)
-  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = isAndroid17)
+  val bg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
+  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = true)
   val displayName = profileName.ifBlank { stringResource(R.string.ui_profile) }
 
   Surface(
@@ -1242,30 +708,18 @@ private fun ExpressiveProfileSummaryCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      if (isAndroid17) {
-        Box(
-          modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(Color(0xFFD9C2FF)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = displayName.first().uppercaseChar().toString(),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = Color(0xFF1A1625),
-          )
-        }
-      } else {
-        Box(
-          modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(colorScheme.primary.copy(alpha = 0.16f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          ProfileAvatar(size = 24.dp, tint = colorScheme.primary, contentDescription = null)
-        }
+      Box(
+        modifier = Modifier
+          .size(42.dp)
+          .clip(CircleShape)
+          .background(Color(0xFFD9C2FF)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = displayName.first().uppercaseChar().toString(),
+          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+          color = Color(0xFF1A1625),
+        )
       }
 
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1279,7 +733,7 @@ private fun ExpressiveProfileSummaryCard(
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-          color = if (isAndroid17) colorScheme.primary else colorScheme.onSurfaceVariant,
+          color = colorScheme.primary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -1296,137 +750,68 @@ private fun ExpressiveProfileSummaryCard(
 }
 
 /**
- * Shared grouped section renderer adapting cleanly across all 4 SettingsScreenStyle concepts.
+ * Shared grouped section renderer (Android 17 Frosted Depth).
  */
 @Composable
 private fun SettingsSectionBlock(
   section: SettingsSection,
-  settingsStyle: SettingsScreenStyle,
   selectedScreen: Screen?,
   onItemClick: (SettingsDestination) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val segmented = settingsStyle == SettingsScreenStyle.MatteExpressive ||
-    settingsStyle == SettingsScreenStyle.Android17Blur
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(if (segmented) 6.dp else 6.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Text(
-      text = if (segmented) section.title else section.title.uppercase(),
-      style = if (segmented) {
-        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-      } else {
-        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, letterSpacing = 0.8.sp)
-      },
-      color = when (settingsStyle) {
-        SettingsScreenStyle.AuroraBento -> colorScheme.primary.copy(alpha = 0.85f)
-        SettingsScreenStyle.ExpressivePills -> section.tint.copy(alpha = 0.90f)
-        SettingsScreenStyle.MatteExpressive,
-        SettingsScreenStyle.Android17Blur,
-        -> colorScheme.primary
-      },
+      text = section.title,
+      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+      color = colorScheme.primary,
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
     )
 
-    if (segmented) {
-      val glassEnabled = settingsStyle == SettingsScreenStyle.Android17Blur && liquidGlassActive()
-      val isAndroid17 = settingsStyle == SettingsScreenStyle.Android17Blur
-      val baseCardColor = settingsFrostedCardColor(selected = false, isAndroid17 = isAndroid17)
-      val selectedCardColor = settingsFrostedCardColor(selected = true, isAndroid17 = isAndroid17)
-      val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        section.items.forEachIndexed { index, destination ->
-          val itemShape = rememberConnectedShape(
-            index = index,
-            itemCount = section.items.size,
-            layout = ConnectedLayout.Vertical,
-          )
-          val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
-          val cardColor = if (isSelected) selectedCardColor else baseCardColor
+    val glassEnabled = liquidGlassActive()
+    val baseCardColor = settingsFrostedCardColor(selected = false, isAndroid17 = true)
+    val selectedCardColor = settingsFrostedCardColor(selected = true, isAndroid17 = true)
+    val cardBorder = settingsFrostedCardBorder(isAndroid17 = true)
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      section.items.forEachIndexed { index, destination ->
+        val itemShape = rememberConnectedShape(
+          index = index,
+          itemCount = section.items.size,
+          layout = ConnectedLayout.Vertical,
+        )
+        val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
+        val cardColor = if (isSelected) selectedCardColor else baseCardColor
 
-          val itemStyleNow = rememberSurfaceInterfaceStyle()
-          Surface(
+        val itemStyleNow = rememberSurfaceInterfaceStyle()
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusMemory(destination.screen)
+            .tvFocusHighlight(itemShape, focusedScale = 1.01f)
+            .appGlassSurface(shape = itemShape, containerColor = cardColor, enabled = glassEnabled)
+            .clip(itemShape)
+            .clickable { onItemClick(destination) },
+          shape = itemShape,
+          color = if (glassEnabled) Color.Transparent else cardColor,
+          border = cardBorder,
+        ) {
+          Column(
             modifier = Modifier
               .fillMaxWidth()
-              .tvFocusMemory(destination.screen)
-              .tvFocusHighlight(itemShape, focusedScale = 1.01f)
-              .appGlassSurface(shape = itemShape, containerColor = cardColor, enabled = glassEnabled)
-              .clip(itemShape)
-              .clickable { onItemClick(destination) },
-            shape = itemShape,
-            color = if (glassEnabled) Color.Transparent else cardColor,
-            border = cardBorder,
+              .softClayHighlight(itemStyleNow, cornerRadius = itemStyleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
           ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .softClayHighlight(itemStyleNow, cornerRadius = itemStyleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
-            ) {
-              SettingsDestinationRowContent(
-                destination = destination,
-                settingsStyle = settingsStyle,
-                isSelected = isSelected,
-                sectionTint = section.tint,
-              )
-              destination.footerContent?.invoke()
-            }
-          }
-        }
-      }
-    } else {
-      val glassEnabled = liquidGlassActive()
-      val styleNow = rememberSurfaceInterfaceStyle()
-      val containerShape = when {
-        styleNow.retroPaletteOrNull() != null -> RoundedCornerShape(0.dp)
-        styleNow.signaturePaletteOrNull() != null -> RoundedCornerShape(styleNow.signaturePaletteOrNull()!!.cardCornerRadius)
-        else -> RoundedCornerShape(22.dp)
-      }
-      val containerColor = settingsFrostedCardColor(isAndroid17 = true)
-      val containerBorder = settingsFrostedCardBorder(isAndroid17 = true)
-      Surface(
-        shape = containerShape,
-        color = if (glassEnabled) Color.Transparent else containerColor,
-        border = containerBorder,
-        modifier = Modifier
-          .fillMaxWidth()
-          .appGlassSurface(shape = containerShape, containerColor = containerColor, enabled = glassEnabled)
-          .softClayHighlight(styleNow, cornerRadius = styleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
-      ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          section.items.forEachIndexed { index, destination ->
-            if (index > 0) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(start = 64.dp)
-                  .height(0.6.dp)
-                  .background(colorScheme.outlineVariant.copy(alpha = 0.55f)),
-              )
-            }
-            val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
-            val nonSegSelectedColor = settingsFrostedCardColor(selected = true, isAndroid17 = true)
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .background(if (isSelected) nonSegSelectedColor else Color.Transparent)
-                .tvFocusMemory(destination.screen)
-                .tvFocusHighlight(RoundedCornerShape(0.dp), focusedScale = 1.01f)
-                .clickable { onItemClick(destination) },
-            ) {
-              SettingsDestinationRowContent(
-                destination = destination,
-                settingsStyle = settingsStyle,
-                isSelected = isSelected,
-                sectionTint = section.tint,
-              )
-              destination.footerContent?.invoke()
-            }
+            SettingsDestinationRowContent(
+              destination = destination,
+              isSelected = isSelected,
+            )
+            destination.footerContent?.invoke()
           }
         }
       }
@@ -1437,9 +822,7 @@ private fun SettingsSectionBlock(
 @Composable
 private fun SettingsDestinationRowContent(
   destination: SettingsDestination,
-  settingsStyle: SettingsScreenStyle,
   isSelected: Boolean,
-  sectionTint: Color,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   Row(
@@ -1449,75 +832,19 @@ private fun SettingsDestinationRowContent(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    when (settingsStyle) {
-      SettingsScreenStyle.AuroraBento -> {
-        val isDarkNow = rememberSurfaceIsDark()
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(destination.gradient.map { it.copy(alpha = 0.28f) })),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = destination.icon,
-            contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = if (isDarkNow) Color.White else colorScheme.onSurface,
-          )
-        }
-      }
-
-      SettingsScreenStyle.ExpressivePills -> {
-        Box(
-          modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(sectionTint.copy(alpha = 0.14f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = destination.icon,
-            contentDescription = null,
-            modifier = Modifier.size(21.dp),
-            tint = sectionTint,
-          )
-        }
-      }
-
-      SettingsScreenStyle.MatteExpressive -> {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(colorScheme.primary.copy(alpha = 0.16f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = destination.icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = colorScheme.primary,
-          )
-        }
-      }
-
-      SettingsScreenStyle.Android17Blur -> {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(destination.pastelColor),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = destination.icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = Color(0xFF1A1822),
-          )
-        }
-      }
+    Box(
+      modifier = Modifier
+        .size(38.dp)
+        .clip(CircleShape)
+        .background(destination.pastelColor),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = destination.icon,
+        contentDescription = null,
+        modifier = Modifier.size(20.dp),
+        tint = Color(0xFF1A1822),
+      )
     }
 
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1528,7 +855,7 @@ private fun SettingsDestinationRowContent(
         Text(
           text = destination.title,
           style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = if (settingsStyle == SettingsScreenStyle.AuroraBento) FontWeight.Bold else FontWeight.SemiBold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 14.5.sp,
           ),
           color = if (isSelected) colorScheme.primary else colorScheme.onSurface,

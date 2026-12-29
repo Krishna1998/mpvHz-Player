@@ -1948,12 +1948,6 @@ private fun BentoHorizonAudioCard(
             overflow = TextOverflow.Ellipsis,
           )
         }
-        if (isCurrentlyInSession && indicatorStyle == MusicPlayingIndicatorStyle.CornerEqChip) {
-          MusicPlayingStatusRow(
-            isPlaybackActive = isPlaybackActive,
-            modifier = Modifier.padding(top = 1.dp),
-          )
-        }
       }
     }
   }

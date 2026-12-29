@@ -558,13 +558,6 @@ fun SharedMusicGridCard(
           )
         }
 
-        if (isPlaying && indicatorStyle == MusicPlayingIndicatorStyle.CornerEqChip) {
-          MusicPlayingStatusRow(
-            isPlaybackActive = isPlaybackActive,
-            modifier = Modifier.padding(top = 2.dp),
-          )
-        }
-
         if (!thirdLine.isNullOrBlank()) {
           Text(
             text = thirdLine,

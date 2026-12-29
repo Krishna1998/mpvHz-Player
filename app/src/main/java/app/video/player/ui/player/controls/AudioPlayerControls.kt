@@ -1864,18 +1864,35 @@ fun AudioPlayerControls(
                   moreMenuExpanded = false
                   val enabled = !bitPerfectAudio
                   val hasUsbDac = app.video.player.audio.UsbDacMonitor.getConnectedDacName(context) != null
+                  val hasUsbPerm =
+                    if (enabled && hasUsbDac) {
+                      runCatching {
+                        val usbAudio = com.decent.usbaudio.UsbAudioDevice.getInstance(context)
+                        usbAudio.findUsbAudioDevice()?.let { usbAudio.hasPermission(it) } == true
+                      }.getOrDefault(false)
+                    } else {
+                      true
+                    }
                   // Keep auto-disable armed when enabled with a USB DAC attached so unplugging
                   // the DAC always turns Bit-Perfect back OFF automatically.
                   audioPreferences.bitPerfectAutoEnabled.set(enabled && hasUsbDac)
-                  audioPreferences.bitPerfectAudio.set(enabled)
                   if (enabled) audioPreferences.autoEqEnabled.set(false)
-                  PlaybackSession.onBitPerfectToggled(enabled)
+                  audioPreferences.bitPerfectAudio.set(enabled)
+                  // Match UsbDacMonitor.ACTION_ACCEPT: if USB permission is not yet granted, wait
+                  // for Android's permission callback (onUsbPermissionGranted()) instead of failing
+                  // active playback and triggering a racing fallback.
+                  if (!enabled || hasUsbPerm) {
+                    PlaybackSession.onBitPerfectToggled(enabled)
+                  }
                   Toast.makeText(
                     context,
-                    if (enabled) {
-                      "Bit-Perfect Audio ON — Pause playback here before playing videos in other apps for proper audio."
-                    } else {
-                      "Bit-Perfect Audio OFF"
+                    when {
+                      enabled && hasUsbDac && !hasUsbPerm ->
+                        "Allow USB permission to turn on Bit-Perfect Audio"
+                      enabled ->
+                        "Bit-Perfect Audio ON — Pause playback here before playing videos in other apps for proper audio."
+                      else ->
+                        "Bit-Perfect Audio OFF"
                     },
                     if (enabled) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                   ).show()

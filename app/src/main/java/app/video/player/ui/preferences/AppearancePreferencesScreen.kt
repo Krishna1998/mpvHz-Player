@@ -54,9 +54,7 @@ import app.video.player.domain.thumbnail.ThumbnailRepository
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.AudioPulsingProgressStyle
 import app.video.player.preferences.BottomNavigationBarStyle
-import app.video.player.preferences.SettingsScreenStyle
 import app.video.player.preferences.SurfaceBorderStyle
-import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.preferences.DualHorizonHeaderStyle
 import app.video.player.preferences.HeroSpotlightSeekbarStyle
 import app.video.player.preferences.BrowserPreferences
@@ -297,48 +295,8 @@ object AppearancePreferencesScreen : Screen {
             // Leave previews off a painted panel; only the actual preference controls
             // belong to the per-item connected background group.
             Column(modifier = Modifier.fillMaxWidth()) {
-              val settingsScreenStyle by preferences.settingsScreenStyle.collectAsState()
-              val subCategoryBarStyle by preferences.subCategoryBarStyle.collectAsState()
               val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
               val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
-              PreferenceCard {
-                ExpressivePreferenceItem(standalone = true) {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_settings_style_title),
-                    value = settingsScreenStyle,
-                    onValueChange = preferences.settingsScreenStyle::set,
-                    values = SettingsScreenStyle.entries,
-                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
-                    title = { Text(stringResource(R.string.pref_settings_style_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(settingsScreenStyle.titleRes),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-              }
-
-              PreferenceCard {
-                ExpressivePreferenceItem(standalone = true) {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_sub_category_style_title),
-                    value = subCategoryBarStyle,
-                    onValueChange = preferences.subCategoryBarStyle::set,
-                    values = SubCategoryBarStyle.entries,
-                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
-                    title = { Text(stringResource(R.string.pref_sub_category_style_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(subCategoryBarStyle.summaryRes),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-              }
-
               PreferenceCard {
                 ExpressivePreferenceItem(standalone = false) {
                   SwitchPreference(
@@ -1603,41 +1561,7 @@ object AppearancePreferencesScreen : Screen {
 
             item {
               ExpressivePreferenceGroup {
-                val navBarItemCount = 7
-                val gesturePreferences = koinInject<app.video.player.preferences.GesturePreferences>()
-                val swipeBetweenMainTabs by preferences.swipeBetweenMainTabs.collectAsState()
-                val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
-                val showQuickPlayFab by preferences.showQuickPlayFab.collectAsState()
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_title),
-                  value = showQuickPlayFab,
-                  onValueChange = preferences.showQuickPlayFab::set,
-                  title = { Text(text = stringResource(R.string.pref_quick_play_fab_title)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_quick_play_fab_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  groupIndex = 0,
-                  groupSize = navBarItemCount,
-                )
-                val quickPlayFabDirect by preferences.quickPlayFabDirect.collectAsState()
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_direct_title),
-                  value = quickPlayFabDirect,
-                  onValueChange = preferences.quickPlayFabDirect::set,
-                  enabled = showQuickPlayFab,
-                  title = { Text(text = stringResource(R.string.pref_quick_play_fab_direct_title)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_quick_play_fab_direct_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  groupIndex = 1,
-                  groupSize = navBarItemCount,
-                )
+                val navBarItemCount = 3
                 val showContinueWatchingBadges by preferences.showContinueWatchingBadges.collectAsState()
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_continue_watching_badges_title),
@@ -1650,7 +1574,7 @@ object AppearancePreferencesScreen : Screen {
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  groupIndex = 2,
+                  groupIndex = 0,
                   groupSize = navBarItemCount,
                 )
                 val hideNavigationBarLabels by preferences.hideNavigationBarLabels.collectAsState()
@@ -1660,7 +1584,7 @@ object AppearancePreferencesScreen : Screen {
                   onValueChange = preferences.hideNavigationBarLabels::set,
                   title = { Text(stringResource(R.string.pref_hide_navigation_bar_labels_title)) },
                   summary = { Text(stringResource(R.string.pref_hide_navigation_bar_labels_summary), color = MaterialTheme.colorScheme.outline) },
-                  groupIndex = 3,
+                  groupIndex = 1,
                   groupSize = navBarItemCount,
                 )
                 val shrinkNavigationBarOnScroll by preferences.shrinkNavigationBarOnScroll.collectAsState()
@@ -1671,35 +1595,7 @@ object AppearancePreferencesScreen : Screen {
                   enabled = !hideNavigationBarLabels,
                   title = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_title)) },
                   summary = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_summary), color = MaterialTheme.colorScheme.outline) },
-                  groupIndex = 4,
-                  groupSize = navBarItemCount,
-                )
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_swipe_between_main_tabs_title),
-                  value = swipeBetweenMainTabs,
-                  onValueChange = preferences.swipeBetweenMainTabs::set,
-                  title = { Text(stringResource(R.string.pref_swipe_between_main_tabs_title)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_swipe_between_main_tabs_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  groupIndex = 5,
-                  groupSize = navBarItemCount,
-                )
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_nested_tab_swipes_title),
-                  value = nestedTabSwipesEnabled,
-                  onValueChange = gesturePreferences.nestedTabSwipesEnabled::set,
-                  title = { Text(stringResource(R.string.pref_nested_tab_swipes_title)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_nested_tab_swipes_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  groupIndex = 6,
+                  groupIndex = 2,
                   groupSize = navBarItemCount,
                 )
               }

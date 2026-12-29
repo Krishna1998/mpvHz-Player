@@ -614,15 +614,6 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
-          titleRes = R.string.pref_nested_tab_swipes_title,
-          keywords = listOf("swipe", "nested", "inner", "tabs", "navigation", "network", "playlists", "recents"),
-          category = "Appearance",
-          screen = AppearancePreferencesScreen,
-          targetRes = R.string.pref_nested_tab_swipes_title,
-        ),
-      )
-      add(
-        SearchablePreference(
           titleRes = R.string.pref_video_swipe_right,
           keywords = listOf("swipe", "video", "folder", "action", "zone", "width", "edge", "percentage"),
           category = "Gestures",
@@ -1144,15 +1135,6 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
-          titleRes = R.string.pref_audio_playing_indicator_title,
-          summaryRes = R.string.pref_audio_playing_indicator_summary,
-          keywords = listOf("playing", "indicator", "vinyl", "pill", "equalizer", "card", "music", "audio"),
-          category = "Audio",
-          screen = AudioPreferencesScreen,
-        ),
-      )
-      add(
-        SearchablePreference(
           titleRes = R.string.pref_ignore_audio_focus_title,
           summaryRes = R.string.pref_ignore_audio_focus_summary,
           keywords = listOf("audio", "focus", "ignore", "mix", "simultaneous", "音频焦点", "同时播放"),
@@ -1403,24 +1385,12 @@ object SearchablePreferences {
         SearchEntrySpec(R.string.pref_library_sub_tabs_order_title, listOf("dual", "horizon", "library", "tabs", "order", "reorder", "drag", "all media", "video", "music")),
         // Show profile tab removed from search
         SearchEntrySpec(
-          R.string.pref_settings_style_title,
-          listOf("settings", "style", "layout", "aurora", "android 17", "matte", "expressive", "pill", "theme"),
-        ),
-        SearchEntrySpec(
-          R.string.pref_sub_category_style_title,
-          listOf("sub", "category", "chips", "tabs", "filter", "music", "movies", "videos", "youtube", "expanding", "slim", "tonal", "pill", "bar", "style"),
-        ),
-        SearchEntrySpec(
           R.string.pref_home_daily_greeting_title,
           listOf("greeting", "good morning", "afternoon", "evening", "night", "banner", "home", "welcome", "hide", "show"),
         ),
         SearchEntrySpec(
           R.string.pref_home_festival_wishes_title,
           listOf("festival", "indian", "diwali", "holi", "eid", "dussehra", "republic", "independence", "christmas", "chhath", "ganesh", "rakhi", "janmashtami", "wishes", "greeting", "banner", "home"),
-        ),
-        SearchEntrySpec(
-          R.string.pref_swipe_between_main_tabs_title,
-          listOf("swipe", "tabs", "main", "home", "movies", "videos", "music", "stream", "youtube", "pager", "horizontal", "gesture", "navigation", "enable", "disable"),
         ),
       )
       add(
@@ -1480,8 +1450,6 @@ object SearchablePreferences {
           listOf("navigation", "navbar", "hide labels", "labels", "text", "names", "icons"),
         ),
         SearchEntrySpec(R.string.pref_nav_network_title, listOf("network", "stream", "tab", "navigation")),
-        SearchEntrySpec(R.string.pref_quick_play_fab_title, listOf("quick play", "fab", "floating button", "random")),
-        SearchEntrySpec(R.string.pref_quick_play_fab_direct_title, listOf("quick play", "direct", "random", "chooser")),
       )
 
       addSearchEntries(
@@ -1768,16 +1736,6 @@ object SearchablePreferences {
           category = "Appearance",
           screen = AppearancePreferencesScreen,
           targetRes = R.string.pref_hero_spotlight_seekbar_style_title,
-        ),
-      )
-      add(
-        SearchablePreference(
-          titleRes = R.string.pref_library_show_music_tab_title,
-          summaryRes = R.string.pref_library_show_music_tab_summary,
-          keywords = listOf("library", "music", "tab", "hide", "show"),
-          category = "Folders",
-          screen = FoldersPreferencesScreen,
-          targetRes = R.string.pref_library_show_music_tab_title,
         ),
       )
       add(

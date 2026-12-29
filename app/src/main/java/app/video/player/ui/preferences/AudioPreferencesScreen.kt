@@ -9,6 +9,8 @@
 
 package app.video.player.ui.preferences
 
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.layout.height
 
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
@@ -291,27 +293,6 @@ object AudioPreferencesScreen : Screen {
                   },
                 )
               }
-
-              PreferenceDivider()
-              val musicPlayingIndicatorStyle by preferences.musicPlayingIndicatorStyle.collectAsState()
-              ExpressivePreferenceItem {
-                ListPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_playing_indicator_title),
-                  value = musicPlayingIndicatorStyle,
-                  onValueChange = { style ->
-                    preferences.musicPlayingIndicatorStyle.set(style)
-                  },
-                  values = MusicPlayingIndicatorStyle.entries,
-                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                  title = { Text(stringResource(R.string.pref_audio_playing_indicator_title)) },
-                  summary = {
-                    Text(
-                      stringResource(musicPlayingIndicatorStyle.titleRes),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                )
-              }
             }
           }
         }
@@ -432,117 +413,6 @@ object AudioPreferencesScreen : Screen {
                   },
                 )
               }
-
-              PreferenceDivider()
-              val loudnormEnabled by preferences.loudnormEnabled.collectAsState()
-              var showLoudnormWarning by remember { mutableStateOf(false) }
-              SwitchPreference(
-                value = loudnormEnabled,
-                enabled = "af" !in configOwnedOptions,
-                onValueChange = { enable ->
-                  if (enable) {
-                    showLoudnormWarning = true
-                  } else {
-                    preferences.loudnormEnabled.set(false)
-                  }
-                },
-                title = { Text("EBU R128 Loudness Normalization") },
-                summary = {
-                  Text(
-                    "Normalize perceived loudness across tracks, podcasts, and YouTube using FFmpeg loudnorm (Heavy CPU filter — may stutter at >1.25x speed)",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              if (showLoudnormWarning) {
-                AppAlertDialog(
-                  onDismissRequest = { showLoudnormWarning = false },
-                  title = { Text("Enable EBU R128 Loudness Normalization?") },
-                  text = {
-                    Text(
-                      "FFmpeg loudnorm is a heavy real-time audio filter that buffers several seconds of audio. Enabling it can cause video lag or audio stutter on 5.1 surround movies and during sped-up playback (>1.25x).",
-                    )
-                  },
-                  confirmButton = {
-                    AppDialogTextButton(
-                      onClick = {
-                        preferences.loudnormEnabled.set(true)
-                        showLoudnormWarning = false
-                      },
-                    ) {
-                      Text("Accept & Enable")
-                    }
-                  },
-                  dismissButton = {
-                    AppDialogTextButton(onClick = { showLoudnormWarning = false }) {
-                      Text("Refuse")
-                    }
-                  },
-                )
-              }
-
-              PreferenceDivider()
-              val replayGainMode by preferences.replayGainMode.collectAsState()
-              ListPreference(
-                value = replayGainMode,
-                onValueChange = { preferences.replayGainMode.set(it) },
-                values = ReplayGainMode.entries,
-                valueToText = { AnnotatedString(it.title) },
-                title = { Text("ReplayGain") },
-                summary = {
-                  Text(
-                    "Use embedded ReplayGain tags (${replayGainMode.title})",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              if (replayGainMode != ReplayGainMode.Off) {
-                val replayGainPreampDb by preferences.replayGainPreampDb.collectAsState()
-                ExpressivePreferenceItem {
-                  SliderPreference(
-                    value = replayGainPreampDb,
-                    onValueChange = { preferences.replayGainPreampDb.set((it * 2f).toInt() / 2f) },
-                    sliderValue = replayGainPreampDb,
-                    onSliderValueChange = { preferences.replayGainPreampDb.set((it * 2f).toInt() / 2f) },
-                    title = { Text("ReplayGain Preamp") },
-                    valueRange = -15f..15f,
-                    summary = {
-                      Text(
-                        "${if (replayGainPreampDb > 0f) "+" else ""}${"%.1f".format(replayGainPreampDb)} dB",
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
-                val replayGainPreventClipping by preferences.replayGainPreventClipping.collectAsState()
-                SwitchPreference(
-                  value = replayGainPreventClipping,
-                  onValueChange = { preferences.replayGainPreventClipping.set(it) },
-                  title = { Text("ReplayGain Prevent Clipping") },
-                  summary = {
-                    Text(
-                      "Limit gain using peak tags so loud transients do not clip",
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                )
-              }
-
-              PreferenceDivider()
-              val gaplessPlayback by preferences.gaplessPlayback.collectAsState()
-              ListPreference(
-                value = gaplessPlayback,
-                onValueChange = { preferences.gaplessPlayback.set(it) },
-                values = GaplessPlaybackMode.entries,
-                valueToText = { AnnotatedString(it.title) },
-                title = { Text("Gapless Audio Playback") },
-                summary = {
-                  Text(
-                    gaplessPlayback.title,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
 
               PreferenceDivider()
               val spatialAudio by preferences.spatialAudio.collectAsState()
@@ -746,21 +616,32 @@ object AudioPreferencesScreen : Screen {
                 )
 
                 val autoEqModel by preferences.autoEqModel.collectAsState()
+                val autoEqRawForBadge by preferences.autoEqCustomPeq.collectAsState()
+                val autoEqActiveBands =
+                  remember(autoEqRawForBadge) {
+                    if (autoEqRawForBadge.isBlank()) 0
+                    else app.video.player.audio.autoeq.ParametricEqText.parse(autoEqRawForBadge)?.filters?.size ?: 0
+                  }
                 var showModelDialog by remember { mutableStateOf(false) }
                 me.zhanghai.compose.preference.Preference(
                   title = { Text("Choose Headphones / IEM") },
                   summary = {
                     Text(
-                      autoEqModel,
+                      if (autoEqActiveBands > 0) "$autoEqModel • $autoEqActiveBands bands active"
+                      else autoEqModel,
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
                   onClick = { showModelDialog = true },
                 )
                 if (showModelDialog) {
+                  val autoEqCtx = androidx.compose.ui.platform.LocalContext.current
+                  val autoEqScope = androidx.compose.runtime.rememberCoroutineScope()
                   var query by remember { mutableStateOf("") }
                   var models by remember { mutableStateOf<List<app.video.player.audio.autoeq.AutoEqHeadphone>>(emptyList()) }
                   var isLoading by remember { mutableStateOf(true) }
+                  var isApplyingProfile by remember { mutableStateOf(false) }
+                  var applyingName by remember { mutableStateOf("") }
                   var errorMsg by remember { mutableStateOf<String?>(null) }
                   androidx.compose.runtime.LaunchedEffect(Unit) {
                     isLoading = true
@@ -775,19 +656,21 @@ object AudioPreferencesScreen : Screen {
                     else models.filter { it.name.contains(query, ignoreCase = true) }.take(100)
                   }
                   androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showModelDialog = false },
+                    onDismissRequest = { if (!isApplyingProfile) showModelDialog = false },
                     title = { Text("Choose Headphones / IEM") },
                     text = {
                       Column(modifier = Modifier.fillMaxWidth()) {
                         androidx.compose.material3.OutlinedTextField(
                           value = query,
                           onValueChange = { query = it },
+                          enabled = !isApplyingProfile,
                           placeholder = { Text("Search model (e.g. Bose, Moondrop, Sony)...") },
                           singleLine = true,
                           modifier = Modifier.fillMaxWidth(),
                         )
                         androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(8.dp))
                         when {
+                          isApplyingProfile -> Text("Downloading EQ curve for $applyingName...")
                           isLoading -> Text("Loading AutoEQ catalog...")
                           errorMsg != null -> Text("Error: $errorMsg")
                           filtered.isEmpty() -> Text("No matching models found.")
@@ -799,8 +682,31 @@ object AudioPreferencesScreen : Screen {
                                 val item = filtered[index]
                                 androidx.compose.material3.TextButton(
                                   onClick = {
-                                    preferences.autoEqModel.set("${item.name} (${item.source})")
-                                    showModelDialog = false
+                                    isApplyingProfile = true
+                                    applyingName = item.name
+                                    errorMsg = null
+                                    autoEqScope.launch {
+                                      app.video.player.audio.autoeq.AutoEqRepository.fetchParametricEq(item)
+                                        .onSuccess { (formattedPeq, bandCount) ->
+                                          preferences.autoEqCustomPeq.set(formattedPeq)
+                                          preferences.autoEqModel.set("${item.name} (${item.source})")
+                                          android.widget.Toast.makeText(
+                                            autoEqCtx,
+                                            "Applied AutoEQ: ${item.name} ($bandCount bands)",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                          ).show()
+                                          showModelDialog = false
+                                        }
+                                        .onFailure { err ->
+                                          errorMsg = err.message ?: "Failed to download EQ profile"
+                                          android.widget.Toast.makeText(
+                                            autoEqCtx,
+                                            "AutoEQ download failed: ${err.message ?: "Unknown error"}",
+                                            android.widget.Toast.LENGTH_LONG,
+                                          ).show()
+                                        }
+                                      isApplyingProfile = false
+                                    }
                                   },
                                   modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -816,7 +722,10 @@ object AudioPreferencesScreen : Screen {
                       }
                     },
                     confirmButton = {
-                      androidx.compose.material3.TextButton(onClick = { showModelDialog = false }) {
+                      androidx.compose.material3.TextButton(
+                        enabled = !isApplyingProfile,
+                        onClick = { showModelDialog = false },
+                      ) {
                         Text("Close")
                       }
                     },
@@ -1009,81 +918,6 @@ object AudioPreferencesScreen : Screen {
                   onSliderValueChange = { preferences.volumeStep.set(it.roundToInt().coerceIn(1, 10)) },
                   sliderValue = volumeStep.toFloat(),
                 )
-              }
-            }
-          }
-
-          item {
-            PreferenceSectionHeader(
-              position = PreferenceSectionPosition.Middle,
-              title = "Per-Output Audio Profiles",
-            )
-          }
-
-          item {
-            val perOutputCtx = androidx.compose.ui.platform.LocalContext.current
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-              app.video.player.audio.AudioOutputProfileManager.startMonitoring(perOutputCtx, preferences)
-            }
-            val perOutputEnabled by preferences.perOutputProfilesEnabled.collectAsState()
-            val activeRoute by app.video.player.audio.AudioOutputProfileManager.activeRoute.collectAsState()
-            PreferenceCard {
-              SwitchPreference(
-                value = perOutputEnabled,
-                onValueChange = { preferences.perOutputProfilesEnabled.set(it) },
-                title = { Text("Auto-Switch Profiles by Audio Output") },
-                summary = {
-                  Text(
-                    "Active output: ${activeRoute.label}. Automatically restores EQ and crossfeed per device type.",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              if (perOutputEnabled) {
-                PreferenceDivider()
-                me.zhanghai.compose.preference.Preference(
-                  title = { Text("Save Current Settings to ${activeRoute.label}") },
-                  summary = {
-                    Text(
-                      "Saves current EQ and Crossfeed for ${activeRoute.label}",
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  onClick = {
-                    app.video.player.audio.AudioOutputProfileManager.saveCurrentProfile(activeRoute, preferences)
-                    android.widget.Toast.makeText(
-                      perOutputCtx,
-                      "Saved audio profile for ${activeRoute.label}",
-                      android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                  },
-                )
-
-                app.video.player.audio.AudioOutputRoute.entries.forEach { route ->
-                  val savedRaw by app.video.player.audio.AudioOutputProfileManager.preferenceFor(route, preferences).collectAsState()
-                  val saved = remember(savedRaw) { app.video.player.audio.AudioOutputProfile.deserialize(savedRaw) }
-                  if (saved != null) {
-                    PreferenceDivider()
-                    me.zhanghai.compose.preference.Preference(
-                      title = { Text("${route.label} Profile") },
-                      summary = {
-                        Text(
-                          "EQ ${if (saved.eqEnabled) "On" else "Off"} • Spatial ${if (saved.crossfeedEnabled) "On" else "Off"} (Tap to apply)",
-                          color = MaterialTheme.colorScheme.outline,
-                        )
-                      },
-                      onClick = {
-                        app.video.player.audio.AudioOutputProfileManager.applySavedProfile(route, preferences)
-                        android.widget.Toast.makeText(
-                          perOutputCtx,
-                          "Applied ${route.label} profile",
-                          android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                      },
-                    )
-                  }
-                }
               }
             }
           }

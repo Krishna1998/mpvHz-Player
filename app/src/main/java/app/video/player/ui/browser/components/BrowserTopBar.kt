@@ -57,7 +57,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
-import app.video.player.preferences.SubCategoryBarStyle
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -1393,7 +1392,7 @@ fun rememberSubCategoryAutoHideState(): SubCategoryAutoHideState =
 
 /**
  * Compact shared sub-category chip used exclusively by the Music, Movies/Videos, and YouTube
- * top bar sub-category strips. Style follows [AppearancePreferences.subCategoryBarStyle].
+ * top bar sub-category strips (expanding icon pill for the active tab).
  */
 @Composable
 fun SubCategoryTabChip(
@@ -1403,8 +1402,6 @@ fun SubCategoryTabChip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val appearancePreferences = koinInject<AppearancePreferences>()
-  val style by appearancePreferences.subCategoryBarStyle.collectAsState()
   val surfaceStyle = rememberSurfaceInterfaceStyle()
   val isDark = rememberSurfaceIsDark()
   val borderScale = rememberSurfaceBorderScale()
@@ -1463,180 +1460,58 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.SoftClay3D,
     -> if (selected) surfaceStyle.styledBorderStroke(isDark, borderScale) else null
   }
-  val tonalSelectedBg = when (surfaceStyle) {
-    SurfaceInterfaceStyle.MinimalOutline -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF060608) else Color.White, primary, 0.18f)
-    SurfaceInterfaceStyle.AmoledMatte -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF1D1F24) else Color(0xFFDFE2E7), primary, 0.26f)
-    SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.primaryContainer
-    SurfaceInterfaceStyle.FrostedSatin -> primary.copy(alpha = 0.26f)
-    SurfaceInterfaceStyle.LiquidGlass -> primary.copy(alpha = 0.20f)
-    SurfaceInterfaceStyle.Retro,
-    SurfaceInterfaceStyle.RetroArcade,
-    SurfaceInterfaceStyle.RetroGameBoy,
-    SurfaceInterfaceStyle.RetroSnes,
-    -> primary
-    SurfaceInterfaceStyle.NeoBrutalPop,
-    SurfaceInterfaceStyle.SwissStudio,
-    SurfaceInterfaceStyle.CozySepiaPaper,
-    SurfaceInterfaceStyle.NordicAurora,
-    SurfaceInterfaceStyle.BlueprintHud,
-    SurfaceInterfaceStyle.SoftClay3D,
-    -> primary
+  val bg by animateColorAsState(
+    targetValue = if (selected) primary else unselectedChipBg,
+    animationSpec = AppMotion.Effect.Color,
+    label = "sub_cat_exp_bg",
+  )
+  val fg by animateColorAsState(
+    targetValue = if (selected) onPrimary else onSurfaceVariant,
+    animationSpec = AppMotion.Effect.Color,
+    label = "sub_cat_exp_fg",
+  )
+  val chipSig = surfaceStyle.signaturePaletteOrNull()
+  val chipShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    chipSig != null -> RoundedCornerShape(chipSig.controlCornerRadius)
+    else -> CircleShape
   }
-  val tonalSelectedFg = if (surfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) {
-    MaterialTheme.colorScheme.onPrimaryContainer
-  } else if (retroPalette != null || surfaceStyle.isSignature) {
-    onPrimary
-  } else {
-    primary
-  }
-
-  when (style) {
-    SubCategoryBarStyle.ExpandingIcons -> {
-      val bg by animateColorAsState(
-        targetValue = if (selected) primary else unselectedChipBg,
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_exp_bg",
-      )
-      val fg by animateColorAsState(
-        targetValue = if (selected) onPrimary else onSurfaceVariant,
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_exp_fg",
-      )
-      val chipSig = surfaceStyle.signaturePaletteOrNull()
-      val chipShape = when {
-        retroPalette != null -> RoundedCornerShape(0.dp)
-        chipSig != null -> RoundedCornerShape(chipSig.controlCornerRadius)
-        else -> CircleShape
+  Row(
+    modifier = modifier
+      .graphicsLayer {
+        scaleX = chipScale
+        scaleY = chipScale
       }
-      Row(
-        modifier = modifier
-          .graphicsLayer {
-            scaleX = chipScale
-            scaleY = chipScale
-          }
-          .height(34.dp)
-          .widthIn(min = 36.dp)
-          .clip(chipShape)
-          .background(bg)
-          .then(if (chipBorder != null) Modifier.border(chipBorder, chipShape) else Modifier)
-          .clickable(onClick = onClick)
-          .padding(horizontal = if (selected) 13.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-      ) {
-        app.video.player.ui.icons.Icon(
-          imageVector = icon,
-          contentDescription = label,
-          tint = fg,
-          modifier = Modifier.size(16.dp),
-        )
-        AnimatedVisibility(
-          visible = selected,
-          enter = fadeIn(tween(150)) + expandHorizontally(tween(200)),
-          exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
-        ) {
-          Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(start = 6.dp),
-          )
-        }
-      }
-    }
-
-    SubCategoryBarStyle.SlimChips -> {
-      val slimSig = surfaceStyle.signaturePaletteOrNull()
-      val shape = when {
-        retroPalette != null -> RoundedCornerShape(0.dp)
-        slimSig != null -> RoundedCornerShape(slimSig.controlCornerRadius)
-        else -> RoundedCornerShape(9.dp)
-      }
-      val bg by animateColorAsState(
-        targetValue = if (selected) primary else unselectedChipBg,
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_slim_bg",
+      .height(34.dp)
+      .widthIn(min = 36.dp)
+      .clip(chipShape)
+      .background(bg)
+      .then(if (chipBorder != null) Modifier.border(chipBorder, chipShape) else Modifier)
+      .clickable(onClick = onClick)
+      .padding(horizontal = if (selected) 13.dp else 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+  ) {
+    app.video.player.ui.icons.Icon(
+      imageVector = icon,
+      contentDescription = label,
+      tint = fg,
+      modifier = Modifier.size(16.dp),
+    )
+    AnimatedVisibility(
+      visible = selected,
+      enter = fadeIn(tween(150)) + expandHorizontally(tween(200)),
+      exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(start = 6.dp),
       )
-      val fg by animateColorAsState(
-        targetValue = if (selected) onPrimary else onSurface.copy(alpha = 0.84f),
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_slim_fg",
-      )
-      Box(
-        modifier = modifier
-          .graphicsLayer {
-            scaleX = chipScale
-            scaleY = chipScale
-          }
-          .height(30.dp)
-          .clip(shape)
-          .background(bg)
-          .then(if (chipBorder != null) Modifier.border(chipBorder, shape) else Modifier)
-          .clickable(onClick = onClick)
-          .padding(horizontal = 13.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = fg,
-          maxLines = 1,
-          softWrap = false,
-        )
-      }
-    }
-
-    SubCategoryBarStyle.SoftTonalPills -> {
-      val bg by animateColorAsState(
-        targetValue = if (selected) tonalSelectedBg else unselectedChipBg,
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_tonal_bg",
-      )
-      val fg by animateColorAsState(
-        targetValue = if (selected) tonalSelectedFg else onSurfaceVariant,
-        animationSpec = AppMotion.Effect.Color,
-        label = "sub_cat_tonal_fg",
-      )
-      val tonalSig = surfaceStyle.signaturePaletteOrNull()
-      val tonalShape = when {
-        retroPalette != null -> RoundedCornerShape(0.dp)
-        tonalSig != null -> RoundedCornerShape(tonalSig.controlCornerRadius)
-        else -> CircleShape
-      }
-      Row(
-        modifier = modifier
-          .graphicsLayer {
-            scaleX = chipScale
-            scaleY = chipScale
-          }
-          .height(30.dp)
-          .clip(tonalShape)
-          .background(bg)
-          .then(if (chipBorder != null) Modifier.border(chipBorder, tonalShape) else Modifier)
-          .clickable(onClick = onClick)
-          .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-      ) {
-        app.video.player.ui.icons.Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = fg,
-          modifier = Modifier.size(14.dp),
-        )
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = fg,
-          maxLines = 1,
-          softWrap = false,
-        )
-      }
     }
   }
 }

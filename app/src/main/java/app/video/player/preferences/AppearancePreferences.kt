@@ -13,14 +13,21 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.StringRes
 import app.video.player.R
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -29,13 +36,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.preferences.preference.PreferenceStore
 import app.video.player.preferences.preference.Preference
 import app.video.player.preferences.preference.collectAsState
@@ -104,12 +117,8 @@ class AppearancePreferences(
   val navigationBarGlow = preferenceStore.getBoolean("navigation_bar_glow", true)
   val bottomNavigationBarStyle =
     preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FullDocked)
-  val settingsScreenStyle =
-    preferenceStore.getEnum("settings_screen_style", SettingsScreenStyle.Android17Blur)
   val surfaceBorderStyle =
     preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
-  val subCategoryBarStyle =
-    preferenceStore.getEnum("sub_category_bar_style", SubCategoryBarStyle.SoftTonalPills)
   val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)
   val showIndianFestivalWishes = preferenceStore.getBoolean("show_indian_festival_wishes", true)
   val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
@@ -320,28 +329,6 @@ enum class BottomNavigationBarStyle(
     get() = this == FullDocked || this == FullDockedClean
 }
 
-enum class SettingsScreenStyle(
-  @StringRes val titleRes: Int,
-  @StringRes val summaryRes: Int,
-) {
-  AuroraBento(
-    R.string.pref_settings_style_aurora_title,
-    R.string.pref_settings_style_aurora_summary,
-  ),
-  ExpressivePills(
-    R.string.pref_settings_style_expressive_pills_title,
-    R.string.pref_settings_style_expressive_pills_summary,
-  ),
-  MatteExpressive(
-    R.string.pref_settings_style_matte_title,
-    R.string.pref_settings_style_matte_summary,
-  ),
-  Android17Blur(
-    R.string.pref_settings_style_android17_title,
-    R.string.pref_settings_style_android17_summary,
-  ),
-}
-
 enum class SurfaceBorderStyle(
   @StringRes val titleRes: Int,
   @StringRes val summaryRes: Int,
@@ -361,24 +348,6 @@ enum class SurfaceBorderStyle(
     R.string.pref_border_style_borderless_title,
     R.string.pref_border_style_borderless_summary,
     alphaScale = 0f,
-  ),
-}
-
-enum class SubCategoryBarStyle(
-  @StringRes val titleRes: Int,
-  @StringRes val summaryRes: Int,
-) {
-  ExpandingIcons(
-    R.string.pref_sub_category_style_expanding_title,
-    R.string.pref_sub_category_style_expanding_summary,
-  ),
-  SlimChips(
-    R.string.pref_sub_category_style_slim_title,
-    R.string.pref_sub_category_style_slim_summary,
-  ),
-  SoftTonalPills(
-    R.string.pref_sub_category_style_tonal_title,
-    R.string.pref_sub_category_style_tonal_summary,
   ),
 }
 
@@ -475,63 +444,118 @@ fun MultiChoiceSegmentedButton(
   modifier: Modifier = Modifier,
 ) {
   val interfaceStyle = rememberSurfaceInterfaceStyle()
-  val borderScale = rememberSurfaceBorderScale()
+  val retro = interfaceStyle.retroPaletteOrNull()
+  val sig = interfaceStyle.signaturePaletteOrNull()
   val isDark = rememberSurfaceIsDark()
   val wallpaperActive = LocalAppWallpaperActive.current
-  val unselectedBg = interfaceStyle.styledSolidBackground(
-    isDark = isDark,
-    fallbackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-    wallpaperActive = wallpaperActive,
-  )
-  val unselectedBorder = interfaceStyle.styledBorderStroke(isDark, borderScale)
+  val trackShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val segmentShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape((sig.controlCornerRadius - 2.dp).coerceAtLeast(2.dp))
+    else -> CircleShape
+  }
+  val trackColor = when {
+    retro != null -> retro.surfaceAlt
+    sig != null -> sig.surface
+    wallpaperActive -> Color.Black.copy(alpha = 0.34f)
+    isDark -> Color.White.copy(alpha = 0.08f)
+    else -> Color.Black.copy(alpha = 0.06f)
+  }
+  val trackBorder = when {
+    retro != null -> BorderStroke(1.5.dp, retro.border)
+    sig != null -> BorderStroke(sig.borderWidth.coerceAtLeast(1.dp), sig.border)
+    isDark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+    else -> BorderStroke(1.dp, Color.Black.copy(alpha = 0.08f))
+  }
   val initialFocusRequester =
     rememberTvInitialFocusRequester(
       enabled = choices.isNotEmpty(),
       requestKey = selectedIndices,
     )
-  Row(
+  Surface(
+    shape = trackShape,
+    color = trackColor,
+    border = trackBorder,
     modifier =
       modifier
         .fillMaxWidth()
-        .tvFocusGroup()
-        .padding(MaterialTheme.spacing.medium),
-    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        .padding(horizontal = 16.dp, vertical = 4.dp),
   ) {
-    choices.forEachIndexed { index, choice ->
-      val isChecked = selectedIndices.contains(index)
-      var buttonCenter by remember(choice) { mutableStateOf(Offset.Zero) }
-      ToggleButton(
-        checked = isChecked,
-        onCheckedChange = { onClick(index, buttonCenter) },
-        border = if (!isChecked) unselectedBorder else null,
-        modifier =
-          Modifier
-            .weight(1f)
-            .then(
-              if (index == selectedIndices.firstOrNull()) {
-                Modifier.tvInitialFocus(initialFocusRequester)
-              } else {
-                Modifier
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .tvFocusGroup()
+          .padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      choices.forEachIndexed { index, choice ->
+        val isChecked = selectedIndices.contains(index)
+        var buttonCenter by remember(choice) { mutableStateOf(Offset.Zero) }
+        val segColor =
+          androidx.compose.animation.animateColorAsState(
+            targetValue =
+              when {
+                !isChecked -> Color.Transparent
+                retro != null -> retro.primary
+                sig != null -> sig.primary
+                else -> MaterialTheme.colorScheme.primary
               },
-            ).tvFocusHighlight(MaterialTheme.shapes.medium, focusedScale = 1.03f)
-            .defaultMinSize(minHeight = MaterialTheme.spacing.extraLarge)
-            .onGloballyPositioned { buttonCenter = it.boundsInWindow().center }
-            .semantics { role = Role.RadioButton },
-        colors =
-          ToggleButtonDefaults.colors(
-            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            containerColor = unselectedBg,
-            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isChecked) 1f else 0.78f),
-          ),
-        shapes =
-          when (index) {
-            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-            choices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-          },
-      ) {
-        Text(text = choice)
+            label = "segBtnBg_$index",
+          ).value
+        val segTextColor =
+          androidx.compose.animation.animateColorAsState(
+            targetValue =
+              when {
+                isChecked && retro != null -> retro.onPrimary
+                isChecked && sig != null -> sig.onPrimary
+                isChecked -> MaterialTheme.colorScheme.onPrimary
+                retro != null -> retro.ink.copy(alpha = 0.78f)
+                sig != null -> sig.muted
+                wallpaperActive -> Color.White.copy(alpha = 0.80f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+              },
+            label = "segBtnFg_$index",
+          ).value
+        val segBorder =
+          if (isChecked && retro != null) BorderStroke(1.5.dp, retro.border)
+          else if (isChecked && sig != null) BorderStroke(1.dp, sig.border)
+          else null
+        Surface(
+          onClick = { onClick(index, buttonCenter) },
+          shape = segmentShape,
+          color = segColor,
+          border = segBorder,
+          modifier =
+            Modifier
+              .weight(1f)
+              .then(
+                if (index == selectedIndices.firstOrNull()) {
+                  Modifier.tvInitialFocus(initialFocusRequester)
+                } else {
+                  Modifier
+                },
+              )
+              .tvFocusHighlight(segmentShape, focusedScale = 1.03f)
+              .height(40.dp)
+              .onGloballyPositioned { buttonCenter = it.boundsInWindow().center }
+              .semantics { role = Role.RadioButton },
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+              text = choice,
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Medium,
+              color = segTextColor,
+              maxLines = 1,
+            )
+          }
+        }
       }
     }
   }

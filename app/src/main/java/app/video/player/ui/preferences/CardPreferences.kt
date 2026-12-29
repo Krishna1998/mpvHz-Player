@@ -94,8 +94,8 @@ internal const val SelectedPreferenceTile = "horizonplayer-settings-selected-til
 private data class ConnectedPreferenceFrame(val top: Int, val bottom: Int, val selected: Boolean)
 
 /**
- * Full-screen settings sub-pages always use Android 17 Frosted Depth styling
- * regardless of the root [SettingsScreenStyle]; only the floating in-player panel opts out.
+ * Full-screen settings pages always use Android 17 Frosted Depth styling;
+ * only the floating in-player panel opts out.
  */
 @Composable
 internal fun isAndroid17SettingsStyle(): Boolean = !LocalPlayerSettingsPanel.current
@@ -168,14 +168,8 @@ internal fun settingsFrostedCardBorder(
 }
 
 @Composable
-internal fun Modifier.settingsScreenBackdrop(
-  settingsStyle: app.video.player.preferences.SettingsScreenStyle? = null,
-): Modifier {
-  val effectiveAndroid17 = when {
-    LocalPlayerSettingsPanel.current -> false
-    settingsStyle != null -> settingsStyle == app.video.player.preferences.SettingsScreenStyle.Android17Blur
-    else -> isAndroid17SettingsStyle()
-  }
+internal fun Modifier.settingsScreenBackdrop(): Modifier {
+  val effectiveAndroid17 = !LocalPlayerSettingsPanel.current
   val wallpaperActive = LocalAppWallpaperActive.current
   if (!effectiveAndroid17 || wallpaperActive) return this
   val colorScheme = MaterialTheme.colorScheme

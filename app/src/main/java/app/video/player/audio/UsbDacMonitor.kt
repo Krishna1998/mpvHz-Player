@@ -726,8 +726,10 @@ class UsbDacMonitor(
           if (granted) {
             PlaybackSession.onUsbPermissionGranted()
           } else {
-            // Allow retrying on the next plug-in / toggle.
+            // Allow retrying on the next plug-in / toggle and avoid leaving Bit-Perfect falsely ON.
             lastPermissionRequestedDeviceId = null
+            audioPreferences.bitPerfectAutoEnabled.set(false)
+            audioPreferences.bitPerfectAudio.set(false)
           }
         }
       }.onFailure {

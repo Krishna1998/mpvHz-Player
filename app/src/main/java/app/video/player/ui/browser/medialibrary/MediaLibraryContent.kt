@@ -297,7 +297,6 @@ fun MediaLibraryContent(
   val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
   val mediaLayoutMode by browserPreferences.mediaLayoutMode.collectAsState()
   val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
-  val libraryShowMusicTab by browserPreferences.libraryShowMusicTab.collectAsState()
   val dualHorizonShowVideoRail by browserPreferences.dualHorizonShowVideoRail.collectAsState()
   val dualHorizonShowAudioPulsing by browserPreferences.dualHorizonShowAudioPulsing.collectAsState()
   val dualHorizonShowMusicRail by browserPreferences.dualHorizonShowMusicRail.collectAsState()
@@ -369,7 +368,7 @@ fun MediaLibraryContent(
     }
   }
   val mediaLibrarySubTabsOrder by browserPreferences.mediaLibrarySubTabsOrder.collectAsState()
-  val mediaLibraryTabs = remember(effectiveForcedTab, libraryShowMusicTab, libraryShowMoviesTab, isAnyDualHorizonSectionEnabled, mediaLibrarySubTabsOrder) {
+  val mediaLibraryTabs = remember(effectiveForcedTab, libraryShowMoviesTab, isAnyDualHorizonSectionEnabled, mediaLibrarySubTabsOrder) {
     if (effectiveForcedTab != null) {
       listOf(effectiveForcedTab)
     } else {
@@ -380,7 +379,7 @@ fun MediaLibraryContent(
           "ALL" -> if (isAnyDualHorizonSectionEnabled) MediaLibraryTabItem.All else null
           "MOVIES" -> if (libraryShowMoviesTab) MediaLibraryTabItem.Movies else null
           "VIDEO" -> MediaLibraryTabItem.Video
-          "AUDIO" -> if (libraryShowMusicTab) MediaLibraryTabItem.Audio else null
+          "AUDIO" -> MediaLibraryTabItem.Audio
           else -> null
         }
       }

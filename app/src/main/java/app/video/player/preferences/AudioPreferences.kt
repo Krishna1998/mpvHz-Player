@@ -34,7 +34,7 @@ class AudioPreferences(
   val volumeBoostCap = preferenceStore.getInt("audio_volume_boost_cap", 0)
   val audioVolumeGesture = preferenceStore.getBoolean("audio_volume_gesture", true)
   val sleepTimerFadeOutDuration = preferenceStore.getInt("sleep_timer_fade_out_duration", 10)
-  val volumeStep = preferenceStore.getInt("audio_volume_step", 10)
+  val volumeStep = preferenceStore.getInt("audio_volume_step", 2)
   val ignoreAudioFocus = preferenceStore.getBoolean("ignore_audio_focus", false)
   val backgroundPlayback = preferenceStore.getBoolean("automatic_background_playback", false)
   val backgroundPlaybackBehavior = preferenceStore.getEnum("background_playback_behavior", BackgroundPlaybackBehavior.Remember)
@@ -202,8 +202,6 @@ enum class MusicPlayingIndicatorStyle(
   @StringRes val titleRes: Int,
 ) {
   FrostedPill(R.string.pref_music_indicator_frosted_pill),
-  CornerVinyl(R.string.pref_music_indicator_corner_vinyl),
-  CornerEqChip(R.string.pref_music_indicator_corner_eq_chip),
 }
 
 enum class AudioChannels(

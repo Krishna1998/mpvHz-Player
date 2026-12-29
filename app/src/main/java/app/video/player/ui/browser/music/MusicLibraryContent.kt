@@ -2350,12 +2350,6 @@ private fun SongGridCard(
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth()
         )
-        if (isPlaying && indicatorStyle == MusicPlayingIndicatorStyle.CornerEqChip) {
-          MusicPlayingStatusRow(
-            isPlaybackActive = isPlaybackActive,
-            modifier = Modifier.padding(top = 2.dp),
-          )
-        }
       }
     }
   }

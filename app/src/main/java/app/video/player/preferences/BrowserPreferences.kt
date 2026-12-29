@@ -200,7 +200,6 @@ class BrowserPreferences(
       parsed + defaults.filterNot { it in parsed }
     },
   )
-  val libraryShowMusicTab = preferenceStore.getBoolean("library_show_music_tab", true)
   val libraryShowMoviesTab = preferenceStore.getBoolean("library_show_movies_tab", true)
   val mediaLibraryActiveTab = preferenceStore.getString("media_library_active_tab", "")
   val openMovieDetailsOnTap = preferenceStore.getBoolean("open_movie_details_on_tap", true)

@@ -524,25 +524,11 @@ object FoldersPreferencesScreen : Screen {
                 title = "Library Tabs & Movies",
                 topPadding = 24.dp,
               )
-              val libraryShowMusicTab by browserPreferences.libraryShowMusicTab.collectAsState()
               val libraryShowMoviesTab by browserPreferences.libraryShowMoviesTab.collectAsState()
               val hideMoviesInVideoFolders by browserPreferences.hideMoviesInVideoFolders.collectAsState()
               val openMovieDetailsOnTap by browserPreferences.openMovieDetailsOnTap.collectAsState()
               val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
               PreferenceCard {
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_music_tab_title),
-                  value = libraryShowMusicTab,
-                  onValueChange = { browserPreferences.libraryShowMusicTab.set(it) },
-                  title = { Text(stringResource(R.string.pref_library_show_music_tab_title)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_library_show_music_tab_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                )
-                PreferenceDivider()
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_library_show_movies_tab_title),
                   value = libraryShowMoviesTab,
