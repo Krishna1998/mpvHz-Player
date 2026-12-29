@@ -180,8 +180,10 @@ import kotlinx.coroutines.launch
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppBackgroundBackdrop
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -1150,17 +1152,25 @@ internal fun ExpressivePillNavigationBar(
           isFullDocked -> fullDockedSurface
           else -> interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
         }
+      val sigNavPalette = interfaceStyle.signaturePaletteOrNull()
       val effectiveNavBorder =
         if (retroNavPalette != null) BorderStroke(2.5.dp, retroNavPalette.border) else styledSolidBorder
       Box(
         modifier = backdropModifier
-          .then(if (retroNavPalette != null) Modifier.retroHardShadow(interfaceStyle, offset = 3.dp) else Modifier)
+          .then(
+            when {
+              retroNavPalette != null -> Modifier.retroHardShadow(interfaceStyle, offset = 3.dp)
+              sigNavPalette?.hardShadowColor != null ->
+                Modifier.neoBrutalShadow(interfaceStyle, offset = 3.dp, cornerRadius = sigNavPalette.cardCornerRadius)
+              else -> Modifier
+            },
+          )
           .clip(navigationShape)
           .background(styledBg, navigationShape)
           .then(if (effectiveNavBorder != null) Modifier.border(effectiveNavBorder, navigationShape) else Modifier)
           .drawWithContent {
             drawContent()
-            if (retroNavPalette == null) {
+            if (retroNavPalette == null && sigNavPalette == null) {
               if (isFullDocked) {
                 drawNavigationDockedHeaderTopAccent(
                   motion.frame,

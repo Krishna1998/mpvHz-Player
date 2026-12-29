@@ -161,9 +161,17 @@ data object SecureFolderSettingsScreen : Screen {
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f)
           app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
+          app.video.player.preferences.SurfaceInterfaceStyle.Retro,
           app.video.player.preferences.SurfaceInterfaceStyle.RetroArcade,
           app.video.player.preferences.SurfaceInterfaceStyle.RetroGameBoy,
           app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
+          -> MaterialTheme.colorScheme.errorContainer
+          app.video.player.preferences.SurfaceInterfaceStyle.NeoBrutalPop,
+          app.video.player.preferences.SurfaceInterfaceStyle.SwissStudio,
+          app.video.player.preferences.SurfaceInterfaceStyle.CozySepiaPaper,
+          app.video.player.preferences.SurfaceInterfaceStyle.NordicAurora,
+          app.video.player.preferences.SurfaceInterfaceStyle.BlueprintHud,
+          app.video.player.preferences.SurfaceInterfaceStyle.SoftClay3D,
           -> MaterialTheme.colorScheme.errorContainer
         }
         val warnBorder = if (warnStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) {

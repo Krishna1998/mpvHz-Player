@@ -159,6 +159,7 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
 import app.video.player.ui.theme.LocalAppWallpaperActive
@@ -1202,10 +1203,18 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHighest
     SurfaceInterfaceStyle.FrostedSatin -> onSurface.copy(alpha = 0.09f)
     SurfaceInterfaceStyle.LiquidGlass -> onSurface.copy(alpha = 0.065f)
+    SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
     -> retroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest
+    SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.SwissStudio,
+    SurfaceInterfaceStyle.CozySepiaPaper,
+    SurfaceInterfaceStyle.NordicAurora,
+    SurfaceInterfaceStyle.BlueprintHud,
+    SurfaceInterfaceStyle.SoftClay3D,
+    -> surfaceStyle.signaturePaletteOrNull()?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest
   }
   val chipBorder: BorderStroke? = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline ->
@@ -1222,10 +1231,18 @@ fun SubCategoryTabChip(
         BorderStroke(0.6.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f * borderScale))
       } else null
     SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+    SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
     -> BorderStroke(2.dp, retroPalette?.border ?: onSurface)
+    SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.SwissStudio,
+    SurfaceInterfaceStyle.CozySepiaPaper,
+    SurfaceInterfaceStyle.NordicAurora,
+    SurfaceInterfaceStyle.BlueprintHud,
+    SurfaceInterfaceStyle.SoftClay3D,
+    -> surfaceStyle.styledBorderStroke(isDark, borderScale)
   }
   val tonalSelectedBg = when (surfaceStyle) {
     SurfaceInterfaceStyle.MinimalOutline -> androidx.compose.ui.graphics.lerp(if (isDark) Color(0xFF060608) else Color.White, primary, 0.18f)
@@ -1233,14 +1250,22 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.primaryContainer
     SurfaceInterfaceStyle.FrostedSatin -> primary.copy(alpha = 0.26f)
     SurfaceInterfaceStyle.LiquidGlass -> primary.copy(alpha = 0.20f)
+    SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
     -> primary
+    SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.SwissStudio,
+    SurfaceInterfaceStyle.CozySepiaPaper,
+    SurfaceInterfaceStyle.NordicAurora,
+    SurfaceInterfaceStyle.BlueprintHud,
+    SurfaceInterfaceStyle.SoftClay3D,
+    -> primary
   }
   val tonalSelectedFg = if (surfaceStyle == SurfaceInterfaceStyle.MaterialExpressive) {
     MaterialTheme.colorScheme.onPrimaryContainer
-  } else if (retroPalette != null) {
+  } else if (retroPalette != null || surfaceStyle.isSignature) {
     onPrimary
   } else {
     primary

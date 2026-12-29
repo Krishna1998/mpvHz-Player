@@ -119,8 +119,14 @@ class AppearancePreferences(
   val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")
   val dailyWallpaperCredit = preferenceStore.getString("daily_wallpaper_credit", "")
   val surfaceInterfaceStyle = preferenceStore.getEnum("surface_interface_style", SurfaceInterfaceStyle.LiquidGlass)
+  val retroColorPalette = preferenceStore.getEnum("retro_color_palette", app.video.player.ui.theme.RetroColorPalette.Arcade)
   val retroScanlinesEnabled = preferenceStore.getBoolean("retro_scanlines_enabled", false)
   val retroScanlineIntensity = preferenceStore.getEnum("retro_scanline_intensity", RetroScanlineIntensity.Light)
+
+  fun setRetroColorPalette(palette: app.video.player.ui.theme.RetroColorPalette) {
+    app.video.player.ui.theme.ActiveRetroColorPalette.value = palette
+    retroColorPalette.set(palette)
+  }
   val hideNavigationBarLabels = preferenceStore.getBoolean("hide_navigation_bar_labels", false)
   val shrinkNavigationBarOnScroll = preferenceStore.getBoolean("shrink_navigation_bar_on_scroll", false)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
@@ -232,6 +238,24 @@ class AppearancePreferences(
         selectedCustomThemeName.set(legacyTheme.name)
       }
     }
+
+    // One-time seamless migration from legacy 3 separate Retro style entries to unified Retro + RetroColorPalette.
+    when (surfaceInterfaceStyle.get()) {
+      SurfaceInterfaceStyle.RetroArcade -> {
+        retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Arcade)
+        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
+      }
+      SurfaceInterfaceStyle.RetroGameBoy -> {
+        retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.GameBoy)
+        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
+      }
+      SurfaceInterfaceStyle.RetroSnes -> {
+        retroColorPalette.set(app.video.player.ui.theme.RetroColorPalette.Snes)
+        surfaceInterfaceStyle.set(SurfaceInterfaceStyle.Retro)
+      }
+      else -> Unit
+    }
+    app.video.player.ui.theme.ActiveRetroColorPalette.value = retroColorPalette.get()
   }
 
   fun parseButtons(
@@ -365,6 +389,14 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   MaterialExpressive(R.string.pref_surface_style_m3_title, R.string.pref_surface_style_m3_summary),
   FrostedSatin(R.string.pref_surface_style_satin_title, R.string.pref_surface_style_satin_summary),
   MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary),
+  Retro(R.string.pref_surface_style_retro_title, R.string.pref_surface_style_retro_summary),
+  NeoBrutalPop(R.string.pref_surface_style_neobrutal_title, R.string.pref_surface_style_neobrutal_summary),
+  SwissStudio(R.string.pref_surface_style_swiss_title, R.string.pref_surface_style_swiss_summary),
+  CozySepiaPaper(R.string.pref_surface_style_sepia_title, R.string.pref_surface_style_sepia_summary),
+  NordicAurora(R.string.pref_surface_style_aurora_title, R.string.pref_surface_style_aurora_summary),
+  BlueprintHud(R.string.pref_surface_style_blueprint_title, R.string.pref_surface_style_blueprint_summary),
+  SoftClay3D(R.string.pref_surface_style_clay_title, R.string.pref_surface_style_clay_summary),
+  // Kept strictly for backwards-compatible deserialization; migrated to Retro + RetroColorPalette on startup.
   RetroArcade(R.string.pref_surface_style_retro_arcade_title, R.string.pref_surface_style_retro_arcade_summary),
   RetroGameBoy(R.string.pref_surface_style_retro_gameboy_title, R.string.pref_surface_style_retro_gameboy_summary),
   RetroSnes(R.string.pref_surface_style_retro_snes_title, R.string.pref_surface_style_retro_snes_summary);
@@ -377,9 +409,32 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   val usesBlurBackdrop: Boolean
     get() = this == LiquidGlass || this == FrostedSatin
 
-  /** Classic retro game console styles (sharp corners, pixel borders, hard drop shadows). */
+  /** Classic retro game console style (sharp corners, pixel borders, hard drop shadows, 9 palettes). */
   val isRetro: Boolean
-    get() = this == RetroArcade || this == RetroGameBoy || this == RetroSnes
+    get() = this == Retro || this == RetroArcade || this == RetroGameBoy || this == RetroSnes
+
+  /** Signature curated full-app design style (custom full color scheme, shapes & typography). */
+  val isSignature: Boolean
+    get() = this == NeoBrutalPop || this == SwissStudio || this == CozySepiaPaper ||
+      this == NordicAurora || this == BlueprintHud || this == SoftClay3D
+
+  companion object {
+    /** Clean user-facing list shown in Settings (12 choices; legacy Retro enum entries hidden). */
+    val selectableEntries: List<SurfaceInterfaceStyle> = listOf(
+      LiquidGlass,
+      AmoledMatte,
+      MaterialExpressive,
+      FrostedSatin,
+      MinimalOutline,
+      Retro,
+      NeoBrutalPop,
+      SwissStudio,
+      CozySepiaPaper,
+      NordicAurora,
+      BlueprintHud,
+      SoftClay3D,
+    )
+  }
 }
 
 enum class SeekbarPlacement {

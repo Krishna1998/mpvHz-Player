@@ -88,6 +88,7 @@ import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
@@ -803,10 +804,18 @@ private fun MusicMoodPickerSheet(
       SurfaceInterfaceStyle.MaterialExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
       SurfaceInterfaceStyle.FrostedSatin -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
       SurfaceInterfaceStyle.LiquidGlass -> if (isDark) Color(0xFF12161D) else MaterialTheme.colorScheme.surfaceContainerHigh
+      SurfaceInterfaceStyle.Retro,
       SurfaceInterfaceStyle.RetroArcade,
       SurfaceInterfaceStyle.RetroGameBoy,
       SurfaceInterfaceStyle.RetroSnes,
       -> style.retroPaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
+      SurfaceInterfaceStyle.NeoBrutalPop,
+      SurfaceInterfaceStyle.SwissStudio,
+      SurfaceInterfaceStyle.CozySepiaPaper,
+      SurfaceInterfaceStyle.NordicAurora,
+      SurfaceInterfaceStyle.BlueprintHud,
+      SurfaceInterfaceStyle.SoftClay3D,
+      -> style.signaturePaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
     }
   val rows = remember(chips) { chips.chunked(2) }
 

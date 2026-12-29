@@ -45,6 +45,7 @@ import app.video.player.ui.liquidglass.liquidGlassActive
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
@@ -126,9 +127,17 @@ internal fun settingsFrostedCardColor(
         )
       app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
         colors.primaryContainer.copy(alpha = if (wallpaperActive) 0.42f else 0.52f)
+      app.video.player.preferences.SurfaceInterfaceStyle.Retro,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroArcade,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroGameBoy,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
+      -> colors.primaryContainer
+      app.video.player.preferences.SurfaceInterfaceStyle.NeoBrutalPop,
+      app.video.player.preferences.SurfaceInterfaceStyle.SwissStudio,
+      app.video.player.preferences.SurfaceInterfaceStyle.CozySepiaPaper,
+      app.video.player.preferences.SurfaceInterfaceStyle.NordicAurora,
+      app.video.player.preferences.SurfaceInterfaceStyle.BlueprintHud,
+      app.video.player.preferences.SurfaceInterfaceStyle.SoftClay3D,
       -> colors.primaryContainer
     }
   }
@@ -226,14 +235,21 @@ fun PreferenceCard(
   val isAndroid17 = isAndroid17SettingsStyle()
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val cardRetroPalette = interfaceStyle.retroPaletteOrNull()
+  val cardSigPalette = interfaceStyle.signaturePaletteOrNull()
   val spacingPx = with(LocalDensity.current) { AppConnectedShapeTokens.spacing.roundToPx() }
   val outerRadius =
     when {
       cardRetroPalette != null -> 0.dp
+      cardSigPalette != null -> cardSigPalette.cardCornerRadius
       isAndroid17 -> 22.dp
       else -> AppConnectedShapeTokens.outerCorner
     }
-  val innerRadius = if (cardRetroPalette != null) 0.dp else AppConnectedShapeTokens.innerCorner
+  val innerRadius =
+    when {
+      cardRetroPalette != null -> 0.dp
+      cardSigPalette != null -> cardSigPalette.controlCornerRadius.coerceAtLeast(2.dp)
+      else -> AppConnectedShapeTokens.innerCorner
+    }
   var tileFrames by remember { mutableStateOf(emptyList<ConnectedPreferenceFrame>()) }
   val reduceMotion = AppMotion.shouldReduceMotion()
   val playerPanel = LocalPlayerSettingsPanel.current

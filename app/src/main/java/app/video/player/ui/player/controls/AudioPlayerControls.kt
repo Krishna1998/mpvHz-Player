@@ -60,8 +60,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -4835,6 +4838,22 @@ private fun Modifier.audioGlassSurface(
       .clip(retroShape)
       .background(retroPalette.surfaceAlt, retroShape)
       .border(2.dp, retroPalette.border, retroShape)
+  }
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  if (sigPalette != null) {
+    val sigShape = if (shape is CornerBasedShape) RoundedCornerShape(sigPalette.controlCornerRadius) else shape
+    val sigBorder = sigPalette.toBorderStroke(rememberSurfaceBorderScale())
+    return this
+      .then(
+        if (sigPalette.hardShadowColor != null) {
+          Modifier.neoBrutalShadow(interfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
+        } else {
+          Modifier
+        },
+      )
+      .clip(sigShape)
+      .background(sigPalette.surfaceAlt, sigShape)
+      .then(if (sigBorder != null) Modifier.border(sigBorder, sigShape) else Modifier)
   }
   val isBlurInterface =
     interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ||

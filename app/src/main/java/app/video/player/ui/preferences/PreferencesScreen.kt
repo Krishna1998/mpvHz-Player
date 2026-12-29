@@ -12,6 +12,7 @@ package app.video.player.ui.preferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,7 +98,10 @@ import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.LocalEmphasizedTypography
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.RetroColorPalette
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import app.video.player.ui.tv.TvFocusMemory
 import app.video.player.ui.tv.isTelevision
@@ -122,6 +127,7 @@ private data class SettingsDestination(
   val toggleChecked: Boolean? = null,
   val onToggleChange: ((Boolean) -> Unit)? = null,
   val onCustomClick: (() -> Unit)? = null,
+  val footerContent: (@Composable () -> Unit)? = null,
 )
 
 private data class SettingsSection(
@@ -164,10 +170,9 @@ object PreferencesScreen : Screen {
 
     val context = androidx.compose.ui.platform.LocalContext.current
     if (showSurfaceStyleDialog) {
-      app.video.player.presentation.components.AppSingleChoiceDialog(
-        value = surfaceInterfaceStyle,
-        values = SurfaceInterfaceStyle.entries,
-        onValueChange = { style ->
+      SurfaceInterfaceStylePickerDialog(
+        currentStyle = surfaceInterfaceStyle,
+        onSelect = { style ->
           appearancePreferences.surfaceInterfaceStyle.set(style)
           // Only Liquid Glass activates optical Liquid Glass mode; Frosted Satin is fully separate.
           appearancePreferences.liquidGlassEnabled.set(style.usesLiquidGlass)
@@ -178,12 +183,9 @@ object PreferencesScreen : Screen {
               android.widget.Toast.LENGTH_LONG,
             ).show()
           }
+          showSurfaceStyleDialog = false
         },
-        onDismissRequest = { showSurfaceStyleDialog = false },
-        title = { Text(stringResource(R.string.pref_surface_style_title)) },
-        valueToText = {
-          androidx.compose.ui.text.AnnotatedString(stringResource(it.titleRes))
-        },
+        onDismiss = { showSurfaceStyleDialog = false },
       )
     }
 
@@ -476,6 +478,7 @@ object PreferencesScreen : Screen {
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
     val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
+    val retroColorPalette by appearancePreferences.retroColorPalette.collectAsState()
     val retroScanlinesEnabled by appearancePreferences.retroScanlinesEnabled.collectAsState()
     val retroScanlineIntensity by appearancePreferences.retroScanlineIntensity.collectAsState()
     val tryHwDecoding by decoderPreferences.tryHWDecoding.collectAsState()
@@ -512,13 +515,40 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_surface_style_title),
-            summary = "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}",
+            summary = if (surfaceInterfaceStyle.isRetro) {
+              "Retro • ${retroColorPalette.label} (9 color palettes)"
+            } else {
+              "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}"
+            },
             icon = Icons.RoundedFilled.AutoAwesome,
             screen = PreferencesScreen,
             gradient = listOf(Color(0xFF40C4FF), Color(0xFF536DFE)),
             pastelColor = Color(0xFFC2DCFF),
             onCustomClick = onSurfaceStyleClick,
           ),
+          if (surfaceInterfaceStyle.isRetro) {
+            SettingsDestination(
+              title = "Retro Color",
+              summary = "${retroColorPalette.label} • ${retroColorPalette.summary}",
+              icon = Icons.RoundedFilled.Palette,
+              screen = PreferencesScreen,
+              gradient = listOf(Color(0xFFFFB000), Color(0xFFFF4FD8)),
+              pastelColor = Color(0xFFFFE5B4),
+              onCustomClick = {
+                val all = RetroColorPalette.entries
+                val next = all[(all.indexOf(retroColorPalette) + 1) % all.size]
+                appearancePreferences.setRetroColorPalette(next)
+              },
+              footerContent = {
+                RetroColorSwatchGrid(
+                  selected = retroColorPalette,
+                  onSelect = { appearancePreferences.setRetroColorPalette(it) },
+                )
+              },
+            )
+          } else {
+            null
+          },
           if (surfaceInterfaceStyle.isRetro) {
             SettingsDestination(
               title = "Retro Scanlines",
@@ -1351,18 +1381,26 @@ private fun SettingsSectionBlock(
             color = if (glassEnabled) Color.Transparent else cardColor,
             border = cardBorder,
           ) {
-            SettingsDestinationRowContent(
-              destination = destination,
-              settingsStyle = settingsStyle,
-              isSelected = isSelected,
-              sectionTint = section.tint,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+              SettingsDestinationRowContent(
+                destination = destination,
+                settingsStyle = settingsStyle,
+                isSelected = isSelected,
+                sectionTint = section.tint,
+              )
+              destination.footerContent?.invoke()
+            }
           }
         }
       }
     } else {
       val glassEnabled = liquidGlassActive()
-      val containerShape = RoundedCornerShape(22.dp)
+      val styleNow = rememberSurfaceInterfaceStyle()
+      val containerShape = when {
+        styleNow.retroPaletteOrNull() != null -> RoundedCornerShape(0.dp)
+        styleNow.signaturePaletteOrNull() != null -> RoundedCornerShape(styleNow.signaturePaletteOrNull()!!.cardCornerRadius)
+        else -> RoundedCornerShape(22.dp)
+      }
       val containerColor = settingsFrostedCardColor(isAndroid17 = true)
       val containerBorder = settingsFrostedCardBorder(isAndroid17 = true)
       Surface(
@@ -1381,12 +1419,12 @@ private fun SettingsSectionBlock(
                   .fillMaxWidth()
                   .padding(start = 64.dp)
                   .height(0.6.dp)
-                  .background(Color.White.copy(alpha = 0.06f)),
+                  .background(colorScheme.outlineVariant.copy(alpha = 0.55f)),
               )
             }
             val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
             val nonSegSelectedColor = settingsFrostedCardColor(selected = true, isAndroid17 = true)
-            Box(
+            Column(
               modifier = Modifier
                 .fillMaxWidth()
                 .background(if (isSelected) nonSegSelectedColor else Color.Transparent)
@@ -1400,6 +1438,7 @@ private fun SettingsSectionBlock(
                 isSelected = isSelected,
                 sectionTint = section.tint,
               )
+              destination.footerContent?.invoke()
             }
           }
         }
@@ -1425,6 +1464,7 @@ private fun SettingsDestinationRowContent(
   ) {
     when (settingsStyle) {
       SettingsScreenStyle.AuroraBento -> {
+        val isDarkNow = rememberSurfaceIsDark()
         Box(
           modifier = Modifier
             .size(38.dp)
@@ -1436,7 +1476,7 @@ private fun SettingsDestinationRowContent(
             imageVector = destination.icon,
             contentDescription = null,
             modifier = Modifier.size(22.dp),
-            tint = Color.White,
+            tint = if (isDarkNow) Color.White else colorScheme.onSurface,
           )
         }
       }
@@ -1547,4 +1587,223 @@ private fun SettingsDestinationRowContent(
       )
     }
   }
+}
+
+@Composable
+private fun RetroColorSwatchGrid(
+  selected: RetroColorPalette,
+  onSelect: (RetroColorPalette) -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val rows = remember { RetroColorPalette.entries.chunked(3) }
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    rows.forEach { rowItems ->
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        rowItems.forEach { option ->
+          val isSelected = option == selected
+          val border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) colorScheme.primary else (retro?.border ?: colorScheme.outlineVariant),
+          )
+          Surface(
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(0.dp))
+              .clickable { onSelect(option) },
+            shape = RoundedCornerShape(0.dp),
+            color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceContainerLowest,
+            border = border,
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(10.dp)
+                  .border(0.75.dp, Color.Gray.copy(alpha = 0.45f)),
+              ) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(option.palette.background))
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(option.palette.primary))
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(option.palette.secondary))
+              }
+              Text(
+                text = option.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                  fontSize = 10.sp,
+                ),
+                color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+        repeat(3 - rowItems.size) {
+          Spacer(modifier = Modifier.weight(1f))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SurfaceInterfaceStylePickerDialog(
+  currentStyle: SurfaceInterfaceStyle,
+  onSelect: (SurfaceInterfaceStyle) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val effectiveCurrent = if (currentStyle.isRetro) SurfaceInterfaceStyle.Retro else currentStyle
+  val groups = remember {
+    listOf(
+      "Core Styles" to listOf(
+        SurfaceInterfaceStyle.LiquidGlass,
+        SurfaceInterfaceStyle.AmoledMatte,
+        SurfaceInterfaceStyle.MaterialExpressive,
+        SurfaceInterfaceStyle.FrostedSatin,
+        SurfaceInterfaceStyle.MinimalOutline,
+      ),
+      "Retro (9 Color Palettes)" to listOf(SurfaceInterfaceStyle.Retro),
+      "New Signature Styles" to listOf(
+        SurfaceInterfaceStyle.NeoBrutalPop,
+        SurfaceInterfaceStyle.SwissStudio,
+        SurfaceInterfaceStyle.CozySepiaPaper,
+        SurfaceInterfaceStyle.NordicAurora,
+        SurfaceInterfaceStyle.BlueprintHud,
+        SurfaceInterfaceStyle.SoftClay3D,
+      ),
+    )
+  }
+
+  app.video.player.presentation.components.AppAlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.pref_surface_style_title)) },
+    text = {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        groups.forEach { (groupTitle, items) ->
+          Text(
+            text = groupTitle.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = 0.7.sp,
+            ),
+            color = colorScheme.primary,
+            modifier = Modifier.padding(top = 2.dp),
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.forEach { styleOption ->
+              val isSelected = styleOption == effectiveCurrent
+              val sigPreview = styleOption.signaturePaletteOrNull()
+              val itemShape = when {
+                styleOption.isRetro -> RoundedCornerShape(0.dp)
+                sigPreview != null -> RoundedCornerShape(sigPreview.controlCornerRadius)
+                else -> RoundedCornerShape(12.dp)
+              }
+              val dotColor = when {
+                sigPreview != null -> sigPreview.primary
+                styleOption == SurfaceInterfaceStyle.LiquidGlass -> Color(0xFF00E5FF)
+                styleOption == SurfaceInterfaceStyle.AmoledMatte -> Color(0xFF4FD1C5)
+                styleOption == SurfaceInterfaceStyle.MaterialExpressive -> Color(0xFFB388FF)
+                styleOption == SurfaceInterfaceStyle.FrostedSatin -> Color(0xFFA0C4FF)
+                else -> colorScheme.onSurface
+              }
+              Surface(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(itemShape)
+                  .clickable { onSelect(styleOption) },
+                shape = itemShape,
+                color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceContainerLowest,
+                border = BorderStroke(
+                  width = if (isSelected) 2.dp else 1.dp,
+                  color = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
+                ),
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  if (styleOption == SurfaceInterfaceStyle.Retro) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                      listOf(
+                        Color(0xFF38F2FF),
+                        Color(0xFFFFB000),
+                        Color(0xFF39FF7A),
+                        Color(0xFFFF7A3D),
+                        Color(0xFFC83E37),
+                      ).forEach { c ->
+                        Box(
+                          modifier = Modifier
+                            .size(9.dp)
+                            .background(c)
+                            .border(0.6.dp, Color.Black.copy(alpha = 0.35f)),
+                        )
+                      }
+                    }
+                  } else {
+                    Box(
+                      modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
+                    )
+                  }
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                      text = stringResource(styleOption.titleRes),
+                      style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                      ),
+                      color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                    )
+                    Text(
+                      text = stringResource(styleOption.summaryRes),
+                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                      color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  if (isSelected) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Check,
+                      contentDescription = null,
+                      tint = colorScheme.primary,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      app.video.player.presentation.components.AppDialogTextButton(onClick = onDismiss) {
+        Text("Done")
+      }
+    },
+  )
 }

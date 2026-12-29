@@ -1354,7 +1354,14 @@ object SearchablePreferences {
         anchorItemIndex = 0,
         SearchEntrySpec(
           R.string.pref_surface_style_title,
-          listOf("surface", "interface", "liquid glass", "matte", "amoled", "expressive", "m3", "frosted", "satin", "minimal", "outline", "mono", "blur", "style"),
+          listOf(
+            "surface", "interface", "liquid glass", "matte", "amoled", "expressive", "m3",
+            "frosted", "satin", "minimal", "outline", "mono", "blur", "style",
+            "retro", "color", "palette", "arcade", "gameboy", "snes", "amber", "crt",
+            "phosphor", "matrix", "sunset", "pocket", "famicom", "c64", "scanlines",
+            "neo-brutal", "brutal", "swiss", "studio", "sepia", "paper", "aurora",
+            "blueprint", "hud", "clay",
+          ),
         ),
       )
       addSearchEntries(

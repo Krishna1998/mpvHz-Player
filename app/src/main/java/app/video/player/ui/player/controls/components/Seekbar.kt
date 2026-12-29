@@ -1001,31 +1001,44 @@ private fun RetroSeekbar(
   retro: app.video.player.ui.theme.RetroThemePalette,
   modifier: Modifier = Modifier,
 ) {
-  // Game Boy's primary (#0F380F) is too dark over video frames; use its bright LCD green for the bar fill.
+  // Game Boy (#0F380F) and Pocket Grey (#1E2420) primaries are too dark over video frames;
+  // swap to their bright LCD tones so the retro seekbar stays crisp and readable over any scene.
   val isGameBoy = retro === RetroGameBoyPalette
+  val isPocketGrey = retro === app.video.player.ui.theme.RetroPocketGreyPalette
   val isSnes = retro === RetroSnesPalette
+  val isFamicom = retro === app.video.player.ui.theme.RetroFamicomGoldPalette
   val playedColor = when {
     isGameBoy -> Color(0xFF9BBC0F)
+    isPocketGrey -> Color(0xFFC7CEBF)
+    isFamicom -> Color(0xFFD9A436)
     else -> retro.primary
   }
   val bufferedColor = when {
     isGameBoy -> Color(0xFF6B8E23).copy(alpha = 0.65f)
+    isPocketGrey -> Color(0xFF8C9686).copy(alpha = 0.65f)
+    isFamicom -> Color(0xFFC49123).copy(alpha = 0.45f)
     else -> retro.primary.copy(alpha = 0.36f)
   }
   val trackBgColor = Color(0xCC0B0D0F)
   val borderColor = when {
     isGameBoy -> Color(0xFFCADC9F)
+    isPocketGrey -> Color(0xFFE4EBDC)
     isSnes -> Color(0xFFEFE7D6)
+    isFamicom -> Color(0xFFF2E5C9)
     else -> retro.border
   }
   val thumbFillColor = when {
     isGameBoy -> Color(0xFFCADC9F)
+    isPocketGrey -> Color(0xFFE4EBDC)
     isSnes -> Color(0xFFEFE7D6)
+    isFamicom -> Color(0xFFF2E5C9)
     else -> Color.White
   }
   val thumbBorderColor = when {
     isGameBoy -> Color(0xFF0F380F)
+    isPocketGrey -> Color(0xFF181C18)
     isSnes -> Color(0xFF1D212B)
+    isFamicom -> Color(0xFF3A1816)
     else -> Color(0xFF08101C)
   }
   val trackHeightDp by animateDpAsState(
@@ -2017,9 +2030,17 @@ private fun LiquidSeekbar(
               SurfaceInterfaceStyle.AmoledMatte -> if (thumbIsDark) Color(0xFF2B2D33) else Color(0xFFE0E2E6)
               SurfaceInterfaceStyle.MaterialExpressive -> accentColor
               SurfaceInterfaceStyle.MinimalOutline -> if (thumbIsDark) Color(0xFF060608) else Color(0xFFFFFFFF)
+              SurfaceInterfaceStyle.Retro,
               SurfaceInterfaceStyle.RetroArcade,
               SurfaceInterfaceStyle.RetroGameBoy,
               SurfaceInterfaceStyle.RetroSnes,
+              -> accentColor
+              SurfaceInterfaceStyle.NeoBrutalPop,
+              SurfaceInterfaceStyle.SwissStudio,
+              SurfaceInterfaceStyle.CozySepiaPaper,
+              SurfaceInterfaceStyle.NordicAurora,
+              SurfaceInterfaceStyle.BlueprintHud,
+              SurfaceInterfaceStyle.SoftClay3D,
               -> accentColor
               else -> Color.White
             }

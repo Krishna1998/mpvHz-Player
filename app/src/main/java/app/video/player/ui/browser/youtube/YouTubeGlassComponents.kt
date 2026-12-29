@@ -30,7 +30,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,8 +186,20 @@ internal fun Modifier.youtubeCardSurface(
     else -> style.styledBorderStroke(isDark, borderScale)
   }
   val retroPal = style.retroPaletteOrNull()
-  val effectiveShape = if (retroPal != null) RoundedCornerShape(0.dp) else shape
+  val sigPal = style.signaturePaletteOrNull()
+  val effectiveShape = when {
+    retroPal != null -> RoundedCornerShape(0.dp)
+    sigPal != null -> RoundedCornerShape(sigPal.cardCornerRadius)
+    else -> shape
+  }
   return this
+    .then(
+      if (sigPal?.hardShadowColor != null) {
+        Modifier.neoBrutalShadow(style, offset = 3.dp, cornerRadius = sigPal.cardCornerRadius)
+      } else {
+        Modifier
+      },
+    )
     .clip(effectiveShape)
     .background(bg, effectiveShape)
     .then(if (border != null) Modifier.border(border, effectiveShape) else Modifier)
@@ -1163,7 +1177,12 @@ internal fun YouTubeGlassPillButton(
       else -> MaterialTheme.colorScheme.onSurface
     }
   val retroPal = style.retroPaletteOrNull()
-  val pillShape = if (retroPal != null) RoundedCornerShape(0.dp) else Capsule()
+  val sigPal = style.signaturePaletteOrNull()
+  val pillShape = when {
+    retroPal != null -> RoundedCornerShape(0.dp)
+    sigPal != null -> RoundedCornerShape(sigPal.controlCornerRadius)
+    else -> Capsule()
+  }
   val border = when {
     retroPal != null -> BorderStroke(2.dp, retroPal.border)
     highlighted -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))

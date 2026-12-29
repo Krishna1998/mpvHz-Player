@@ -25,6 +25,8 @@ import app.video.player.ui.theme.AppConnectedControlShapeTokens
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import androidx.compose.ui.window.PopupProperties
 
@@ -45,15 +47,20 @@ fun AppDropdownMenu(
 ) {
   val menuStyle = rememberSurfaceInterfaceStyle()
   val menuRetro = menuStyle.retroPaletteOrNull()
-  val resolvedShape = if (menuRetro != null) RoundedCornerShape(0.dp) else shape
-  val resolvedColor = menuRetro?.surface ?: containerColor
-  val resolvedBorder = menuRetro?.let { BorderStroke(2.dp, it.border) } ?: border
+  val menuSig = menuStyle.signaturePaletteOrNull()
+  val resolvedShape = when {
+    menuRetro != null -> RoundedCornerShape(0.dp)
+    menuSig != null -> RoundedCornerShape(menuSig.cardCornerRadius)
+    else -> shape
+  }
+  val resolvedColor = menuRetro?.surface ?: menuSig?.surface ?: containerColor
+  val resolvedBorder = menuRetro?.let { BorderStroke(2.dp, it.border) } ?: menuSig?.toBorderStroke(1f) ?: border
   androidx.compose.material3.DropdownMenu(
     expanded = expanded, onDismissRequest = onDismissRequest,
     modifier = modifier.widthIn(min = 200.dp, max = 320.dp),
     offset = offset, scrollState = scrollState, properties = properties, shape = resolvedShape,
-    containerColor = resolvedColor, tonalElevation = if (menuRetro != null) 0.dp else tonalElevation,
-    shadowElevation = if (menuRetro != null) 0.dp else shadowElevation,
+    containerColor = resolvedColor, tonalElevation = if (menuRetro != null || menuSig != null) 0.dp else tonalElevation,
+    shadowElevation = if (menuRetro != null || menuSig != null) 0.dp else shadowElevation,
     border = resolvedBorder, content = content,
   )
 }

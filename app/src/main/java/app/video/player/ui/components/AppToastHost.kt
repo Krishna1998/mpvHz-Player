@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -231,9 +232,15 @@ private fun AppToastContent(
     AppToastType.Error -> colors.error
     AppToastType.Normal -> colors.onSurfaceVariant
   }
-  val toastRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val surface = toastRetro?.surface ?: lerp(colors.surfaceContainerHigh, tone, 0.06f)
-  val shape = if (toastRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else ToastPillShape
+  val toastStyle = rememberSurfaceInterfaceStyle()
+  val toastRetro = toastStyle.retroPaletteOrNull()
+  val toastSig = toastStyle.signaturePaletteOrNull()
+  val surface = toastRetro?.surface ?: toastSig?.surface ?: lerp(colors.surfaceContainerHigh, tone, 0.06f)
+  val shape = when {
+    toastRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+    toastSig != null -> androidx.compose.foundation.shape.RoundedCornerShape(toastSig.controlCornerRadius)
+    else -> ToastPillShape
+  }
   val blurStyle = remember(surface) {
     HazeBlurStyle {
       blurRadius(24.dp)
@@ -254,15 +261,19 @@ private fun AppToastContent(
       .widthIn(max = 400.dp)
       .clip(shape)
       .then(
-        if (toastRetro == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (toastRetro == null && toastSig == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
           Modifier.hazeBlur(input = HazeInput.Sources(haze), style = blurStyle)
         } else {
           Modifier.background(surface)
         },
       )
       .border(
-        if (toastRetro != null) 2.dp else 1.dp,
-        toastRetro?.border ?: colors.outlineVariant.copy(alpha = 0.55f),
+        when {
+          toastRetro != null -> 2.dp
+          toastSig != null -> toastSig.borderWidth
+          else -> 1.dp
+        },
+        toastRetro?.border ?: toastSig?.border ?: colors.outlineVariant.copy(alpha = 0.55f),
         shape,
       )
       .semantics { liveRegion = LiveRegionMode.Polite }

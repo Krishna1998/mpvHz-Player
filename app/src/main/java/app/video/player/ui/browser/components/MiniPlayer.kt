@@ -170,6 +170,8 @@ import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.utils.device.DeviceFormFactor
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.utils.LocalBackStack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1007,12 +1009,18 @@ private fun MiniPlayerContent(
   // SurfaceInterfaceStyles (Dark / Light / Wallpaper).
   val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
   val retroPalette = interfaceStyle.retroPaletteOrNull()
-  val activeDeckShape = remember(retroPalette) {
-    if (retroPalette != null) RoundedCornerShape(0.dp) else deckShape
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  val activeDeckShape = remember(retroPalette, sigPalette) {
+    when {
+      retroPalette != null -> RoundedCornerShape(0.dp)
+      sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+      else -> deckShape
+    }
   }
   val fallbackBg =
     when {
       retroPalette != null -> retroPalette.surface
+      sigPalette != null -> sigPalette.surface
       isWallpaperActive && isDarkSurface -> deckFallbackBg.copy(alpha = 0.88f)
       isWallpaperActive && !isDarkSurface -> deckFallbackBg.copy(alpha = 0.90f)
       else -> deckFallbackBg
@@ -1024,6 +1032,7 @@ private fun MiniPlayerContent(
   val deckFg =
     when {
       retroPalette != null -> retroPalette.ink
+      sigPalette != null -> sigPalette.ink
       interfaceStyle == SurfaceInterfaceStyle.MaterialExpressive ||
         interfaceStyle == SurfaceInterfaceStyle.FrostedSatin ||
         interfaceStyle == SurfaceInterfaceStyle.LiquidGlass -> MaterialTheme.colorScheme.onSurface
@@ -1033,12 +1042,14 @@ private fun MiniPlayerContent(
   val controlBg =
     when {
       retroPalette != null -> retroPalette.surfaceAlt
+      sigPalette != null -> sigPalette.surfaceAlt
       interfaceStyle == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
       else -> deckFg.copy(alpha = if (isDarkSurface) 0.10f else 0.07f)
     }
   val controlBorder =
     when {
       retroPalette != null -> BorderStroke(2.dp, retroPalette.border)
+      sigPalette != null -> sigPalette.toBorderStroke(1f)
       interfaceStyle == SurfaceInterfaceStyle.MinimalOutline -> BorderStroke(0.9.dp, deckFg.copy(alpha = 0.28f))
       else -> null
     }

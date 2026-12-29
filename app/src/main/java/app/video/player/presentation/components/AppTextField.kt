@@ -23,6 +23,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.AppMotion
 import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
 
@@ -44,7 +45,9 @@ object AppTextFieldDefaults {
 
 @Composable
 private fun appInputShape(interactionSource: MutableInteractionSource, shape: Shape?): Shape {
-  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) return RoundedCornerShape(0.dp)
+  val styleNow = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  if (styleNow.isRetro) return RoundedCornerShape(0.dp)
+  styleNow.signaturePaletteOrNull()?.let { return RoundedCornerShape(it.controlCornerRadius) }
   if (shape != null) return shape
   LocalAppInputShape.current?.let { return it }
   val focused by interactionSource.collectIsFocusedAsState()

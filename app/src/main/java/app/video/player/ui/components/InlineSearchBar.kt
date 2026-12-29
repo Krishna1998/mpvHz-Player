@@ -36,7 +36,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 
 /**
  * Material 3 Expressive search field used inline at the top of list screens.
@@ -89,17 +93,19 @@ fun InlineSearchBar(
 
   val surfaceStyle = rememberSurfaceInterfaceStyle()
   val retro = surfaceStyle.retroPaletteOrNull()
-  val resolvedShape = if (retro != null) RoundedCornerShape(0.dp) else shape
-  val resolvedColors = if (retro != null) {
-    SearchBarDefaults.colors(
-      containerColor = retro.surface,
-      dividerColor = retro.border,
-    )
-  } else {
-    SearchBarDefaults.colors()
+  val sig = surfaceStyle.signaturePaletteOrNull()
+  val resolvedShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+    else -> shape
   }
-  val resolvedInputColors = if (retro != null) {
-    SearchBarDefaults.inputFieldColors(
+  val resolvedColors = when {
+    retro != null -> SearchBarDefaults.colors(containerColor = retro.surface, dividerColor = retro.border)
+    sig != null -> SearchBarDefaults.colors(containerColor = sig.surface, dividerColor = sig.border)
+    else -> SearchBarDefaults.colors()
+  }
+  val resolvedInputColors = when {
+    retro != null -> SearchBarDefaults.inputFieldColors(
       focusedTextColor = retro.ink,
       unfocusedTextColor = retro.ink,
       cursorColor = retro.primary,
@@ -112,8 +118,20 @@ fun InlineSearchBar(
       focusedContainerColor = retro.surface,
       unfocusedContainerColor = retro.surface,
     )
-  } else {
-    SearchBarDefaults.inputFieldColors()
+    sig != null -> SearchBarDefaults.inputFieldColors(
+      focusedTextColor = sig.ink,
+      unfocusedTextColor = sig.ink,
+      cursorColor = sig.primary,
+      focusedLeadingIconColor = sig.primary,
+      unfocusedLeadingIconColor = sig.muted,
+      focusedTrailingIconColor = sig.ink,
+      unfocusedTrailingIconColor = sig.muted,
+      focusedPlaceholderColor = sig.muted,
+      unfocusedPlaceholderColor = sig.muted,
+      focusedContainerColor = sig.surface,
+      unfocusedContainerColor = sig.surface,
+    )
+    else -> SearchBarDefaults.inputFieldColors()
   }
 
   Surface(
@@ -121,18 +139,21 @@ fun InlineSearchBar(
       .windowInsetsPadding(windowInsets)
       .then(modifier)
       .then(
-        if (retro != null) {
-          Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(style = surfaceStyle, offset = 2.dp)
-        } else {
-          Modifier
+        when {
+          retro != null -> Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(style = surfaceStyle, offset = 2.dp)
+          sig?.hardShadowColor != null ->
+            Modifier.padding(end = 2.dp, bottom = 2.dp)
+              .neoBrutalShadow(style = surfaceStyle, offset = 2.dp, cornerRadius = sig.controlCornerRadius)
+          else -> Modifier
         },
       ),
     shape = resolvedShape,
     color = resolvedColors.containerColor,
-    contentColor = retro?.ink ?: androidx.compose.material3.contentColorFor(resolvedColors.containerColor),
-    border = retro?.let { BorderStroke(if (focused) 2.dp else 1.5.dp, if (focused) it.primary else it.border) },
-    tonalElevation = if (retro != null) 0.dp else tonalElevation,
-    shadowElevation = if (retro != null) 0.dp else shadowElevation,
+    contentColor = retro?.ink ?: sig?.ink ?: androidx.compose.material3.contentColorFor(resolvedColors.containerColor),
+    border = retro?.let { BorderStroke(if (focused) 2.dp else 1.5.dp, if (focused) it.primary else it.border) }
+      ?: sig?.let { if (focused) BorderStroke(it.borderWidth, it.primary) else it.toBorderStroke(1f) },
+    tonalElevation = if (retro != null || sig != null) 0.dp else tonalElevation,
+    shadowElevation = if (retro != null || sig != null) 0.dp else shadowElevation,
   ) {
     SearchBarDefaults.InputField(
       textFieldState = textFieldState,

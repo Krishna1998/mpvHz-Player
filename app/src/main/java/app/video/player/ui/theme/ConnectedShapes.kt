@@ -163,15 +163,26 @@ fun rememberConnectedShape(
   selected: Boolean = false,
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
 ): Shape {
-  val isRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
-  if (isRetro) return AppShapeScale.none
+  val interfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  if (interfaceStyle.isRetro) return AppShapeScale.none
+  val sig = interfaceStyle.signaturePaletteOrNull()
+  val resolvedTokens =
+    if (sig != null) {
+      ConnectedShapeTokens(
+        outerCorner = sig.cardCornerRadius,
+        innerCorner = sig.controlCornerRadius.coerceAtLeast(2.dp),
+        spacing = tokens.spacing,
+      )
+    } else {
+      tokens
+    }
   val layoutDirection = LocalLayoutDirection.current
-  val target = remember(index, itemCount, layout, columns, tokens, pressed, selected) {
+  val target = remember(index, itemCount, layout, columns, resolvedTokens, pressed, selected) {
     connectedCornerRadii(
       index, itemCount, layout, columns,
-      tokens.copy(
-        outerCorner = if (pressed) tokens.outerCorner * 0.64f else tokens.outerCorner,
-        innerCorner = if (pressed || selected) tokens.innerCorner + 8.dp else tokens.innerCorner,
+      resolvedTokens.copy(
+        outerCorner = if (pressed) resolvedTokens.outerCorner * 0.64f else resolvedTokens.outerCorner,
+        innerCorner = if (pressed || selected) (resolvedTokens.innerCorner + 4.dp).coerceAtMost(resolvedTokens.outerCorner) else resolvedTokens.innerCorner,
       ),
     )
   }

@@ -62,6 +62,8 @@ import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.player.controls.PlayerButtonAlpha
 import org.koin.compose.koinInject
 import kotlinx.coroutines.CoroutineScope
@@ -130,6 +132,7 @@ fun rememberSurfaceIsDark(): Boolean {
     LocalSurfaceIsDark.current?.let { return it }
     val surfaceStyle = rememberSurfaceInterfaceStyle()
     surfaceStyle.retroPaletteOrNull()?.let { return it.isDark }
+    surfaceStyle.signaturePaletteOrNull()?.let { return it.isDark }
     val darkMode by koinInject<AppearancePreferences>().darkMode.collectAsState()
     val systemDark = isSystemInDarkTheme()
     return when (darkMode) {
@@ -156,10 +159,18 @@ fun SurfaceInterfaceStyle.styledSolidBackground(
             alpha = if (wallpaperActive) 0.50f else if (isDark) 0.68f else 0.80f,
         )
     SurfaceInterfaceStyle.LiquidGlass -> fallbackColor
+    SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
     -> this.retroPaletteOrNull()?.surface ?: fallbackColor
+    SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.SwissStudio,
+    SurfaceInterfaceStyle.CozySepiaPaper,
+    SurfaceInterfaceStyle.NordicAurora,
+    SurfaceInterfaceStyle.BlueprintHud,
+    SurfaceInterfaceStyle.SoftClay3D,
+    -> this.signaturePaletteOrNull()?.surface ?: fallbackColor
 }
 
 @Composable
@@ -182,10 +193,18 @@ fun SurfaceInterfaceStyle.styledBorderStroke(
             null
         }
     SurfaceInterfaceStyle.MaterialExpressive, SurfaceInterfaceStyle.LiquidGlass -> null
+    SurfaceInterfaceStyle.Retro,
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
     -> this.retroPaletteOrNull()?.let { BorderStroke(1.5.dp, it.border) }
+    SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.SwissStudio,
+    SurfaceInterfaceStyle.CozySepiaPaper,
+    SurfaceInterfaceStyle.NordicAurora,
+    SurfaceInterfaceStyle.BlueprintHud,
+    SurfaceInterfaceStyle.SoftClay3D,
+    -> this.signaturePaletteOrNull()?.toBorderStroke(borderScale)
 }
 
 /**
@@ -225,10 +244,18 @@ fun rememberUnifiedMediaCardPalette(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
             }
+        SurfaceInterfaceStyle.Retro,
         SurfaceInterfaceStyle.RetroArcade,
         SurfaceInterfaceStyle.RetroGameBoy,
         SurfaceInterfaceStyle.RetroSnes,
         -> style.retroPaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
+        SurfaceInterfaceStyle.NeoBrutalPop,
+        SurfaceInterfaceStyle.SwissStudio,
+        SurfaceInterfaceStyle.CozySepiaPaper,
+        SurfaceInterfaceStyle.NordicAurora,
+        SurfaceInterfaceStyle.BlueprintHud,
+        SurfaceInterfaceStyle.SoftClay3D,
+        -> style.signaturePaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val containerColor = if (isPlaying) {
         if (usesDarkWallpaperGlass) {

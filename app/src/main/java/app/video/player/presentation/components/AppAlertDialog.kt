@@ -43,8 +43,10 @@ import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 
 internal enum class DialogActionEmphasis { None, Primary, Secondary }
 internal val LocalDialogActionEmphasis = staticCompositionLocalOf { DialogActionEmphasis.None }
@@ -73,10 +75,15 @@ fun AppAlertDialog(
   val glassActive = liquidGlassActive()
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val retro = interfaceStyle.retroPaletteOrNull()
+  val sig = interfaceStyle.signaturePaletteOrNull()
   val isDark = rememberSurfaceIsDark()
   val borderScale = rememberSurfaceBorderScale()
-  val resolvedShape = if (retro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else shape
-  val styledBg = retro?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
+  val resolvedShape = when {
+    retro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+    sig != null -> androidx.compose.foundation.shape.RoundedCornerShape(sig.cardCornerRadius)
+    else -> shape
+  }
+  val styledBg = retro?.surface ?: sig?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
   val styledBorder = if (glassActive) null else {
     retro?.let { BorderStroke(2.dp, it.border) }
       ?: interfaceStyle.styledBorderStroke(isDark, borderScale)
@@ -94,7 +101,14 @@ fun AppAlertDialog(
     Surface(
       modifier = Modifier
         .appDialogEnter()
-        .then(if (retro != null) Modifier.retroHardShadow(interfaceStyle, offset = 4.dp) else Modifier)
+        .then(
+          when {
+            retro != null -> Modifier.retroHardShadow(interfaceStyle, offset = 4.dp)
+            sig?.hardShadowColor != null ->
+              Modifier.neoBrutalShadow(interfaceStyle, offset = 4.dp, cornerRadius = sig.cardCornerRadius)
+            else -> Modifier
+          },
+        )
         .appGlassSurface(
           shape = resolvedShape,
           containerColor = containerColor,
@@ -103,7 +117,7 @@ fun AppAlertDialog(
       shape = resolvedShape,
       color = if (glassActive) Color.Transparent else styledBg,
       border = styledBorder,
-      tonalElevation = if (glassActive || retro != null) 0.dp else tonalElevation,
+      tonalElevation = if (glassActive || retro != null || sig != null) 0.dp else tonalElevation,
     ) {
       Column(
         modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maximumHeight).padding(8.dp),

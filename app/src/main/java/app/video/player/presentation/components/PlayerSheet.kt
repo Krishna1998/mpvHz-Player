@@ -104,6 +104,7 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalMotionPolicy
 import app.video.player.ui.theme.MotionPolicy
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.tv.TvSafeArea
@@ -241,16 +242,25 @@ fun PlayerSheet(
         },
     contentAlignment = Alignment.BottomCenter,
   ) {
-    val sheetRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+    val sheetStyle = rememberSurfaceInterfaceStyle()
+    val sheetRetro = sheetStyle.retroPaletteOrNull()
+    val sheetSig = sheetStyle.signaturePaletteOrNull()
     val sheetShape =
       when {
         sheetRetro != null -> RoundedCornerShape(0.dp)
+        sheetSig != null && television -> RoundedCornerShape(sheetSig.cardCornerRadius)
+        sheetSig != null -> RoundedCornerShape(
+          topStart = sheetSig.cardCornerRadius,
+          topEnd = sheetSig.cardCornerRadius,
+          bottomStart = 0.dp,
+          bottomEnd = 0.dp,
+        )
         television -> MaterialTheme.shapes.extraLargeIncreased
         else -> MaterialTheme.shapes.extraLargeIncreased.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
       }
     val baseContainerColor = surfaceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val expressiveContainerColor =
-      sheetRetro?.surface ?: baseContainerColor.copy(alpha = 1f)
+      sheetRetro?.surface ?: sheetSig?.surface ?: baseContainerColor.copy(alpha = 1f)
     val glassModifier = Modifier.playerGlassSurface(
       backdrop = playerBackdrop.takeIf { isFrosted },
       shape = sheetShape,

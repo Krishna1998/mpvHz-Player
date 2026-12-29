@@ -295,9 +295,19 @@ fun HorizonPlayerTheme(
   val googleFontRevision by preferences.googleFontRevision.collectAsState()
   val appFontScale by preferences.appFontScale.collectAsState()
   val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val retroColorPalette by preferences.retroColorPalette.collectAsState()
   val retroScanlinesEnabled by preferences.retroScanlinesEnabled.collectAsState()
   val retroScanlineIntensity by preferences.retroScanlineIntensity.collectAsState()
-  val retroPalette = surfaceInterfaceStyle.retroPaletteOrNull()
+  androidx.compose.runtime.SideEffect {
+    if (ActiveRetroColorPalette.value != retroColorPalette) {
+      ActiveRetroColorPalette.value = retroColorPalette
+    }
+  }
+  val retroPalette = when (surfaceInterfaceStyle) {
+    app.video.player.preferences.SurfaceInterfaceStyle.Retro -> retroColorPalette.palette
+    else -> surfaceInterfaceStyle.retroPaletteOrNull()
+  }
+  val signaturePalette = surfaceInterfaceStyle.signaturePaletteOrNull()
   val customWallpaperUri by preferences.customWallpaperUri.collectAsState()
   val isWallpaperActive = remember(customWallpaperUri) {
     customWallpaperUri.isNotBlank() && customWallpaperUri != "preset:none"
@@ -370,12 +380,11 @@ fun HorizonPlayerTheme(
       amoledMode = amoledMode,
     )
   val colorScheme =
-    if (retroPalette != null) {
-      retroColorScheme(retroPalette)
-    } else if (useDarkTheme) {
-      darkColorScheme
-    } else {
-      resolveAppColorScheme(
+    when {
+      retroPalette != null -> retroColorScheme(retroPalette)
+      signaturePalette != null -> signatureColorScheme(signaturePalette)
+      useDarkTheme -> darkColorScheme
+      else -> resolveAppColorScheme(
         context = context,
         appTheme = appTheme,
         customTheme = customThemeDefinition,
@@ -384,10 +393,21 @@ fun HorizonPlayerTheme(
       )
     }
   val resolvedTypography =
-    remember(typography, retroPalette) {
-      if (retroPalette != null) retroTypography(typography) else typography
+    remember(typography, retroPalette, signaturePalette) {
+      when {
+        retroPalette != null -> retroTypography(typography)
+        signaturePalette != null -> signatureTypography(typography, signaturePalette)
+        else -> typography
+      }
     }
-  val resolvedShapes = if (retroPalette != null) RetroShapes else AppShapes
+  val resolvedShapes =
+    remember(retroPalette, signaturePalette) {
+      when {
+        retroPalette != null -> RetroShapes
+        signaturePalette != null -> signatureShapes(signaturePalette)
+        else -> AppShapes
+      }
+    }
 
   val currentDensity = LocalDensity.current
   val customDensity =
@@ -408,9 +428,13 @@ fun HorizonPlayerTheme(
       add(LocalAppFontFamily provides resolvedFontFamily)
       add(LocalEmphasizedTypography provides emphasizedTypography)
       add(LocalDarkAppColorScheme provides darkColorScheme)
+      add(LocalRetroPalette provides retroPalette)
       if (retroPalette != null) {
         add(app.video.player.ui.liquidglass.LocalSurfaceInterfaceStyle provides surfaceInterfaceStyle)
         add(app.video.player.ui.liquidglass.LocalSurfaceIsDark provides retroPalette.isDark)
+      } else if (signaturePalette != null) {
+        add(app.video.player.ui.liquidglass.LocalSurfaceInterfaceStyle provides surfaceInterfaceStyle)
+        add(app.video.player.ui.liquidglass.LocalSurfaceIsDark provides signaturePalette.isDark)
       }
     }
   CompositionLocalProvider(*baseProviders.toTypedArray()) {
@@ -426,14 +450,16 @@ fun HorizonPlayerTheme(
               app.video.player.ui.components.AppToastHost {
                 androidx.compose.foundation.layout.Box(
                   modifier =
-                    if (retroPalette != null && showRetroOverlay) {
-                      androidx.compose.ui.Modifier.retroScreenOverlay(
-                        style = surfaceInterfaceStyle,
-                        scanlinesEnabled = retroScanlinesEnabled,
-                        scanlineIntensity = retroScanlineIntensity,
-                      )
-                    } else {
-                      androidx.compose.ui.Modifier
+                    when {
+                      retroPalette != null && showRetroOverlay ->
+                        androidx.compose.ui.Modifier.retroScreenOverlay(
+                          style = surfaceInterfaceStyle,
+                          scanlinesEnabled = retroScanlinesEnabled,
+                          scanlineIntensity = retroScanlineIntensity,
+                        )
+                      signaturePalette?.showDraftingGrid == true && showRetroOverlay ->
+                        androidx.compose.ui.Modifier.blueprintGridOverlay()
+                      else -> androidx.compose.ui.Modifier
                     },
                 ) {
                   content()
