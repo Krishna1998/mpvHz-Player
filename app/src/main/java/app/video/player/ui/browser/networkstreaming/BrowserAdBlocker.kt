@@ -814,7 +814,25 @@ object BrowserAdBlocker {
     if (!window.__hpUboPatched) {
       window.__hpUboPatched = true;
       var fakeWin = { closed: false, focus: function(){}, blur: function(){}, close: function(){}, postMessage: function(){} };
-      window.open = function() { return fakeWin; };
+      var adOpenRe = /(?:1xbet|melbet|mostbet|parimatch|betwinner|betway|dafabet|4rabet|lotus365|fairplay|exoclick|trafficjunky|adsterra|propellerads|stripchat|chaturbate|bongacams|popads|popcash|realsrv|magsrv|tsyndicate|doubleclick|googlesyndication)/i;
+      window.open = function(rawUrl) {
+        try {
+          if (!rawUrl) return fakeWin;
+          var resolved = new URL(String(rawUrl), window.location.href).href;
+          if (!/^https?:/i.test(resolved)) return fakeWin;
+          if (adOpenRe.test(resolved)) return fakeWin;
+          var userActive = (navigator.userActivation && typeof navigator.userActivation.isActive === 'boolean')
+            ? navigator.userActivation.isActive
+            : false;
+          var sameOrigin = false;
+          try { sameOrigin = new URL(resolved).hostname === window.location.hostname; } catch (_) {}
+          if (userActive || sameOrigin) {
+            window.location.href = resolved;
+            return window;
+          }
+        } catch (_) {}
+        return fakeWin;
+      };
 
       // 2. Capture-phase clickjacking & invisible overlay blocker (uBO style).
       document.addEventListener('click', function(ev) {

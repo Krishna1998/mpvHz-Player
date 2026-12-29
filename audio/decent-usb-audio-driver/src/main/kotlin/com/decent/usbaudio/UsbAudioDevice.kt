@@ -67,6 +67,11 @@ class UsbAudioDevice private constructor(private val context: Context) {
     @Volatile private var hardwareVolume: HardwareVolumeControl? = null
     @Volatile private var lastHwVolumeRaw: Int = Int.MIN_VALUE
     @Volatile private var lastHwMuted: Boolean? = null
+    @Volatile private var initialHwVolumeRaw: Int? = null
+    @Volatile private var activeDeviceKey: String? = null
+    private val hwRestorePrefs by lazy(LazyThreadSafetyMode.NONE) {
+        context.applicationContext.getSharedPreferences("usb_dac_hw_restore", Context.MODE_PRIVATE)
+    }
 
     /** True when the connected DAC exposes a usable playback UAC 1.0/2.0 hardware volume control. */
     val supportsHardwareVolume: Boolean
@@ -377,7 +382,26 @@ class UsbAudioDevice private constructor(private val context: Context) {
         synchronized(volumeLock) {
             lastHwVolumeRaw = Int.MIN_VALUE
             lastHwMuted = null
-            hardwareVolume = parsePlaybackHardwareVolume(conn, uacVersion)
+            activeDeviceKey = "${device.vendorId}:${device.productId}"
+            val parsedHw = parsePlaybackHardwareVolume(conn, uacVersion)
+            hardwareVolume = parsedHw
+            initialHwVolumeRaw = if (parsedHw != null) {
+                val savedDirty = hwRestorePrefs.getBoolean("dirty", false)
+                val savedKey = hwRestorePrefs.getString("device_key", null)
+                if (savedDirty && savedKey == activeDeviceKey && hwRestorePrefs.contains("initial_raw")) {
+                    // Previous session died mid-Bit-Perfect; preserve its pre-Bit-Perfect level.
+                    hwRestorePrefs.getInt("initial_raw", parsedHw.effectiveMaxRaw)
+                        .coerceIn(parsedHw.minRaw, parsedHw.effectiveMaxRaw)
+                } else {
+                    queryCurrentVolumeRaw(conn, parsedHw)
+                        ?.coerceIn(parsedHw.minRaw, parsedHw.effectiveMaxRaw)
+                }
+            } else {
+                null
+            }
+            if (parsedHw != null) {
+                trace("hwVol: initial=${initialHwVolumeRaw?.let { "%.1f dB".format(it / 256f) } ?: "unknown"}")
+            }
         }
         val (bestAlt, bestBits) = parseBestAltSetting(conn, uacVersion)
         val bestAltInterface = (0 until device.interfaceCount)
@@ -918,19 +942,31 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
     fun closeDevice() {
         cachedDeviceInfo = null
-        // Safely unmute the USB DAC Feature Unit if it was left muted before handing back to
-        // snd-usb-audio (never forces 0 dB full volume, avoiding sudden blasts on sensitive IEMs).
-        val mutedConn = connection
-        val mutedHw = hardwareVolume
+        // Safely unmute and restore the DAC's pre-Bit-Perfect hardware volume before handing back
+        // to snd-usb-audio so Android's software mixer doesn't double-attenuate into silence.
+        val restoreConn = connection
+        val restoreHw = hardwareVolume
+        val restoreVolRaw = initialHwVolumeRaw
         val wasMuted = lastHwMuted == true
-        if (mutedConn != null && mutedHw != null && wasMuted && mutedHw.muteChannels.isNotEmpty()) {
-            val wIndex = (mutedHw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
-            runCatching { writeFeatureControl(mutedConn, wIndex, 0x01, mutedHw.muteChannels, byteArrayOf(0)) }
+        if (restoreConn != null && restoreHw != null) {
+            val wIndex = (restoreHw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
+            if (wasMuted && restoreHw.muteChannels.isNotEmpty()) {
+                runCatching { writeFeatureControl(restoreConn, wIndex, 0x01, restoreHw.muteChannels, byteArrayOf(0)) }
+            }
+            if (restoreVolRaw != null && restoreVolRaw != lastHwVolumeRaw && restoreHw.volumeChannels.isNotEmpty()) {
+                val restoredOk = runCatching {
+                    writeFeatureControl(restoreConn, wIndex, 0x02, restoreHw.volumeChannels, encodeSigned16Le(restoreVolRaw))
+                }.getOrDefault(false)
+                Log.i(TAG, "closeDevice: restored pre-Bit-Perfect hwVol=${"%.1f".format(restoreVolRaw / 256f)} dB ok=$restoredOk")
+            }
         }
+        runCatching { hwRestorePrefs.edit().putBoolean("dirty", false).apply() }
         synchronized(volumeLock) {
             hardwareVolume = null
             lastHwVolumeRaw = Int.MIN_VALUE
             lastHwMuted = null
+            initialHwVolumeRaw = null
+            activeDeviceKey = null
         }
         clockSourceRateMap.clear()
         parsedClockSourceIds = emptyList()
@@ -1435,6 +1471,7 @@ class UsbAudioDevice private constructor(private val context: Context) {
                     return null
                 }
                 lastHwVolumeRaw = rawTarget
+                persistDirtyHardwareVolume(hw)
             }
 
             if (v >= 0.999f) return 1f
@@ -1446,6 +1483,77 @@ class UsbAudioDevice private constructor(private val context: Context) {
             } else {
                 1f
             }
+        }
+    }
+
+    private fun queryCurrentVolumeRaw(
+        conn: UsbDeviceConnection,
+        hw: HardwareVolumeControl,
+    ): Int? {
+        val ch = hw.volumeChannels.firstOrNull() ?: return null
+        val wIndex = (hw.unitId shl 8) or (audioControlInterfaceId and 0xFF)
+        val wValue = (0x02 shl 8) or (ch and 0xFF)
+        val buf = ByteArray(2)
+        val bRequest = if (hw.isUac2) 0x01 else 0x81
+        val ret = conn.controlTransfer(0xA1, bRequest, wValue, wIndex, buf, 2, CONTROL_TIMEOUT_MS)
+        return if (ret >= 2) readLeSigned16(buf, 0) else null
+    }
+
+    private fun persistDirtyHardwareVolume(hw: HardwareVolumeControl) {
+        val key = activeDeviceKey ?: return
+        val initRaw = initialHwVolumeRaw ?: hw.effectiveMaxRaw
+        runCatching {
+            hwRestorePrefs.edit()
+                .putBoolean("dirty", true)
+                .putString("device_key", key)
+                .putInt("unit_id", hw.unitId)
+                .putInt("ctrl_iface", audioControlInterfaceId)
+                .putString("vol_channels", hw.volumeChannels.joinToString(","))
+                .putString("mute_channels", hw.muteChannels.joinToString(","))
+                .putInt("initial_raw", initRaw)
+                .apply()
+        }
+    }
+
+    /**
+     * If a previous process was killed mid-Bit-Perfect, safely restores the DAC's saved
+     * pre-Bit-Perfect hardware volume and unmutes it via control-only transfers WITHOUT
+     * detaching `snd-usb-audio` or claiming interfaces.
+     */
+    fun restoreAfterKilledSessionIfNeeded(): Boolean {
+        if (!hwRestorePrefs.getBoolean("dirty", false)) return false
+        val savedKey = hwRestorePrefs.getString("device_key", null) ?: return false
+        val dev = findUsbAudioDevice() ?: return false
+        if ("${dev.vendorId}:${dev.productId}" != savedKey) return false
+        if (!hasPermission(dev)) return false
+        val unitId = hwRestorePrefs.getInt("unit_id", -1)
+        val ctrlIface = hwRestorePrefs.getInt("ctrl_iface", -1)
+        val volChannels = hwRestorePrefs.getString("vol_channels", "")
+            .orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+        val muteChannels = hwRestorePrefs.getString("mute_channels", "")
+            .orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+        val initRaw = hwRestorePrefs.getInt("initial_raw", 0)
+        if (unitId < 0 || ctrlIface < 0) {
+            hwRestorePrefs.edit().putBoolean("dirty", false).apply()
+            return false
+        }
+        val tempConn = runCatching { usbManager.openDevice(dev) }.getOrNull() ?: return false
+        return try {
+            val wIndex = (unitId shl 8) or (ctrlIface and 0xFF)
+            if (muteChannels.isNotEmpty()) {
+                runCatching { writeFeatureControl(tempConn, wIndex, 0x01, muteChannels, byteArrayOf(0)) }
+            }
+            val ok = if (volChannels.isNotEmpty()) {
+                runCatching { writeFeatureControl(tempConn, wIndex, 0x02, volChannels, encodeSigned16Le(initRaw)) }
+                    .getOrDefault(false)
+            } else {
+                true
+            }
+            hwRestorePrefs.edit().putBoolean("dirty", false).apply()
+            Log.i(TAG, "Restored USB DAC hardware volume after killed session: ${"%.1f".format(initRaw / 256f)} dB ok=$ok")
+            ok
+        } finally {
+            runCatching { tempConn.close() }
         }
     }
 

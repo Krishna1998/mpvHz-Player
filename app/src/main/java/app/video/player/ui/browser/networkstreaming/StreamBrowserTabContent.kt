@@ -359,6 +359,7 @@ internal fun StreamBrowserContent(
   val canBackByTab = remember { mutableStateMapOf<String, Boolean>() }
   val canFwdByTab = remember { mutableStateMapOf<String, Boolean>() }
   var blockedCount by remember { mutableIntStateOf(0) }
+  var progressStalledHidden by remember { mutableStateOf(false) }
 
   var addressField by remember { mutableStateOf(TextFieldValue("")) }
   var addressFocused by remember { mutableStateOf(false) }
@@ -386,7 +387,22 @@ internal fun StreamBrowserContent(
 
   val activeSniffed = sniffedByTab[activeTab?.id].orEmpty()
   val activeProgress = progressByTab[activeTab?.id] ?: 100
-  val isLoading = activeTab != null && activeTab.url.isNotBlank() && activeProgress in 1..99
+  val isLoading =
+    activeTab != null &&
+      activeTab.url.isNotBlank() &&
+      activeProgress in 1..99 &&
+      !progressStalledHidden
+
+  // Auto-hide stalled progress bars (Android WebView often freezes at 80-95% when blocked ads/trackers time out).
+  LaunchedEffect(activeTab?.id, activeProgress) {
+    if (activeProgress in 1..99) {
+      progressStalledHidden = false
+      kotlinx.coroutines.delay(4_500L)
+      progressStalledHidden = true
+    } else {
+      progressStalledHidden = false
+    }
+  }
   val canGoBack = canBackByTab[activeTab?.id] == true
   val canGoForward = canFwdByTab[activeTab?.id] == true
   val activeHost = remember(activeTab?.url) { BrowserAdBlocker.extractHost(activeTab?.url.orEmpty()).orEmpty() }
@@ -664,15 +680,59 @@ internal fun StreamBrowserContent(
             isUserGesture: Boolean,
             resultMsg: Message?,
           ): Boolean {
-            if (latestSettings.popupBlockEnabled) {
+            val s = latestSettings
+            val pageNow = tabUrlRef.get().orEmpty()
+            // Always block unsolicited background popups / popunders.
+            if (!isUserGesture && s.popupBlockEnabled) {
               blockedCount++
               return false
             }
-            val target = view?.hitTestResult?.extra
-            if (!target.isNullOrBlank() && target.startsWith("http", true)) {
-              StreamBrowserStore.createTab(url = target, incognito = isIncognito)
+            val hitTarget = view?.hitTestResult?.extra?.trim()
+            if (!hitTarget.isNullOrBlank() && hitTarget.startsWith("http", true)) {
+              if (s.popupBlockEnabled &&
+                BrowserAdBlocker.shouldBlockNavigation(hitTarget, pageNow, popupBlockEnabled = true, adBlockEnabled = s.adBlockEnabled)
+              ) {
+                blockedCount++
+                return false
+              }
+              StreamBrowserStore.createTab(url = hitTarget, incognito = isIncognito)
+              return false
             }
-            return false
+            // For JS-driven or <a target="_blank"> clicks where hitTestResult.extra is empty,
+            // capture the real destination URL via WebViewTransport and open it cleanly if safe.
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val captureView = WebView(context).apply {
+              webViewClient = object : WebViewClient() {
+                private var handled = false
+                private fun handleDest(dest: String) {
+                  if (handled) return
+                  handled = true
+                  if (dest.startsWith("http", true)) {
+                    val cur = latestSettings
+                    if (cur.popupBlockEnabled &&
+                      BrowserAdBlocker.shouldBlockNavigation(dest, pageNow, popupBlockEnabled = true, adBlockEnabled = cur.adBlockEnabled)
+                    ) {
+                      blockedCount++
+                    } else {
+                      StreamBrowserStore.createTab(url = dest, incognito = isIncognito)
+                    }
+                  }
+                  post { runCatching { destroy() } }
+                }
+
+                override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                  handleDest(req?.url?.toString().orEmpty())
+                  return true
+                }
+
+                override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                  handleDest(url.orEmpty())
+                }
+              }
+            }
+            transport.webView = captureView
+            resultMsg.sendToTarget()
+            return true
           }
 
           override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -736,6 +796,9 @@ internal fun StreamBrowserContent(
           override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             val clean = url.orEmpty()
             val s = latestSettings
+            if (tabId == latestActiveTabId) {
+              progressStalledHidden = false
+            }
             if (clean.startsWith("http", true)) {
               tabUrlRef.set(clean)
               StreamBrowserStore.updateTab(tabId, url = clean)
@@ -755,6 +818,10 @@ internal fun StreamBrowserContent(
           override fun onPageFinished(view: WebView?, url: String?) {
             val page = url ?: view?.url.orEmpty()
             val pageTitle = view?.title.orEmpty()
+            progressByTab[tabId] = 100
+            if (tabId == latestActiveTabId) {
+              progressStalledHidden = false
+            }
             if (page.isNotBlank()) tabUrlRef.set(page)
             if (pageTitle.isNotBlank()) tabTitleRef.set(pageTitle)
             val s = latestSettings

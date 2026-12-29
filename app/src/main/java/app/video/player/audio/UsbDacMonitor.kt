@@ -130,6 +130,9 @@ class UsbDacMonitor(
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
           PlaybackSession.onBitPerfectToggled(false)
+          scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { UsbAudioDevice.getInstance(appContext).restoreAfterKilledSessionIfNeeded() }
+          }
           cancelNotification()
         }
         ACTION_TURN_OFF -> {
@@ -248,6 +251,9 @@ class UsbDacMonitor(
       val connected = hasConnectedUsbDac()
       _isUsbDacConnected.value = connected
       if (connected) {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+          runCatching { UsbAudioDevice.getInstance(appContext).restoreAfterKilledSessionIfNeeded() }
+        }
         val dacName = getConnectedDacName(appContext) ?: "USB DAC"
         pendingPromptDacName = dacName
         showPendingPromptIfPossible()
@@ -437,6 +443,9 @@ class UsbDacMonitor(
           audioPreferences.bitPerfectAutoEnabled.set(false)
           audioPreferences.bitPerfectAudio.set(false)
           PlaybackSession.onBitPerfectToggled(false)
+          scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { UsbAudioDevice.getInstance(appContext).restoreAfterKilledSessionIfNeeded() }
+          }
           cancelNotification()
           runCatching { dialog.dismiss() }
         }
