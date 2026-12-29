@@ -105,6 +105,7 @@ import app.video.player.ui.theme.LocalMotionPolicy
 import app.video.player.ui.theme.MotionPolicy
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.tv.isTelevision
@@ -135,7 +136,10 @@ fun PlayerSheet(
   val television = isTelevision()
   val liquidGlassEnabled = liquidGlassActive()
   val playerBackdrop = LocalKyantPlayerBackdrop.current
-  val isFrosted = useFrostedGlass && liquidGlassEnabled
+  val sheetStyle = rememberSurfaceInterfaceStyle()
+  val sheetRetro = sheetStyle.retroPaletteOrNull()
+  val sheetSig = sheetStyle.signaturePaletteOrNull()
+  val isFrosted = useFrostedGlass && liquidGlassEnabled && sheetRetro == null && sheetSig == null
   // TV/remote: request focus INTO the sheet content when it opens, so the D-pad can navigate/select
   // its rows instead of being trapped behind the (hidden) first-layer player controls. Ported from
   // mpvEx-TV; rememberTvInitialFocusRequester retries across the entrance animation and is TV-gated.
@@ -243,9 +247,6 @@ fun PlayerSheet(
         },
     contentAlignment = Alignment.BottomCenter,
   ) {
-    val sheetStyle = rememberSurfaceInterfaceStyle()
-    val sheetRetro = sheetStyle.retroPaletteOrNull()
-    val sheetSig = sheetStyle.signaturePaletteOrNull()
     val sheetShape =
       when {
         sheetRetro != null -> RoundedCornerShape(0.dp)
@@ -304,7 +305,13 @@ fun PlayerSheet(
             WindowInsets.systemBars
               .only(WindowInsetsSides.Horizontal),
           )
-          .then(glassModifier),
+          .then(glassModifier)
+          .voidDashedBorder(
+            enabled = sheetSig?.useDashedBorders == true,
+            color = sheetSig?.border ?: Color.White.copy(alpha = 0.48f),
+            topCornerRadius = sheetSig?.cardCornerRadius ?: 14.dp,
+            bottomCornerRadius = if (television) (sheetSig?.cardCornerRadius ?: 14.dp) else 0.dp,
+          ),
       shape = sheetShape,
       color = if (isFrosted) Color.Transparent else expressiveContainerColor,
       contentColor = sheetRetro?.ink ?: sheetSig?.ink ?: MaterialTheme.colorScheme.onSurface,
@@ -313,6 +320,7 @@ fun PlayerSheet(
         when {
           isFrosted -> null
           sheetRetro != null -> BorderStroke(2.dp, sheetRetro.border)
+          sheetSig?.useDashedBorders == true -> null
           sheetSig != null -> sheetSig.toBorderStroke(app.video.player.ui.liquidglass.rememberSurfaceBorderScale())
           else -> BorderStroke(
             1.dp,

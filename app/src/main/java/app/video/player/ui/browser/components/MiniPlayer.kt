@@ -1157,9 +1157,18 @@ private fun MiniPlayerContent(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         // Edge-to-edge 64dp square poster matching Now Deck
+        val artworkPlayingScale by animateFloatAsState(
+          targetValue = if (isPlaying) 1f else 0.92f,
+          animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.60f, stiffness = 360f),
+          label = "miniArtworkPlayingScale",
+        )
         Box(
           modifier = Modifier
             .size(64.dp)
+            .graphicsLayer {
+              scaleX = artworkPlayingScale
+              scaleY = artworkPlayingScale
+            }
             .clip(RoundedCornerShape(topStart = posterLeftCorner, bottomStart = posterLeftCorner))
             .background(deckFg.copy(alpha = 0.08f)),
           contentAlignment = Alignment.Center,
@@ -1357,16 +1366,24 @@ private fun MiniPlayerContent(
         val nextShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
         val nextInteraction = remember { MutableInteractionSource() }
+        val nextKickX = remember { androidx.compose.animation.core.Animatable(0f) }
         Box(
           modifier = Modifier
             .size(36.dp)
-            .appPressFeedback(nextInteraction, pressedScale = 0.88f, reduceMotion = reduceMotion)
+            .graphicsLayer { translationX = nextKickX.value }
+            .appPressFeedback(nextInteraction, pressedScale = 0.86f, reduceMotion = reduceMotion)
             .clip(nextShape)
             .background(controlBg)
             .then(if (controlBorder != null) Modifier.border(controlBorder, nextShape) else Modifier)
             .clickable(interactionSource = nextInteraction, indication = null) {
               actionHaptics.tick()
               trackSlideDirection = -1
+              if (!reduceMotion) {
+                coroutineScope.launch {
+                  nextKickX.snapTo(6f)
+                  nextKickX.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 600f))
+                }
+              }
               sendTransportAction(MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
             }
             .semantics { contentDescription = nextLabel },

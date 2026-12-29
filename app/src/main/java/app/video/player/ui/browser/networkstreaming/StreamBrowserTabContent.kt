@@ -544,6 +544,8 @@ internal fun StreamBrowserContent(
   val lastPageBeforeHomeByTab = remember { mutableStateMapOf<String, String>() }
   val rawSniffedByTab = remember { mutableMapOf<String, MutableList<SmartMediaSniffer.RawCandidate>>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
+  val lastSniffPageKeyByTab = remember { mutableMapOf<String, String>() }
+  val sniffGenByTab = remember { mutableMapOf<String, Int>() }
   val progressByTab = remember { mutableStateMapOf<String, Int>() }
   val canBackByTab = remember { mutableStateMapOf<String, Boolean>() }
   val canFwdByTab = remember { mutableStateMapOf<String, Boolean>() }
@@ -716,6 +718,8 @@ internal fun StreamBrowserContent(
       lastPageBeforeHomeByTab.clear()
       rawSniffedByTab.clear()
       sniffedByTab.clear()
+      lastSniffPageKeyByTab.clear()
+      sniffGenByTab.clear()
       progressByTab.clear()
       canBackByTab.clear()
       canFwdByTab.clear()
@@ -745,6 +749,16 @@ internal fun StreamBrowserContent(
     onDispose { onRegisterExit?.invoke { onCloseDialog() } }
   }
 
+  fun resetSniffForTabIfNewPage(tabId: String, newUrl: String, force: Boolean = false): Boolean {
+    val key = SmartMediaSniffer.pageNavigationKey(newUrl)
+    if (!force && (key.isBlank() || key == lastSniffPageKeyByTab[tabId])) return false
+    if (key.isNotBlank()) lastSniffPageKeyByTab[tabId] = key
+    sniffGenByTab[tabId] = (sniffGenByTab[tabId] ?: 0) + 1
+    rawSniffedByTab[tabId]?.clear()
+    sniffedByTab[tabId] = emptyList()
+    return true
+  }
+
   fun rebuildSniffedForTab(tabId: String) {
     val raw = rawSniffedByTab[tabId]?.toList().orEmpty()
     sniffedByTab[tabId] = SmartMediaSniffer.buildCleanSniffedList(raw)
@@ -752,6 +766,11 @@ internal fun StreamBrowserContent(
 
   fun recordSniffedForTab(tabId: String, rawUrl: String, pageUrl: String, titleHint: String) {
     if (!latestSettings.captureMediaEnabled) return
+    val currentKey = lastSniffPageKeyByTab[tabId]
+    val urlKey = SmartMediaSniffer.pageNavigationKey(pageUrl)
+    // Drop delayed interceptions belonging to a previous page after navigation.
+    if (!currentKey.isNullOrBlank() && urlKey.isNotBlank() && urlKey != currentKey) return
+    val genAtRecord = sniffGenByTab[tabId] ?: 0
     val cleanUrl = MediaUrlClassifier.stripByteRangeParams(rawUrl)
     if (!cleanUrl.startsWith("http", ignoreCase = true)) return
     if (MediaUrlClassifier.isTinyJunkMediaUrl(cleanUrl)) return
@@ -809,6 +828,7 @@ internal fun StreamBrowserContent(
           baseClient = okHttpClient,
         )
       val list = rawSniffedByTab[tabId] ?: return@launch
+      if ((sniffGenByTab[tabId] ?: 0) != genAtRecord) return@launch
       val idx = list.indexOfFirst { it.url == cleanUrl }
       if (idx >= 0) {
         list[idx] = list[idx].copy(probe = probe)
@@ -1165,6 +1185,7 @@ internal fun StreamBrowserContent(
               progressStalledHidden = false
             }
             if (clean.startsWith("http", true)) {
+              resetSniffForTabIfNewPage(tabId, clean)
               tabUrlRef.set(clean)
               val isCf = isCloudflareChallenge(clean)
               tabIsChallengeRef.set(isCf)
@@ -1231,7 +1252,9 @@ internal fun StreamBrowserContent(
                 if (s.forceZoom) view?.evaluateJavascript(FORCE_ZOOM_JS, null)
                 if (s.forceEnableTextSelection) view?.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
                 if (s.captureMediaEnabled) {
+                  val scanGen = sniffGenByTab[tabId] ?: 0
                   view?.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
+                    if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@evaluateJavascript
                     if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
                     runCatching {
                       val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
@@ -1241,12 +1264,58 @@ internal fun StreamBrowserContent(
                       for (i in 0 until arr.length()) {
                         val found = arr.optString(i)
                         if (found.startsWith("http", true)) {
-                          view.post { recordSniffedForTab(tabId, found, page, title) }
+                          view.post {
+                            if ((sniffGenByTab[tabId] ?: 0) == scanGen) {
+                              recordSniffedForTab(tabId, found, page, title)
+                            }
+                          }
                         }
                       }
                     }
                   }
                 }
+              }
+            }
+          }
+
+          override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            val clean = url.orEmpty()
+            if (!clean.startsWith("http", true)) return
+            val changed = resetSniffForTabIfNewPage(tabId, clean, force = isReload)
+            if (changed) {
+              tabUrlRef.set(clean)
+              StreamBrowserStore.updateTab(tabId, url = clean)
+              if (tabId == latestActiveTabId && !addressFocused) {
+                addressField = TextFieldValue(clean, TextRange(clean.length))
+              }
+              canBackByTab[tabId] = view?.canGoBack() == true
+              canFwdByTab[tabId] = view?.canGoForward() == true
+              if (latestSettings.captureMediaEnabled && view != null) {
+                val scanGen = sniffGenByTab[tabId] ?: 0
+                view.postDelayed({
+                  if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@postDelayed
+                  view.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
+                    if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@evaluateJavascript
+                    if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
+                    runCatching {
+                      val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
+                      val obj = org.json.JSONObject(decoded)
+                      val title = obj.optString("title").ifBlank { view.title.orEmpty() }
+                      val arr = obj.optJSONArray("urls") ?: JSONArray()
+                      for (i in 0 until arr.length()) {
+                        val found = arr.optString(i)
+                        if (found.startsWith("http", true)) {
+                          view.post {
+                            if ((sniffGenByTab[tabId] ?: 0) == scanGen) {
+                              recordSniffedForTab(tabId, found, clean, title)
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }, 800L)
               }
             }
           }
@@ -1450,6 +1519,8 @@ internal fun StreamBrowserContent(
     lastPageBeforeHomeByTab.remove(tabId)
     rawSniffedByTab.remove(tabId)
     sniffedByTab.remove(tabId)
+    lastSniffPageKeyByTab.remove(tabId)
+    sniffGenByTab.remove(tabId)
     progressByTab.remove(tabId)
     canBackByTab.remove(tabId)
     canFwdByTab.remove(tabId)

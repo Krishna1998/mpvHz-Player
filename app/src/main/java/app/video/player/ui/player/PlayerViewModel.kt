@@ -1813,55 +1813,30 @@ class PlayerViewModel(
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
     }
 
-    // 4b. Imported AutoEQ Parametric EQ profile (when enabled and non-bit-perfect)
-    if (!bitPerfect && audioPreferences.autoEqEnabled.get()) {
-      val rawPeq = audioPreferences.autoEqCustomPeq.get()
-      val peq = if (rawPeq.isNotBlank()) app.video.player.audio.autoeq.ParametricEqText.parse(rawPeq) else null
-      if (peq != null) {
-        if (kotlin.math.abs(peq.preampDb) >= 0.01) {
-          filterList.add("volume=volume=${formatEqualizerNumber(peq.preampDb.toFloat())}dB")
-        }
-        val peqFilters =
-          peq.filters.mapNotNull { f ->
-            if (!f.enabled) return@mapNotNull null
-            if (f.type.hasGain && kotlin.math.abs(f.gainDb) < 0.01) return@mapNotNull null
-            val freq = formatEqualizerNumber(f.frequencyHz.toFloat())
-            val q = formatEqualizerNumber(f.q.toFloat().coerceAtLeast(0.05f))
-            val gain = formatEqualizerNumber(f.gainDb.toFloat())
-            when (f.type) {
-              app.video.player.audio.autoeq.PeqFilterType.PEAKING -> "equalizer=f=$freq:t=q:w=$q:g=$gain"
-              app.video.player.audio.autoeq.PeqFilterType.LOW_SHELF -> "bass=f=$freq:t=q:w=$q:g=$gain"
-              app.video.player.audio.autoeq.PeqFilterType.HIGH_SHELF -> "treble=f=$freq:t=q:w=$q:g=$gain"
-              app.video.player.audio.autoeq.PeqFilterType.LOW_PASS -> "lowpass=f=$freq"
-              app.video.player.audio.autoeq.PeqFilterType.HIGH_PASS -> "highpass=f=$freq"
-            }
-          }
-        if (peqFilters.isNotEmpty()) {
-          filterList.add("lavfi=[${peqFilters.joinToString(",")}]")
-        }
-      }
-    }
+    // 4b. AutoEQ Parametric EQ is managed directly by PlaybackSession (@horizonplayer-autoeq)
+    // so it applies live in Music Player, Mini Player, Background, and Video Player.
 
     // 5. Equalizer filters (if enabled). One lavfi graph owns the whole curve so Android AudioFx
     // cannot apply a second, device-dependent EQ on top of it.
     if (state.isEnabled) {
       val filters = state.activeFilters()
       val outputGain = state.recommendedPreampDb() + state.volumeBoostDb
-      if (kotlin.math.abs(outputGain) >= 0.01f) {
-        filterList.add("volume=volume=${formatEqualizerNumber(outputGain)}dB")
-      }
-      if (filters.isNotEmpty()) {
-        val graph =
-          filters.joinToString(",") { filter ->
-            val gain = formatEqualizerNumber(filter.gainDb)
-            val q = formatEqualizerNumber(filter.q)
-            when (filter.kind) {
-              EqualizerFilterKind.BELL -> "equalizer=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-              EqualizerFilterKind.LOW_SHELF -> "bass=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-              EqualizerFilterKind.HIGH_SHELF -> "treble=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-            }
+      val eqNodes = buildList {
+        if (kotlin.math.abs(outputGain) >= 0.01f) {
+          add("volume=${formatEqualizerNumber(outputGain)}dB")
+        }
+        filters.forEach { filter ->
+          val gain = formatEqualizerNumber(filter.gainDb)
+          val q = formatEqualizerNumber(filter.q)
+          when (filter.kind) {
+            EqualizerFilterKind.BELL -> add("equalizer=f=${filter.frequencyHz}:t=q:w=$q:g=$gain")
+            EqualizerFilterKind.LOW_SHELF -> add("bass=f=${filter.frequencyHz}:t=q:w=$q:g=$gain")
+            EqualizerFilterKind.HIGH_SHELF -> add("treble=f=${filter.frequencyHz}:t=q:w=$q:g=$gain")
           }
-        filterList.add("lavfi=[$graph]")
+        }
+      }
+      if (eqNodes.isNotEmpty()) {
+        filterList.add("lavfi=[${eqNodes.joinToString(",")}]")
       }
     }
 
@@ -2755,8 +2730,6 @@ fun restartFromBeginning() {
           audioPreferences.videoClearVoiceEnabled.changes(),
           isAudioOnly,
           audioPreferences.audioChannels.changes(),
-          audioPreferences.autoEqEnabled.changes(),
-          audioPreferences.autoEqCustomPeq.changes(),
           audioPreferences.bitPerfectAudio.changes(),
         ),
       ) { }

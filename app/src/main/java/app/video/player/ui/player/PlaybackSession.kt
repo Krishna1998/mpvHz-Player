@@ -138,12 +138,14 @@ object PlaybackSession : MPVLib.EventObserver {
   private const val TAG = "PlaybackSession"
   private const val SPATIAL_AUDIO_LABEL = "horizonplayer-spatial"
   private const val BALANCE_AUDIO_LABEL = "horizonplayer-balance"
+  private const val AUTO_EQ_LABEL = "horizonplayer-autoeq"
   // Increase side/mid ratio without adding peak gain: each row's absolute weights sum to 1.
   private const val SPATIAL_AUDIO_FILTER =
     "@horizonplayer-spatial:lavfi=[pan=stereo|c0=0.85*c0-0.15*c1|c1=0.85*c1-0.15*c0]"
   private var spatialAudioObserverStarted = false
   private var appliedSpatialFilter: String? = null
   private var appliedBalanceFilter: String? = null
+  private var appliedAutoEqFilter: String? = null
   private val nativeEvents = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
   private var nativeObserver: NativeEventObserver? = null
 
@@ -688,6 +690,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
 
         applicationContext = context.applicationContext
         appliedSpatialFilter = null
+        appliedBalanceFilter = null
+        appliedAutoEqFilter = null
         nativeCoreReady = false
         observedProperties.clear()
         suspendedVideoTrack = null
@@ -2731,6 +2735,8 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
           audioPreferences.audioChannels.changes(),
           audioPreferences.crossfeedEnabled.changes(),
           audioPreferences.channelBalance.changes(),
+          audioPreferences.autoEqEnabled.changes(),
+          audioPreferences.autoEqCustomPeq.changes(),
           audioPreferences.bitPerfectAudio.changes(),
         ),
       ) { }
@@ -2799,6 +2805,48 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     return "@$BALANCE_AUDIO_LABEL:lavfi=[$panArgs]"
   }
 
+  private fun desiredAutoEqFilterLocked(): String? {
+    if (!nativeCoreReady ||
+      MpvConfigOverridePolicy.isOwnedByMpvConf("af") ||
+      audioPreferences.bitPerfectAudio.get() ||
+      !audioPreferences.autoEqEnabled.get()
+    ) return null
+    val current = _state.value
+    if (current.currentItem == null || loadedGeneration != current.generation ||
+      current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+    ) return null
+    if (MPVLib.getPropertyString("audio-params/format")?.startsWith("spdif") == true ||
+      MPVLib.getPropertyString("audio-out-params/format")?.startsWith("spdif") == true
+    ) return null
+    val rawPeq = audioPreferences.autoEqCustomPeq.get()
+    if (rawPeq.isBlank()) return null
+    val peq = app.video.player.audio.autoeq.ParametricEqText.parse(rawPeq) ?: return null
+    fun fmtNum(value: Double): String =
+      String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+    val lavfiNodes = buildList {
+      // Fold preamp gain directly inside lavfi=[...] so modern libmpv never rejects deprecated standalone volume=.
+      if (kotlin.math.abs(peq.preampDb) >= 0.01) {
+        add("volume=${fmtNum(peq.preampDb)}dB")
+      }
+      peq.filters.forEach { f ->
+        if (!f.enabled) return@forEach
+        if (f.type.hasGain && kotlin.math.abs(f.gainDb) < 0.01) return@forEach
+        val freq = fmtNum(f.frequencyHz)
+        val q = fmtNum(f.q.coerceAtLeast(0.05))
+        val gain = fmtNum(f.gainDb)
+        when (f.type) {
+          app.video.player.audio.autoeq.PeqFilterType.PEAKING -> add("equalizer=f=$freq:t=q:w=$q:g=$gain")
+          app.video.player.audio.autoeq.PeqFilterType.LOW_SHELF -> add("bass=f=$freq:t=q:w=$q:g=$gain")
+          app.video.player.audio.autoeq.PeqFilterType.HIGH_SHELF -> add("treble=f=$freq:t=q:w=$q:g=$gain")
+          app.video.player.audio.autoeq.PeqFilterType.LOW_PASS -> add("lowpass=f=$freq")
+          app.video.player.audio.autoeq.PeqFilterType.HIGH_PASS -> add("highpass=f=$freq")
+        }
+      }
+    }
+    if (lavfiNodes.isEmpty()) return null
+    return "@$AUTO_EQ_LABEL:lavfi=[${lavfiNodes.joinToString(",")}]"
+  }
+
   private fun applySpatialAudioLocked() {
     if (!nativeCoreReady || MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
     runCatching {
@@ -2837,6 +2885,29 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
     }.onFailure { error ->
       appliedBalanceFilter = null
       Log.w(TAG, "Unable to update channel balance / crossfeed", error)
+    }
+
+    runCatching {
+      val desiredAutoEq = desiredAutoEqFilterLocked()
+      val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
+      val autoEqPresent = filters.any { (it["label"] as? JsonPrimitive)?.content == AUTO_EQ_LABEL }
+      if (desiredAutoEq == null) {
+        if (autoEqPresent) {
+          MPVLib.command("af", "remove", "@$AUTO_EQ_LABEL")
+          Log.i(TAG, "AutoEQ filter removed")
+        }
+        appliedAutoEqFilter = null
+      } else if (!autoEqPresent || appliedAutoEqFilter != desiredAutoEq) {
+        if (autoEqPresent) {
+          MPVLib.command("af", "remove", "@$AUTO_EQ_LABEL")
+        }
+        MPVLib.command("af", "add", desiredAutoEq)
+        appliedAutoEqFilter = desiredAutoEq
+        Log.i(TAG, "AutoEQ filter applied: $desiredAutoEq")
+      }
+    }.onFailure { error ->
+      appliedAutoEqFilter = null
+      Log.w(TAG, "Unable to update AutoEQ filter", error)
     }
   }
 
@@ -2878,8 +2949,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       // under the same native lock, rather than trusting a blend value calculated before it.
       val spatialFilter = if (property == "af") desiredSpatialFilterLocked() else null
       val balanceFilter = if (property == "af") desiredBalanceFilterLocked() else null
+      val autoEqFilter = if (property == "af") desiredAutoEqFilterLocked() else null
       val spatialLabel = spatialFilter?.substringBefore(':')
       val balanceLabel = balanceFilter?.substringBefore(':')
+      val autoEqLabel = autoEqFilter?.substringBefore(':')
       val valueWithSessionFilters =
         if (property == "blend-subtitles" && isAmbientShaderActive) {
           "no"
@@ -2888,6 +2961,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             if (value.isNotBlank()) add(value)
             if (spatialFilter != null && !value.contains("$spatialLabel:")) add(spatialFilter)
             if (balanceFilter != null && !value.contains("$balanceLabel:")) add(balanceFilter)
+            if (autoEqFilter != null && !value.contains("$autoEqLabel:")) add(autoEqFilter)
           }.joinToString(",")
         } else {
           value
@@ -2896,6 +2970,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       if (property == "af") {
         appliedSpatialFilter = spatialFilter
         appliedBalanceFilter = balanceFilter
+        appliedAutoEqFilter = autoEqFilter
         applySpatialAudioLocked()
       }
       when (property) {

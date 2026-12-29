@@ -209,7 +209,7 @@ val VoidDotRedPalette = SignatureThemePalette(
   onSecondary = Color(0xFF000000),
   tertiary = Color(0xFFFF3352),
   onTertiary = Color(0xFF000000),
-  border = Color.White.copy(alpha = 0.24f),
+  border = Color.White.copy(alpha = 0.48f),
   borderWidth = 1.dp,
   borderRespectsScale = true,
   cardCornerRadius = 14.dp,
@@ -408,11 +408,13 @@ fun Modifier.neoBrutalShadow(
   }
 }
 
-/** GPU-cached dashed rounded-rect outline for Void Dot-Red OLED surfaces. */
+/** GPU-cached dashed rounded-rect outline for Void Dot-Red OLED surfaces (supports per-corner radii). */
 fun Modifier.voidDashedBorder(
   enabled: Boolean,
   color: Color,
   cornerRadius: Dp = 14.dp,
+  topCornerRadius: Dp = cornerRadius,
+  bottomCornerRadius: Dp = cornerRadius,
   strokeWidth: Dp = 1.dp,
   dashLength: Dp = 4.dp,
   gapLength: Dp = 3.dp,
@@ -421,7 +423,22 @@ fun Modifier.voidDashedBorder(
   return drawWithCache {
     val sw = strokeWidth.toPx()
     val half = sw / 2f
-    val cr = (cornerRadius.toPx() - half).coerceAtLeast(0f)
+    val topCr = (topCornerRadius.toPx() - half).coerceAtLeast(0f)
+    val botCr = (bottomCornerRadius.toPx() - half).coerceAtLeast(0f)
+    val path = androidx.compose.ui.graphics.Path().apply {
+      addRoundRect(
+        androidx.compose.ui.geometry.RoundRect(
+          left = half,
+          top = half,
+          right = (size.width - half).coerceAtLeast(half),
+          bottom = (size.height - half).coerceAtLeast(half),
+          topLeftCornerRadius = CornerRadius(topCr, topCr),
+          topRightCornerRadius = CornerRadius(topCr, topCr),
+          bottomRightCornerRadius = CornerRadius(botCr, botCr),
+          bottomLeftCornerRadius = CornerRadius(botCr, botCr),
+        ),
+      )
+    }
     val stroke =
       Stroke(
         width = sw,
@@ -429,16 +446,7 @@ fun Modifier.voidDashedBorder(
       )
     onDrawWithContent {
       drawContent()
-      drawRoundRect(
-        color = color,
-        topLeft = Offset(half, half),
-        size = androidx.compose.ui.geometry.Size(
-          (size.width - sw).coerceAtLeast(0f),
-          (size.height - sw).coerceAtLeast(0f),
-        ),
-        cornerRadius = CornerRadius(cr, cr),
-        style = stroke,
-      )
+      drawPath(path = path, color = color, style = stroke)
     }
   }
 }

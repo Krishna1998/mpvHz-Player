@@ -26,6 +26,7 @@ import android.content.Intent
 import android.net.Uri
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import app.video.player.ui.browser.components.mediaItemMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -1655,7 +1656,7 @@ private fun LocalNetworkContent(
           isConnected = status?.isConnected ?: false,
           isConnecting = status?.isConnecting ?: false,
           error = status?.error,
-          modifier = Modifier.padding(bottom = 0.dp),
+          modifier = mediaItemMotion().padding(bottom = 0.dp),
         )
       }
     }

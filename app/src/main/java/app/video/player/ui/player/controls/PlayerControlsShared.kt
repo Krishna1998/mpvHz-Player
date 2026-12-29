@@ -44,6 +44,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -163,6 +164,9 @@ fun RenderPlayerButton(
     val advancedPreferences = koinInject<AdvancedPreferences>()
     val playerPreferences = koinInject<PlayerPreferences>()
     val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
+    val speedSurfaceStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+    val retroSpeedStyle = speedSurfaceStyle.retroPaletteOrNull()
+    val sigSpeedStyle = speedSurfaceStyle.signaturePaletteOrNull()
     val enableLiquidGlass = liquidGlassActive() && !borderless
     when (button) {
     PlayerButton.BACK_ARROW -> {
@@ -402,7 +406,7 @@ fun RenderPlayerButton(
         if (speedNonOne) {
           val speedTitle = stringResource(R.string.ui_playback_speed)
           val speedDesc = actionTooltipDescription("Cycle speed", "Open Speed sheet")
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidPillButton(
               onClick = onCycleSpeed,
               onLongClick = onOpenSpeedSheet,
@@ -455,19 +459,49 @@ fun RenderPlayerButton(
               description = speedDesc,
               enabled = !configOwned,
             ) {
-            val speedRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-            val speedShape = if (speedRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
+            val speedStyleNow = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+            val speedRetro = speedStyleNow.retroPaletteOrNull()
+            val speedSig = speedStyleNow.signaturePaletteOrNull()
+            val speedDashed = speedSig?.useDashedBorders == true
+            val speedShape = when {
+              speedRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+              speedSig != null -> androidx.compose.foundation.shape.RoundedCornerShape(speedSig.controlCornerRadius)
+              else -> CircleShape
+            }
+            val speedBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
             Box(
               modifier =
                 speedAnimModifier
                   .height(buttonSize)
                   .then(
-                    if (speedRetro != null) Modifier.background(speedRetro.surface, speedShape).border(2.dp, speedRetro.border, speedShape)
-                    else Modifier.outsideShadow(speedShape, radius = 4.dp),
+                    when {
+                      speedRetro != null ->
+                        Modifier.background(speedRetro.surface, speedShape).border(2.dp, speedRetro.border, speedShape)
+                      speedSig != null ->
+                        Modifier
+                          .then(
+                            if (speedSig.hardShadowColor != null) {
+                              Modifier.neoBrutalShadow(speedStyleNow, offset = 2.5.dp, cornerRadius = speedSig.controlCornerRadius)
+                            } else Modifier,
+                          )
+                          .background(speedSig.surface, speedShape)
+                          .then(
+                            if (speedDashed) {
+                              Modifier.voidDashedBorder(
+                                enabled = true,
+                                color = speedSig.border,
+                                cornerRadius = speedSig.controlCornerRadius,
+                              )
+                            } else {
+                              speedSig.toBorderStroke(speedBorderScale)?.let { Modifier.border(it, speedShape) } ?: Modifier
+                            },
+                          )
+                      else -> Modifier.outsideShadow(speedShape, radius = 4.dp)
+                    },
                   )
                   .clip(speedShape)
                   .then(
-                    if (borderless || speedRetro != null) Modifier
+                    if (borderless || speedRetro != null || speedSig != null) Modifier
                     else Modifier.background(speedGlassFill, speedShape).border(1.dp, speedSpecularBorder, speedShape),
                   )
                   .combinedClickable(
@@ -506,7 +540,7 @@ fun RenderPlayerButton(
             }
           }
         } else {
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidIconButton(
               icon = Icons.RoundedFilled.Speed,
               onClick = onCycleSpeed,
@@ -695,7 +729,7 @@ fun RenderPlayerButton(
         label = "FrameNavExpandCollapse",
       ) { expanded ->
         if (expanded) {
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidPillButton(
               onClick = {},
               isInteractive = false,
@@ -814,7 +848,7 @@ fun RenderPlayerButton(
         } else {
           // Collapsed: Show camera icon button
           val frameNavTitle = stringResource(R.string.btn_label_frame_nav)
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidIconButton(
               icon = Icons.RoundedFilled.CameraAlt,
               onClick = {
@@ -1357,7 +1391,7 @@ fun RenderPlayerButton(
         label = "ABLoopExpandCollapse",
       ) { expanded ->
         if (expanded) {
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidPillButton(
               onClick = {},
               isInteractive = false,
@@ -1541,7 +1575,7 @@ fun RenderPlayerButton(
             }
           }
           val loopTitle = stringResource(R.string.btn_label_ab_loop)
-          if (enableLiquidGlass) {
+          if (enableLiquidGlass && retroSpeedStyle == null && sigSpeedStyle == null) {
             LiquidPillButton(
               onClick = onLoopClick,
               height = buttonSize,

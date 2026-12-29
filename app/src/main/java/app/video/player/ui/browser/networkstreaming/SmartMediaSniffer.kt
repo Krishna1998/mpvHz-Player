@@ -28,6 +28,22 @@ import okhttp3.Request
  */
 internal object SmartMediaSniffer {
   private const val MIN_VIDEO_BYTES = 100L * 1024L // 100 KB
+
+  /**
+   * Canonical page key used to detect real page navigations (including SPA history.pushState
+   * route changes on Reddit/X/Instagram) while ignoring in-page `#fragment` jumps.
+   */
+  fun pageNavigationKey(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) return ""
+    val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return trimmed.substringBefore('#')
+    val scheme = uri.scheme.orEmpty().lowercase()
+    val host = uri.host.orEmpty().lowercase()
+    if (host.isBlank()) return ""
+    val path = uri.path.orEmpty().trimEnd('/')
+    val query = uri.encodedQuery.orEmpty()
+    return if (query.isNotEmpty()) "$scheme://$host$path?$query" else "$scheme://$host$path"
+  }
   private const val MIN_AUDIO_BYTES = 10L * 1024L // 10 KB
   private const val MAX_PLAYLIST_BYTES = 128 * 1024
   private const val PROBE_TIMEOUT_MS = 3_500L

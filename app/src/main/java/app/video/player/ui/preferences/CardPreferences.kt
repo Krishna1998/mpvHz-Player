@@ -292,14 +292,14 @@ fun PreferenceCard(
         .fillMaxWidth()
         .clip(RoundedCornerShape(outerRadius))
         .drawWithCache {
-          val halfStroke = if (cardRetroPalette != null) borderStrokePx / 2f else 0f
+          val halfStroke = if (cardRetroPalette != null || isVoidDashed) borderStrokePx / 2f else 0f
           val connectedPaths = frames.mapIndexedNotNull { index, frame ->
             val top = frame.top.toFloat()
             val bottom = frame.bottom.toFloat()
             if (bottom <= top) return@mapIndexedNotNull null
-            val topRadius = if (index == 0) outerRadius.toPx() else innerRadius.toPx()
+            val topRadius = ((if (index == 0) outerRadius.toPx() else innerRadius.toPx()) - halfStroke).coerceAtLeast(0f)
             val bottomRadius =
-              if (index == frames.lastIndex) outerRadius.toPx() else innerRadius.toPx()
+              ((if (index == frames.lastIndex) outerRadius.toPx() else innerRadius.toPx()) - halfStroke).coerceAtLeast(0f)
             val path = Path().apply {
               addRoundRect(
                 RoundRect(
@@ -321,7 +321,7 @@ fun PreferenceCard(
               if (cardRetroPalette != null) {
                 drawPath(path, color = cardRetroPalette.border, style = Stroke(width = borderStrokePx))
               } else if ((isMinimalOutline || isVoidDashed) && isTileSelected && borderStrokePx > 0f) {
-                drawPath(path, color = selectedOutlineColor, style = Stroke(width = borderStrokePx))
+                drawPath(path, color = selectedOutlineColor, style = Stroke(width = if (isVoidDashed) maxOf(borderStrokePx, 1.25.dp.toPx()) else borderStrokePx))
               } else if (borderBrush != null && borderStrokePx > 0f) {
                 drawPath(path, brush = borderBrush, style = Stroke(width = borderStrokePx, pathEffect = dashPathEffect))
               }

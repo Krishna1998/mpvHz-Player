@@ -20,6 +20,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -1015,16 +1016,6 @@ internal fun ExpressivePillNavigationBar(
     )
   }
   var hasInitializedSelection by remember(motion) { mutableStateOf(false) }
-  val glidePosState = animateFloatAsState(
-    targetValue = visualIndex(selectedIndex).toFloat(),
-    animationSpec =
-      if (reducedMotion || !hasInitializedSelection) snap()
-      else tween(
-        durationMillis = 220,
-        easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
-      ),
-    label = "nav_pure_glide_pos",
-  )
   LaunchedEffect(selectedTab) { NavigationBarState.expandNavLabels() }
   LaunchedEffect(selectedIndex, motion, reducedMotion, selectionResetKey) {
     if (!hasInitializedSelection || reducedMotion) {
@@ -1034,10 +1025,10 @@ internal fun ExpressivePillNavigationBar(
       motion.select(visualIndex(selectedIndex))
     }
   }
-  LaunchedEffect(motion.dragging, reducedMotion) {
-    if (!motion.dragging || reducedMotion) return@LaunchedEffect
+  LaunchedEffect(motion.running, motion.dragging, reducedMotion) {
+    if ((!motion.running && !motion.dragging) || reducedMotion) return@LaunchedEffect
     var previousFrame = withFrameNanos { it }
-    while (motion.dragging) {
+    while (motion.running || motion.dragging) {
       withFrameNanos { now ->
         motion.advance((now - previousFrame) / 1_000_000_000.0)
         previousFrame = now
@@ -1095,12 +1086,21 @@ internal fun ExpressivePillNavigationBar(
                   androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
               }
 
+            val iconPopScale by animateFloatAsState(
+              targetValue = if (isTabSelected) 1.12f else 0.96f,
+              animationSpec =
+                if (reducedMotion) snap()
+                else spring(dampingRatio = 0.45f, stiffness = 580f),
+              label = "nav_tab_icon_pop",
+            )
             Box(
               modifier =
                 Modifier
                   .weight(1f)
                   .fillMaxHeight()
                   .graphicsLayer {
+                    scaleX = iconPopScale
+                    scaleY = iconPopScale
                     if (isSlimHairline && isTabSelected) {
                       translationY = -2.dp.toPx()
                     }
@@ -1366,6 +1366,11 @@ internal fun ExpressivePillNavigationBar(
     if (isFullDocked) {
       modifier
         .fillMaxWidth()
+        .graphicsLayer {
+          if (!reducedMotion) {
+            translationY = motion.frame.trackOffsetY * 0.45f
+          }
+        }
         .then(
           if (isTabGlowStyle) {
             Modifier.drawWithContent {
@@ -1381,6 +1386,20 @@ internal fun ExpressivePillNavigationBar(
         .widthIn(max = NavigationBarState.navigationPillMaxWidth)
         .fillMaxWidth()
         .height(trackHeight)
+        .graphicsLayer {
+          if (!reducedMotion) {
+            val f = motion.frame
+            translationX = f.panelOffset
+            translationY = f.trackOffsetY
+            scaleX = f.trackScale * f.trackScaleX
+            scaleY = f.trackScale
+            transformOrigin =
+              androidx.compose.ui.graphics.TransformOrigin(
+                pivotFractionX = if (size.width > 0f) (f.originX / size.width).coerceIn(0f, 1f) else 0.5f,
+                pivotFractionY = 0.5f,
+              )
+          }
+        }
         .then(
           if (isTabGlowStyle) {
             Modifier.drawWithContent {
@@ -1466,17 +1485,19 @@ internal fun ExpressivePillNavigationBar(
         innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
         else -> CircleShape
       }
-      // Option A: Pure GPU Glide Pill — single drawRoundRect driven in draw phase (zero Path, zero ClipOp.Difference, zero recomposition).
+      // Pure GPU Jelly Pill — single drawRoundRect driven directly by 120Hz spring physics in draw phase
+      // (zero Path, zero ClipOp.Difference, zero recomposition per frame).
       Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
         val insetPx = 4.dp.toPx()
         val count = visibleTabs.size.coerceAtLeast(1)
         val usableW = (size.width - insetPx * 2f).coerceAtLeast(0f)
         val slotW = usableW / count
-        val currentPos = if (motion.dragging) motion.frame.position else glidePosState.value
+        val f = motion.frame
+        val currentPos = f.position
         if (isSlimHairline) {
           val centerX = insetPx + slotW * (currentPos + 0.5f)
-          val barW = 16.dp.toPx()
-          val barH = 2.5.dp.toPx()
+          val barW = (16.dp.toPx() * f.pillScaleX).coerceIn(12.dp.toPx(), slotW * 0.72f)
+          val barH = (2.5.dp.toPx() * f.pillScaleY).coerceIn(2.dp.toPx(), 4.dp.toPx())
           val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
           val indicatorColor =
             when {
@@ -1495,18 +1516,22 @@ internal fun ExpressivePillNavigationBar(
             cornerRadius = cornerR,
           )
         } else {
-          val pillTop = insetPx
-          val pillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
-          val pillLeft = insetPx + slotW * currentPos
+          val basePillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
+          val maxPillH = (size.height - insetPx * 1.4f).coerceAtLeast(0f)
+          val pillW = (slotW * f.pillScaleX).coerceIn(slotW * 0.80f, usableW)
+          val pillH = (basePillH * f.pillScaleY).coerceIn(basePillH * 0.78f, maxPillH)
+          val centerX = insetPx + slotW * (currentPos + 0.5f)
+          val pillLeft = (centerX - pillW / 2f).coerceIn(insetPx, (size.width - insetPx - pillW).coerceAtLeast(insetPx))
+          val pillTop = ((size.height - pillH) / 2f).coerceAtLeast(insetPx * 0.7f)
           val pillCornerPx =
             when {
               isSharpNav -> 0f
               innerPillCornerPx != null -> innerPillCornerPx
-              else -> minOf(slotW, pillH) / 2f
+              else -> minOf(pillW, pillH) / 2f
             }
           val cornerR = androidx.compose.ui.geometry.CornerRadius(pillCornerPx, pillCornerPx)
           val pillOffset = androidx.compose.ui.geometry.Offset(pillLeft, pillTop)
-          val pillSize = androidx.compose.ui.geometry.Size(slotW, pillH)
+          val pillSize = androidx.compose.ui.geometry.Size(pillW, pillH)
           drawRoundRect(
             color = if (retroNavPalette != null) retroNavPalette.primary else selectedSurface,
             topLeft = pillOffset,

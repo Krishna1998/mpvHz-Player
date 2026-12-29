@@ -656,7 +656,7 @@ private fun SettingsSearchPillBar(
       .clip(searchShape)
       .voidDashedBorder(
         enabled = searchDashed,
-        color = Color.White.copy(alpha = 0.24f),
+        color = Color.White.copy(alpha = 0.46f),
         cornerRadius = 10.dp,
       )
       .clickable(onClick = onClick),
@@ -726,7 +726,7 @@ private fun ExpressiveProfileSummaryCard(
       .clip(shape)
       .voidDashedBorder(
         enabled = profileDashed,
-        color = Color.White.copy(alpha = 0.24f),
+        color = Color.White.copy(alpha = 0.46f),
         cornerRadius = 14.dp,
       )
       .clickable(onClick = onClick),
@@ -823,10 +823,12 @@ private fun SettingsSectionBlock(
         val itemStyleNow = rememberSurfaceInterfaceStyle()
         val itemDashed = itemStyleNow.signaturePaletteOrNull()?.useDashedBorders == true
         val effectiveCardBorder = when {
-          itemDashed && isSelected -> BorderStroke(1.dp, colorScheme.primary)
+          itemDashed && isSelected -> BorderStroke(1.25.dp, colorScheme.primary)
           itemDashed -> null
           else -> cardBorder
         }
+        val topCornerDp = if (index == 0) 14.dp else 4.dp
+        val bottomCornerDp = if (index == section.items.lastIndex) 14.dp else 4.dp
         Surface(
           modifier = Modifier
             .fillMaxWidth()
@@ -836,8 +838,9 @@ private fun SettingsSectionBlock(
             .clip(itemShape)
             .voidDashedBorder(
               enabled = itemDashed && !isSelected,
-              color = Color.White.copy(alpha = 0.22f),
-              cornerRadius = 4.dp,
+              color = Color.White.copy(alpha = 0.44f),
+              topCornerRadius = topCornerDp,
+              bottomCornerRadius = bottomCornerDp,
             )
             .clickable { onItemClick(destination) },
           shape = itemShape,

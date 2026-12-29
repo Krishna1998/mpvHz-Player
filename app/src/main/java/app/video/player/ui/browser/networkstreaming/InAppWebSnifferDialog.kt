@@ -301,6 +301,8 @@ fun InAppWebSnifferDialog(
   var addressBar by remember { mutableStateOf(startUrl) }
   var currentPageUrl by remember { mutableStateOf(startUrl) }
   val activePageUrlRef = remember { java.util.concurrent.atomic.AtomicReference(startUrl) }
+  val lastSniffPageKeyRef = remember { java.util.concurrent.atomic.AtomicReference(SmartMediaSniffer.pageNavigationKey(startUrl)) }
+  val sniffGenRef = remember { java.util.concurrent.atomic.AtomicInteger(0) }
   var pageTitle by remember { mutableStateOf(SnifferBrowserSession.lastPageTitle) }
   var loadProgress by remember { mutableIntStateOf(0) }
   var canGoBack by remember { mutableStateOf(false) }
@@ -587,6 +589,11 @@ fun InAppWebSnifferDialog(
   ) {
     val raw = candidateUrl.trim()
     if (!MediaUrlClassifier.isMediaAssetUrl(raw)) return
+    val currentKey = lastSniffPageKeyRef.get()
+    val urlKey = SmartMediaSniffer.pageNavigationKey(pageUrl)
+    // Ignore stale interceptions belonging to a previous page after navigation.
+    if (currentKey.isNotBlank() && urlKey.isNotBlank() && urlKey != currentKey) return
+    val genAtRecord = sniffGenRef.get()
     val clean = MediaUrlClassifier.stripByteRangeParams(raw)
     synchronized(seenUrls) {
       if (!seenUrls.add(clean)) return
@@ -655,6 +662,7 @@ fun InAppWebSnifferDialog(
           }.getOrDefault(emptyList())
         if (variants.isNotEmpty()) {
           kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (sniffGenRef.get() != genAtRecord) return@withContext
             expandedMasters.add(clean)
             variants.forEach { v ->
               if (synchronized(seenUrls) { seenUrls.add(v.url) }) {
@@ -684,6 +692,7 @@ fun InAppWebSnifferDialog(
   }
 
   fun clearDetectedMedia() {
+    sniffGenRef.incrementAndGet()
     rawAssets.clear()
     detectedUrls.clear()
     lastDetectedUrls = emptyList()
@@ -696,9 +705,19 @@ fun InAppWebSnifferDialog(
     synchronized(seenUrls) { seenUrls.clear() }
   }
 
+  fun resetSniffIfNewPage(newUrl: String, force: Boolean = false): Boolean {
+    val key = SmartMediaSniffer.pageNavigationKey(newUrl)
+    if (!force && (key.isBlank() || key == lastSniffPageKeyRef.get())) return false
+    if (key.isNotBlank()) lastSniffPageKeyRef.set(key)
+    clearDetectedMedia()
+    return true
+  }
+
   fun runUniversalPageScan(view: WebView?, page: String) {
     if (view == null) return
+    val scanGen = sniffGenRef.get()
     view.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
+      if (sniffGenRef.get() != scanGen) return@evaluateJavascript
       if (result.isNullOrBlank() || result == "null") return@evaluateJavascript
       runCatching {
         val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
@@ -706,6 +725,7 @@ fun InAppWebSnifferDialog(
         val bestTitle = obj.optString("title").trim()
         if (bestTitle.isNotBlank()) {
           view.post {
+            if (sniffGenRef.get() != scanGen) return@post
             if (pageTitle.isBlank() || bestTitle.length > pageTitle.length) {
               pageTitle = bestTitle
               SnifferBrowserSession.lastPageTitle = bestTitle
@@ -722,7 +742,11 @@ fun InAppWebSnifferDialog(
         for (i in 0 until arr.length()) {
           val found = arr.optString(i)
           if (found.startsWith("http", ignoreCase = true)) {
-            view.post { recordSniffed(found, page) }
+            view.post {
+              if (sniffGenRef.get() == scanGen) {
+                recordSniffed(found, page)
+              }
+            }
           }
         }
       }
@@ -1125,6 +1149,9 @@ fun InAppWebSnifferDialog(
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                       if (!url.isNullOrBlank()) {
+                        if (url.startsWith("http", ignoreCase = true)) {
+                          resetSniffIfNewPage(url)
+                        }
                         activePageUrlRef.set(url)
                         currentPageUrl = url
                         addressBar = url
@@ -1156,6 +1183,28 @@ fun InAppWebSnifferDialog(
                           )
                         }
                         runUniversalPageScan(view, page)
+                      }
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                      super.doUpdateVisitedHistory(view, url, isReload)
+                      val clean = url.orEmpty()
+                      if (!clean.startsWith("http", ignoreCase = true)) return
+                      val changed = resetSniffIfNewPage(clean, force = isReload)
+                      if (changed) {
+                        activePageUrlRef.set(clean)
+                        currentPageUrl = clean
+                        addressBar = clean
+                        SnifferBrowserSession.lastPageUrl = clean
+                        updateNavFlags(view)
+                        if (view != null) {
+                          val scanGen = sniffGenRef.get()
+                          view.postDelayed({
+                            if (sniffGenRef.get() == scanGen) {
+                              runUniversalPageScan(view, clean)
+                            }
+                          }, 800L)
+                        }
                       }
                     }
 

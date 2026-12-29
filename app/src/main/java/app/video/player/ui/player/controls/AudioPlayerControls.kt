@@ -1573,30 +1573,6 @@ fun AudioPlayerControls(
               else -> codecUpper
             }
           }
-          if (canSwitchToVideo) {
-            ReactiveIconButton(
-              onClick = { viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet) },
-              tooltipTitle = stringResource(R.string.player_switch_to_video),
-              tooltipDescription = "Instant switch to video at the current timestamp",
-              tooltipAnchorPosition = TooltipAnchorPosition.Below,
-              modifier =
-                Modifier
-                  .audioGlassSurface(
-                    shape = headerBtnShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
-                    highlightAlpha = 0.28f,
-                    elevation = 3.dp,
-                  )
-                  .size(48.dp * audioButtonScale),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Videocam,
-                contentDescription = stringResource(R.string.player_switch_to_video),
-                tint = headerInk,
-                modifier = Modifier.size(24.dp * audioButtonScale),
-              )
-            }
-          }
           Box {
             ReactiveIconButton(
               onClick = { moreMenuExpanded = true },
@@ -1629,6 +1605,7 @@ fun AudioPlayerControls(
             val bitPerfectAudio by audioPreferences.bitPerfectAudio.collectAsState()
             val menuItemCount =
               8 +
+                (if (canSwitchToVideo) 1 else 0) +
                 (if (canShareTrack) 1 else 0) +
                 (if (canDownloadTrack) 1 else 0) +
                 (if (showAudioBgOption) 1 else 0)
@@ -1639,6 +1616,24 @@ fun AudioPlayerControls(
               onDismissRequest = { moreMenuExpanded = false },
               offset = DpOffset(0.dp, 8.dp),
             ) {
+              if (canSwitchToVideo) {
+                AppDropdownMenuItem(
+                  text = { Text(stringResource(R.string.player_switch_to_video)) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Videocam,
+                      contentDescription = null,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  index = nextMenuIndex++,
+                  itemCount = menuItemCount,
+                  onClick = {
+                    moreMenuExpanded = false
+                    viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet)
+                  },
+                )
+              }
               val speedActive = kotlin.math.abs((playbackSpeed ?: 1f) - 1f) > 0.001f
               val speedLabel =
                 if (speedActive) {
@@ -4115,12 +4110,19 @@ private fun CarDrivingModeOverlay(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        val carPrevInteraction = remember { MutableInteractionSource() }
+        val carPlayInteraction = remember { MutableInteractionSource() }
+        val carNextInteraction = remember { MutableInteractionSource() }
+        val carReduceMotion = AppMotion.playerReducedMotion()
         Surface(
           onClick = onPrevious,
           enabled = hasPrevious,
           shape = CircleShape,
           color = Color(0xFF1E222B),
-          modifier = Modifier.size(88.dp),
+          interactionSource = carPrevInteraction,
+          modifier = Modifier
+            .size(88.dp)
+            .appPressFeedback(carPrevInteraction, enabled = hasPrevious, pressedScale = 0.88f, reduceMotion = carReduceMotion),
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -4136,14 +4138,18 @@ private fun CarDrivingModeOverlay(
           onClick = onPlayPause,
           shape = CircleShape,
           color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(116.dp),
+          interactionSource = carPlayInteraction,
+          modifier = Modifier
+            .size(116.dp)
+            .appPressFeedback(carPlayInteraction, pressedScale = 0.90f, reduceMotion = carReduceMotion),
         ) {
           Box(contentAlignment = Alignment.Center) {
-            Icon(
+            AnimatedIcon(
               imageVector = if (isPaused) Icons.RoundedFilled.PlayArrow else Icons.RoundedFilled.Pause,
               contentDescription = if (isPaused) "Play" else "Pause",
               tint = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size(56.dp),
+              reduceMotion = carReduceMotion,
             )
           }
         }
@@ -4153,7 +4159,10 @@ private fun CarDrivingModeOverlay(
           enabled = hasNext,
           shape = CircleShape,
           color = Color(0xFF1E222B),
-          modifier = Modifier.size(88.dp),
+          interactionSource = carNextInteraction,
+          modifier = Modifier
+            .size(88.dp)
+            .appPressFeedback(carNextInteraction, enabled = hasNext, pressedScale = 0.88f, reduceMotion = carReduceMotion),
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(

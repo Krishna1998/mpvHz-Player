@@ -21,6 +21,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -163,6 +164,11 @@ fun DraggablePanel(
             },
           )
           .then(Modifier.softClayHighlight(panelStyle, cornerRadius = panelSig?.cardCornerRadius ?: 0.dp))
+          .voidDashedBorder(
+            enabled = panelSig?.useDashedBorders == true,
+            color = panelSig?.border ?: Color.White.copy(alpha = 0.48f),
+            cornerRadius = panelSig?.cardCornerRadius ?: 14.dp,
+          )
           .playerGlassSurface(backdrop, resolvedPanelShape, panelColor, enabled = useGlass),
       shape = resolvedPanelShape,
       color = when {
@@ -182,6 +188,7 @@ fun DraggablePanel(
         when {
           useGlass -> null
           panelRetro != null -> BorderStroke(2.dp, panelRetro.border)
+          panelSig?.useDashedBorders == true -> null
           panelSig != null -> panelSig.toBorderStroke(panelBorderScale)
           else -> border ?: BorderStroke(
             1.dp,

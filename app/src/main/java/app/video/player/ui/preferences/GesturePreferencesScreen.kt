@@ -619,42 +619,6 @@ object GesturePreferencesScreen : Screen {
                   )
                 },
               )
-
-              val doubleTapKeyCodes =
-                listOf(
-                  CustomKeyCodes.DoubleTapLeft,
-                  CustomKeyCodes.DoubleTapCenter,
-                  CustomKeyCodes.DoubleTapRight,
-                ).map { it.keyCode }.toImmutableList()
-              ExpressivePreferenceItem {
-              FooterPreference(
-                summary = {
-                  var annotatedString =
-                    buildAnnotatedString {
-                      append(stringResource(R.string.pref_gesture_double_tap_custom_info))
-                    }
-
-                  doubleTapKeyCodes.forEach { keyCode ->
-                    annotatedString =
-                      buildAnnotatedString {
-                        val startIndex = annotatedString.indexOf(keyCode)
-                        val endIndex = startIndex + keyCode.length
-                        append(annotatedString)
-                        addStyle(
-                          style = SpanStyle(fontWeight = FontWeight.Bold),
-                          start = startIndex,
-                          end = endIndex,
-                        )
-                      }
-                  }
-
-                  Text(
-                    text = annotatedString,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              }
             }
           }
 
@@ -745,42 +709,6 @@ object GesturePreferencesScreen : Screen {
                           mediaNextGesture.titleRes
                         },
                       ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              }
-
-              val mediaKeyCodes =
-                listOf(
-                  CustomKeyCodes.MediaPrevious,
-                  CustomKeyCodes.MediaPlay,
-                  CustomKeyCodes.MediaNext,
-                ).map { it.keyCode }.toImmutableList()
-              ExpressivePreferenceItem {
-              FooterPreference(
-                summary = {
-                  var annotatedString =
-                    buildAnnotatedString {
-                      append(stringResource(R.string.pref_gesture_media_custom_info))
-                    }
-
-                  mediaKeyCodes.forEach { keyCode ->
-                    annotatedString =
-                      buildAnnotatedString {
-                        val startIndex = annotatedString.indexOf(keyCode)
-                        val endIndex = startIndex + keyCode.length
-                        append(annotatedString)
-                        addStyle(
-                          style = SpanStyle(fontWeight = FontWeight.Bold),
-                          start = startIndex,
-                          end = endIndex,
-                        )
-                      }
-                  }
-
-                  Text(
-                    text = annotatedString,
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },

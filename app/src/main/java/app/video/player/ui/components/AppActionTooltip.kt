@@ -35,9 +35,12 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.appPressFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -162,6 +165,8 @@ fun AppTooltipIconButton(
   content: @Composable () -> Unit,
 ) {
   val resolvedShapes = retroIconButtonShapes(shapes)
+  val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+  val pressMod = Modifier.appPressFeedback(resolvedInteraction, enabled = enabled, pressedScale = 0.86f, reduceMotion = AppMotion.shouldReduceMotion())
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -171,11 +176,11 @@ fun AppTooltipIconButton(
   ) {
     IconButton(
       onClick = onClick,
-      modifier = modifier,
+      modifier = modifier.then(pressMod),
       enabled = enabled,
       colors = colors,
       shapes = resolvedShapes,
-      interactionSource = interactionSource,
+      interactionSource = resolvedInteraction,
       content = content,
     )
   }
@@ -198,6 +203,8 @@ fun AppTooltipFilledTonalIconButton(
   content: @Composable () -> Unit,
 ) {
   val resolvedShapes = retroIconButtonShapes(shapes)
+  val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+  val pressMod = Modifier.appPressFeedback(resolvedInteraction, enabled = enabled, pressedScale = 0.86f, reduceMotion = AppMotion.shouldReduceMotion())
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -207,11 +214,11 @@ fun AppTooltipFilledTonalIconButton(
   ) {
     FilledTonalIconButton(
       onClick = onClick,
-      modifier = modifier,
+      modifier = modifier.then(pressMod),
       enabled = enabled,
       colors = colors,
       shapes = resolvedShapes,
-      interactionSource = interactionSource,
+      interactionSource = resolvedInteraction,
       content = content,
     )
   }
@@ -234,6 +241,8 @@ fun AppTooltipFilledIconButton(
   content: @Composable () -> Unit,
 ) {
   val resolvedShapes = retroIconButtonShapes(shapes)
+  val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+  val pressMod = Modifier.appPressFeedback(resolvedInteraction, enabled = enabled, pressedScale = 0.86f, reduceMotion = AppMotion.shouldReduceMotion())
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -243,11 +252,11 @@ fun AppTooltipFilledIconButton(
   ) {
     FilledIconButton(
       onClick = onClick,
-      modifier = modifier,
+      modifier = modifier.then(pressMod),
       enabled = enabled,
       colors = colors,
       shapes = resolvedShapes,
-      interactionSource = interactionSource,
+      interactionSource = resolvedInteraction,
       content = content,
     )
   }
@@ -270,6 +279,8 @@ fun AppTooltipOutlinedIconButton(
   content: @Composable () -> Unit,
 ) {
   val resolvedShapes = retroIconButtonShapes(shapes)
+  val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+  val pressMod = Modifier.appPressFeedback(resolvedInteraction, enabled = enabled, pressedScale = 0.86f, reduceMotion = AppMotion.shouldReduceMotion())
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -279,11 +290,11 @@ fun AppTooltipOutlinedIconButton(
   ) {
     OutlinedIconButton(
       onClick = onClick,
-      modifier = modifier,
+      modifier = modifier.then(pressMod),
       enabled = enabled,
       colors = colors,
       shapes = resolvedShapes,
-      interactionSource = interactionSource,
+      interactionSource = resolvedInteraction,
       content = content,
     )
   }
@@ -305,6 +316,8 @@ fun AppTooltipIconToggleButton(
   interactionSource: MutableInteractionSource? = null,
   content: @Composable () -> Unit,
 ) {
+  val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+  val pressMod = Modifier.appPressFeedback(resolvedInteraction, enabled = enabled, pressedScale = 0.86f, reduceMotion = AppMotion.shouldReduceMotion())
   AppActionTooltipBox(
     title = tooltipTitle,
     description = tooltipDescription,
@@ -315,10 +328,10 @@ fun AppTooltipIconToggleButton(
     IconToggleButton(
       checked = checked,
       onCheckedChange = onCheckedChange,
-      modifier = modifier,
+      modifier = modifier.then(pressMod),
       enabled = enabled,
       colors = colors,
-      interactionSource = interactionSource,
+      interactionSource = resolvedInteraction,
       content = content,
     )
   }

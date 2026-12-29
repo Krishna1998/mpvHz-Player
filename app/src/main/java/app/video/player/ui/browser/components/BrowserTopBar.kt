@@ -13,6 +13,8 @@ import android.os.Build
 import app.video.player.ui.components.AppToast as Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -157,6 +159,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.appPressFeedback
 import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroKeycapPress
@@ -1411,14 +1414,24 @@ fun SubCategoryTabChip(
   val onSurface = MaterialTheme.colorScheme.onSurface
   val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
   val reduceMotion = AppMotion.shouldReduceMotion()
+  val chipInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   val chipScale by animateFloatAsState(
-    targetValue = if (selected) 1.03f else 0.97f,
+    targetValue = if (selected) 1.04f else 0.96f,
     animationSpec = if (reduceMotion) {
       tween(0)
     } else {
-      spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+      spring(dampingRatio = 0.48f, stiffness = 620f)
     },
     label = "sub_cat_chip_scale",
+  )
+  val iconPop by animateFloatAsState(
+    targetValue = if (selected) 1.10f else 1f,
+    animationSpec = if (reduceMotion) {
+      tween(0)
+    } else {
+      spring(dampingRatio = 0.45f, stiffness = 640f)
+    },
+    label = "sub_cat_icon_pop",
   )
 
   val retroPalette = surfaceStyle.retroPaletteOrNull()
@@ -1485,6 +1498,7 @@ fun SubCategoryTabChip(
         scaleX = chipScale
         scaleY = chipScale
       }
+      .appPressFeedback(chipInteraction, pressedScale = 0.90f, reduceMotion = reduceMotion)
       .height(34.dp)
       .widthIn(min = 36.dp)
       .clip(chipShape)
@@ -1495,7 +1509,11 @@ fun SubCategoryTabChip(
         color = Color.White.copy(alpha = 0.25f),
         cornerRadius = chipSig?.controlCornerRadius ?: 8.dp,
       )
-      .clickable(onClick = onClick)
+      .clickable(
+        interactionSource = chipInteraction,
+        indication = androidx.compose.material3.ripple(bounded = true),
+        onClick = onClick,
+      )
       .padding(horizontal = if (selected) 13.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
@@ -1504,12 +1522,17 @@ fun SubCategoryTabChip(
       imageVector = icon,
       contentDescription = label,
       tint = fg,
-      modifier = Modifier.size(16.dp),
+      modifier = Modifier
+        .size(16.dp)
+        .graphicsLayer {
+          scaleX = iconPop
+          scaleY = iconPop
+        },
     )
     AnimatedVisibility(
       visible = selected,
-      enter = fadeIn(tween(150)) + expandHorizontally(tween(200)),
-      exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(140)) + expandHorizontally(spring(dampingRatio = 0.72f, stiffness = 480f)),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(100)) + shrinkHorizontally(spring(dampingRatio = 0.85f, stiffness = 560f)),
     ) {
       Text(
         text = label,

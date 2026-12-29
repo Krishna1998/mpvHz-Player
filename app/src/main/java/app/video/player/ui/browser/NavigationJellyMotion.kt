@@ -42,11 +42,11 @@ internal data class NavigationJellyFrame(
 
 @Stable
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
-  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 620.0, 0.72)
-  private val velocity = NavigationJellySpring(0.0, 340.0, 0.65)
-  private val press = NavigationJellySpring(0.0, 760.0, 0.76)
-  private val scaleX = NavigationJellySpring(1.0, 380.0, 0.50)
-  private val scaleY = NavigationJellySpring(1.0, 420.0, 0.62)
+  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 500.0, 0.62)
+  private val velocity = NavigationJellySpring(0.0, 320.0, 0.58)
+  private val press = NavigationJellySpring(0.0, 720.0, 0.68)
+  private val scaleX = NavigationJellySpring(1.0, 400.0, 0.45)
+  private val scaleY = NavigationJellySpring(1.0, 460.0, 0.54)
   private val panel = NavigationJellySpring(0.0, 300.0, 1.0)
   private val distortionDamping = 18.0 / (2 * sqrt(240.0 * 0.9))
   private val trackY = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
@@ -124,8 +124,8 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     if (dist > 0.05) {
       // Crisp horizontal jelly stretch & area-preserving vertical squash that stays inside the bar.
       val impulse = dist.coerceAtMost(2.5)
-      scaleX.velocity = 1.55 * impulse
-      scaleY.velocity = -0.68 * impulse
+      scaleX.velocity = 1.95 * impulse
+      scaleY.velocity = -0.82 * impulse
     }
     running = true
   }
@@ -218,8 +218,8 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     val speedMag = velocity.value.coerceAtLeast(0.0)
     // Smooth saturating stretch curve: snappy on jumps, zero explosive overshoot.
     val stretchFactor = speedMag / (speedMag + 3.2)
-    val nextScaleX = (scaleX.value + stretchFactor * 0.18).coerceIn(0.88, 1.24)
-    val nextScaleY = (scaleY.value - stretchFactor * 0.11).coerceIn(0.80, 1.0)
+    val nextScaleX = (scaleX.value + stretchFactor * 0.22).coerceIn(0.88, 1.24)
+    val nextScaleY = (scaleY.value - stretchFactor * 0.12).coerceIn(0.80, 1.06)
     frame = NavigationJellyFrame(
       position = position.value.toFloat(),
       pillScaleX = nextScaleX.toFloat(),

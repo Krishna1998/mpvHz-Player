@@ -28,6 +28,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import com.kyant.shapes.Capsule
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -304,7 +305,19 @@ fun AdaptiveControlsContainer(
                     .clip(fallbackShape)
                     .background(sigPalette.surfaceAlt.copy(alpha = 0.94f), fallbackShape)
                     .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigPalette.controlCornerRadius))
-                    .then(if (sigBorder != null) Modifier.border(sigBorder, fallbackShape) else Modifier)
+                    .then(
+                      if (sigPalette.useDashedBorders) {
+                        Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = sigPalette.border,
+                          cornerRadius = sigPalette.controlCornerRadius,
+                        )
+                      } else if (sigBorder != null) {
+                        Modifier.border(sigBorder, fallbackShape)
+                      } else {
+                        Modifier
+                      },
+                    )
                 }
                 useGlassSurface ->
                   Modifier
