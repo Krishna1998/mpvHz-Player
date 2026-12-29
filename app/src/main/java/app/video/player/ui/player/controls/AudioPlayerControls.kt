@@ -1603,8 +1603,11 @@ fun AudioPlayerControls(
               currentItem != null && YouTubePlaybackResolver.isYouTubeItem(currentItem)
             val showAudioBgOption = !isAudiobook
             val bitPerfectAudio by audioPreferences.bitPerfectAudio.collectAsState()
+            val autoEqEnabled by audioPreferences.autoEqEnabled.collectAsState()
+            val autoEqModel by audioPreferences.autoEqModel.collectAsState()
+            val autoEqCustomPeq by audioPreferences.autoEqCustomPeq.collectAsState()
             val menuItemCount =
-              8 +
+              9 +
                 (if (canSwitchToVideo) 1 else 0) +
                 (if (canShareTrack) 1 else 0) +
                 (if (canDownloadTrack) 1 else 0) +
@@ -1890,6 +1893,61 @@ fun AudioPlayerControls(
                         "Bit-Perfect Audio OFF"
                     },
                     if (enabled) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                  ).show()
+                },
+              )
+
+              val hasAutoEqProfile = autoEqCustomPeq.isNotBlank()
+              val autoEqLabel =
+                if (autoEqEnabled && autoEqModel.isNotBlank() && autoEqModel != "None") {
+                  "AutoEQ (${autoEqModel.substringBefore(" (").take(18)})"
+                } else {
+                  "AutoEQ"
+                }
+              AppDropdownMenuItem(
+                text = { Text(autoEqLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Equalizer,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                trailingIcon = {
+                  if (autoEqEnabled && hasAutoEqProfile) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Check,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                },
+                selected = autoEqEnabled && hasAutoEqProfile,
+                index = nextMenuIndex++,
+                itemCount = menuItemCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  val enabled = !autoEqEnabled
+                  if (enabled && !hasAutoEqProfile) {
+                    Toast.makeText(
+                      context,
+                      "Select a headphone model in Audio Settings → AutoEQ first",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                    return@AppDropdownMenuItem
+                  }
+                  if (enabled && bitPerfectAudio) {
+                    audioPreferences.bitPerfectAutoEnabled.set(false)
+                    audioPreferences.bitPerfectAudio.set(false)
+                    PlaybackSession.onBitPerfectToggled(false)
+                  }
+                  audioPreferences.autoEqEnabled.set(enabled)
+                  val profileName =
+                    autoEqModel.takeIf { it.isNotBlank() && it != "None" } ?: "Custom PEQ"
+                  Toast.makeText(
+                    context,
+                    if (enabled) "AutoEQ ON — $profileName" else "AutoEQ OFF",
+                    Toast.LENGTH_SHORT,
                   ).show()
                 },
               )

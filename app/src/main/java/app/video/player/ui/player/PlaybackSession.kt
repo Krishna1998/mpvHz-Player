@@ -335,6 +335,8 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile private var lastBitPerfectTogglePosSec: Double = 0.0
   @Volatile private var lastBitPerfectReloadUri: String? = null
   @Volatile private var lastBitPerfectReloadAtMs: Long = 0L
+  @Volatile private var lastBitPerfectDisableUri: String? = null
+  @Volatile private var lastBitPerfectDisableAtMs: Long = 0L
 
   val isBitPerfectActive: Boolean
     get() = bitPerfectActive
@@ -378,6 +380,10 @@ object PlaybackSession : MPVLib.EventObserver {
    */
   fun onBitPerfectToggled(enabled: Boolean, pauseOnSwitch: Boolean = false) {
     if (enabled) {
+      stateLock.withLock {
+        lastBitPerfectDisableUri = null
+        lastBitPerfectDisableAtMs = 0L
+      }
       onUsbPermissionGranted()
       return
     }
@@ -391,6 +397,14 @@ object PlaybackSession : MPVLib.EventObserver {
         if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)) {
           return@withLock null
         }
+        val uri = item.playableUri
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        // Guard against duplicate back-to-back unplug / preference-observer calls firing two stops.
+        if (lastBitPerfectDisableUri == uri && nowMs - lastBitPerfectDisableAtMs < 1_200L) {
+          return@withLock null
+        }
+        lastBitPerfectDisableUri = uri
+        lastBitPerfectDisableAtMs = nowMs
         val posSec =
           bitPerfectPositionSec.takeIf { it.isFinite() && it > 0.0 }
             ?: propDouble["time-pos"].value?.takeIf { it.isFinite() && it > 0.0 }
@@ -401,7 +415,7 @@ object PlaybackSession : MPVLib.EventObserver {
           propBoolean.emit("pause", true)
           updateState { it.copy(paused = true) }
         }
-        lastBitPerfectToggleUri = item.playableUri
+        lastBitPerfectToggleUri = uri
         lastBitPerfectTogglePosSec = posSec
         Triple(item, posSec, shouldPause)
       } ?: return
@@ -425,7 +439,8 @@ object PlaybackSession : MPVLib.EventObserver {
             },
           initialPositionSeconds = posSec,
         )
-      if (gen > 0L && shouldPause) {
+      // Respect any Play tap the user made during the USB -> speaker handoff instead of re-pausing.
+      if (gen > 0L && shouldPause && stateLock.withLock { desiredPaused }) {
         setPausedForGeneration(gen, true)
       }
     }

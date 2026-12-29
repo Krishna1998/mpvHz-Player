@@ -221,6 +221,9 @@ class UsbDacMonitor(
     permissionRequestInFlight.set(false)
     // Always reset Bit-Perfect on physical disconnect (even if toggled manually) so re-plugging
     // an IEM/DAC never silently resumes Bit-Perfect before the user accepts.
+    val wasBitPerfectRunning =
+      PlaybackSession.currentBitPerfectUserspaceUsb || PlaybackSession.isBitPerfectActive
+    val wasPlayingNow = PlaybackSession.state.value.let { it.currentItem != null && !it.paused }
     if (audioPreferences.bitPerfectAutoEnabled.get() ||
       audioPreferences.bitPerfectAudio.get() ||
       PlaybackSession.currentBitPerfectUserspaceUsb
@@ -237,6 +240,122 @@ class UsbDacMonitor(
         Log.i(TAG, "USB DAC disconnected while playing; pausing active playback")
         PlaybackSession.setPropertyBoolean("pause", true)
       }
+    }
+    if (wasBitPerfectRunning && wasPlayingNow) {
+      showDisconnectCooldownPopup()
+    }
+  }
+
+  private var activeCooldownDialog: Dialog? = null
+  private var cooldownCountdownRunnable: Runnable? = null
+
+  private fun dismissCooldownDialog() {
+    cooldownCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
+    cooldownCountdownRunnable = null
+    activeCooldownDialog?.let { dlg -> runCatching { if (dlg.isShowing) dlg.dismiss() } }
+    activeCooldownDialog = null
+  }
+
+  private fun showDisconnectCooldownPopup() {
+    mainHandler.post {
+      dismissCooldownDialog()
+      val activity = currentActivityRef?.get()
+      if (activity == null || activity.isFinishing || activity.isDestroyed) {
+        android.widget.Toast.makeText(
+          appContext,
+          "USB DAC disconnected — switching to speaker (wait 2s before Play)",
+          android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        return@post
+      }
+      val isNight =
+        (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+          Configuration.UI_MODE_NIGHT_YES
+      val density = activity.resources.displayMetrics.density
+      fun dp(v: Int): Int = (v * density).toInt()
+
+      val cardBg = if (isNight) Color.parseColor("#1D1B22") else Color.parseColor("#FFFFFF")
+      val warnStroke = if (isNight) Color.parseColor("#99FFB74D") else Color.parseColor("#D97706")
+      val titleColor = if (isNight) Color.parseColor("#FFFFFF") else Color.parseColor("#111827")
+      val bodyColor = if (isNight) Color.parseColor("#E6E1E5") else Color.parseColor("#374151")
+      val pillBg = if (isNight) Color.parseColor("#2E2110") else Color.parseColor("#FEF3C7")
+      val pillText = if (isNight) Color.parseColor("#FFD180") else Color.parseColor("#92400E")
+
+      val dialog = Dialog(activity).apply {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        setCancelable(false)
+        setCanceledOnTouchOutside(false)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+      }
+
+      val card = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(22), dp(20), dp(22), dp(20))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(22).toFloat()
+          setColor(cardBg)
+          setStroke(dp(1), warnStroke)
+        }
+      }
+
+      card.addView(
+        TextView(activity).apply {
+          text = "USB DAC Disconnected"
+          setTextColor(titleColor)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+          setTypeface(typeface, Typeface.BOLD)
+          gravity = Gravity.CENTER
+        },
+      )
+
+      card.addView(
+        TextView(activity).apply {
+          text = "Audio is paused and switching back to your phone speaker. Please wait a moment before pressing Play."
+          setTextColor(bodyColor)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+          gravity = Gravity.CENTER
+          setPadding(0, dp(8), 0, dp(14))
+        },
+      )
+
+      val countdownPill = TextView(activity).apply {
+        text = "Ready in 2s"
+        setTextColor(pillText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(18), dp(8), dp(18), dp(8))
+        background = GradientDrawable().apply {
+          cornerRadius = dp(999).toFloat()
+          setColor(pillBg)
+          setStroke(dp(1), warnStroke)
+        }
+      }
+      card.addView(countdownPill)
+      dialog.setContentView(card)
+
+      var remainingSec = 2
+      val tickRunnable = object : Runnable {
+        override fun run() {
+          remainingSec--
+          if (remainingSec > 0 && dialog.isShowing) {
+            countdownPill.text = "Ready in ${remainingSec}s"
+            mainHandler.postDelayed(this, 1_000L)
+          } else {
+            dismissCooldownDialog()
+          }
+        }
+      }
+      cooldownCountdownRunnable = tickRunnable
+      dialog.setOnDismissListener {
+        cooldownCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        cooldownCountdownRunnable = null
+        if (activeCooldownDialog === dialog) activeCooldownDialog = null
+      }
+      activeCooldownDialog = dialog
+      runCatching { dialog.show() }
+      mainHandler.postDelayed(tickRunnable, 1_000L)
     }
   }
 
