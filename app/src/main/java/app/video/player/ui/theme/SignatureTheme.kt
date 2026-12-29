@@ -21,9 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ data class SignatureThemePalette(
   val typographyStyle: SignatureTypographyStyle,
   val hardShadowColor: Color? = null,
   val showDraftingGrid: Boolean = false,
+  val useDashedBorders: Boolean = false,
 )
 
 val NeoBrutalPopPalette = SignatureThemePalette(
@@ -192,8 +195,32 @@ val SoftClay3DPalette = SignatureThemePalette(
   typographyStyle = SignatureTypographyStyle.Sans,
 )
 
+val VoidDotRedPalette = SignatureThemePalette(
+  isDark = true,
+  background = Color(0xFF000000),
+  surface = Color(0xFF000000),
+  surfaceAlt = Color(0xFF0C0C0E),
+  surfaceHighest = Color(0xFF1A1A1E),
+  ink = Color(0xFFF5F5F5),
+  muted = Color(0xFF9A9AA2),
+  primary = Color(0xFFFF002B),
+  onPrimary = Color(0xFFFFFFFF),
+  secondary = Color(0xFFFFFFFF),
+  onSecondary = Color(0xFF000000),
+  tertiary = Color(0xFFFF3352),
+  onTertiary = Color(0xFF000000),
+  border = Color.White.copy(alpha = 0.24f),
+  borderWidth = 1.dp,
+  borderRespectsScale = true,
+  cardCornerRadius = 14.dp,
+  controlCornerRadius = 8.dp,
+  typographyStyle = SignatureTypographyStyle.Mono,
+  useDashedBorders = true,
+)
+
 fun SurfaceInterfaceStyle.signaturePaletteOrNull(): SignatureThemePalette? = when (this) {
   SurfaceInterfaceStyle.NeoBrutalPop -> NeoBrutalPopPalette
+  SurfaceInterfaceStyle.VoidDotRed -> VoidDotRedPalette
   SurfaceInterfaceStyle.SwissStudio -> SwissStudioPalette
   SurfaceInterfaceStyle.CozySepiaPaper -> CozySepiaPaperPalette
   SurfaceInterfaceStyle.NordicAurora -> NordicAuroraPalette
@@ -378,5 +405,40 @@ fun Modifier.neoBrutalShadow(
       size = size,
       cornerRadius = CornerRadius(cr, cr),
     )
+  }
+}
+
+/** GPU-cached dashed rounded-rect outline for Void Dot-Red OLED surfaces. */
+fun Modifier.voidDashedBorder(
+  enabled: Boolean,
+  color: Color,
+  cornerRadius: Dp = 14.dp,
+  strokeWidth: Dp = 1.dp,
+  dashLength: Dp = 4.dp,
+  gapLength: Dp = 3.dp,
+): Modifier {
+  if (!enabled) return this
+  return drawWithCache {
+    val sw = strokeWidth.toPx()
+    val half = sw / 2f
+    val cr = (cornerRadius.toPx() - half).coerceAtLeast(0f)
+    val stroke =
+      Stroke(
+        width = sw,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength.toPx(), gapLength.toPx()), 0f),
+      )
+    onDrawWithContent {
+      drawContent()
+      drawRoundRect(
+        color = color,
+        topLeft = Offset(half, half),
+        size = androidx.compose.ui.geometry.Size(
+          (size.width - sw).coerceAtLeast(0f),
+          (size.height - sw).coerceAtLeast(0f),
+        ),
+        cornerRadius = CornerRadius(cr, cr),
+        style = stroke,
+      )
+    }
   }
 }

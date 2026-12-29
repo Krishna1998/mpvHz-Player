@@ -2739,6 +2739,8 @@
   <string name="pref_surface_style_retro_summary">8-bit pixel borders, hard shadows, scanlines &amp; 9 color palettes</string>
   <string name="pref_surface_style_neobrutal_title">Neo-Brutal Pop</string>
   <string name="pref_surface_style_neobrutal_summary">Warm cream canvas, bold dark borders &amp; vibrant pop accents</string>
+  <string name="pref_surface_style_void_dot_red_title">Void Dot-Red (OLED)</string>
+  <string name="pref_surface_style_void_dot_red_summary">Pure #000 OLED canvas, dashed hairlines, mono text &amp; signal-red accents</string>
   <string name="pref_surface_style_swiss_title">Swiss Studio</string>
   <string name="pref_surface_style_swiss_summary">Ultra-clean matte charcoal with sharp hairline edges &amp; orange accent</string>
   <string name="pref_surface_style_sepia_title">Cozy Sepia Paper</string>

@@ -675,6 +675,7 @@ private fun MusicMoodPickerSheet(
       SurfaceInterfaceStyle.RetroSnes,
       -> style.retroPaletteOrNull()?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh
       SurfaceInterfaceStyle.NeoBrutalPop,
+      SurfaceInterfaceStyle.VoidDotRed,
       SurfaceInterfaceStyle.SwissStudio,
       SurfaceInterfaceStyle.CozySepiaPaper,
       SurfaceInterfaceStyle.NordicAurora,

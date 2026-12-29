@@ -167,6 +167,7 @@ data object SecureFolderSettingsScreen : Screen {
           app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
           -> MaterialTheme.colorScheme.errorContainer
           app.video.player.preferences.SurfaceInterfaceStyle.NeoBrutalPop,
+          app.video.player.preferences.SurfaceInterfaceStyle.VoidDotRed,
           app.video.player.preferences.SurfaceInterfaceStyle.SwissStudio,
           app.video.player.preferences.SurfaceInterfaceStyle.CozySepiaPaper,
           app.video.player.preferences.SurfaceInterfaceStyle.NordicAurora,

@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.sp
@@ -133,6 +134,7 @@ internal fun settingsFrostedCardColor(
       app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
       -> colors.primaryContainer
       app.video.player.preferences.SurfaceInterfaceStyle.NeoBrutalPop,
+      app.video.player.preferences.SurfaceInterfaceStyle.VoidDotRed,
       app.video.player.preferences.SurfaceInterfaceStyle.SwissStudio,
       app.video.player.preferences.SurfaceInterfaceStyle.CozySepiaPaper,
       app.video.player.preferences.SurfaceInterfaceStyle.NordicAurora,
@@ -265,10 +267,15 @@ fun PreferenceCard(
   }
   val cardBorder = settingsFrostedCardBorder(isAndroid17 = isAndroid17)
   val isMinimalOutline = interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline
-  val selectedOutlineColor = colors.primary.copy(alpha = 0.55f)
+  val isVoidDashed = cardSigPalette?.useDashedBorders == true
+  val selectedOutlineColor = if (isVoidDashed) colors.primary else colors.primary.copy(alpha = 0.55f)
   val borderStrokePx =
     with(LocalDensity.current) {
       if (cardRetroPalette != null) 1.5.dp.toPx() else (cardBorder?.width ?: 0.dp).toPx()
+    }
+  val dashPathEffect =
+    with(LocalDensity.current) {
+      if (isVoidDashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f) else null
     }
   val borderBrush = cardBorder?.brush
 
@@ -313,10 +320,10 @@ fun PreferenceCard(
               val isTileSelected = frames.getOrNull(index)?.selected == true
               if (cardRetroPalette != null) {
                 drawPath(path, color = cardRetroPalette.border, style = Stroke(width = borderStrokePx))
-              } else if (isMinimalOutline && isTileSelected && borderStrokePx > 0f) {
+              } else if ((isMinimalOutline || isVoidDashed) && isTileSelected && borderStrokePx > 0f) {
                 drawPath(path, color = selectedOutlineColor, style = Stroke(width = borderStrokePx))
               } else if (borderBrush != null && borderStrokePx > 0f) {
-                drawPath(path, brush = borderBrush, style = Stroke(width = borderStrokePx))
+                drawPath(path, brush = borderBrush, style = Stroke(width = borderStrokePx, pathEffect = dashPathEffect))
               }
             }
           }

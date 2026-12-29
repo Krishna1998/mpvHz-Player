@@ -2208,6 +2208,7 @@ private fun LiquidSeekbar(
               SurfaceInterfaceStyle.RetroSnes,
               -> accentColor
               SurfaceInterfaceStyle.NeoBrutalPop,
+              SurfaceInterfaceStyle.VoidDotRed,
               SurfaceInterfaceStyle.SwissStudio,
               SurfaceInterfaceStyle.CozySepiaPaper,
               SurfaceInterfaceStyle.NordicAurora,

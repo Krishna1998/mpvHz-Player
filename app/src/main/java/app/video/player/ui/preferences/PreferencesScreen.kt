@@ -99,6 +99,7 @@ import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.RetroColorPalette
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
@@ -639,18 +640,33 @@ private fun SettingsSearchPillBar(
     isAndroid17 = true,
   )
 
-  val searchRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val searchShape = if (searchRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else CircleShape
+  val searchStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val searchRetro = searchStyle.retroPaletteOrNull()
+  val searchDashed = searchStyle.signaturePaletteOrNull()?.useDashedBorders == true
+  val searchShape = when {
+    searchRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+    searchDashed -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    else -> CircleShape
+  }
   Surface(
     modifier = modifier
       .fillMaxWidth()
       .tvFocusHighlight(searchShape, focusedScale = 1.01f)
       .appGlassSurface(shape = searchShape, containerColor = bg, enabled = glassEnabled && searchRetro == null)
       .clip(searchShape)
+      .voidDashedBorder(
+        enabled = searchDashed,
+        color = Color.White.copy(alpha = 0.24f),
+        cornerRadius = 10.dp,
+      )
       .clickable(onClick = onClick),
     shape = searchShape,
     color = if (glassEnabled && searchRetro == null) Color.Transparent else (searchRetro?.surface ?: bg),
-    border = searchRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) } ?: border,
+    border = when {
+      searchRetro != null -> androidx.compose.foundation.BorderStroke(1.5.dp, searchRetro.border)
+      searchDashed -> null
+      else -> border
+    },
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -684,11 +700,21 @@ private fun ExpressiveProfileSummaryCard(
   onClick: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val profileStyle = rememberSurfaceInterfaceStyle()
+  val retro = profileStyle.retroPaletteOrNull()
+  val profileDashed = profileStyle.signaturePaletteOrNull()?.useDashedBorders == true
   val glassEnabled = retro == null && liquidGlassActive()
-  val shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp)
+  val shape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    profileDashed -> RoundedCornerShape(14.dp)
+    else -> RoundedCornerShape(24.dp)
+  }
   val bg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
-  val cardBorder = retro?.let { BorderStroke(1.5.dp, it.border) } ?: settingsFrostedCardBorder(isAndroid17 = true)
+  val cardBorder = when {
+    retro != null -> BorderStroke(1.5.dp, retro.border)
+    profileDashed -> null
+    else -> settingsFrostedCardBorder(isAndroid17 = true)
+  }
   val displayName = profileName.ifBlank { stringResource(R.string.ui_profile) }
 
   Surface(
@@ -698,6 +724,11 @@ private fun ExpressiveProfileSummaryCard(
       .tvFocusHighlight(shape, focusedScale = 1.01f)
       .appGlassSurface(shape = shape, containerColor = bg, enabled = glassEnabled)
       .clip(shape)
+      .voidDashedBorder(
+        enabled = profileDashed,
+        color = Color.White.copy(alpha = 0.24f),
+        cornerRadius = 14.dp,
+      )
       .clickable(onClick = onClick),
     shape = shape,
     color = if (glassEnabled) Color.Transparent else bg,
@@ -790,6 +821,12 @@ private fun SettingsSectionBlock(
         val cardColor = if (isSelected) selectedCardColor else baseCardColor
 
         val itemStyleNow = rememberSurfaceInterfaceStyle()
+        val itemDashed = itemStyleNow.signaturePaletteOrNull()?.useDashedBorders == true
+        val effectiveCardBorder = when {
+          itemDashed && isSelected -> BorderStroke(1.dp, colorScheme.primary)
+          itemDashed -> null
+          else -> cardBorder
+        }
         Surface(
           modifier = Modifier
             .fillMaxWidth()
@@ -797,10 +834,15 @@ private fun SettingsSectionBlock(
             .tvFocusHighlight(itemShape, focusedScale = 1.01f)
             .appGlassSurface(shape = itemShape, containerColor = cardColor, enabled = glassEnabled)
             .clip(itemShape)
+            .voidDashedBorder(
+              enabled = itemDashed && !isSelected,
+              color = Color.White.copy(alpha = 0.22f),
+              cornerRadius = 4.dp,
+            )
             .clickable { onItemClick(destination) },
           shape = itemShape,
           color = if (glassEnabled) Color.Transparent else cardColor,
-          border = cardBorder,
+          border = effectiveCardBorder,
         ) {
           Column(
             modifier = Modifier
@@ -825,6 +867,7 @@ private fun SettingsDestinationRowContent(
   isSelected: Boolean,
 ) {
   val colorScheme = MaterialTheme.colorScheme
+  val rowVoidRed = rememberSurfaceInterfaceStyle() == SurfaceInterfaceStyle.VoidDotRed
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -832,19 +875,41 @@ private fun SettingsDestinationRowContent(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Box(
-      modifier = Modifier
-        .size(38.dp)
-        .clip(CircleShape)
-        .background(destination.pastelColor),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = destination.icon,
-        contentDescription = null,
-        modifier = Modifier.size(20.dp),
-        tint = Color(0xFF1A1822),
-      )
+    if (rowVoidRed) {
+      Box(
+        modifier = Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(if (isSelected) colorScheme.primary else Color.Black)
+          .border(
+            1.dp,
+            if (isSelected) colorScheme.primary else Color.White.copy(alpha = 0.28f),
+            CircleShape,
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = destination.icon,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+          tint = Color.White,
+        )
+      }
+    } else {
+      Box(
+        modifier = Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(destination.pastelColor),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = destination.icon,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+          tint = Color(0xFF1A1822),
+        )
+      }
     }
 
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -993,6 +1058,7 @@ private fun SurfaceInterfaceStylePickerDialog(
       ),
       "Signature Style" to listOf(
         SurfaceInterfaceStyle.NeoBrutalPop,
+        SurfaceInterfaceStyle.VoidDotRed,
       ),
     )
   }

@@ -1,5 +1,6 @@
 package app.video.player.audio.autoeq
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -21,7 +22,9 @@ object AutoEqRepository {
   @Volatile
   private var cachedModels: List<AutoEqHeadphone>? = null
 
-  private val linkRegex = Regex("""-\s+\[([^\]]+)\]\(([^)]+)\)""")
+  // Match the full markdown target including nested parentheses such as "KZ%20Castor%20(off-off-off-off)".
+  private val linkWithSourceRegex = Regex("""^\s*-\s+\[([^\]]+)\]\((.+)\)\s+by\s+.+$""")
+  private val linkFallbackRegex = Regex("""^\s*-\s+\[([^\]]+)\]\((.+)\)\s*$""")
 
   private fun encodePathSegment(raw: String): String =
     URLEncoder.encode(raw, "UTF-8")
@@ -40,11 +43,14 @@ object AutoEqRepository {
         if (conn.responseCode in 200..299) {
           conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } else {
+          Log.w(TAG, "AutoEQ HTTP ${conn.responseCode} for $urlString")
           null
         }
       } finally {
         conn.disconnect()
       }
+    }.onFailure { err ->
+      Log.w(TAG, "AutoEQ fetch failed for $urlString", err)
     }.getOrNull()
 
   suspend fun fetchModels(): Result<List<AutoEqHeadphone>> = withContext(Dispatchers.IO) {
@@ -52,7 +58,7 @@ object AutoEqRepository {
     runCatching {
       val text = fetchTextOrNull(INDEX_URL) ?: error("Could not download AutoEQ catalog")
       val list = text.lineSequence().mapNotNull { line ->
-        val match = linkRegex.find(line) ?: return@mapNotNull null
+        val match = linkWithSourceRegex.find(line) ?: linkFallbackRegex.find(line) ?: return@mapNotNull null
         val name = match.groupValues[1].trim()
         val rawPath = match.groupValues[2].trim().removePrefix("./").trim('/')
         val source = rawPath.substringBefore('/')
@@ -89,4 +95,6 @@ object AutoEqRepository {
         error("ParametricEQ profile not found for ${headphone.name}")
       }
     }
+
+  private const val TAG = "AutoEqRepository"
 }

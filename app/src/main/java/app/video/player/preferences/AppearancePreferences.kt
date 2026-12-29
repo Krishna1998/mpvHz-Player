@@ -379,6 +379,7 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
   MinimalOutline(R.string.pref_surface_style_mono_title, R.string.pref_surface_style_mono_summary),
   Retro(R.string.pref_surface_style_retro_title, R.string.pref_surface_style_retro_summary),
   NeoBrutalPop(R.string.pref_surface_style_neobrutal_title, R.string.pref_surface_style_neobrutal_summary),
+  VoidDotRed(R.string.pref_surface_style_void_dot_red_title, R.string.pref_surface_style_void_dot_red_summary),
   SwissStudio(R.string.pref_surface_style_swiss_title, R.string.pref_surface_style_swiss_summary),
   CozySepiaPaper(R.string.pref_surface_style_sepia_title, R.string.pref_surface_style_sepia_summary),
   NordicAurora(R.string.pref_surface_style_aurora_title, R.string.pref_surface_style_aurora_summary),
@@ -403,11 +404,11 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
 
   /** Signature curated full-app design style (custom full color scheme, shapes & typography). */
   val isSignature: Boolean
-    get() = this == NeoBrutalPop || this == SwissStudio || this == CozySepiaPaper ||
+    get() = this == NeoBrutalPop || this == VoidDotRed || this == SwissStudio || this == CozySepiaPaper ||
       this == NordicAurora || this == BlueprintHud || this == SoftClay3D
 
   companion object {
-    /** Clean user-facing list shown in Settings (12 choices; legacy Retro enum entries hidden). */
+    /** Clean user-facing list shown in Settings (legacy Retro enum entries hidden). */
     val selectableEntries: List<SurfaceInterfaceStyle> = listOf(
       LiquidGlass,
       AmoledMatte,
@@ -416,6 +417,7 @@ enum class SurfaceInterfaceStyle(@StringRes val titleRes: Int, @StringRes val su
       MinimalOutline,
       Retro,
       NeoBrutalPop,
+      VoidDotRed,
       SwissStudio,
       CozySepiaPaper,
       NordicAurora,

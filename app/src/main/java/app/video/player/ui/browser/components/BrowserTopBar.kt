@@ -163,6 +163,7 @@ import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.utils.rememberAppHaptics
 import app.video.player.ui.theme.LocalThemeTransitionState
 import app.video.player.ui.theme.LocalAppWallpaperActive
@@ -1433,6 +1434,7 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.RetroSnes,
     -> retroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest
     SurfaceInterfaceStyle.NeoBrutalPop,
+    SurfaceInterfaceStyle.VoidDotRed,
     SurfaceInterfaceStyle.SwissStudio,
     SurfaceInterfaceStyle.CozySepiaPaper,
     SurfaceInterfaceStyle.NordicAurora,
@@ -1451,6 +1453,7 @@ fun SubCategoryTabChip(
     SurfaceInterfaceStyle.RetroArcade,
     SurfaceInterfaceStyle.RetroGameBoy,
     SurfaceInterfaceStyle.RetroSnes,
+    SurfaceInterfaceStyle.VoidDotRed,
     -> null
     SurfaceInterfaceStyle.NeoBrutalPop,
     SurfaceInterfaceStyle.SwissStudio,
@@ -1487,6 +1490,11 @@ fun SubCategoryTabChip(
       .clip(chipShape)
       .background(bg)
       .then(if (chipBorder != null) Modifier.border(chipBorder, chipShape) else Modifier)
+      .voidDashedBorder(
+        enabled = surfaceStyle == SurfaceInterfaceStyle.VoidDotRed && !selected,
+        color = Color.White.copy(alpha = 0.25f),
+        cornerRadius = chipSig?.controlCornerRadius ?: 8.dp,
+      )
       .clickable(onClick = onClick)
       .padding(horizontal = if (selected) 13.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
