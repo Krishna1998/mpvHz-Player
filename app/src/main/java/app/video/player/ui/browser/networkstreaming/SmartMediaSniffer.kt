@@ -37,6 +37,9 @@ internal object SmartMediaSniffer {
 
   data class HlsVariant(
     val url: String,
+    val masterUrl: String,
+    val audioUrl: String?,
+    val hasAudio: Boolean,
     val height: Int,
     val bandwidth: Long,
     val codecs: String,
@@ -48,6 +51,7 @@ internal object SmartMediaSniffer {
     val contentType: String = "",
     val contentLength: Long = -1L,
     val hlsVariants: List<HlsVariant> = emptyList(),
+    val resolvedMasterUrl: String? = null,
     val rejectReason: String? = null,
   )
 
@@ -122,9 +126,33 @@ internal object SmartMediaSniffer {
       val client = buildProbeClient(baseClient)
       val result =
         if (isManifest && lower.contains(".m3u8")) {
-          probeHlsPlaylist(url, headers, client)
+          val hls = probeHlsPlaylist(url, headers, client)
+          // If this is a Reddit video-only sub-playlist (e.g. HLS_1080.m3u8), discover its
+          // sibling HLSPlaylist.m3u8 master manifest so audio track pairing stays intact.
+          if (hls.hlsVariants.isEmpty() && lower.contains("v.redd.it/") && !lower.contains("hlsplaylist.m3u8")) {
+            val masterCandidate = url.substringBefore('?').substringBeforeLast('/') + "/HLSPlaylist.m3u8"
+            val masterProbe = probeHlsPlaylist(masterCandidate, headers, client)
+            if (masterProbe.isValid && masterProbe.hlsVariants.isNotEmpty()) {
+              masterProbe.copy(resolvedMasterUrl = masterCandidate)
+            } else {
+              hls
+            }
+          } else {
+            hls
+          }
         } else {
-          probeBinaryMedia(url, headers, isManifest, isAudio, client)
+          val bin = probeBinaryMedia(url, headers, isManifest, isAudio, client)
+          if (bin.isValid && !isAudio && lower.contains("v.redd.it/") && lower.contains("dash_")) {
+            val masterCandidate = url.substringBefore('?').substringBeforeLast('/') + "/HLSPlaylist.m3u8"
+            val masterProbe = probeHlsPlaylist(masterCandidate, headers, client)
+            if (masterProbe.isValid && masterProbe.hlsVariants.isNotEmpty()) {
+              bin.copy(hlsVariants = masterProbe.hlsVariants, resolvedMasterUrl = masterCandidate)
+            } else {
+              bin
+            }
+          } else {
+            bin
+          }
         }
       probeCache.put(url, result)
       result
@@ -250,13 +278,48 @@ internal object SmartMediaSniffer {
       }
     }.getOrDefault(ProbeResult(isValid = true))
 
+  private fun resolveHlsUri(baseUrl: String, raw: String): String {
+    val baseUri = runCatching { Uri.parse(baseUrl) }.getOrNull() ?: return raw
+    return when {
+      raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw
+      raw.startsWith("//") -> "${baseUri.scheme ?: "https"}:$raw"
+      raw.startsWith("/") -> "${baseUri.scheme ?: "https"}://${baseUri.authority}$raw"
+      else -> {
+        val parent = baseUrl.substringBefore('?').substringBeforeLast('/')
+        "$parent/$raw"
+      }
+    }
+  }
+
   private fun parseHlsMasterVariants(baseUrl: String, m3u8Text: String): List<HlsVariant> {
     if (!m3u8Text.contains("#EXT-X-STREAM-INF", ignoreCase = true)) return emptyList()
     val lines = m3u8Text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
-    val baseUri = runCatching { Uri.parse(baseUrl) }.getOrNull() ?: return emptyList()
     val resRegex = Regex("""RESOLUTION=(\d+)x(\d+)""", RegexOption.IGNORE_CASE)
     val bwRegex = Regex("""BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE)
     val codecRegex = Regex("""CODECS="([^"]+)"""", RegexOption.IGNORE_CASE)
+    val audioGroupAttrRegex = Regex("""AUDIO="([^"]+)"""", RegexOption.IGNORE_CASE)
+    val groupIdAttrRegex = Regex("""GROUP-ID="([^"]+)"""", RegexOption.IGNORE_CASE)
+    val uriAttrRegex = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE)
+
+    // 1. Parse #EXT-X-MEDIA:TYPE=AUDIO entries so video-only variants carry their real audio URI.
+    val audioByGroup = LinkedHashMap<String, String>()
+    var defaultAudioUrl: String? = null
+    for (line in lines) {
+      if (line.startsWith("#EXT-X-MEDIA:", ignoreCase = true) && line.contains("TYPE=AUDIO", ignoreCase = true)) {
+        val uriRaw = uriAttrRegex.find(line)?.groupValues?.getOrNull(1) ?: continue
+        val resolvedAudio = resolveHlsUri(baseUrl, uriRaw)
+        val groupId = groupIdAttrRegex.find(line)?.groupValues?.getOrNull(1)
+        if (!groupId.isNullOrBlank() && groupId !in audioByGroup) {
+          audioByGroup[groupId] = resolvedAudio
+        }
+        if (defaultAudioUrl == null || line.contains("DEFAULT=YES", ignoreCase = true)) {
+          defaultAudioUrl = resolvedAudio
+        }
+      }
+    }
+
+    // 2. Parse #EXT-X-STREAM-INF video variants and link each one to its audio track + master URL.
+    val audioCodecRegex = Regex("""(?:mp4a|opus|vorbis|ac-3|ec-3|flac|mp3)""", RegexOption.IGNORE_CASE)
     val out = ArrayList<HlsVariant>()
     var i = 0
     while (i < lines.size) {
@@ -264,19 +327,14 @@ internal object SmartMediaSniffer {
       if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
         val nextUrl = lines.subList(i + 1, lines.size).firstOrNull { !it.startsWith('#') }
         if (nextUrl != null) {
-          val resolved =
-            when {
-              nextUrl.startsWith("http://", true) || nextUrl.startsWith("https://", true) -> nextUrl
-              nextUrl.startsWith("//") -> "${baseUri.scheme ?: "https"}:$nextUrl"
-              nextUrl.startsWith("/") -> "${baseUri.scheme ?: "https"}://${baseUri.authority}$nextUrl"
-              else -> {
-                val parent = baseUrl.substringBefore('?').substringBeforeLast('/')
-                "$parent/$nextUrl"
-              }
-            }
+          val resolved = resolveHlsUri(baseUrl, nextUrl)
           val height = resRegex.find(line)?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
           val bw = bwRegex.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
           val codecs = codecRegex.find(line)?.groupValues?.getOrNull(1).orEmpty()
+          val audioGroup = audioGroupAttrRegex.find(line)?.groupValues?.getOrNull(1)
+          val pairedAudio =
+            audioGroup?.let { audioByGroup[it] } ?: defaultAudioUrl
+          val hasAudio = pairedAudio != null || audioCodecRegex.containsMatchIn(codecs)
           val resText = if (height > 0) "${height}p" else if (bw > 0L) "${bw / 1_000L} kbps" else "Auto"
           val codecShort =
             when {
@@ -286,19 +344,31 @@ internal object SmartMediaSniffer {
               codecs.contains("avc1", true) -> "AVC"
               else -> ""
             }
+          val tag = if (hasAudio) "HLS (V+A)" else "HLS (Video-only)"
           val label =
             listOfNotNull(
-              "HLS (V+A)",
+              tag,
               resText,
               codecShort.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-          out.add(HlsVariant(url = resolved, height = height, bandwidth = bw, codecs = codecs, label = label))
+          out.add(
+            HlsVariant(
+              url = resolved,
+              masterUrl = baseUrl,
+              audioUrl = pairedAudio,
+              hasAudio = hasAudio,
+              height = height,
+              bandwidth = bw,
+              codecs = codecs,
+              label = label,
+            ),
+          )
         }
       }
       i++
     }
     return out
-      .sortedWith(compareByDescending<HlsVariant> { it.height }.thenByDescending { it.bandwidth })
+      .sortedWith(compareByDescending<HlsVariant> { it.hasAudio }.thenByDescending { it.height }.thenByDescending { it.bandwidth })
       .distinctBy { if (it.height > 0) "h:${it.height}" else "u:${it.url}" }
   }
 
@@ -316,6 +386,9 @@ internal object SmartMediaSniffer {
     val videoOnlyItems = valid.filter { it.kind == SniffedTrackKind.VIDEO_ONLY }
     val progressiveItems = valid.filter { it.kind == SniffedTrackKind.PROGRESSIVE }
 
+    val multiVideoHosts =
+      setOf("v.redd.it", "cdninstagram.com", "fbcdn.net", "twimg.com", "tiktokcdn", "vimeocdn")
+
     fun findBestAudio(video: RawCandidate): RawCandidate? {
       if (!video.assetId.isNullOrBlank()) {
         audioItems.lastOrNull { it.assetId == video.assetId }?.let { return it }
@@ -323,14 +396,27 @@ internal object SmartMediaSniffer {
       if (!video.groupKey.isNullOrBlank()) {
         audioItems.lastOrNull { it.groupKey == video.groupKey }?.let { return it }
       }
+      val videoHost = runCatching { Uri.parse(video.url).host?.lowercase() }.getOrNull().orEmpty()
+      val isMultiVideoFeedCdn = multiVideoHosts.any { videoHost.contains(it) }
+      // On multi-video CDNs (Reddit/Instagram/X/Vimeo/TikTok) multiple posts share the exact same
+      // feed pageUrl and CDN host — NEVER cross-pair video A with video B's audio track!
+      if (isMultiVideoFeedCdn) return null
       audioItems.lastOrNull { it.pageUrl.isNotBlank() && it.pageUrl == video.pageUrl }?.let { return it }
-      val videoHost = runCatching { Uri.parse(video.url).host?.lowercase() }.getOrNull()
-      if (!videoHost.isNullOrBlank()) {
+      if (videoHost.isNotBlank()) {
         audioItems.lastOrNull { runCatching { Uri.parse(it.url).host?.lowercase() }.getOrNull() == videoHost }?.let {
           return it
         }
       }
       return null
+    }
+
+    // Collect variant URLs already expanded from master playlists so standalone sub-playlist
+    // requests never show up as duplicate or silent Video-only entries.
+    val ownedVariantUrls = HashSet<String>()
+    valid.forEach { item ->
+      item.probe?.hlsVariants?.forEach { v ->
+        ownedVariantUrls.add(MediaUrlClassifier.streamDedupeKey(v.url))
+      }
     }
 
     val playable = ArrayList<SniffedMediaUrl>()
@@ -339,7 +425,7 @@ internal object SmartMediaSniffer {
     progressiveItems.forEach { item ->
       val variants = item.probe?.hlsVariants.orEmpty()
       if (variants.isNotEmpty()) {
-        variants.forEach { v ->
+        variants.filter { it.hasAudio }.forEach { v ->
           playable +=
             SniffedMediaUrl(
               url = v.url,
@@ -347,14 +433,16 @@ internal object SmartMediaSniffer {
               pageUrl = item.pageUrl,
               headers = item.headers,
               kind = SniffedTrackKind.PROGRESSIVE,
+              pairedAudioUrl = v.audioUrl,
               assetId = item.assetId,
               isH264 = v.codecs.contains("avc1", true),
               qualityScore = v.height,
               downloadTitle = item.titleHint.ifBlank { "video" },
               isManifest = true,
+              masterUrl = v.masterUrl,
             )
         }
-      } else {
+      } else if (MediaUrlClassifier.streamDedupeKey(item.url) !in ownedVariantUrls) {
         val baseLabel = buildSniffedLabel(item.url, item.titleHint)
         val sizeText = item.probe?.contentLength?.let(::formatBytes).orEmpty()
         val labelWithSize =
@@ -377,38 +465,66 @@ internal object SmartMediaSniffer {
             qualityScore = item.qualityScore,
             downloadTitle = item.titleHint.ifBlank { "video" },
             isManifest = item.isManifest,
+            masterUrl = if (item.isManifest) (item.probe?.resolvedMasterUrl ?: item.url) else null,
           )
       }
     }
 
-    // 2. Video-only streams ONLY when paired with a matching Audio stream.
+    // 2. Video-only streams (either promoted via discovered sibling master playlist, OR paired
+    //    with a strictly matching Audio stream from the same video ID / groupKey).
     videoOnlyItems.forEach { video ->
+      val variants = video.probe?.hlsVariants.orEmpty()
+      if (variants.isNotEmpty()) {
+        variants.filter { it.hasAudio }.forEach { v ->
+          playable +=
+            SniffedMediaUrl(
+              url = v.url,
+              label = v.label,
+              pageUrl = video.pageUrl,
+              headers = video.headers,
+              kind = SniffedTrackKind.PROGRESSIVE,
+              pairedAudioUrl = v.audioUrl,
+              assetId = video.assetId,
+              isH264 = v.codecs.contains("avc1", true),
+              qualityScore = v.height,
+              downloadTitle = video.titleHint.ifBlank { "video" },
+              isManifest = true,
+              masterUrl = v.masterUrl,
+            )
+        }
+        return@forEach
+      }
+      if (MediaUrlClassifier.streamDedupeKey(video.url) in ownedVariantUrls) return@forEach
       val audio = findBestAudio(video) ?: return@forEach
+      val isBothManifest = video.isManifest || audio.isManifest
       val resText = if (video.qualityScore > 0) "${video.qualityScore}p" else ""
       val totalBytes =
         (video.probe?.contentLength?.takeIf { it > 0L } ?: 0L) +
           (audio.probe?.contentLength?.takeIf { it > 0L } ?: 0L)
       val sizeText = formatBytes(totalBytes)
+      val prefix = if (isBothManifest) "HLS (V+A)" else "MP4 (V+A)"
       val label =
         listOfNotNull(
-          "MP4 (V+A)",
+          prefix,
           resText.takeIf { it.isNotBlank() },
           if (video.isH264) "AVC" else null,
           sizeText.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
+      val masterCandidate = video.probe?.resolvedMasterUrl
       playable +=
         SniffedMediaUrl(
           url = video.url,
           label = label,
           pageUrl = video.pageUrl,
           headers = video.headers,
-          kind = SniffedTrackKind.VIDEO_ONLY,
+          kind = if (isBothManifest) SniffedTrackKind.PROGRESSIVE else SniffedTrackKind.VIDEO_ONLY,
           pairedAudioUrl = audio.url,
           assetId = video.assetId,
           isH264 = video.isH264,
           qualityScore = video.qualityScore,
           downloadTitle = video.titleHint.ifBlank { "video" },
-          isManifest = false,
+          isManifest = isBothManifest,
+          masterUrl = masterCandidate,
         )
     }
 
@@ -420,7 +536,7 @@ internal object SmartMediaSniffer {
             .thenBy { it.isManifest }
             .thenByDescending { it.isH264 },
         )
-        .distinctBy { MediaUrlClassifier.streamDedupeKey(it.url) }
+        .distinctBy { it.masterUrl?.let { m -> "m:${MediaUrlClassifier.streamDedupeKey(m)}:${it.qualityScore}" } ?: MediaUrlClassifier.streamDedupeKey(it.url) }
 
     // 3. Audio-only streams
     val sortedAudio =
@@ -442,7 +558,7 @@ internal object SmartMediaSniffer {
             isH264 = false,
             qualityScore = 0,
             downloadTitle = item.titleHint.ifBlank { "audio" },
-            isManifest = false,
+            isManifest = item.isManifest,
           )
         }
 

@@ -125,6 +125,7 @@ data class SniffedMediaUrl(
   val qualityScore: Int = 0,
   val downloadTitle: String = label,
   val isManifest: Boolean = false,
+  val masterUrl: String? = null,
 )
 
 private data class RawSniffedAsset(

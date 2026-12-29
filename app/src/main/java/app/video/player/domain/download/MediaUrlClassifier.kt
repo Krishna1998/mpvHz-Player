@@ -407,55 +407,70 @@ object MediaUrlClassifier {
     val hasVideoCodecHint = VIDEO_CODEC_HINT_REGEX.containsMatchIn(decodedQuery) || VIDEO_CODEC_HINT_REGEX.containsMatchIn(tagLower)
     val hasAudioCodecHint = AUDIO_CODEC_HINT_REGEX.containsMatchIn(decodedQuery) || AUDIO_CODEC_HINT_REGEX.containsMatchIn(tagLower)
 
+    val isHlsAudioPlaylist =
+      isManifest &&
+        (pathLower.contains("hls_audio") ||
+          pathLower.contains("dash_audio") ||
+          pathLower.contains("_audio.") ||
+          pathLower.contains("-audio.") ||
+          pathLower.contains("/audio/"))
+
+    val isHlsVideoVariantPlaylist =
+      isManifest &&
+        !isHlsAudioPlaylist &&
+        Regex("""/hls_\d{3,4}(?:_[a-z0-9]+)?\.m3u8$""", RegexOption.IGNORE_CASE).containsMatchIn(pathLower)
+
     val isAudio =
-      !isManifest &&
-        (
-          DIRECT_AUDIO_EXTENSIONS.any { pathLower.endsWith(it) } ||
-            itag in AUDIO_ONLY_ITAGS ||
-            decodedQuery.contains("mime=audio") ||
-            decodedQuery.contains("mime_type=audio") ||
-            decodedQuery.contains("type=audio") ||
-            pathAndQuery.contains("audio_only") ||
-            pathAndQuery.contains("audioonly") ||
-            pathAndQuery.contains("only_audio") ||
-            pathAndQuery.contains("dash_audio") ||
-            pathAndQuery.contains("dash_ln_heaac") ||
-            pathAndQuery.contains("dash_heaac") ||
-            pathLower.contains("/audio/") ||
-            pathLower.contains("_audio.") ||
-            pathLower.contains("-audio.") ||
-            pathLower.contains(".audio.") ||
-            pathLower.contains("heaac") ||
-            (decodedQuery.contains("codecs=") && hasAudioCodecHint && !hasVideoCodecHint) ||
-            efgLower.contains("heaac") ||
-            efgLower.contains("_audio") ||
-            efgLower.contains("\"audio") ||
-            efgLower.contains("dash_ln_heaac") ||
-            efgLower.contains("xpv_asset_type\":\"audio")
-        )
+      isHlsAudioPlaylist ||
+        (!isManifest &&
+          (
+            DIRECT_AUDIO_EXTENSIONS.any { pathLower.endsWith(it) } ||
+              itag in AUDIO_ONLY_ITAGS ||
+              decodedQuery.contains("mime=audio") ||
+              decodedQuery.contains("mime_type=audio") ||
+              decodedQuery.contains("type=audio") ||
+              pathAndQuery.contains("audio_only") ||
+              pathAndQuery.contains("audioonly") ||
+              pathAndQuery.contains("only_audio") ||
+              pathAndQuery.contains("dash_audio") ||
+              pathAndQuery.contains("dash_ln_heaac") ||
+              pathAndQuery.contains("dash_heaac") ||
+              pathLower.contains("/audio/") ||
+              pathLower.contains("_audio.") ||
+              pathLower.contains("-audio.") ||
+              pathLower.contains(".audio.") ||
+              pathLower.contains("heaac") ||
+              (decodedQuery.contains("codecs=") && hasAudioCodecHint && !hasVideoCodecHint) ||
+              efgLower.contains("heaac") ||
+              efgLower.contains("_audio") ||
+              efgLower.contains("\"audio") ||
+              efgLower.contains("dash_ln_heaac") ||
+              efgLower.contains("xpv_asset_type\":\"audio")
+          ))
 
     val isMetaDashCdn = hostLower.contains("cdninstagram.com") || hostLower.contains("fbcdn.net")
     val isVideoOnly =
-      !isManifest &&
-        !isAudio &&
-        (
-          itag in VIDEO_ONLY_ITAGS ||
-            decodedQuery.contains("bytestart=") ||
-            decodedQuery.contains("byteend=") ||
-            pathAndQuery.contains("video_only") ||
-            pathAndQuery.contains("videoonly") ||
-            (DASH_RESOLUTION_REGEX.containsMatchIn(pathLower) && !pathLower.contains("progressive")) ||
-            (efgLower.contains("dash_") && !efgLower.contains("progressive")) ||
-            (decodedQuery.contains("mime=video") && !hasAudioCodecHint && (pathLower.contains("videoplayback") || decodedQuery.contains("codecs="))) ||
-            (isMetaDashCdn && tagLower.isNotBlank() && !tagLower.contains("progressive")) ||
-            (isMetaDashCdn && tagLower.isBlank() && pathLower.contains("dash"))
-        )
+      isHlsVideoVariantPlaylist ||
+        (!isManifest &&
+          !isAudio &&
+          (
+            itag in VIDEO_ONLY_ITAGS ||
+              decodedQuery.contains("bytestart=") ||
+              decodedQuery.contains("byteend=") ||
+              pathAndQuery.contains("video_only") ||
+              pathAndQuery.contains("videoonly") ||
+              (DASH_RESOLUTION_REGEX.containsMatchIn(pathLower) && !pathLower.contains("progressive")) ||
+              (efgLower.contains("dash_") && !efgLower.contains("progressive")) ||
+              (decodedQuery.contains("mime=video") && !hasAudioCodecHint && (pathLower.contains("videoplayback") || decodedQuery.contains("codecs="))) ||
+              (isMetaDashCdn && tagLower.isNotBlank() && !tagLower.contains("progressive")) ||
+              (isMetaDashCdn && tagLower.isBlank() && pathLower.contains("dash"))
+          ))
 
     val kind =
       when {
-        isManifest -> MediaTrackKind.PROGRESSIVE
         isAudio -> MediaTrackKind.AUDIO_ONLY
         isVideoOnly -> MediaTrackKind.VIDEO_ONLY
+        isManifest -> MediaTrackKind.PROGRESSIVE
         else -> MediaTrackKind.PROGRESSIVE
       }
 
