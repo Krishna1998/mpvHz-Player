@@ -105,6 +105,7 @@ import app.video.player.ui.theme.LocalMotionPolicy
 import app.video.player.ui.theme.MotionPolicy
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.tv.TvSafeArea
@@ -306,11 +307,13 @@ fun PlayerSheet(
           .then(glassModifier),
       shape = sheetShape,
       color = if (isFrosted) Color.Transparent else expressiveContainerColor,
-      tonalElevation = if (isFrosted || sheetRetro != null) 0.dp else tonalElevation,
+      contentColor = sheetRetro?.ink ?: sheetSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+      tonalElevation = if (isFrosted || sheetRetro != null || sheetSig != null) 0.dp else tonalElevation,
       border =
         when {
           isFrosted -> null
           sheetRetro != null -> BorderStroke(2.dp, sheetRetro.border)
+          sheetSig != null -> sheetSig.toBorderStroke(app.video.player.ui.liquidglass.rememberSurfaceBorderScale())
           else -> BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),

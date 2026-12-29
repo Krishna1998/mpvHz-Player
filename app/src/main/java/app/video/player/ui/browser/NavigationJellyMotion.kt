@@ -42,11 +42,11 @@ internal data class NavigationJellyFrame(
 
 @Stable
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
-  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 750.0, 0.82)
-  private val velocity = NavigationJellySpring(0.0, 320.0, 0.45)
-  private val press = NavigationJellySpring(0.0, 800.0, 0.78)
-  private val scaleX = NavigationJellySpring(1.0, 320.0, 0.52)
-  private val scaleY = NavigationJellySpring(1.0, 320.0, 0.56)
+  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 620.0, 0.72)
+  private val velocity = NavigationJellySpring(0.0, 340.0, 0.65)
+  private val press = NavigationJellySpring(0.0, 760.0, 0.76)
+  private val scaleX = NavigationJellySpring(1.0, 380.0, 0.50)
+  private val scaleY = NavigationJellySpring(1.0, 420.0, 0.62)
   private val panel = NavigationJellySpring(0.0, 300.0, 1.0)
   private val distortionDamping = 18.0 / (2 * sqrt(240.0 * 0.9))
   private val trackY = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
@@ -55,7 +55,8 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   private val glow = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
   private var target = position.value
   private var pressTarget = 0.0
-  private var shapeTarget = 1.0
+  private var shapeTargetX = 1.0
+  private var shapeTargetY = 1.0
   private var releasePending = false
   private var downX = 0.0
   private var downY = 0.0
@@ -77,8 +78,11 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     private set
 
   fun resize(width: Float, height: Float) {
-    this.width = width.toDouble()
-    this.height = height.toDouble()
+    val newWidth = width.toDouble()
+    val newHeight = height.toDouble()
+    if (abs(this.width - newWidth) < 0.5 && abs(this.height - newHeight) < 0.5) return
+    this.width = newWidth
+    this.height = newHeight
     if (!dragging) originX = this.width / 2
     publish()
   }
@@ -86,12 +90,20 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   fun snapTo(index: Int) {
     target = index.coerceIn(0, maxIndex).toDouble()
     position.snapTo(target)
-    listOf(velocity, press, panel, trackY, glow).forEach { it.snapTo(0.0) }
-    listOf(scaleX, scaleY, trackX, trackPress).forEach { it.snapTo(1.0) }
+    velocity.snapTo(0.0)
+    press.snapTo(0.0)
+    panel.snapTo(0.0)
+    trackY.snapTo(0.0)
+    glow.snapTo(0.0)
+    scaleX.snapTo(1.0)
+    scaleY.snapTo(1.0)
+    trackX.snapTo(1.0)
+    trackPress.snapTo(1.0)
     dragging = false
     releasePending = false
     pressTarget = 0.0
-    shapeTarget = 1.0
+    shapeTargetX = 1.0
+    shapeTargetY = 1.0
     running = false
     publish()
   }
@@ -106,12 +118,14 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     target = clamped
     releasePending = true
     pressTarget = 0.0
-    shapeTarget = 1.0
+    shapeTargetX = 1.0
+    shapeTargetY = 1.0
     val dist = abs(target - position.value)
     if (dist > 0.05) {
-      // Fluid jelly elongation along movement direction
-      scaleX.velocity = 1.8 * dist.coerceAtMost(2.5)
-      scaleY.velocity = -0.9 * dist.coerceAtMost(2.5)
+      // Crisp horizontal jelly stretch & area-preserving vertical squash that stays inside the bar.
+      val impulse = dist.coerceAtMost(2.5)
+      scaleX.velocity = 1.55 * impulse
+      scaleY.velocity = -0.68 * impulse
     }
     running = true
   }
@@ -128,7 +142,9 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     dragging = true
     releasePending = false
     pressTarget = 1.0
-    shapeTarget = 1.3
+    // Subtle tactile bulge while dragging instead of 1.3x overflow past the outer border.
+    shapeTargetX = 1.06
+    shapeTargetY = 1.02
     panel.velocity = 0.0
     running = true
   }
@@ -158,9 +174,9 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   }
 
   fun advance(seconds: Double) {
-    // Sub-step large initial/hitch deltas so spring integration stays smooth and stable
+    // Fixed-step capped integration keeps jelly bounce smooth across 60/90/120Hz and frame hitches.
     val clamped = seconds.coerceIn(0.0, 0.05)
-    val subSteps = if (clamped > 0.012) 2 else 1
+    val subSteps = max(1, kotlin.math.ceil(clamped / (1.0 / 120.0)).toInt().coerceAtMost(6))
     val stepDelta = clamped / subSteps
     repeat(subSteps) {
       stepAdvance(stepDelta)
@@ -174,17 +190,20 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
 
   private fun stepAdvance(delta: Double) {
     position.advance(target, delta)
-    velocity.advance(if (dragging && maxIndex > 0) position.velocity / maxIndex else 0.0, delta)
+    // Feed actual travel velocity for both taps and drags so tap-switching gets smooth liquid stretch.
+    val normalizedSpeed = if (maxIndex > 0) abs(position.velocity) / maxIndex.coerceAtLeast(1) else 0.0
+    velocity.advance(normalizedSpeed.coerceAtMost(6.0), delta)
     if (!dragging) panel.advance(0.0, delta)
-    if (releasePending && abs(position.value - target) < max(1, maxIndex) * 0.025) {
+    if (releasePending && abs(position.value - target) < max(1, maxIndex) * 0.04) {
       releasePending = false
       pressTarget = 0.0
-      shapeTarget = 1.0
+      shapeTargetX = 1.0
+      shapeTargetY = 1.0
     }
     press.advance(pressTarget, delta)
-    scaleX.advance(shapeTarget, delta)
-    scaleY.advance(shapeTarget, delta)
-    trackPress.advance(if (dragging) 1.025 else 1.0, delta)
+    scaleX.advance(shapeTargetX, delta)
+    scaleY.advance(shapeTargetY, delta)
+    trackPress.advance(if (dragging) 1.02 else 1.0, delta)
     glow.advance(if (dragging) 1.0 else 0.0, delta)
     if (!dragging) {
       trackY.advance(0.0, delta)
@@ -196,12 +215,16 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   private fun indexAt(positionX: Double): Int = floor((positionX - 4) / tabWidth).toInt().coerceIn(0, maxIndex)
 
   private fun publish() {
-    val speed = velocity.value / 10
+    val speedMag = velocity.value.coerceAtLeast(0.0)
+    // Smooth saturating stretch curve: snappy on jumps, zero explosive overshoot.
+    val stretchFactor = speedMag / (speedMag + 3.2)
+    val nextScaleX = (scaleX.value + stretchFactor * 0.18).coerceIn(0.88, 1.24)
+    val nextScaleY = (scaleY.value - stretchFactor * 0.11).coerceIn(0.80, 1.0)
     frame = NavigationJellyFrame(
       position = position.value.toFloat(),
-      pillScaleX = (scaleX.value / (1 - (speed * 0.95).coerceIn(-0.35, 0.35))).toFloat(),
-      pillScaleY = (scaleY.value * (1 - (speed * 0.35).coerceIn(-0.25, 0.25))).toFloat(),
-      contentScale = (1 + 0.15 * press.value).toFloat(),
+      pillScaleX = nextScaleX.toFloat(),
+      pillScaleY = nextScaleY.toFloat(),
+      contentScale = (1 + 0.09 * press.value).toFloat(),
       panelOffset = navigationPanelOffset(panel.value, width),
       trackScale = trackPress.value.toFloat(),
       trackScaleX = trackX.value.toFloat(),
@@ -215,7 +238,7 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
 
 private class NavigationJellySpring(var value: Double, private val stiffness: Double, private val dampingRatio: Double) {
   var velocity = 0.0
-  fun isAtRest(target: Double): Boolean = abs(value - target) < 0.0001 && abs(velocity) < 0.0001
+  fun isAtRest(target: Double): Boolean = abs(value - target) < 0.0005 && abs(velocity) < 0.0005
   fun snapTo(target: Double) { value = target; velocity = 0.0 }
 
   fun advance(target: Double, seconds: Double) {
@@ -267,17 +290,34 @@ internal fun DrawScope.navigationJellyPath(
   frame: NavigationJellyFrame,
   count: Int,
   sharpCorners: Boolean = false,
+  cornerRadiusPx: Float? = null,
 ): Path {
   val inset = 4.dp.toPx()
-  val tabWidth = ((size.width - 2 * inset) / count).coerceAtLeast(0f)
+  val tabWidth = ((size.width - 2 * inset) / count.coerceAtLeast(1)).coerceAtLeast(0f)
   val itemHeight = (size.height - 2 * inset).coerceAtLeast(0f)
   val centerX = inset + (frame.position + 0.5f) * tabWidth
-  val halfWidth = tabWidth * frame.pillScaleX / 2
-  val halfHeight = itemHeight * frame.pillScaleY / 2
-  val radius = if (sharpCorners) 0f else min(tabWidth, itemHeight) / 2
+  val maxHalfHeight = ((size.height / 2f) - inset * 0.75f).coerceAtLeast(0f)
+  val halfWidth = (tabWidth * frame.pillScaleX / 2f).coerceAtLeast(0f)
+  val halfHeight = (itemHeight * frame.pillScaleY / 2f).coerceIn(0f, maxHalfHeight)
+  val radius = when {
+    sharpCorners -> 0f
+    cornerRadiusPx != null -> cornerRadiusPx.coerceIn(0f, min(halfWidth, halfHeight))
+    else -> min(halfWidth, halfHeight)
+  }
+  val left = (centerX - halfWidth).coerceAtLeast(inset * 0.5f)
+  val right = (centerX + halfWidth).coerceAtMost((size.width - inset * 0.5f).coerceAtLeast(left))
+  val rx = if (cornerRadiusPx != null) radius else (radius * frame.pillScaleX).coerceIn(0f, min((right - left) / 2f, halfHeight))
+  val ry = if (cornerRadiusPx != null) radius else (radius * frame.pillScaleY).coerceIn(0f, min((right - left) / 2f, halfHeight))
   return Path().apply {
-    addRoundRect(RoundRect(centerX - halfWidth, size.height / 2 - halfHeight, centerX + halfWidth,
-      size.height / 2 + halfHeight, CornerRadius(radius * frame.pillScaleX, radius * frame.pillScaleY)))
+    addRoundRect(
+      RoundRect(
+        left = left,
+        top = size.height / 2f - halfHeight,
+        right = right,
+        bottom = size.height / 2f + halfHeight,
+        cornerRadius = CornerRadius(rx, ry),
+      ),
+    )
   }
 }
 

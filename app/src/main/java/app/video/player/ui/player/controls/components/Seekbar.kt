@@ -34,6 +34,7 @@ import app.video.player.ui.theme.DarkMode
 import app.video.player.ui.theme.RetroGameBoyPalette
 import app.video.player.ui.theme.RetroSnesPalette
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import org.koin.compose.koinInject
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -744,7 +745,13 @@ private fun SeekbarContent(
     modifier = modifier.then(seekKeyModifier),
     contentAlignment = Alignment.Center,
   ) {
-    val waveSeekbarActive = showWavyVisualizer && waveFeatures != null && wavePalette != null
+    val seekSurfaceStyle = rememberSurfaceInterfaceStyle()
+    val seekbarRetro = seekSurfaceStyle.retroPaletteOrNull()
+    val seekbarSig = seekSurfaceStyle.signaturePaletteOrNull()
+    val suppressWaveOverlay =
+      seekbarRetro != null ||
+        (seekbarSig != null && (seekbarSig.hardShadowColor != null || seekbarSig.cardCornerRadius <= 4.dp))
+    val waveSeekbarActive = !suppressWaveOverlay && showWavyVisualizer && waveFeatures != null && wavePalette != null
     if (waveSeekbarActive) {
       val waveTrackHeight = if (seekbarStyle == SeekbarStyle.Wavy) 5.dp else overlayTrackHeight
       WaveVisualizerOverlay(
@@ -768,7 +775,6 @@ private fun SeekbarContent(
           .height(32.dp),
       contentAlignment = Alignment.Center,
     ) {
-      val seekbarRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
       if (seekbarRetro != null) {
         RetroSeekbar(
           positionProvider = positionProvider,
@@ -780,6 +786,18 @@ private fun SeekbarContent(
           loopEnd = loopEnd,
           bufferDuration = bufferDuration,
           retro = seekbarRetro,
+        )
+      } else if (seekbarSig != null && (seekbarSig.hardShadowColor != null || seekbarSig.cardCornerRadius <= 14.dp)) {
+        SignatureSeekbar(
+          positionProvider = positionProvider,
+          duration = duration,
+          chapters = chapters,
+          isPaused = paused,
+          isScrubbing = isVisuallyInteracting,
+          loopStart = loopStart,
+          loopEnd = loopEnd,
+          bufferDuration = bufferDuration,
+          sig = seekbarSig,
         )
       } else when (seekbarStyle) {
         SeekbarStyle.Normal -> {
@@ -984,6 +1002,159 @@ private fun SeekbarContent(
           .fillMaxWidth()
           .height(touchAreaHeight)
           .graphicsLayer(alpha = 0f),
+    )
+  }
+}
+
+@Composable
+private fun SignatureSeekbar(
+  positionProvider: () -> Float,
+  duration: Float,
+  chapters: ImmutableList<Segment>,
+  isPaused: Boolean,
+  isScrubbing: Boolean,
+  loopStart: Float? = null,
+  loopEnd: Float? = null,
+  bufferDuration: Float? = null,
+  sig: app.video.player.ui.theme.SignatureThemePalette,
+  modifier: Modifier = Modifier,
+) {
+  val trackCornerDp = (sig.controlCornerRadius * 0.5f).coerceIn(0.dp, 6.dp)
+  val thumbCornerDp = (sig.controlCornerRadius * 0.5f).coerceIn(0.dp, 5.dp)
+  val hardShadow = sig.hardShadowColor
+  val borderColor = if (hardShadow != null) sig.border else sig.border.copy(alpha = sig.border.alpha.coerceAtLeast(0.55f))
+  val trackBgColor = if (sig.isDark) sig.surfaceAlt.copy(alpha = 0.88f) else sig.surface.copy(alpha = 0.92f)
+  val playedColor = sig.primary
+  val bufferedColor = sig.primary.copy(alpha = 0.34f)
+  val trackHeightDp by animateDpAsState(
+    targetValue = if (isScrubbing) 12.dp else if (isPaused) 10.dp else 8.dp,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
+    label = "sig_seekbar_height",
+  )
+  val thumbHeightDp by animateDpAsState(
+    targetValue = if (isScrubbing) 22.dp else 16.dp,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
+    label = "sig_seekbar_thumb_h",
+  )
+  val chapterFractions =
+    remember(chapters, duration) {
+      if (duration <= 0f) {
+        FloatArray(0)
+      } else {
+        chapters
+          .mapNotNull {
+            val f = it.start / duration
+            if (f.isFinite() && f in 0.005f..0.995f) f else null
+          }.sorted().toFloatArray()
+      }
+    }
+
+  Canvas(
+    modifier = modifier.fillMaxWidth().height(32.dp),
+  ) {
+    val totalWidth = size.width
+    val centerY = size.height / 2f
+    val currentPosition = positionProvider()
+    val progress = if (duration > 0f && currentPosition.isFinite()) (currentPosition / duration).coerceIn(0f, 1f) else 0f
+    val playedPx = (totalWidth * progress).coerceIn(0f, totalWidth)
+    val bufferedPx = bufferedEndPx(bufferDuration, duration, totalWidth, playedPx)
+    val trackH = trackHeightDp.toPx()
+    val trackTop = centerY - trackH / 2f
+    val cornerPx = trackCornerDp.toPx().coerceAtMost(trackH / 2f)
+    val corner = CornerRadius(cornerPx, cornerPx)
+    val strokePx = sig.borderWidth.toPx().coerceIn(1.dp.toPx(), 2.dp.toPx())
+
+    if (hardShadow != null) {
+      val shadowPx = 2.dp.toPx()
+      drawRoundRect(
+        color = hardShadow,
+        topLeft = Offset(shadowPx, trackTop + shadowPx),
+        size = Size(totalWidth, trackH),
+        cornerRadius = corner,
+      )
+    }
+
+    drawRoundRect(
+      color = trackBgColor,
+      topLeft = Offset(0f, trackTop),
+      size = Size(totalWidth, trackH),
+      cornerRadius = corner,
+    )
+
+    if (bufferedPx > playedPx) {
+      drawRoundRect(
+        color = bufferedColor,
+        topLeft = Offset(playedPx, trackTop),
+        size = Size(bufferedPx - playedPx, trackH),
+        cornerRadius = corner,
+      )
+    }
+
+    if (playedPx > 0f) {
+      drawRoundRect(
+        color = playedColor,
+        topLeft = Offset(0f, trackTop),
+        size = Size(playedPx, trackH),
+        cornerRadius = corner,
+      )
+    }
+
+    if (duration > 0f && loopStart != null && loopEnd != null && loopEnd > loopStart) {
+      val ls = (loopStart / duration).coerceIn(0f, 1f) * totalWidth
+      val le = (loopEnd / duration).coerceIn(0f, 1f) * totalWidth
+      drawRoundRect(
+        color = sig.secondary.copy(alpha = 0.55f),
+        topLeft = Offset(ls, trackTop),
+        size = Size((le - ls).coerceAtLeast(2.dp.toPx()), trackH),
+        cornerRadius = corner,
+      )
+    }
+
+    if (chapterFractions.isNotEmpty()) {
+      val dividerW = 2.dp.toPx()
+      for (f in chapterFractions) {
+        val x = (f * totalWidth) - dividerW / 2f
+        drawRect(
+          color = if (sig.isDark) sig.background else sig.border,
+          topLeft = Offset(x, trackTop),
+          size = Size(dividerW, trackH),
+        )
+      }
+    }
+
+    drawRoundRect(
+      color = borderColor,
+      topLeft = Offset(strokePx / 2f, trackTop + strokePx / 2f),
+      size = Size((totalWidth - strokePx).coerceAtLeast(0f), (trackH - strokePx).coerceAtLeast(0f)),
+      cornerRadius = corner,
+      style = Stroke(width = strokePx),
+    )
+
+    val thumbW = if (isScrubbing) 11.dp.toPx() else 9.dp.toPx()
+    val thumbH = thumbHeightDp.toPx()
+    val thumbLeft = (playedPx - thumbW / 2f).coerceIn(0f, (totalWidth - thumbW).coerceAtLeast(0f))
+    val thumbTop = centerY - thumbH / 2f
+    val tCorner = CornerRadius(thumbCornerDp.toPx().coerceAtMost(thumbW / 2f), thumbCornerDp.toPx().coerceAtMost(thumbW / 2f))
+    if (hardShadow != null) {
+      drawRoundRect(
+        color = hardShadow,
+        topLeft = Offset(thumbLeft + 1.5.dp.toPx(), thumbTop + 1.5.dp.toPx()),
+        size = Size(thumbW, thumbH),
+        cornerRadius = tCorner,
+      )
+    }
+    drawRoundRect(
+      color = if (hardShadow != null) sig.tertiary else sig.ink,
+      topLeft = Offset(thumbLeft, thumbTop),
+      size = Size(thumbW, thumbH),
+      cornerRadius = tCorner,
+    )
+    drawRoundRect(
+      color = borderColor,
+      topLeft = Offset(thumbLeft + strokePx / 2f, thumbTop + strokePx / 2f),
+      size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
+      cornerRadius = tCorner,
+      style = Stroke(width = strokePx),
     )
   }
 }

@@ -106,6 +106,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -2231,10 +2232,14 @@ fun PlayerControls(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 val centerBtnShape =
-                  if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) {
-                    RoundedCornerShape(0.dp)
-                  } else {
-                    CircleShape
+                  run {
+                    val centerStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+                    val centerSig = centerStyle.signaturePaletteOrNull()
+                    when {
+                      centerStyle.isRetro -> RoundedCornerShape(0.dp)
+                      centerSig != null -> RoundedCornerShape(centerSig.controlCornerRadius)
+                      else -> CircleShape
+                    }
                   }
                 val previousLabel = stringResource(R.string.pref_gesture_media_previous)
                 AdaptiveControlsContainer(
@@ -2341,10 +2346,14 @@ fun PlayerControls(
                     .size(playPauseSize)
                     .tvInitialFocus(tvPlayFocusRequester)
                     .tvFocusHighlight(
-                      if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) {
-                        RoundedCornerShape(0.dp)
-                      } else {
-                        CircleShape
+                      run {
+                        val focusStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+                        val focusSig = focusStyle.signaturePaletteOrNull()
+                        when {
+                          focusStyle.isRetro -> RoundedCornerShape(0.dp)
+                          focusSig != null -> RoundedCornerShape(focusSig.controlCornerRadius)
+                          else -> CircleShape
+                        }
                       },
                     ),
                 color = playerButtonContentColor(),

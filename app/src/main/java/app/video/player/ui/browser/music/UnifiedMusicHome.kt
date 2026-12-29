@@ -63,6 +63,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -411,8 +415,15 @@ internal fun UnifiedMusicHomeContent(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              val isRetroMusic = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
-              val musicBtnShape = if (isRetroMusic) RoundedCornerShape(0.dp) else CircleShape
+              val musicStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+              val isRetroMusic = musicStyle.isRetro
+              val musicSig = musicStyle.signaturePaletteOrNull()
+              val musicBtnShape = when {
+                isRetroMusic -> RoundedCornerShape(0.dp)
+                musicSig != null -> RoundedCornerShape(musicSig.controlCornerRadius)
+                else -> CircleShape
+              }
+              val playAllBorder = musicSig?.toBorderStroke(1f)
               Surface(
                 modifier = Modifier
                   .size(38.dp)
@@ -434,6 +445,7 @@ internal fun UnifiedMusicHomeContent(
               Button(
                 onClick = onPlayAll,
                 shape = musicBtnShape,
+                border = playAllBorder,
                 colors = ButtonDefaults.buttonColors(
                   containerColor = MaterialTheme.colorScheme.primary,
                   contentColor = MaterialTheme.colorScheme.onPrimary,

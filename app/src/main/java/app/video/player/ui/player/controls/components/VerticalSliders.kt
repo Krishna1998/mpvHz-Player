@@ -46,8 +46,11 @@ import app.video.player.ui.liquidglass.liquidGlassActive
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
@@ -81,13 +84,18 @@ private fun LevelPill(
   val colors = MaterialTheme.colorScheme
   val surfaceStyle = rememberSurfaceInterfaceStyle()
   val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
   // Glass needs the player's sampled video layer. Until it exists (first frames, renderer switches)
   // the pill keeps its regular darker form instead of drawing a glass rim around nothing.
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_fill")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_overflow")
@@ -95,13 +103,14 @@ private fun LevelPill(
   val iconCovered = covered >= (LevelPillInset + LevelPillIconSize / 2) / LevelPillHeight
   val labelCovered = covered >= 1f - (LevelPillInset + LevelPillLabelHeight / 2) / LevelPillHeight
   val overflowOnTop = overflow >= level
-  val baseIconInk = retroPalette?.ink ?: Color.White
-  val baseLabelInk = retroPalette?.ink ?: Color.White
+  val baseIconInk = retroPalette?.ink ?: sigPalette?.ink ?: Color.White
+  val baseLabelInk = retroPalette?.ink ?: sigPalette?.ink ?: Color.White
   val iconTint by animateColorAsState(
     when {
       !iconCovered -> baseIconInk
       overflowOnTop -> colors.onError
       retroPalette != null -> retroPalette.onPrimary
+      sigPalette != null -> sigPalette.onPrimary
       else -> colors.onPrimary
     },
     label = "level_pill_icon",
@@ -111,18 +120,18 @@ private fun LevelPill(
       !labelCovered -> baseLabelInk
       overflowOnTop -> colors.onErrorContainer
       retroPalette != null -> retroPalette.onPrimary
+      sigPalette != null -> sigPalette.onPrimary
       else -> colors.onPrimaryContainer
     },
     label = "level_pill_label",
   )
   // Same gradient as before: primaryContainer at the top of the fill, primary at its base.
-  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
-    if (retroPalette != null) {
-      Brush.verticalGradient(listOf(retroPalette.primary, retroPalette.primary))
-    } else if (colors.primary.luminance() < 0.25f) {
-      Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f)))
-    } else {
-      Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette, sigPalette) {
+    when {
+      retroPalette != null -> Brush.verticalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      sigPalette != null -> Brush.verticalGradient(listOf(sigPalette.primary, sigPalette.primary))
+      colors.primary.luminance() < 0.25f -> Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.85f)))
+      else -> Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
     }
   }
   val overflowBrush = remember(colors.errorContainer, colors.error) {
@@ -221,11 +230,16 @@ private fun DynamicIslandHud(
   val colors = MaterialTheme.colorScheme
   val surfaceStyle = rememberSurfaceInterfaceStyle()
   val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "di_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "di_overflow")
@@ -233,12 +247,14 @@ private fun DynamicIslandHud(
   val highContrastAccent =
     when {
       retroPalette != null -> retroPalette.ink
+      sigPalette != null -> sigPalette.ink
       colors.primary.luminance() < 0.28f -> Color.White
       else -> colors.primary
     }
-  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette, sigPalette) {
     when {
       retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      sigPalette != null -> Brush.horizontalGradient(listOf(sigPalette.primary, sigPalette.primary))
       colors.primary.luminance() < 0.28f -> Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.82f)))
       else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
     }
@@ -252,33 +268,43 @@ private fun DynamicIslandHud(
       .width(324.dp)
       .height(56.dp)
       .then(
-        if (retroPalette != null) {
-          Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
-        } else if (glassBackdrop != null) {
-          Modifier.drawBackdrop(
-            backdrop = glassBackdrop,
-            shape = { shape },
-            effects = {
-              liquidGlassEffects(
-                glassSettings,
-                with(density) { 10.dp.toPx() },
-                with(density) { 10.dp.toPx() },
-                with(density) { 16.dp.toPx() },
-              )
-            },
-            highlight = { glassSettings.highlight(Highlight.Default) },
-            shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 10.dp) },
-            innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
-          )
-        } else {
-          Modifier
+        when {
+          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          sigPalette?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(surfaceStyle, offset = 3.dp, cornerRadius = sigPalette.controlCornerRadius)
+          glassBackdrop != null ->
+            Modifier.drawBackdrop(
+              backdrop = glassBackdrop,
+              shape = { shape },
+              effects = {
+                liquidGlassEffects(
+                  glassSettings,
+                  with(density) { 10.dp.toPx() },
+                  with(density) { 10.dp.toPx() },
+                  with(density) { 16.dp.toPx() },
+                )
+              },
+              highlight = { glassSettings.highlight(Highlight.Default) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 10.dp) },
+              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
+            )
+          else -> Modifier
         },
       )
       .clip(shape)
-      .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
+      .background(
+        retroPalette?.surfaceAlt
+          ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f),
+      )
+      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.controlCornerRadius ?: 0.dp))
       .border(
-        if (retroPalette != null) 2.5.dp else 1.dp,
-        retroPalette?.border ?: Color.White.copy(alpha = 0.22f),
+        when {
+          retroPalette != null -> 2.5.dp
+          sigPalette != null -> sigPalette.borderWidth
+          else -> 1.dp
+        },
+        retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.22f),
         shape,
       )
       .padding(horizontal = 18.dp),
@@ -373,11 +399,16 @@ private fun HyperNotchMatrixHud(
   val colors = MaterialTheme.colorScheme
   val surfaceStyle = rememberSurfaceInterfaceStyle()
   val retroPalette = surfaceStyle.retroPaletteOrNull()
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
   val enableLiquidGlass = liquidGlassActive()
   val glassSettings = rememberLiquidGlassSettings()
-  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass && retroPalette == null && sigPalette == null }
   val density = LocalDensity.current
-  val shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+  val shape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
   val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
   val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "notch_level")
   val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "notch_overflow")
@@ -385,12 +416,14 @@ private fun HyperNotchMatrixHud(
   val notchIconAccent =
     when {
       retroPalette != null -> retroPalette.ink
+      sigPalette != null -> sigPalette.ink
       colors.primary.luminance() < 0.28f -> Color.White
       else -> colors.primary
     }
-  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette) {
+  val fillBrush = remember(colors.primaryContainer, colors.primary, retroPalette, sigPalette) {
     when {
       retroPalette != null -> Brush.horizontalGradient(listOf(retroPalette.primary, retroPalette.primary))
+      sigPalette != null -> Brush.horizontalGradient(listOf(sigPalette.primary, sigPalette.primary))
       colors.primary.luminance() < 0.28f -> Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0.82f)))
       else -> Brush.horizontalGradient(listOf(colors.primary, colors.primaryContainer))
     }
@@ -409,35 +442,46 @@ private fun HyperNotchMatrixHud(
       modifier = Modifier
         .size(52.dp)
         .then(
-          if (retroPalette != null) {
-            Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
-          } else if (glassBackdrop != null) {
-            Modifier.drawBackdrop(
-              backdrop = glassBackdrop,
-              shape = { shape },
-              effects = {
-                liquidGlassEffects(
-                  glassSettings,
-                  with(density) { 10.dp.toPx() },
-                  with(density) { 10.dp.toPx() },
-                  with(density) { 16.dp.toPx() },
-                )
-              },
-              highlight = { glassSettings.highlight(Highlight.Default) },
-              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 8.dp) },
-              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.2f), radius = 1.5.dp) },
-            )
-          } else {
-            Modifier
+          when {
+            retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
+            sigPalette?.hardShadowColor != null ->
+              Modifier.neoBrutalShadow(surfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
+            glassBackdrop != null ->
+              Modifier.drawBackdrop(
+                backdrop = glassBackdrop,
+                shape = { shape },
+                effects = {
+                  liquidGlassEffects(
+                    glassSettings,
+                    with(density) { 10.dp.toPx() },
+                    with(density) { 10.dp.toPx() },
+                    with(density) { 16.dp.toPx() },
+                  )
+                },
+                highlight = { glassSettings.highlight(Highlight.Default) },
+                shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 8.dp) },
+                innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.2f), radius = 1.5.dp) },
+              )
+            else -> Modifier
           },
         )
         .clip(shape)
-        .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
+        .background(
+          retroPalette?.surfaceAlt
+            ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+            ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f),
+        )
+        .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.controlCornerRadius ?: 0.dp))
         .border(
-          if (retroPalette != null) 2.5.dp else 1.2.dp,
+          when {
+            retroPalette != null -> 2.5.dp
+            sigPalette != null -> sigPalette.borderWidth
+            else -> 1.2.dp
+          },
           when {
             overflow > 0f -> colors.error.copy(alpha = 0.85f)
             retroPalette != null -> retroPalette.border
+            sigPalette != null -> sigPalette.border
             else -> Color.White.copy(alpha = 0.24f)
           },
           shape,
@@ -460,33 +504,43 @@ private fun HyperNotchMatrixHud(
         .width(264.dp)
         .height(52.dp)
         .then(
-          if (retroPalette != null) {
-            Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
-          } else if (glassBackdrop != null) {
-            Modifier.drawBackdrop(
-              backdrop = glassBackdrop,
-              shape = { shape },
-              effects = {
-                liquidGlassEffects(
-                  glassSettings,
-                  with(density) { 10.dp.toPx() },
-                  with(density) { 10.dp.toPx() },
-                  with(density) { 16.dp.toPx() },
-                )
-              },
-              highlight = { glassSettings.highlight(Highlight.Default) },
-              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 8.dp) },
-              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
-            )
-          } else {
-            Modifier
+          when {
+            retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
+            sigPalette?.hardShadowColor != null ->
+              Modifier.neoBrutalShadow(surfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
+            glassBackdrop != null ->
+              Modifier.drawBackdrop(
+                backdrop = glassBackdrop,
+                shape = { shape },
+                effects = {
+                  liquidGlassEffects(
+                    glassSettings,
+                    with(density) { 10.dp.toPx() },
+                    with(density) { 10.dp.toPx() },
+                    with(density) { 16.dp.toPx() },
+                  )
+                },
+                highlight = { glassSettings.highlight(Highlight.Default) },
+                shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 8.dp) },
+                innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
+              )
+            else -> Modifier
           },
         )
         .clip(shape)
-        .background(retroPalette?.surfaceAlt ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f))
+        .background(
+          retroPalette?.surfaceAlt
+            ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
+            ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f),
+        )
+        .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.controlCornerRadius ?: 0.dp))
         .border(
-          if (retroPalette != null) 2.5.dp else 1.dp,
-          retroPalette?.border ?: Color.White.copy(alpha = 0.22f),
+          when {
+            retroPalette != null -> 2.5.dp
+            sigPalette != null -> sigPalette.borderWidth
+            else -> 1.dp
+          },
+          retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.22f),
           shape,
         )
         .padding(horizontal = 16.dp),

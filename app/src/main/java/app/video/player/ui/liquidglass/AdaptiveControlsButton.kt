@@ -21,8 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.luminance
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import com.kyant.shapes.Capsule
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -159,15 +164,27 @@ fun AdaptiveControlsContainer(
 ) {
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  val borderScale = rememberSurfaceBorderScale()
   val liquidGlassEnabled = liquidGlassActive()
   val clickEvent = LocalPlayerButtonsClickEvent.current
   val interactionSource = remember { MutableInteractionSource() }
   val reduceMotion = AppMotion.playerReducedMotion()
-  val resolvedTint =
+  val rawTint =
     color.takeUnless { it == Color.Unspecified }
       ?: if (retroPalette != null) retroPalette.ink
+      else if (sigPalette != null) sigPalette.ink
       else if (borderless) LocalContentColor.current
       else if (liquidGlassEnabled) PlayerLiquidTokens.contentColor else playerButtonContentColor()
+  val resolvedTint = when {
+    retroPalette != null && color == Color.Unspecified -> retroPalette.ink
+    // Guard against LocalForceDarkPlayerButtonsBackground passing white ink onto light Signature buttons.
+    sigPalette != null && !sigPalette.isDark && rawTint.luminance() > 0.72f ->
+      sigPalette.ink.copy(alpha = rawTint.alpha)
+    sigPalette != null && sigPalette.isDark && rawTint.luminance() < 0.16f ->
+      sigPalette.ink.copy(alpha = rawTint.alpha)
+    else -> rawTint
+  }
   val backgroundLevel = LocalPlayerButtonsOpacity.current
   val resolvedSurface =
     if (liquidGlassEnabled) {
@@ -186,10 +203,11 @@ fun AdaptiveControlsContainer(
     }
   val contentTint =
     if (enabled) resolvedTint else resolvedTint.copy(alpha = resolvedTint.alpha * PlayerButtonAlpha.DISABLED_CONTENT)
-  val renderLiquidGlass = liquidGlassEnabled && useGlass && !borderless
+  val renderLiquidGlass = liquidGlassEnabled && useGlass && !borderless && retroPalette == null && sigPalette == null
   val buttonShape =
     when {
       retroPalette != null -> RoundedCornerShape(0.dp)
+      sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
       horizontalPadding != null && horizontalPadding > 0.dp -> Capsule()
       else -> CircleShape
     }
@@ -271,8 +289,23 @@ fun AdaptiveControlsContainer(
                   Modifier
                     .retroHardShadow(interfaceStyle, offset = 2.5.dp)
                     .clip(fallbackShape)
-                    .background(retroPalette.surfaceAlt.copy(alpha = 0.92f), fallbackShape)
+                    .background(retroPalette.surfaceAlt.copy(alpha = 0.94f), fallbackShape)
                     .border(2.5.dp, retroPalette.border, fallbackShape)
+                sigPalette != null && useGlassSurface -> {
+                  val sigBorder = sigPalette.toBorderStroke(borderScale)
+                  Modifier
+                    .then(
+                      if (sigPalette.hardShadowColor != null) {
+                        Modifier.neoBrutalShadow(interfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .clip(fallbackShape)
+                    .background(sigPalette.surfaceAlt.copy(alpha = 0.94f), fallbackShape)
+                    .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigPalette.controlCornerRadius))
+                    .then(if (sigBorder != null) Modifier.border(sigBorder, fallbackShape) else Modifier)
+                }
                 useGlassSurface ->
                   Modifier
                     .outsideShadow(fallbackShape, radius = 4.dp)

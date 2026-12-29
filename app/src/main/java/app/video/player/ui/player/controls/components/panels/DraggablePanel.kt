@@ -14,8 +14,13 @@ package app.video.player.ui.player.controls.components.panels
 import app.video.player.ui.components.AppTooltipFilledTonalIconButton
 
 import app.video.player.ui.liquidglass.liquidGlassActive
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -123,9 +128,16 @@ fun DraggablePanel(
     val panelColor = containerColor ?: colors.containerColor
     // Translucent over video in normal mode; keep any more-transparent caller override.
     val expressivePanelColor = panelColor.copy(alpha = panelColor.alpha.coerceAtMost(0.78f))
-    val panelRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-    val resolvedPanelShape = if (panelRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else panelShape
-    val useGlass = liquidGlassEnabled && panelRetro == null
+    val panelStyle = rememberSurfaceInterfaceStyle()
+    val panelRetro = panelStyle.retroPaletteOrNull()
+    val panelSig = panelStyle.signaturePaletteOrNull()
+    val panelBorderScale = rememberSurfaceBorderScale()
+    val resolvedPanelShape = when {
+      panelRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+      panelSig != null -> androidx.compose.foundation.shape.RoundedCornerShape(panelSig.cardCornerRadius)
+      else -> panelShape
+    }
+    val useGlass = liquidGlassEnabled && panelRetro == null && panelSig == null
     Surface(
       modifier =
         Modifier
@@ -143,16 +155,34 @@ fun DraggablePanel(
           .height(panelHeight)
           // A hit-test boundary, not a gesture consumer: child lists and sliders own their events.
           .pointerInput(Unit) {}
+          .then(
+            if (panelSig?.hardShadowColor != null) {
+              Modifier.neoBrutalShadow(panelStyle, offset = 3.dp, cornerRadius = panelSig.cardCornerRadius)
+            } else {
+              Modifier
+            },
+          )
+          .then(Modifier.softClayHighlight(panelStyle, cornerRadius = panelSig?.cardCornerRadius ?: 0.dp))
           .playerGlassSurface(backdrop, resolvedPanelShape, panelColor, enabled = useGlass),
       shape = resolvedPanelShape,
-      color = if (useGlass) Color.Transparent else (panelRetro?.surface ?: expressivePanelColor),
-      contentColor = panelRetro?.ink ?: colors.contentColor,
-      tonalElevation = if (useGlass || panelRetro != null) 0.dp else tonalElevation,
-      shadowElevation = if (useGlass || panelRetro != null) 0.dp else shadowElevation,
+      color = when {
+        useGlass -> Color.Transparent
+        panelRetro != null -> panelRetro.surface
+        panelSig != null -> panelSig.surface
+        else -> expressivePanelColor
+      },
+      contentColor = when {
+        panelRetro != null -> panelRetro.ink
+        panelSig != null -> panelSig.ink
+        else -> colors.contentColor
+      },
+      tonalElevation = if (useGlass || panelRetro != null || panelSig != null) 0.dp else tonalElevation,
+      shadowElevation = if (useGlass || panelRetro != null || panelSig != null) 0.dp else shadowElevation,
       border =
         when {
           useGlass -> null
           panelRetro != null -> BorderStroke(2.dp, panelRetro.border)
+          panelSig != null -> panelSig.toBorderStroke(panelBorderScale)
           else -> border ?: BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),

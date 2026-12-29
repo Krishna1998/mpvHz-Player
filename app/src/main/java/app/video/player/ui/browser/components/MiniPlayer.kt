@@ -1133,8 +1133,17 @@ private fun MiniPlayerContent(
     glassColor = glassTint,
     fallbackColor = fallbackBg,
     contentColor = deckFg,
-    cornerRadius = if (retroPalette != null) 0.dp else 14.dp,
+    cornerRadius = when {
+      retroPalette != null -> 0.dp
+      sigPalette != null -> sigPalette.cardCornerRadius
+      else -> 14.dp
+    },
   ) {
+    val posterLeftCorner = when {
+      retroPalette != null -> 0.dp
+      sigPalette != null -> sigPalette.cardCornerRadius
+      else -> 14.dp
+    }
     Box(
       modifier = Modifier
         .fillMaxWidth()
@@ -1151,6 +1160,7 @@ private fun MiniPlayerContent(
         Box(
           modifier = Modifier
             .size(64.dp)
+            .clip(RoundedCornerShape(topStart = posterLeftCorner, bottomStart = posterLeftCorner))
             .background(deckFg.copy(alpha = 0.08f)),
           contentAlignment = Alignment.Center,
         ) {

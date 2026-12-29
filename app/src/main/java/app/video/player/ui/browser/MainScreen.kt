@@ -486,23 +486,15 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             } else {
               isDirectTabJumpInProgress = true
               try {
-                val outDuration =
-                  (navigationDurationMillis(animSpeed, 65) * tabContentAlpha.value).roundToInt().coerceAtLeast(1)
-                tabContentAlpha.animateTo(
-                  targetValue = 0f,
-                  animationSpec =
-                    tween(
-                      durationMillis = outDuration,
-                      easing = FastOutSlowInEasing,
-                    ),
-                )
+                // Switch page directly without fading to 0f (avoids blank black Stream/Home frames
+                // and dimmed tab mismatch during transitions), then apply a crisp settle-in.
                 pagerState.scrollToPage(targetIndex)
-                withFrameNanos { }
+                tabContentAlpha.snapTo(0.84f)
                 tabContentAlpha.animateTo(
                   targetValue = 1f,
                   animationSpec =
                     tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 120),
+                      durationMillis = navigationDurationMillis(animSpeed, 110),
                       easing = FastOutSlowInEasing,
                     ),
                 )
@@ -967,11 +959,7 @@ internal fun ExpressivePillNavigationBar(
   val navStylePreview = rememberSurfaceInterfaceStyle()
   val navSigPreview = navStylePreview.signaturePaletteOrNull()
   val suppressNeonGlow =
-    navStylePreview.isRetro ||
-      navStylePreview == SurfaceInterfaceStyle.NeoBrutalPop ||
-      navStylePreview == SurfaceInterfaceStyle.SwissStudio ||
-      navStylePreview == SurfaceInterfaceStyle.CozySepiaPaper ||
-      navStylePreview == SurfaceInterfaceStyle.BlueprintHud
+    navStylePreview.isRetro || navSigPreview != null
   val isTabGlowStyle =
     !suppressNeonGlow &&
       (navBarStyle == BottomNavigationBarStyle.FloatingGlow || navBarStyle == BottomNavigationBarStyle.FullDocked)
@@ -1069,11 +1057,17 @@ internal fun ExpressivePillNavigationBar(
         visibleTabs.forEachIndexed { index, tab ->
           key(tab) {
             val label = labels[index]
-            val baseColor = if (isFullDockedClean) MaterialTheme.colorScheme.primary else mainTabGlowColor(tab)
+            val baseColor = when {
+              navSigPreview != null -> navSigPreview.primary
+              isFullDockedClean -> MaterialTheme.colorScheme.primary
+              else -> mainTabGlowColor(tab)
+            }
             val contentColor =
               when {
                 retroNavPalette != null && active -> retroNavPalette.onPrimary
                 retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
+                navSigPreview != null && active -> navSigPreview.primary
+                navSigPreview != null -> navSigPreview.muted
                 active && isTabGlowStyle ->
                   androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
                 active -> baseColor
@@ -1455,19 +1449,37 @@ internal fun ExpressivePillNavigationBar(
         )
       }
       val isSharpNav = retroNavPalette != null || (navSigPreview != null && navSigPreview.cardCornerRadius <= 4.dp)
-      Box(Modifier.matchParentSize().drawWithContent {
-        clipPath(navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav), ClipOp.Difference) {
+      val innerPillCornerDp = when {
+        isSharpNav -> 0.dp
+        navSigPreview != null -> (navSigPreview.cardCornerRadius - 4.dp).coerceAtLeast(2.dp)
+        else -> null
+      }
+      val innerPillCornerPx = innerPillCornerDp?.let { with(density) { it.toPx() } }
+      val innerPillClipShape = when {
+        isSharpNav -> RoundedCornerShape(0.dp)
+        innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
+        else -> CircleShape
+      }
+      Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
+        clipPath(
+          navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx),
+          ClipOp.Difference,
+        ) {
           this@drawWithContent.drawContent()
         }
       }) { tabRow(false) }
-      Box(Modifier.matchParentSize().drawWithContent {
-        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav)
+      Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
+        val pillPath = navigationJellyPath(motion.frame, visibleTabs.size, sharpCorners = isSharpNav, cornerRadiusPx = innerPillCornerPx)
         // Outer pill fill (solid sharp retro block when in Retro theme)
         drawPath(pillPath, if (retroNavPalette != null) retroNavPalette.primary else selectedSurface)
         if (retroNavPalette != null) {
           drawPath(pillPath, color = retroNavPalette.border, style = Stroke(width = 2.dp.toPx()))
         } else if (navSigPreview != null) {
-          drawPath(pillPath, color = navSigPreview.primary.copy(alpha = 0.85f), style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)))
+          drawPath(
+            pillPath,
+            color = navSigPreview.primary.copy(alpha = 0.85f),
+            style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
+          )
         } else {
           if (isTabGlowStyle) {
             clipPath(pillPath) {
@@ -1488,7 +1500,7 @@ internal fun ExpressivePillNavigationBar(
           }
         }
         clipPath(pillPath) {
-          if (!isFullDockedClean && retroNavPalette == null) {
+          if (!isFullDockedClean && retroNavPalette == null && navSigPreview == null) {
             drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
           }
           this@drawWithContent.drawContent()
@@ -1500,8 +1512,8 @@ internal fun ExpressivePillNavigationBar(
           Box(
             Modifier.weight(1f).fillMaxHeight()
               .then(if (tab == selectedTab) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
-              .tvFocusHighlight(CircleShape, focusedScale = 1.04f)
-              .clip(CircleShape)
+              .tvFocusHighlight(innerPillClipShape, focusedScale = 1.04f)
+              .clip(innerPillClipShape)
               .selectable(
                 selected = tab == selectedTab,
                 role = Role.Tab,

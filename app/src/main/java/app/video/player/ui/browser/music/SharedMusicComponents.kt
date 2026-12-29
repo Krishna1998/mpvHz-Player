@@ -89,8 +89,12 @@ import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.AnimatedIcon
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.browser.cards.mediaCardClickable
 import app.video.player.ui.icons.Icons
@@ -139,10 +143,12 @@ fun SharedMusicTrackListItem(
   val selectionShape = rememberMediaSelectionShape(isSelected, false, selectionNeighbors)
   val trackStyle = rememberSurfaceInterfaceStyle()
   val trackRetro = trackStyle.retroPaletteOrNull()
+  val trackSig = trackStyle.signaturePaletteOrNull()
   val cardShape =
     when {
       trackRetro != null -> RoundedCornerShape(0.dp)
       !isSelected && shape != null -> shape
+      trackSig != null -> RoundedCornerShape(trackSig.cardCornerRadius)
       else -> RoundedCornerShape(18.dp)
     }
   val preferences = koinInject<BrowserPreferences>()
@@ -159,22 +165,31 @@ fun SharedMusicTrackListItem(
     modifier = modifier
       .fillMaxWidth()
       .then(
-        if (trackRetro != null) {
-          Modifier
-            .padding(end = 2.dp, bottom = 2.dp)
-            .retroHardShadow(trackStyle, offset = 2.dp)
-        } else {
-          Modifier
-        }
+        when {
+          trackRetro != null ->
+            Modifier
+              .padding(end = 2.dp, bottom = 2.dp)
+              .retroHardShadow(trackStyle, offset = 2.dp)
+          trackSig?.hardShadowColor != null ->
+            Modifier
+              .padding(end = 2.dp, bottom = 2.dp)
+              .neoBrutalShadow(trackStyle, offset = 2.dp, cornerRadius = trackSig.cardCornerRadius)
+          else -> Modifier
+        },
       )
       .tvFocusHighlight(cardShape, focusedScale = 1.03f)
       .clip(cardShape)
+      .then(Modifier.softClayHighlight(trackStyle, cornerRadius = trackSig?.cardCornerRadius ?: 0.dp))
       .then(
         when {
           trackRetro != null && isPlaying && !isSelected ->
             Modifier.border(2.dp, trackRetro.primary, cardShape)
           trackRetro != null && !isSelected ->
             Modifier.border(1.5.dp, trackRetro.border, cardShape)
+          trackSig != null && isPlaying && !isSelected ->
+            Modifier.border(trackSig.borderWidth.coerceAtLeast(1.5.dp), trackSig.primary, cardShape)
+          trackSig != null && !isSelected ->
+            trackSig.toBorderStroke(borderScale)?.let { Modifier.border(it, cardShape) } ?: Modifier
           borderScale <= 0f -> Modifier
           isPlaying && !isSelected ->
             Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f * borderScale), cardShape)
@@ -194,11 +209,13 @@ fun SharedMusicTrackListItem(
           when {
             trackRetro != null && isPlaying -> trackRetro.surfaceAlt
             trackRetro != null -> trackRetro.surface
+            trackSig != null && isPlaying -> trackSig.surfaceAlt
+            trackSig != null -> trackSig.surface
             isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
             else -> containerColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
           },
       ),
-      contentColor = trackRetro?.ink ?: MaterialTheme.colorScheme.onSurface,
+      contentColor = trackRetro?.ink ?: trackSig?.ink ?: MaterialTheme.colorScheme.onSurface,
     ),
   ) {
     Row(

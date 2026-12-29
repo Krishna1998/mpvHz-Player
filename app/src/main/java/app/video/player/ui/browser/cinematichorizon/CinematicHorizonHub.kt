@@ -2202,7 +2202,7 @@ private fun HeroSpotlightBox(
       val heroDisplayTitle = if (heroEpisodeMatch != null) {
         heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
       } else {
-        rawHeroTitle
+        rawHeroTitle.replace('_', ' ').replace(Regex("""\s{2,}"""), " ").trim()
       }
 
       Text(
@@ -2891,24 +2891,47 @@ private fun HeroSpotlightCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
                     val controlHeight = if (isLandscapeCard) 34.dp else 32.dp
-                    val waveShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
+                    val waveShape = when {
+                      cardRetro != null -> RoundedCornerShape(0.dp)
+                      cardSig != null -> RoundedCornerShape(cardSig.controlCornerRadius)
+                      else -> RoundedCornerShape(10.dp)
+                    }
+                    val waveBg = when {
+                      cardRetro != null -> cardRetro.surfaceHighest
+                      cardSig != null && !cardSig.isDark -> cardSig.surfaceAlt
+                      cardSig != null -> cardSig.surfaceHighest
+                      else -> Color.Black.copy(alpha = 0.28f)
+                    }
+                    val waveStartColor = when {
+                      cardRetro != null -> cardRetro.primary
+                      cardSig != null && !cardSig.isDark -> cardSig.primary
+                      else -> Color(0xFFFFE08A)
+                    }
+                    val waveEndColor = when {
+                      cardRetro != null -> cardRetro.secondary
+                      cardSig != null -> cardSig.secondary
+                      else -> MaterialTheme.colorScheme.primary
+                    }
                     Box(
                       modifier = Modifier
                         .weight(1f)
                         .height(controlHeight)
                         .clip(waveShape)
-                        .background(cardRetro?.surfaceHighest ?: Color.Black.copy(alpha = 0.28f))
+                        .background(waveBg)
                         .then(
-                          if (cardRetro != null) Modifier.border(1.5.dp, cardRetro.border, waveShape)
-                          else Modifier,
+                          when {
+                            cardRetro != null -> Modifier.border(1.5.dp, cardRetro.border, waveShape)
+                            cardSig != null -> Modifier.border(cardSig.borderWidth.coerceAtMost(1.5.dp), cardSig.border, waveShape)
+                            else -> Modifier
+                          },
                         )
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                       contentAlignment = Alignment.Center,
                     ) {
                       HomeAudioSpectrumBars(
                         isPlaying = isPlaying,
-                        colorStart = cardRetro?.primary ?: Color(0xFFFFE08A),
-                        colorEnd = cardRetro?.secondary ?: MaterialTheme.colorScheme.primary,
+                        colorStart = waveStartColor,
+                        colorEnd = waveEndColor,
                         modifier = Modifier.fillMaxSize(),
                       )
                     }

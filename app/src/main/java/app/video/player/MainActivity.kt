@@ -790,7 +790,7 @@ open class MainActivity : AppCompatActivity() {
           val targetLift = when {
             NavigationBarState.isInSelectionMode -> NavigationBarState.selectionBarClearance - spacing
             isNavBarVisible && !besideNavigation && !isDualPane ->
-              (NavigationBarState.navigationBarClearance - spacing - 6.dp -
+              (NavigationBarState.navigationBarClearance - spacing + 2.dp -
                 (spacing - NavigationBarState.connectedDockSpacing) * dockFraction).coerceAtLeast(0.dp)
             else -> 0.dp
           }
@@ -809,7 +809,7 @@ open class MainActivity : AppCompatActivity() {
           val startInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) leftInset else rightInset
           val endInset = if (isDualPane) 0.dp else if (layoutDirection == LayoutDirection.Ltr) rightInset else leftInset
           val matchNavWidth = isNavBarVisible && !besideNavigation && !isDualPane
-          val edgeToEdgeMargin = 6.dp
+          val edgeToEdgeMargin = 14.dp
           val standaloneStart =
             if (matchNavWidth) startInset + edgeToEdgeMargin
             else startInset + if (besideNavigation) besideStartSpacing else edgeToEdgeMargin

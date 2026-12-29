@@ -45,6 +45,7 @@ import app.video.player.ui.theme.rememberLowEndDevice
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.utils.rememberAppHaptics
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
@@ -145,6 +146,22 @@ fun IconSwitch(
     return
   }
 
+  val sigPalette = surfaceStyle.signaturePaletteOrNull()
+  val switchColors =
+    if (sigPalette != null) {
+      SwitchDefaults.colors(
+        checkedThumbColor = sigPalette.onPrimary,
+        checkedTrackColor = sigPalette.primary,
+        checkedBorderColor = sigPalette.border,
+        checkedIconColor = sigPalette.primary,
+        uncheckedThumbColor = sigPalette.muted,
+        uncheckedTrackColor = sigPalette.surfaceAlt,
+        uncheckedBorderColor = sigPalette.border,
+        uncheckedIconColor = sigPalette.surfaceAlt,
+      )
+    } else {
+      SwitchDefaults.colors()
+    }
   Switch(
     checked = checked,
     onCheckedChange =
@@ -158,6 +175,7 @@ fun IconSwitch(
       },
     modifier = modifier,
     enabled = enabled,
+    colors = switchColors,
     thumbContent = {
       AnimatedIcon(
         imageVector = if (checked) Icons.RoundedFilled.Check else Icons.RoundedFilled.Close,

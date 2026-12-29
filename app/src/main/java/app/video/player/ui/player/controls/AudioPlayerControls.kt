@@ -95,6 +95,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -842,15 +843,16 @@ fun AudioPlayerControls(
   val audioTracks by viewModel.audioTracks.collectAsStateWithLifecycle()
   val selectedAudioTrack = audioTracks.firstOrNull { it.isSelected }
   val audioFormatInfo = remember(
-    playbackState.generation, playbackState.phase, audioCodec, audioCodecProfile,
-    sampleRate, bitsPerSample, bitsPerSampleAlt, selectedAudioTrack, audioTracks.size,
+    playbackState.generation, playbackState.phase, currentItem?.stableId, mediaPath,
+    audioCodec, audioCodecProfile, sampleRate, bitsPerSample, bitsPerSampleAlt,
+    selectedAudioTrack, audioTracks.size,
   ) {
     if (playbackState.phase != PlaybackPhase.READY && playbackState.phase != PlaybackPhase.BACKGROUND) {
       null
     } else {
       resolveAudioFormatInfo(
-        codec = audioCodec?.takeIf(String::isNotBlank) ?: selectedAudioTrack?.codec,
-        profile = audioCodecProfile?.takeIf(String::isNotBlank) ?: selectedAudioTrack?.codecProfile,
+        codec = selectedAudioTrack?.codec?.takeIf(String::isNotBlank) ?: audioCodec?.takeIf(String::isNotBlank),
+        profile = selectedAudioTrack?.codecProfile?.takeIf(String::isNotBlank) ?: audioCodecProfile?.takeIf(String::isNotBlank),
         sampleRate = selectedAudioTrack?.demuxSampleRate?.toInt()?.takeIf { it > 0 } ?: sampleRate,
         bitsPerSample = if (audioTracks.size <= 1) bitsPerSample?.takeIf(String::isNotBlank) ?: bitsPerSampleAlt else null,
         bitrate = selectedAudioTrack?.effectiveBitrate,
@@ -1444,8 +1446,15 @@ fun AudioPlayerControls(
     ) {
     @OptIn(ExperimentalFoundationApi::class)
     val headerBar = @Composable {
-      val audioRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-      val headerBtnShape = if (audioRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+      val headerStyle = rememberSurfaceInterfaceStyle()
+      val audioRetroPalette = headerStyle.retroPaletteOrNull()
+      val audioSigPalette = headerStyle.signaturePaletteOrNull()
+      val headerBtnShape = when {
+        audioRetroPalette != null -> RoundedCornerShape(0.dp)
+        audioSigPalette != null -> RoundedCornerShape(audioSigPalette.controlCornerRadius)
+        else -> CircleShape
+      }
+      val headerInk = audioRetroPalette?.ink ?: audioSigPalette?.ink ?: MaterialTheme.colorScheme.onSurface
       Box(modifier = Modifier.fillMaxWidth()) {
         if (!isTabletLandscape || showInPlaceLyrics || isLyricsFullscreen) {
           val headerBackLabel = stringResource(if (showInPlaceLyrics || isLyricsFullscreen) R.string.back else R.string.ui_close)
@@ -1573,7 +1582,7 @@ fun AudioPlayerControls(
               modifier =
                 Modifier
                   .audioGlassSurface(
-                    shape = CircleShape,
+                    shape = headerBtnShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
                     highlightAlpha = 0.28f,
                     elevation = 3.dp,
@@ -1583,7 +1592,7 @@ fun AudioPlayerControls(
               Icon(
                 imageVector = Icons.RoundedFilled.Videocam,
                 contentDescription = stringResource(R.string.player_switch_to_video),
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = headerInk,
                 modifier = Modifier.size(24.dp * audioButtonScale),
               )
             }
@@ -1597,7 +1606,7 @@ fun AudioPlayerControls(
               modifier =
                 Modifier
                   .audioGlassSurface(
-                    shape = CircleShape,
+                    shape = headerBtnShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
                     highlightAlpha = 0.28f,
                     elevation = 3.dp,
@@ -1607,7 +1616,7 @@ fun AudioPlayerControls(
               Icon(
                 imageVector = Icons.RoundedFilled.MoreVert,
                 contentDescription = stringResource(R.string.player_sheets_more_title),
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = headerInk,
                 modifier = Modifier.size(26.dp * audioButtonScale),
               )
             }
@@ -2263,7 +2272,8 @@ fun AudioPlayerControls(
                 if (hudStyle.isTopHorizontal) {
                   Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 28.dp)
+                    .statusBarsPadding()
+                    .padding(top = 68.dp)
                 } else {
                   Modifier
                     .align(Alignment.CenterEnd)
@@ -3002,8 +3012,14 @@ fun AudioPlayerControls(
         isPortrait = true,
         applyHorizontalPadding = false,
         centerContent = {
-          val formatRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-          val formatShape = if (formatRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+          val formatStyle = rememberSurfaceInterfaceStyle()
+          val formatRetroPalette = formatStyle.retroPaletteOrNull()
+          val formatSigPalette = formatStyle.signaturePaletteOrNull()
+          val formatShape = when {
+            formatRetroPalette != null -> RoundedCornerShape(0.dp)
+            formatSigPalette != null -> RoundedCornerShape(formatSigPalette.controlCornerRadius)
+            else -> CircleShape
+          }
           audioFormatInfo?.let { format ->
             Surface(
               shape = formatShape,
@@ -3025,7 +3041,7 @@ fun AudioPlayerControls(
                   else -> "${format.codecLabel} · $qualityLabel"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 0.8.sp),
-                color = formatRetroPalette?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
+                color = formatRetroPalette?.ink ?: formatSigPalette?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -3075,8 +3091,13 @@ fun AudioPlayerControls(
           } * audioButtonScale
         val transportSurfaceStyle = rememberSurfaceInterfaceStyle()
         val transportRetroPalette = transportSurfaceStyle.retroPaletteOrNull()
-        // Circular prev/next buttons (or sharp 0dp square in Retro styles) matching play/pause height.
-        val skipShape = if (transportRetroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+        val transportSigPalette = transportSurfaceStyle.signaturePaletteOrNull()
+        // Circular prev/next buttons (sharp 0dp in Retro, rounded box in Signature styles) matching play/pause height.
+        val skipShape = when {
+          transportRetroPalette != null -> RoundedCornerShape(0.dp)
+          transportSigPalette != null -> RoundedCornerShape(transportSigPalette.controlCornerRadius)
+          else -> CircleShape
+        }
         val skipBoxModifier = Modifier
         val skipModifier =
           if (!isAudiobook) {
