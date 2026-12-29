@@ -375,6 +375,33 @@ internal fun BrowserSettingsDialog(
             ToggleSettingRow("Open Downloads on start", "Close browser & show Downloads when queued", settings.openDownloadsOnStart) { v ->
               onUpdateSettings { it.copy(openDownloadsOnStart = v) }
             }
+            SettingDivider(surfaceStyle)
+            Text(
+              "Custom Sniffer Extensions",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = retro?.ink ?: MaterialTheme.colorScheme.onSurface,
+            )
+            AppTextField(
+              value = settings.customSnifferExtensions,
+              onValueChange = { v -> onUpdateSettings { it.copy(customSnifferExtensions = v) } },
+              singleLine = true,
+              placeholder = { Text("avi, flac, zip, apk, pdf") },
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+              "Custom MIME Types",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = retro?.ink ?: MaterialTheme.colorScheme.onSurface,
+            )
+            AppTextField(
+              value = settings.customSnifferMimeTypes,
+              onValueChange = { v -> onUpdateSettings { it.copy(customSnifferMimeTypes = v) } },
+              singleLine = true,
+              placeholder = { Text("application/pdf, application/zip") },
+              modifier = Modifier.fillMaxWidth(),
+            )
           }
 
           BrowserSettingsSection.PRIVACY -> {

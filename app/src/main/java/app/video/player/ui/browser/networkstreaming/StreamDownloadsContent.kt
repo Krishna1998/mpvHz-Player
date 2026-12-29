@@ -927,8 +927,11 @@ private fun DownloadQueueCard(
             Text("Cancel", style = MaterialTheme.typography.labelMedium)
           }
           Spacer(Modifier.weight(1f))
+          val activeSegs = snapshot?.segmentProgress.orEmpty()
           val activeParts = snapshot?.partsCount ?: 1
-          if (status == AppDownloadStatus.RUNNING && activeParts > 1) {
+          // Only show the parallel parts badge when live multi-part segments are actually running
+          // (never for sequential yt-dlp or single-stream downloads).
+          if (status == AppDownloadStatus.RUNNING && activeSegs.size > 1 && activeParts > 1) {
             Surface(
               shape = pillOrSquareShape,
               color = retro?.surfaceAlt ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),

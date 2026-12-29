@@ -1140,3 +1140,182 @@ internal fun BrowserSniffedMediaDialog(
     },
   )
 }
+
+internal data class PageResourceItem(
+  val url: String,
+  val label: String,
+  val kind: String, // "media", "image", "file", "link"
+)
+
+@Composable
+internal fun BrowserPageResourcesDialog(
+  items: List<PageResourceItem>,
+  surfaceStyle: SurfaceInterfaceStyle,
+  cardPalette: UnifiedMediaCardPalette,
+  onDownloadSelected: (List<PageResourceItem>) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val retro = surfaceStyle.retroPaletteOrNull()
+  val rowShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
+  val pillShape: Shape = if (retro != null) RoundedCornerShape(0.dp) else CircleShape
+  var filter by remember { mutableStateOf("all") }
+  val selected = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+
+  val filtered =
+    remember(items, filter) {
+      if (filter == "all") items else items.filter { it.kind == filter }
+    }
+  val selectedList = filtered.filter { selected[it.url] == true }
+
+  AppAlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Page Resources (${items.size})") },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          listOf("all" to "All", "media" to "Media", "image" to "Images", "file" to "Files").forEach { (key, title) ->
+            val active = filter == key
+            Surface(
+              onClick = { filter = key },
+              shape = pillShape,
+              color = if (active) (retro?.primary ?: MaterialTheme.colorScheme.primary) else (retro?.surfaceAlt ?: cardPalette.containerColor),
+              border = if (retro != null) BorderStroke(1.dp, retro.border) else null,
+            ) {
+              Text(
+                title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                color = if (active) (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary) else (retro?.ink ?: cardPalette.titleColor),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
+          }
+        }
+        if (filtered.isEmpty()) {
+          Text(
+            "No resources found for this category.",
+            style = MaterialTheme.typography.bodySmall,
+            color = retro?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              "${selectedList.size} selected",
+              style = MaterialTheme.typography.labelSmall,
+              color = retro?.muted ?: cardPalette.subtitleColor,
+              modifier = Modifier.weight(1f),
+            )
+            Text(
+              if (selectedList.size == filtered.size && filtered.isNotEmpty()) "Clear All" else "Select All",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = retro?.primary ?: MaterialTheme.colorScheme.primary,
+              modifier =
+                Modifier.clickable {
+                  val selectAll = selectedList.size != filtered.size
+                  filtered.forEach { selected[it.url] = selectAll }
+                }.padding(4.dp),
+            )
+          }
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            items(filtered, key = { "${it.kind}:${it.url}" }) { item ->
+              val checked = selected[item.url] == true
+              Surface(
+                onClick = { selected[item.url] = !checked },
+                shape = rowShape,
+                color = retro?.surfaceAlt ?: cardPalette.containerColor,
+                border = BorderStroke(if (retro != null) 1.dp else 0.5.dp, if (checked) (retro?.primary ?: MaterialTheme.colorScheme.primary) else (retro?.border ?: MaterialTheme.colorScheme.outlineVariant)),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    when (item.kind) {
+                      "media" -> Icons.RoundedFilled.Movie
+                      "image" -> Icons.RoundedFilled.Image
+                      "file" -> Icons.RoundedFilled.InsertDriveFile
+                      else -> Icons.RoundedFilled.Link
+                    },
+                    contentDescription = null,
+                    tint = if (checked) (retro?.primary ?: MaterialTheme.colorScheme.primary) else (retro?.muted ?: cardPalette.subtitleColor),
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      item.label,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color = retro?.ink ?: cardPalette.titleColor,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      item.url,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = retro?.muted ?: cardPalette.subtitleColor,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(20.dp)
+                        .clip(if (retro != null) RoundedCornerShape(0.dp) else CircleShape)
+                        .background(if (checked) (retro?.primary ?: MaterialTheme.colorScheme.primary) else Color.Transparent)
+                        .border(
+                          BorderStroke(
+                            1.5.dp,
+                            if (checked) (retro?.primary ?: MaterialTheme.colorScheme.primary) else (retro?.border ?: MaterialTheme.colorScheme.outline),
+                          ),
+                          if (retro != null) RoundedCornerShape(0.dp) else CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (checked) {
+                      Icon(
+                        Icons.RoundedFilled.Check,
+                        contentDescription = null,
+                        tint = retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(13.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      AppDialogTextButton(
+        onClick = {
+          if (selectedList.isNotEmpty()) {
+            onDownloadSelected(selectedList)
+            onDismiss()
+          }
+        },
+      ) {
+        Text(if (selectedList.isNotEmpty()) "Download (${selectedList.size})" else "Download")
+      }
+    },
+    dismissButton = {
+      AppDialogTextButton(onClick = onDismiss) { Text("Close") }
+    },
+  )
+}

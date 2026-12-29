@@ -106,6 +106,12 @@ data class StreamBrowserSettings(
   val landscapeFullscreenVideo: Boolean = true,
   val usePageTitleAsFilename: Boolean = true,
   val openDownloadsOnStart: Boolean = true,
+  val customSnifferExtensions: String = "",
+  val customSnifferMimeTypes: String = "",
+  // Per-site overrides
+  val desktopModeHosts: Set<String> = emptySet(),
+  val darkModeHosts: Set<String> = emptySet(),
+  val hiddenSelectorsByHost: Map<String, List<String>> = emptyMap(),
   // Privacy & AdBlock
   val adBlockEnabled: Boolean = true,
   val popupBlockEnabled: Boolean = true,
@@ -140,9 +146,21 @@ data class StreamBrowserSettings(
   val locationIncognito: BrowserPermissionMode = BrowserPermissionMode.BLOCK,
   val externalAppsMode: BrowserExternalAppMode = BrowserExternalAppMode.ASK,
 ) {
-  fun resolveUserAgent(defaultSystemUa: String): String =
+  fun isHostDesktop(host: String): Boolean {
+    val clean = host.trim().lowercase().removePrefix("www.")
+    if (clean.isNotBlank() && clean in desktopModeHosts) return true
+    return persistentDesktopMode || userAgentMode == BrowserUserAgentMode.DESKTOP
+  }
+
+  fun isDarkModeForHost(host: String, systemIsDark: Boolean): Boolean {
+    val clean = host.trim().lowercase().removePrefix("www.")
+    if (clean.isNotBlank() && clean in darkModeHosts) return true
+    return isDarkModeActive(systemIsDark)
+  }
+
+  fun resolveUserAgent(defaultSystemUa: String, host: String = ""): String =
     when {
-      persistentDesktopMode || userAgentMode == BrowserUserAgentMode.DESKTOP -> DESKTOP_CHROME_UA
+      isHostDesktop(host) -> DESKTOP_CHROME_UA
       userAgentMode == BrowserUserAgentMode.IPHONE -> IPHONE_SAFARI_UA
       userAgentMode == BrowserUserAgentMode.CUSTOM -> customUserAgent.trim().ifBlank { defaultSystemUa.ifBlank { ANDROID_MOBILE_UA } }
       else -> defaultSystemUa.ifBlank { ANDROID_MOBILE_UA }
@@ -546,6 +564,69 @@ object StreamBrowserStore {
     }
   }
 
+  fun normalizeHost(rawHostOrUrl: String): String =
+    runCatching {
+      val trimmed = rawHostOrUrl.trim()
+      val host = if (trimmed.contains("://")) Uri.parse(trimmed).host.orEmpty() else trimmed
+      host.lowercase().removePrefix("www.")
+    }.getOrDefault("")
+
+  fun toggleDesktopHost(rawHostOrUrl: String): Boolean {
+    val host = normalizeHost(rawHostOrUrl)
+    if (host.isBlank()) return false
+    var nowOn = false
+    updateSettings { cur ->
+      val next = cur.desktopModeHosts.toMutableSet()
+      nowOn = next.add(host)
+      if (!nowOn) next.remove(host)
+      cur.copy(desktopModeHosts = next)
+    }
+    return nowOn
+  }
+
+  fun toggleDarkHost(rawHostOrUrl: String): Boolean {
+    val host = normalizeHost(rawHostOrUrl)
+    if (host.isBlank()) return false
+    var nowOn = false
+    updateSettings { cur ->
+      val next = cur.darkModeHosts.toMutableSet()
+      nowOn = next.add(host)
+      if (!nowOn) next.remove(host)
+      cur.copy(darkModeHosts = next)
+    }
+    return nowOn
+  }
+
+  fun addHiddenSelector(rawHostOrUrl: String, selector: String) {
+    val host = normalizeHost(rawHostOrUrl)
+    val cleanSel = selector.trim()
+    if (host.isBlank() || cleanSel.isBlank() || cleanSel.length > 200) return
+    updateSettings { cur ->
+      val existing = cur.hiddenSelectorsByHost[host].orEmpty()
+      if (cleanSel in existing) return@updateSettings cur
+      val nextMap = cur.hiddenSelectorsByHost.toMutableMap()
+      nextMap[host] = (existing + cleanSel).takeLast(50)
+      cur.copy(hiddenSelectorsByHost = nextMap)
+    }
+  }
+
+  fun clearHiddenSelectors(rawHostOrUrl: String) {
+    val host = normalizeHost(rawHostOrUrl)
+    if (host.isBlank()) return
+    updateSettings { cur ->
+      if (host !in cur.hiddenSelectorsByHost) return@updateSettings cur
+      val nextMap = cur.hiddenSelectorsByHost.toMutableMap()
+      nextMap.remove(host)
+      cur.copy(hiddenSelectorsByHost = nextMap)
+    }
+  }
+
+  fun hiddenSelectorsFor(rawHostOrUrl: String): List<String> {
+    val host = normalizeHost(rawHostOrUrl)
+    if (host.isBlank()) return emptyList()
+    return _settings.value.hiddenSelectorsByHost[host].orEmpty()
+  }
+
   private fun normalizeUrlKey(url: String): String = url.trim().trimEnd('/').lowercase()
 
   private fun persistTabs(tabs: List<BrowserTabState>, activeId: String) {
@@ -619,6 +700,18 @@ object StreamBrowserStore {
         .put("landscapeFullscreenVideo", s.landscapeFullscreenVideo)
         .put("usePageTitleAsFilename", s.usePageTitleAsFilename)
         .put("openDownloadsOnStart", s.openDownloadsOnStart)
+        .put("customSnifferExtensions", s.customSnifferExtensions)
+        .put("customSnifferMimeTypes", s.customSnifferMimeTypes)
+        .put("desktopModeHosts", JSONArray(s.desktopModeHosts.sorted()))
+        .put("darkModeHosts", JSONArray(s.darkModeHosts.sorted()))
+        .put(
+          "hiddenSelectorsByHost",
+          JSONObject().apply {
+            s.hiddenSelectorsByHost.forEach { (host, sels) ->
+              put(host, JSONArray(sels))
+            }
+          },
+        )
         .put("adBlockEnabled", s.adBlockEnabled)
         .put("popupBlockEnabled", s.popupBlockEnabled)
         .put("cosmeticBlockEnabled", s.cosmeticBlockEnabled)
@@ -760,6 +853,28 @@ object StreamBrowserStore {
         landscapeFullscreenVideo = o.optBoolean("landscapeFullscreenVideo", true),
         usePageTitleAsFilename = o.optBoolean("usePageTitleAsFilename", true),
         openDownloadsOnStart = o.optBoolean("openDownloadsOnStart", true),
+        customSnifferExtensions = o.optString("customSnifferExtensions"),
+        customSnifferMimeTypes = o.optString("customSnifferMimeTypes"),
+        desktopModeHosts =
+          o.optJSONArray("desktopModeHosts")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
+          } ?: emptySet(),
+        darkModeHosts =
+          o.optJSONArray("darkModeHosts")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
+          } ?: emptySet(),
+        hiddenSelectorsByHost =
+          o.optJSONObject("hiddenSelectorsByHost")?.let { mapObj ->
+            buildMap {
+              val keys = mapObj.keys()
+              while (keys.hasNext()) {
+                val host = keys.next()
+                val arr = mapObj.optJSONArray(host) ?: continue
+                val sels = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+                if (sels.isNotEmpty()) put(host, sels)
+              }
+            }
+          } ?: emptyMap(),
         adBlockEnabled = o.optBoolean("adBlockEnabled", true),
         popupBlockEnabled = o.optBoolean("popupBlockEnabled", true),
         cosmeticBlockEnabled = o.optBoolean("cosmeticBlockEnabled", true),

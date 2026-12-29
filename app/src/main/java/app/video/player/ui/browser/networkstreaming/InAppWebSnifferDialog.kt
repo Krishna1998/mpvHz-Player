@@ -346,9 +346,10 @@ fun InAppWebSnifferDialog(
   }
 
   fun rebuildDetectedList() {
-    val audioAssets = rawAssets.filter { it.kind == SniffedTrackKind.AUDIO_ONLY }
-    val videoOnlyAssets = rawAssets.filter { it.kind == SniffedTrackKind.VIDEO_ONLY }
-    val progressiveAssets = rawAssets.filter { it.kind == SniffedTrackKind.PROGRESSIVE }
+    val usableAssets = rawAssets.filterNot { MediaUrlClassifier.isTinyJunkMediaUrl(it.url) }
+    val audioAssets = usableAssets.filter { it.kind == SniffedTrackKind.AUDIO_ONLY }
+    val videoOnlyAssets = usableAssets.filter { it.kind == SniffedTrackKind.VIDEO_ONLY }
+    val progressiveAssets = usableAssets.filter { it.kind == SniffedTrackKind.PROGRESSIVE }
 
     fun findBestAudio(video: RawSniffedAsset): RawSniffedAsset? {
       if (!video.assetId.isNullOrBlank()) {
@@ -532,27 +533,8 @@ fun InAppWebSnifferDialog(
         }
       }
 
-    val rawUnpaired = ArrayList<SniffedMediaUrl>()
-    unpairedVideos.forEach { appendVideoOnly(it, rawUnpaired) }
-    val seenVideoKeys = HashSet<String>()
-    rawUnpaired
-      .sortedWith(
-        compareByDescending<SniffedMediaUrl> { it.qualityScore }
-          .thenByDescending { it.isH264 }
-          .thenByDescending { recencyByUrl[it.url] ?: -1 },
-      ).forEach { item ->
-        val scope = scopeKeyFor(item)
-        if (item.qualityScore > 0 && "$scope|q:${item.qualityScore}" in seenPlayableResolutions) return@forEach
-        val key =
-          if (item.qualityScore > 0) {
-            "$scope|video|q:${item.qualityScore}"
-          } else {
-            "$scope|video|u:${canonicalMediaKey(item.url)}"
-          }
-        if (seenVideoKeys.add(key)) {
-          combined += item
-        }
-      }
+    // Unpaired Video-only streams are intentionally omitted so the list only shows
+    // complete Video+Audio streams or Audio-only options.
 
     val seenAudioKeys = HashSet<String>()
     audioAssets.asReversed().forEach { asset ->
@@ -2044,22 +2026,25 @@ internal const val UNIVERSAL_MEDIA_SCAN_JS = """
       seen[u] = true;
       out.push(u);
     }
-    var html = document.documentElement ? document.documentElement.innerHTML : '';
-    if (html.length > 400000) html = html.slice(0, 400000);
-    var patterns = [
-      /"(?:videoUrl|video_url|browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src(?:_no_ratelimit)?|sd_src(?:_no_ratelimit)?|fallback_url|hls_url|dash_url|manifest_url|audio_url|contentUrl|mediaUrl|file)"\s*:\s*"(https?:[^"]+)"/gi
-    ];
-    for (var p = 0; p < patterns.length && out.length < 24; p++) {
-      var m;
-      while ((m = patterns[p].exec(html)) !== null && out.length < 24) { push(m[1]); }
-    }
     var mediaEls = document.querySelectorAll('video, audio, source');
+    var hasMediaEls = mediaEls.length > 0;
     for (var i = 0; i < mediaEls.length; i++) {
       push(mediaEls[i].currentSrc || mediaEls[i].src);
     }
     var metas = document.querySelectorAll('meta[property="og:video"], meta[property="og:video:secure_url"], meta[name="twitter:player:stream"]');
     for (var j = 0; j < metas.length; j++) {
       push(metas[j].content);
+    }
+    if (hasMediaEls || metas.length > 0) {
+      var html = document.documentElement ? document.documentElement.innerHTML : '';
+      if (html.length > 260000) html = html.slice(0, 260000);
+      var patterns = [
+        /"(?:videoUrl|video_url|browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src(?:_no_ratelimit)?|sd_src(?:_no_ratelimit)?|fallback_url|hls_url|dash_url|manifest_url|audio_url|contentUrl|mediaUrl)"\s*:\s*"(https?:[^"]+)"/gi
+      ];
+      for (var p = 0; p < patterns.length && out.length < 24; p++) {
+        var m;
+        while ((m = patterns[p].exec(html)) !== null && out.length < 24) { push(m[1]); }
+      }
     }
     if (window.performance && typeof performance.getEntriesByType === 'function') {
       var entries = performance.getEntriesByType('resource');

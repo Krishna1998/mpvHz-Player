@@ -56,6 +56,41 @@ object MediaUrlClassifier {
   private val DIRECT_AUDIO_EXTENSIONS =
     setOf(".m4a", ".aac", ".opus", ".weba", ".mp3", ".ogg")
 
+  private val customExtensionsRef = java.util.concurrent.atomic.AtomicReference<Set<String>>(emptySet())
+  private val customMimeTypesRef = java.util.concurrent.atomic.AtomicReference<Set<String>>(emptySet())
+
+  fun updateCustomTypes(extensionsRaw: String, mimeTypesRaw: String) {
+    val exts =
+      extensionsRaw
+        .split(',', ';', ' ', '\n')
+        .map { it.trim().lowercase().removePrefix(".") }
+        .filter { it.isNotBlank() && it.length <= 12 }
+        .map { ".$it" }
+        .toSet()
+    val mimes =
+      mimeTypesRaw
+        .split(',', ';', '\n')
+        .map { it.trim().lowercase().substringBefore(';') }
+        .filter { it.isNotBlank() && it.contains('/') }
+        .toSet()
+    customExtensionsRef.set(exts)
+    customMimeTypesRef.set(mimes)
+  }
+
+  fun matchesCustomMime(mime: String, url: String): Boolean {
+    val cleanMime = mime.lowercase().substringBefore(';').trim()
+    val mimes = customMimeTypesRef.get()
+    if (cleanMime.isNotBlank() && mimes.any { cleanMime == it || (it.endsWith("/*") && cleanMime.startsWith(it.dropLast(1))) }) {
+      return true
+    }
+    val exts = customExtensionsRef.get()
+    if (exts.isNotEmpty()) {
+      val path = runCatching { Uri.parse(url).path?.lowercase().orEmpty() }.getOrDefault("")
+      if (exts.any { path.endsWith(it) }) return true
+    }
+    return false
+  }
+
   private val MANIFEST_EXTENSIONS =
     setOf(".m3u8", ".mpd")
 
@@ -125,6 +160,7 @@ object MediaUrlClassifier {
     if (MANIFEST_EXTENSIONS.any { pathLower.endsWith(it) }) return true
     if (DIRECT_VIDEO_EXTENSIONS.any { pathLower.endsWith(it) }) return true
     if (DIRECT_AUDIO_EXTENSIONS.any { pathLower.endsWith(it) }) return true
+    if (customExtensionsRef.get().any { pathLower.endsWith(it) }) return true
 
     val decodedQuery = safeDecode(parsed.encodedQuery.orEmpty()).lowercase()
     val hostLower = parsed.host?.lowercase().orEmpty()
@@ -169,6 +205,33 @@ object MediaUrlClassifier {
       }
       builder.build().toString()
     }.getOrDefault(rawUrl)
+  }
+
+  private val TINY_CHUNK_PATH_REGEX =
+    Regex("""(?:^|[/_\-.])(?:init|blank|empty|spacer|pixel|dummy|stub|preroll|vast|vmap|storyboard|sprite|poster|thumb)(?:[/_\-.]|$)""", RegexOption.IGNORE_CASE)
+
+  private val SEGMENT_CHUNK_PATH_REGEX =
+    Regex("""(?:^|[/_\-.])(?:seg|segment|chunk|frag|fragment)[-_]?\d+(?:\.(?:mp4|m4s|ts|aac|webm))?(?:$|\?)""", RegexOption.IGNORE_CASE)
+
+  /**
+   * Filters out tiny placeholder/init MP4 segments (1-2 KB), ad/preview/storyboard clips,
+   * and raw HLS/DASH media chunks that are not meaningful standalone downloads or streams.
+   */
+  fun isTinyJunkMediaUrl(rawUrl: String): Boolean {
+    val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    val pathLower = parsed.path?.lowercase().orEmpty()
+    if (pathLower.endsWith(".m4s") || pathLower.endsWith(".ts")) return true
+    if (!isManifestUrl(rawUrl) &&
+      (TINY_CHUNK_PATH_REGEX.containsMatchIn(pathLower) || SEGMENT_CHUNK_PATH_REGEX.containsMatchIn(pathLower))
+    ) {
+      return true
+    }
+    val clen = parsed.getQueryParameter("clen")?.toLongOrNull()
+    if (clen != null && clen > 0L) {
+      val minBytes = if (isAudioOnlyUrl(rawUrl)) 10_240L else 102_400L
+      if (clen < minBytes) return true
+    }
+    return false
   }
 
   private val VOLATILE_STREAM_PARAMS =

@@ -250,6 +250,120 @@ private fun Context.findActivity(): Activity? {
   return null
 }
 
+private const val HIDE_ELEMENT_PREFIX = "__MPVHZ_HIDE__:"
+private const val HIDE_ELEMENT_STYLE_ID = "mpvhz_user_hidden_css"
+
+private fun buildUserHiddenCssJs(selectors: List<String>): String {
+  if (selectors.isEmpty()) return "(function(){try{var el=document.getElementById('$HIDE_ELEMENT_STYLE_ID');if(el)el.remove();}catch(e){}})();"
+  val escaped = selectors.joinToString(",").replace("\\", "\\\\").replace("'", "\\'").replace("\n", "")
+  return """
+    (function(){
+      try {
+        var st = document.getElementById('$HIDE_ELEMENT_STYLE_ID');
+        if (!st) {
+          st = document.createElement('style');
+          st.id = '$HIDE_ELEMENT_STYLE_ID';
+          (document.head || document.documentElement).appendChild(st);
+        }
+        st.textContent = '$escaped { display: none !important; visibility: hidden !important; pointer-events: none !important; }';
+      } catch(e){}
+    })();
+  """.trimIndent()
+}
+
+private const val HIDE_ELEMENT_PICKER_JS = """
+(function() {
+  try {
+    if (window.__mpvhzPickerActive) return;
+    window.__mpvhzPickerActive = true;
+    var banner = document.createElement('div');
+    banner.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;z-index:2147483647;background:#111;color:#fff;padding:10px 14px;font:bold 13px sans-serif;border:2px solid #fff;text-align:center;';
+    banner.textContent = 'Tap any ad or element to hide it permanently on this site';
+    (document.body || document.documentElement).appendChild(banner);
+    function buildSelector(el) {
+      if (el.id) return '#' + CSS.escape(el.id);
+      var tag = el.tagName.toLowerCase();
+      if (el.classList && el.classList.length > 0) {
+        var cls = Array.prototype.slice.call(el.classList, 0, 2).map(function(c){ return '.' + CSS.escape(c); }).join('');
+        var sel = tag + cls;
+        try { if (document.querySelectorAll(sel).length <= 3) return sel; } catch(e){}
+      }
+      var parts = [];
+      var cur = el;
+      for (var i = 0; cur && cur.nodeType === 1 && i < 4; i++) {
+        var p = cur.tagName.toLowerCase();
+        if (cur.id) { parts.unshift('#' + CSS.escape(cur.id)); break; }
+        var par = cur.parentElement;
+        if (par) {
+          var idx = Array.prototype.indexOf.call(par.children, cur) + 1;
+          p += ':nth-child(' + idx + ')';
+        }
+        parts.unshift(p);
+        cur = par;
+      }
+      return parts.join(' > ');
+    }
+    function cleanup() {
+      window.__mpvhzPickerActive = false;
+      document.removeEventListener('click', onClick, true);
+      if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
+    }
+    function onClick(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var el = ev.target;
+      cleanup();
+      if (!el || el === document.body || el === document.documentElement) return;
+      var sel = buildSelector(el);
+      if (sel) {
+        el.style.setProperty('display', 'none', 'important');
+        window.prompt('__MPVHZ_HIDE__:' + sel, '');
+      }
+    }
+    document.addEventListener('click', onClick, true);
+    setTimeout(cleanup, 15000);
+  } catch (e) {}
+})();
+"""
+
+private const val PAGE_RESOURCES_SCAN_JS = """
+(function() {
+  try {
+    var out = [];
+    var seen = {};
+    function add(u, kind, label) {
+      if (!u || typeof u !== 'string' || !/^https?:/i.test(u)) return;
+      if (seen[u]) return;
+      seen[u] = true;
+      out.push({ url: u, kind: kind, label: (label || u.split('/').pop().split('?')[0] || 'file').slice(0, 60) });
+    }
+    var vids = document.querySelectorAll('video, audio, source');
+    for (var i = 0; i < vids.length && out.length < 100; i++) {
+      add(vids[i].currentSrc || vids[i].src, 'media', vids[i].getAttribute('title') || 'Media');
+    }
+    var imgs = document.querySelectorAll('img');
+    for (var j = 0; j < imgs.length && out.length < 100; j++) {
+      var im = imgs[j];
+      var src = im.currentSrc || im.src;
+      if (im.naturalWidth >= 80 || im.naturalHeight >= 80 || !im.complete) {
+        add(src, 'image', im.alt || 'Image');
+      }
+    }
+    var fileRe = /\.(?:pdf|zip|rar|7z|apk|epub|doc|docx|xls|xlsx|ppt|pptx|mp4|mkv|webm|mp3|m4a|flac)(?:$|\?)/i;
+    var links = document.querySelectorAll('a[href]');
+    for (var k = 0; k < links.length && out.length < 120; k++) {
+      var href = links[k].href;
+      if (fileRe.test(href)) {
+        add(href, 'file', (links[k].innerText || links[k].textContent || '').trim() || 'File');
+      }
+    }
+    return JSON.stringify(out);
+  } catch (e) {
+    return '[]';
+  }
+})();
+"""
+
 private const val MAX_LIVE_WEBVIEWS = 5
 private const val CREATE_WINDOW_TIMEOUT_MS = 4_500L
 
@@ -325,6 +439,30 @@ internal fun StreamBrowserContent(
   LaunchedEffect(context) {
     StreamBrowserStore.ensureInitialized(context)
     BrowserAdBlocker.ensureLoadedFromDisk(context)
+    val now = System.currentTimeMillis()
+    val lastSyncMs = downloadPreferences.browserFiltersLastSyncMs.get()
+    val needsSync =
+      BrowserAdBlocker.remoteRuleCount() == 0 ||
+        (now - lastSyncMs) > BrowserAdBlocker.AUTO_SYNC_INTERVAL_MS
+    val presets =
+      downloadPreferences.browserEnabledFilterPresets.get()
+        .split(',')
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .toSet()
+        .ifEmpty {
+          BrowserAdBlocker.DEFAULT_ENABLED_PRESET_IDS.split(',').toSet()
+        }
+    if (StreamBrowserStore.settings.value.adBlockEnabled && needsSync && presets.isNotEmpty()) {
+      BrowserAdBlocker.syncFilterLists(
+        context = context,
+        enabledPresetIds = presets,
+        customListUrl = downloadPreferences.browserFilterListUrl.get(),
+        okHttpClient = okHttpClient,
+      ).onSuccess {
+        downloadPreferences.browserFiltersLastSyncMs.set(System.currentTimeMillis())
+      }
+    }
   }
 
   val customBlocklist by downloadPreferences.browserCustomBlocklist.collectAsState()
@@ -343,6 +481,21 @@ internal fun StreamBrowserContent(
   val speedDials by StreamBrowserStore.speedDials.collectAsState()
   val settings by StreamBrowserStore.settings.collectAsState()
   val adStats by BrowserAdBlocker.stats.collectAsState()
+
+  LaunchedEffect(settings.customSnifferExtensions, settings.customSnifferMimeTypes) {
+    MediaUrlClassifier.updateCustomTypes(settings.customSnifferExtensions, settings.customSnifferMimeTypes)
+  }
+
+  val qrScanLauncher =
+    androidx.activity.compose.rememberLauncherForActivityResult(
+      contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+      val scanned = res.data?.getStringExtra("SCAN_RESULT")?.trim().orEmpty()
+      if (scanned.isNotBlank()) {
+        val url = StreamBrowserStore.normalizeInputUrl(scanned, isIncognito = false) ?: scanned
+        StreamBrowserStore.createTab(url = url, incognito = false, switchTo = true)
+      }
+    }
 
   val activeTab =
     remember(tabs, activeTabId) {
@@ -381,6 +534,7 @@ internal fun StreamBrowserContent(
   // Per-tab WebView cache & navigation/sniff state (LRU capped to prevent OOM kills)
   val webViews = remember { mutableMapOf<String, WebView>() }
   val tabLastActiveMs = remember { mutableMapOf<String, Long>() }
+  val rawSniffedByTab = remember { mutableMapOf<String, MutableList<SmartMediaSniffer.RawCandidate>>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
   val progressByTab = remember { mutableStateMapOf<String, Int>() }
   val canBackByTab = remember { mutableStateMapOf<String, Boolean>() }
@@ -409,6 +563,7 @@ internal fun StreamBrowserContent(
   var pendingExternalAppUri by remember { mutableStateOf<String?>(null) }
   var pendingWebPermission by remember { mutableStateOf<PendingWebPermission?>(null) }
   var pendingGeoPermission by remember { mutableStateOf<PendingGeoPermission?>(null) }
+  var pageResources by remember { mutableStateOf<List<PageResourceItem>?>(null) }
   var customFullscreenView by remember { mutableStateOf<View?>(null) }
   var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
   var refreshBannerTitle by remember { mutableStateOf(refreshTargetTitle) }
@@ -501,8 +656,8 @@ internal fun StreamBrowserContent(
     if (headers.isEmpty()) wv.loadUrl(url) else wv.loadUrl(url, headers)
   }
 
-  fun shouldOverrideUserAgent(s: StreamBrowserSettings): Boolean =
-    s.persistentDesktopMode || s.userAgentMode != BrowserUserAgentMode.ANDROID_MOBILE
+  fun shouldOverrideUserAgent(s: StreamBrowserSettings, host: String = ""): Boolean =
+    s.isHostDesktop(host) || s.userAgentMode != BrowserUserAgentMode.ANDROID_MOBILE
 
   fun applyClearData(cache: Boolean, historyClear: Boolean, cookies: Boolean, storage: Boolean) {
     if (cache) webViews.values.forEach { it.clearCache(true) }
@@ -530,13 +685,20 @@ internal fun StreamBrowserContent(
     onDispose { onRegisterExit?.invoke { onCloseDialog() } }
   }
 
+  fun rebuildSniffedForTab(tabId: String) {
+    val raw = rawSniffedByTab[tabId]?.toList().orEmpty()
+    sniffedByTab[tabId] = SmartMediaSniffer.buildCleanSniffedList(raw)
+  }
+
   fun recordSniffedForTab(tabId: String, rawUrl: String, pageUrl: String, titleHint: String) {
     if (!latestSettings.captureMediaEnabled) return
     val cleanUrl = MediaUrlClassifier.stripByteRangeParams(rawUrl)
     if (!cleanUrl.startsWith("http", ignoreCase = true)) return
+    if (MediaUrlClassifier.isTinyJunkMediaUrl(cleanUrl)) return
     val dedupeKey = MediaUrlClassifier.streamDedupeKey(cleanUrl)
-    val existing = sniffedByTab[tabId].orEmpty()
-    if (existing.any { MediaUrlClassifier.streamDedupeKey(it.url) == dedupeKey }) return
+    val bucket = rawSniffedByTab.getOrPut(tabId) { mutableListOf() }
+    if (bucket.any { MediaUrlClassifier.streamDedupeKey(it.url) == dedupeKey }) return
+    val meta = MediaUrlClassifier.classify(cleanUrl)
     val ua = latestSettings.resolveUserAgent(defaultSystemUa)
     val headers =
       buildMap {
@@ -547,7 +709,6 @@ internal fun StreamBrowserContent(
           ?.takeIf { it.isNotBlank() }
           ?.let { put("Cookie", it) }
       }
-    val meta = MediaUrlClassifier.classify(cleanUrl)
     val kind =
       when (meta.kind) {
         MediaTrackKind.PROGRESSIVE -> SniffedTrackKind.PROGRESSIVE
@@ -557,34 +718,59 @@ internal fun StreamBrowserContent(
     val safeTitle =
       if (latestSettings.usePageTitleAsFilename && titleHint.isNotBlank()) titleHint.take(60)
       else Uri.parse(cleanUrl).lastPathSegment?.substringBeforeLast('.')?.take(60).orEmpty().ifBlank { "video" }
-    val item =
-      SniffedMediaUrl(
+    val candidate =
+      SmartMediaSniffer.RawCandidate(
         url = cleanUrl,
-        label = buildSniffedLabel(cleanUrl, safeTitle),
         pageUrl = pageUrl,
+        titleHint = safeTitle,
         headers = headers,
         kind = kind,
         assetId = meta.assetId,
+        groupKey = MediaUrlClassifier.mediaGroupKey(cleanUrl),
         isH264 = meta.isH264,
         qualityScore = meta.qualityScore,
-        downloadTitle = safeTitle,
         isManifest = meta.isManifest,
       )
-    sniffedByTab[tabId] = (listOf(item) + existing).take(40)
+    bucket.add(candidate)
+    if (bucket.size > 60) {
+      bucket.removeAt(0)
+    }
+    rebuildSniffedForTab(tabId)
+
+    // Async HEAD / Range / HLS master playlist probe off the main thread to drop fake/tiny/HTML
+    // responses, extract real byte sizes, and expand HLS quality variants.
+    scope.launch {
+      val probe =
+        SmartMediaSniffer.probe(
+          url = cleanUrl,
+          headers = headers,
+          isManifest = meta.isManifest,
+          isAudio = kind == SniffedTrackKind.AUDIO_ONLY,
+          baseClient = okHttpClient,
+        )
+      val list = rawSniffedByTab[tabId] ?: return@launch
+      val idx = list.indexOfFirst { it.url == cleanUrl }
+      if (idx >= 0) {
+        list[idx] = list[idx].copy(probe = probe)
+        rebuildSniffedForTab(tabId)
+      }
+    }
   }
 
   fun applyLiveSettings(wv: WebView, isIncognito: Boolean, s: StreamBrowserSettings) {
+    val currentUrl = wv.url.orEmpty()
+    val currentHost = StreamBrowserStore.normalizeHost(currentUrl)
     wv.settings.apply {
       javaScriptEnabled = s.javascriptEnabled
       blockNetworkImage = s.blockImages
-      if (shouldOverrideUserAgent(s)) {
-        val targetUa = s.resolveUserAgent(defaultSystemUa)
+      if (shouldOverrideUserAgent(s, currentHost)) {
+        val targetUa = s.resolveUserAgent(defaultSystemUa, currentHost)
         if (userAgentString != targetUa) userAgentString = targetUa
       } else {
         // Leave null so Android WebView preserves its native UA and Sec-CH-UA client hints.
         userAgentString = null
       }
-      val isDesktop = s.persistentDesktopMode || s.userAgentMode == BrowserUserAgentMode.DESKTOP
+      val isDesktop = s.isHostDesktop(currentHost)
       useWideViewPort = isDesktop || s.useWideViewport || s.forceZoom
       loadWithOverviewMode = isDesktop || s.loadOverviewMode
       textZoom = s.textSizePercent
@@ -600,11 +786,12 @@ internal fun StreamBrowserContent(
       saveFormData = !isIncognito
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !isIncognito && !s.blockThirdPartyCookies)
-    val currentUrl = wv.url.orEmpty()
     val currentTitle = wv.title.orEmpty()
     val skipCf = s.skipAdblockInCloudflare && isCloudflareChallenge(currentUrl, currentTitle)
     if (!skipCf && currentUrl.startsWith("http", true)) {
-      wv.evaluateJavascript(buildDarkModeJs(s.isDarkModeActive(latestSystemIsDark)), null)
+      wv.evaluateJavascript(buildDarkModeJs(s.isDarkModeForHost(currentHost, latestSystemIsDark)), null)
+      val hiddenSels = StreamBrowserStore.hiddenSelectorsFor(currentHost)
+      if (hiddenSels.isNotEmpty()) wv.evaluateJavascript(buildUserHiddenCssJs(hiddenSels), null)
       if (s.forceZoom) wv.evaluateJavascript(FORCE_ZOOM_JS, null)
       if (s.forceEnableTextSelection) wv.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
     }
@@ -694,11 +881,31 @@ internal fun StreamBrowserContent(
           override fun onReceivedTitle(view: WebView?, title: String?) {
             if (!title.isNullOrBlank()) {
               tabTitleRef.set(title)
-              if (isCloudflareChallenge(tabUrlRef.get().orEmpty(), title)) {
-                tabIsChallengeRef.set(true)
-              }
+              tabIsChallengeRef.set(isCloudflareChallenge(tabUrlRef.get().orEmpty(), title))
               StreamBrowserStore.updateTab(tabId, title = title)
             }
+          }
+
+          override fun onJsPrompt(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            defaultValue: String?,
+            result: android.webkit.JsPromptResult?,
+          ): Boolean {
+            if (message != null && message.startsWith(HIDE_ELEMENT_PREFIX)) {
+              val selector = message.removePrefix(HIDE_ELEMENT_PREFIX).trim()
+              val host = StreamBrowserStore.normalizeHost(url ?: tabUrlRef.get().orEmpty())
+              if (host.isNotBlank() && selector.isNotBlank()) {
+                StreamBrowserStore.addHiddenSelector(host, selector)
+                val updated = StreamBrowserStore.hiddenSelectorsFor(host)
+                view?.evaluateJavascript(buildUserHiddenCssJs(updated), null)
+                AppToast.makeText(context, "Element hidden on $host", AppToast.LENGTH_SHORT).show()
+              }
+              result?.cancel()
+              return true
+            }
+            return super.onJsPrompt(view, url, message, defaultValue, result)
           }
 
           override fun onPermissionRequest(request: PermissionRequest?) {
@@ -900,9 +1107,18 @@ internal fun StreamBrowserContent(
               }
               val skipCf = s.skipAdblockInCloudflare && isCf
               if (!skipCf && s.preventWebRtcLeak) view?.evaluateJavascript(WEBRTC_BLOCK_JS, null)
-              // Network-level ad/tracker blocking runs from ms 0 in shouldInterceptRequest.
-              // Defer DOM scriptlet/cosmetic injection until onPageFinished so verification pages
-              // (whose title/challenge iframe aren't known yet at onPageStarted) stay untouched.
+              // Inject ad/popup blocker early on normal pages (full-page verification interstitials
+              // are skipped by URL here and guarded by title/DOM in onPageFinished).
+              if (!skipCf && s.adBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(clean)) {
+                val rawScript = BrowserAdBlocker.buildInjectionScript(clean, s.cosmeticBlockEnabled)
+                val guarded =
+                  if (s.skipAdblockInCloudflare) {
+                    "(function(){try{var t=(document.title||'').toLowerCase();if(t.indexOf('just a moment')>=0||t.indexOf('attention required')>=0)return;}catch(e){}$rawScript})();"
+                  } else {
+                    rawScript
+                  }
+                view?.evaluateJavascript(guarded, null)
+              }
             }
             canBackByTab[tabId] = view?.canGoBack() == true
             canFwdByTab[tabId] = view?.canGoForward() == true
@@ -941,7 +1157,10 @@ internal fun StreamBrowserContent(
                     }
                   view?.evaluateJavascript(finalScript, null)
                 }
-                if (s.isDarkModeActive(latestSystemIsDark)) view?.evaluateJavascript(buildDarkModeJs(true), null)
+                val pageHost = StreamBrowserStore.normalizeHost(page)
+                if (s.isDarkModeForHost(pageHost, latestSystemIsDark)) view?.evaluateJavascript(buildDarkModeJs(true), null)
+                val hiddenSels = StreamBrowserStore.hiddenSelectorsFor(pageHost)
+                if (hiddenSels.isNotEmpty()) view?.evaluateJavascript(buildUserHiddenCssJs(hiddenSels), null)
                 if (s.forceZoom) view?.evaluateJavascript(FORCE_ZOOM_JS, null)
                 if (s.forceEnableTextSelection) view?.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
                 if (s.captureMediaEnabled) {
@@ -1033,15 +1252,18 @@ internal fun StreamBrowserContent(
             val pageNow = if (isMainFrame) reqUrl else tabUrlRef.get().orEmpty()
             val refHeader = request?.requestHeaders?.entries?.firstOrNull { it.key.equals("Referer", true) }?.value.orEmpty()
             val s = StreamBrowserStore.settings.value
-            val isChallengeContext =
+            // Only skip adblock for actual Cloudflare challenge frames/requests or full-page
+            // challenge interstitials — never let an embedded Turnstile widget disable AdBlock
+            // for all ads/popups across an entire website.
+            val isChallengeRequest =
               tabIsChallengeRef.get() ||
                 isCloudflareChallenge(pageNow) ||
                 isCloudflareChallenge(reqUrl) ||
                 isCloudflareChallenge(refHeader)
-            if (isCloudflareChallenge(reqUrl)) {
+            if (isMainFrame && isCloudflareChallenge(reqUrl)) {
               tabIsChallengeRef.set(true)
             }
-            val skipCf = s.skipAdblockInCloudflare && isChallengeContext
+            val skipCf = s.skipAdblockInCloudflare && isChallengeRequest
             if (!skipCf && BrowserAdBlocker.shouldBlockRequest(reqUrl, pageNow, s.adBlockEnabled)) {
               post { blockedCount++ }
               return BrowserAdBlocker.emptyBlockedResponse()
@@ -1120,6 +1342,7 @@ internal fun StreamBrowserContent(
     addressFocused = false
     keyboardController?.hide()
     focusManager.clearFocus()
+    rawSniffedByTab.remove(tab.id)
     sniffedByTab[tab.id] = emptyList()
     StreamBrowserStore.updateTab(tab.id, url = url)
     val wv = webViews.getOrPut(tab.id) { createWebViewForTab(tab.copy(url = url)) }
@@ -1153,6 +1376,7 @@ internal fun StreamBrowserContent(
       wv.destroy()
     }
     tabLastActiveMs.remove(tabId)
+    rawSniffedByTab.remove(tabId)
     sniffedByTab.remove(tabId)
     progressByTab.remove(tabId)
     canBackByTab.remove(tabId)
@@ -1644,6 +1868,75 @@ internal fun StreamBrowserContent(
                   },
                 )
                 AppDropdownMenuItem(
+                  text = { Text("Hide Element") },
+                  leadingIcon = { Icon(Icons.RoundedFilled.Block, null, modifier = Modifier.size(18.dp)) },
+                  onClick = {
+                    showMenu = false
+                    webViews[activeTab.id]?.evaluateJavascript(HIDE_ELEMENT_PICKER_JS, null)
+                  },
+                )
+                val hiddenCount = StreamBrowserStore.hiddenSelectorsFor(activeHost).size
+                if (hiddenCount > 0) {
+                  AppDropdownMenuItem(
+                    text = { Text("Reset Hidden Elements ($hiddenCount)") },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Refresh, null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      StreamBrowserStore.clearHiddenSelectors(activeHost)
+                      webViews[activeTab.id]?.evaluateJavascript(buildUserHiddenCssJs(emptyList()), null)
+                      AppToast.makeText(context, "Cleared hidden elements for $activeHost", AppToast.LENGTH_SHORT).show()
+                    },
+                  )
+                }
+                AppDropdownMenuItem(
+                  text = { Text("Page Resources (Grabber)") },
+                  leadingIcon = { Icon(Icons.RoundedFilled.Download, null, modifier = Modifier.size(18.dp)) },
+                  onClick = {
+                    showMenu = false
+                    webViews[activeTab.id]?.evaluateJavascript(PAGE_RESOURCES_SCAN_JS) { raw ->
+                      val list =
+                        runCatching {
+                          val decoded = JSONTokener(raw ?: "[]").nextValue() as? String ?: "[]"
+                          val arr = JSONArray(decoded)
+                          val collected = mutableListOf<PageResourceItem>()
+                          activeSniffed.forEach { sm ->
+                            collected.add(PageResourceItem(sm.url, sm.label, "media"))
+                          }
+                          for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val u = obj.optString("url").takeIf { it.startsWith("http", true) } ?: continue
+                            if (collected.none { it.url == u }) {
+                              collected.add(PageResourceItem(u, obj.optString("label").ifBlank { u }, obj.optString("kind", "file")))
+                            }
+                          }
+                          collected
+                        }.getOrDefault(emptyList())
+                      pageResources = list
+                    }
+                  },
+                )
+                AppDropdownMenuItem(
+                  text = { Text("Translate Page") },
+                  leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
+                  onClick = {
+                    showMenu = false
+                    val translateUrl = "https://translate.google.com/translate?sl=auto&tl=en&u=${Uri.encode(activeTab.url)}"
+                    StreamBrowserStore.createTab(url = translateUrl, incognito = activeTab.isIncognito, switchTo = true)
+                  },
+                )
+                AppDropdownMenuItem(
+                  text = { Text("Scan QR Code") },
+                  leadingIcon = { Icon(Icons.RoundedFilled.CameraAlt, null, modifier = Modifier.size(18.dp)) },
+                  onClick = {
+                    showMenu = false
+                    runCatching {
+                      qrScanLauncher.launch(Intent("com.google.zxing.client.android.SCAN").putExtra("SCAN_MODE", "QR_CODE_MODE"))
+                    }.onFailure {
+                      AppToast.makeText(context, "Install a QR scanner app or paste URL directly", AppToast.LENGTH_SHORT).show()
+                    }
+                  },
+                )
+                AppDropdownMenuItem(
                   text = { Text("Print / Save as PDF") },
                   leadingIcon = { Icon(Icons.RoundedFilled.FileOpen, null, modifier = Modifier.size(18.dp)) },
                   onClick = { showMenu = false; printOrSavePdf() },
@@ -1651,30 +1944,39 @@ internal fun StreamBrowserContent(
               }
               AppDropdownMenuItem(
                 text = {
-                  val dmOn = settings.isDarkModeActive(systemIsDark)
-                  Text(if (dmOn) "Dark Mode: ON" else "Dark Mode: OFF")
+                  val dmOn = settings.isDarkModeForHost(activeHost, systemIsDark)
+                  Text(if (activeHost.isNotBlank()) "Dark Mode (${if (dmOn) "ON" else "OFF"}) • Site" else "Dark Mode: ${if (dmOn) "ON" else "OFF"}")
                 },
                 leadingIcon = { Icon(Icons.RoundedFilled.ZoomIn, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                   showMenu = false
-                  val currentlyOn = settings.isDarkModeActive(systemIsDark)
-                  StreamBrowserStore.updateSettings { it.copy(darkMode = if (currentlyOn) BrowserDarkMode.OFF else BrowserDarkMode.ON) }
+                  if (activeHost.isNotBlank()) {
+                    val nowOn = StreamBrowserStore.toggleDarkHost(activeHost)
+                    activeTab?.let { webViews[it.id]?.evaluateJavascript(buildDarkModeJs(nowOn), null) }
+                  } else {
+                    val currentlyOn = settings.isDarkModeActive(systemIsDark)
+                    StreamBrowserStore.updateSettings { it.copy(darkMode = if (currentlyOn) BrowserDarkMode.OFF else BrowserDarkMode.ON) }
+                  }
                 },
               )
               AppDropdownMenuItem(
                 text = {
-                  val desk = settings.persistentDesktopMode || settings.userAgentMode == BrowserUserAgentMode.DESKTOP
-                  Text(if (desk) "Mobile Site" else "Desktop Site")
+                  val desk = settings.isHostDesktop(activeHost)
+                  Text(if (activeHost.isNotBlank()) (if (desk) "Mobile Site • Site" else "Desktop Site • Site") else (if (desk) "Mobile Site" else "Desktop Site"))
                 },
                 leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                   showMenu = false
-                  StreamBrowserStore.updateSettings {
-                    val desk = it.persistentDesktopMode || it.userAgentMode == BrowserUserAgentMode.DESKTOP
-                    it.copy(
-                      persistentDesktopMode = false,
-                      userAgentMode = if (desk) BrowserUserAgentMode.ANDROID_MOBILE else BrowserUserAgentMode.DESKTOP,
-                    )
+                  if (activeHost.isNotBlank()) {
+                    StreamBrowserStore.toggleDesktopHost(activeHost)
+                  } else {
+                    StreamBrowserStore.updateSettings {
+                      val desk = it.persistentDesktopMode || it.userAgentMode == BrowserUserAgentMode.DESKTOP
+                      it.copy(
+                        persistentDesktopMode = false,
+                        userAgentMode = if (desk) BrowserUserAgentMode.ANDROID_MOBILE else BrowserUserAgentMode.DESKTOP,
+                      )
+                    }
                   }
                   activeTab?.let { webViews[it.id]?.reload() }
                 },
@@ -2312,8 +2614,48 @@ internal fun StreamBrowserContent(
         onDownloadUrl(chosen)
         if (settings.openDownloadsOnStart) onCloseDialog()
       },
-      onClear = { activeTab?.let { sniffedByTab[it.id] = emptyList() } },
+      onClear = {
+        activeTab?.let {
+          rawSniffedByTab.remove(it.id)
+          sniffedByTab[it.id] = emptyList()
+        }
+      },
       onDismiss = { showSniffed = false },
+    )
+  }
+
+  pageResources?.let { items ->
+    BrowserPageResourcesDialog(
+      items = items,
+      surfaceStyle = surfaceStyle,
+      cardPalette = cardPalette,
+      onDownloadSelected = { chosen ->
+        val ua = settings.resolveUserAgent(defaultSystemUa, activeHost)
+        val ref = activeTab?.url.orEmpty()
+        chosen.forEach { res ->
+          val headers =
+            buildMap {
+              put("User-Agent", ua)
+              if (ref.startsWith("http", true)) put("Referer", ref)
+              runCatching { CookieManager.getInstance().getCookie(res.url) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { put("Cookie", it) }
+            }
+          onDownloadUrl(
+            SniffedMediaUrl(
+              url = res.url,
+              label = res.label,
+              pageUrl = ref,
+              headers = headers,
+              downloadTitle = res.label.take(60),
+            ),
+          )
+        }
+        AppToast.makeText(context, "Queued ${chosen.size} download(s)", AppToast.LENGTH_SHORT).show()
+        if (settings.openDownloadsOnStart) onCloseDialog()
+      },
+      onDismiss = { pageResources = null },
     )
   }
 
