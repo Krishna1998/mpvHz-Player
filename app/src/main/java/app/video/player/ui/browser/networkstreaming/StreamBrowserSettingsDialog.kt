@@ -84,6 +84,7 @@ internal fun BrowserSettingsDialog(
   onClearHistory: () -> Unit,
   onClearCookies: () -> Unit,
   onClearStorage: () -> Unit,
+  onClearAll: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val retro = surfaceStyle.retroPaletteOrNull()
@@ -476,6 +477,16 @@ internal fun BrowserSettingsDialog(
             ToggleSettingRow("Clear web storage on exit", "Clear localStorage & IndexedDB on close", settings.clearStorageOnExit) { v ->
               onUpdateSettings { it.copy(clearStorageOnExit = v) }
             }
+            ToggleSettingRow(
+              "Close all tabs on exit",
+              if (settings.clearTabsOnExit) "Enabled (turns off Restore tabs on start)" else "Close open tabs when exiting the browser",
+              settings.clearTabsOnExit,
+            ) { v ->
+              onUpdateSettings {
+                if (v) it.copy(clearTabsOnExit = true, restoreTabsOnStart = false)
+                else it.copy(clearTabsOnExit = false)
+              }
+            }
             SettingDivider(surfaceStyle)
             SettingSectionLabel("Clear Now", surfaceStyle)
             Row(
@@ -504,8 +515,15 @@ internal fun BrowserSettingsDialog(
             ToggleSettingRow("Make Incognito tab default", "Start new tabs in private mode", settings.defaultIncognito) { v ->
               onUpdateSettings { it.copy(defaultIncognito = v) }
             }
-            ToggleSettingRow("Restore tabs on start", "Incognito tabs are never restored", settings.restoreTabsOnStart) { v ->
-              onUpdateSettings { it.copy(restoreTabsOnStart = v) }
+            ToggleSettingRow(
+              "Restore tabs on start",
+              if (settings.clearTabsOnExit) "Disabled while Close all tabs on exit is ON" else "Incognito tabs are never restored",
+              settings.restoreTabsOnStart && !settings.clearTabsOnExit,
+            ) { v ->
+              onUpdateSettings {
+                if (v) it.copy(restoreTabsOnStart = true, clearTabsOnExit = false)
+                else it.copy(restoreTabsOnStart = false)
+              }
             }
             ToggleSettingRow("Pause JS timers in background", "Save battery when tab/browser is hidden", settings.pauseJsWhenBackgrounded) { v ->
               onUpdateSettings { it.copy(pauseJsWhenBackgrounded = v) }
@@ -592,30 +610,27 @@ internal fun BrowserSettingsDialog(
         }
       }
     }
-  }
 
-  if (confirmClearAll) {
-    AppAlertDialog(
-      onDismissRequest = { confirmClearAll = false },
-      title = { Text("Clear all browser data?") },
-      text = { Text("This clears cache, history, cookies, and web storage. You may be signed out of websites.") },
-      confirmButton = {
-        AppDialogTextButton(
-          onClick = {
-            confirmClearAll = false
-            onClearCache()
-            onClearHistory()
-            onClearCookies()
-            onClearStorage()
-          },
-        ) {
-          Text("Clear All", color = MaterialTheme.colorScheme.error)
-        }
-      },
-      dismissButton = {
-        AppDialogTextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
-      },
-    )
+    if (confirmClearAll) {
+      AppAlertDialog(
+        onDismissRequest = { confirmClearAll = false },
+        title = { Text("Clear all browser data?") },
+        text = { Text("This clears cache, history, cookies, and web storage. You may be signed out of websites.") },
+        confirmButton = {
+          AppDialogTextButton(
+            onClick = {
+              confirmClearAll = false
+              onClearAll()
+            },
+          ) {
+            Text("Clear All", color = MaterialTheme.colorScheme.error)
+          }
+        },
+        dismissButton = {
+          AppDialogTextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
+        },
+      )
+    }
   }
 }
 

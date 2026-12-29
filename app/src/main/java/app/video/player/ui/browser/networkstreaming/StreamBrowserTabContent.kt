@@ -541,6 +541,7 @@ internal fun StreamBrowserContent(
   // Per-tab WebView cache & navigation/sniff state (LRU capped to prevent OOM kills)
   val webViews = remember { mutableMapOf<String, WebView>() }
   val tabLastActiveMs = remember { mutableMapOf<String, Long>() }
+  val lastPageBeforeHomeByTab = remember { mutableStateMapOf<String, String>() }
   val rawSniffedByTab = remember { mutableMapOf<String, MutableList<SmartMediaSniffer.RawCandidate>>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
   val progressByTab = remember { mutableStateMapOf<String, Int>() }
@@ -596,6 +597,9 @@ internal fun StreamBrowserContent(
   }
   val canGoBack = canBackByTab[activeTab?.id] == true
   val canGoForward = canFwdByTab[activeTab?.id] == true
+  val canStepBack = canGoBack || activeTab?.url?.isNotBlank() == true
+  val canStepForward =
+    canGoForward || (activeTab?.url.isNullOrBlank() && !lastPageBeforeHomeByTab[activeTab?.id].isNullOrBlank())
   val activeHost = remember(activeTab?.url) { BrowserAdBlocker.extractHost(activeTab?.url.orEmpty()).orEmpty() }
   val hostAllowlisted = remember(activeHost, allowlist) {
     activeHost.isNotBlank() && BrowserAdBlocker.isHostAllowlisted(activeHost)
@@ -666,23 +670,72 @@ internal fun StreamBrowserContent(
   fun shouldOverrideUserAgent(s: StreamBrowserSettings, host: String = ""): Boolean =
     s.isHostDesktop(host) || s.userAgentMode != BrowserUserAgentMode.ANDROID_MOBILE
 
-  fun applyClearData(cache: Boolean, historyClear: Boolean, cookies: Boolean, storage: Boolean) {
-    if (cache) webViews.values.forEach { it.clearCache(true) }
+  fun applyClearData(
+    cache: Boolean,
+    historyClear: Boolean,
+    cookies: Boolean,
+    storage: Boolean,
+    closeTabs: Boolean = false,
+    reloadActive: Boolean = false,
+  ) {
+    if (cache) {
+      if (webViews.isNotEmpty()) {
+        webViews.values.forEach { it.clearCache(true) }
+      }
+      scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+          java.io.File(context.cacheDir, "WebView").deleteRecursively()
+        }
+      }
+    }
     if (historyClear) {
       StreamBrowserStore.clearHistory()
       webViews.values.forEach { it.clearHistory() }
     }
     if (cookies) {
-      CookieManager.getInstance().removeAllCookies(null)
-      CookieManager.getInstance().flush()
+      val cm = CookieManager.getInstance()
+      cm.removeAllCookies {
+        runCatching { cm.flush() }
+      }
     }
-    if (storage) WebStorage.getInstance().deleteAllData()
+    if (storage) {
+      runCatching { WebStorage.getInstance().deleteAllData() }
+      runCatching { android.webkit.WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword() }
+    }
+    if (closeTabs) {
+      webViews.values.forEach { wv ->
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        runCatching {
+          wv.stopLoading()
+          wv.clearHistory()
+          wv.destroy()
+        }
+      }
+      webViews.clear()
+      tabLastActiveMs.clear()
+      lastPageBeforeHomeByTab.clear()
+      rawSniffedByTab.clear()
+      sniffedByTab.clear()
+      progressByTab.clear()
+      canBackByTab.clear()
+      canFwdByTab.clear()
+      StreamBrowserStore.clearAllTabs()
+    } else if (reloadActive && (cache || cookies || storage)) {
+      activeTab?.let { webViews[it.id]?.reload() }
+    }
   }
 
   fun exitBrowser() {
     val s = latestSettings
-    if (s.clearCacheOnExit || s.clearHistoryOnExit || s.clearCookiesOnExit || s.clearStorageOnExit) {
-      applyClearData(s.clearCacheOnExit, s.clearHistoryOnExit, s.clearCookiesOnExit, s.clearStorageOnExit)
+    if (s.clearCacheOnExit || s.clearHistoryOnExit || s.clearCookiesOnExit || s.clearStorageOnExit || s.clearTabsOnExit) {
+      applyClearData(
+        cache = s.clearCacheOnExit,
+        historyClear = s.clearHistoryOnExit,
+        cookies = s.clearCookiesOnExit,
+        storage = s.clearStorageOnExit,
+        closeTabs = s.clearTabsOnExit,
+        reloadActive = false,
+      )
     }
     onCloseDialog()
   }
@@ -830,13 +883,14 @@ internal fun StreamBrowserContent(
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
-        val isDesktop = s.persistentDesktopMode || s.userAgentMode == BrowserUserAgentMode.DESKTOP
+        val tabHost = StreamBrowserStore.normalizeHost(tab.url)
+        val isDesktop = s.isHostDesktop(tabHost)
         useWideViewPort = isDesktop || s.useWideViewport || s.forceZoom
         loadWithOverviewMode = isDesktop || s.loadOverviewMode
         textZoom = s.textSizePercent
         defaultTextEncodingName = s.textEncoding
-        if (shouldOverrideUserAgent(s)) {
-          userAgentString = s.resolveUserAgent(defaultSystemUa)
+        if (shouldOverrideUserAgent(s, tabHost)) {
+          userAgentString = s.resolveUserAgent(defaultSystemUa, tabHost)
         }
         cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -998,13 +1052,19 @@ internal fun StreamBrowserContent(
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
             val captureView = WebView(context)
             var handled = false
+            fun disposeCaptureView() {
+              runCatching {
+                captureView.stopLoading()
+                captureView.webViewClient = WebViewClient()
+                captureView.webChromeClient = null
+                captureView.onPause()
+                captureView.destroy()
+              }
+            }
             val timeoutRunnable = Runnable {
               if (!handled) {
                 handled = true
-                runCatching {
-                  captureView.stopLoading()
-                  captureView.destroy()
-                }
+                disposeCaptureView()
               }
             }
             captureView.webViewClient = object : WebViewClient() {
@@ -1022,7 +1082,7 @@ internal fun StreamBrowserContent(
                     StreamBrowserStore.createTab(url = dest, incognito = isIncognito)
                   }
                 }
-                captureView.post { runCatching { captureView.destroy() } }
+                captureView.post { disposeCaptureView() }
               }
 
               override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
@@ -1351,9 +1411,21 @@ internal fun StreamBrowserContent(
     focusManager.clearFocus()
     rawSniffedByTab.remove(tab.id)
     sniffedByTab[tab.id] = emptyList()
+    lastPageBeforeHomeByTab.remove(tab.id)
     StreamBrowserStore.updateTab(tab.id, url = url)
     val wv = webViews.getOrPut(tab.id) { createWebViewForTab(tab.copy(url = url)) }
     loadUrlClean(wv, url, latestSettings)
+  }
+
+  fun safeDestroyWebView(wv: WebView) {
+    (wv.parent as? ViewGroup)?.removeView(wv)
+    runCatching {
+      wv.stopLoading()
+      wv.webViewClient = WebViewClient()
+      wv.webChromeClient = null
+      wv.onPause()
+      wv.destroy()
+    }
   }
 
   fun evictOldWebViewsIfNeeded(keepTabId: String) {
@@ -1364,30 +1436,81 @@ internal fun StreamBrowserContent(
         .sortedBy { tabLastActiveMs[it] ?: 0L }
         .take(webViews.size - MAX_LIVE_WEBVIEWS)
     toEvict.forEach { oldId ->
-      webViews.remove(oldId)?.let { oldWv ->
-        (oldWv.parent as? ViewGroup)?.removeView(oldWv)
-        runCatching {
-          oldWv.stopLoading()
-          oldWv.destroy()
-        }
-      }
+      webViews.remove(oldId)?.let(::safeDestroyWebView)
       tabLastActiveMs.remove(oldId)
     }
   }
 
   fun destroyTabWebView(tabId: String) {
     webViews.remove(tabId)?.let { wv ->
-      (wv.parent as? ViewGroup)?.removeView(wv)
-      wv.stopLoading()
-      wv.clearHistory()
-      wv.destroy()
+      runCatching { wv.clearHistory() }
+      safeDestroyWebView(wv)
     }
     tabLastActiveMs.remove(tabId)
+    lastPageBeforeHomeByTab.remove(tabId)
     rawSniffedByTab.remove(tabId)
     sniffedByTab.remove(tabId)
     progressByTab.remove(tabId)
     canBackByTab.remove(tabId)
     canFwdByTab.remove(tabId)
+  }
+
+  fun navigateBackInBrowser(allowExit: Boolean) {
+    val tab = activeTab
+    val wv = tab?.let { webViews[it.id] }
+    when {
+      customFullscreenView != null -> {
+        customFullscreenCallback?.onCustomViewHidden()
+        customFullscreenView = null
+        customFullscreenCallback = null
+        savedOrientation?.let { orig ->
+          activity?.requestedOrientation = orig
+          savedOrientation = null
+        }
+      }
+      showMenu -> showMenu = false
+      pageResources != null -> pageResources = null
+      showTabSwitcher -> showTabSwitcher = false
+      showFindBar -> {
+        showFindBar = false
+        findQuery = ""
+        wv?.clearMatches()
+      }
+      addressFocused -> {
+        addressFocused = false
+        keyboardController?.hide()
+        focusManager.clearFocus()
+      }
+      tab != null && wv != null && wv.canGoBack() -> {
+        wv.goBack()
+      }
+      tab != null && tab.url.isNotBlank() -> {
+        // Return to the browser's Speed Dial homepage while preserving a Forward shortcut back.
+        lastPageBeforeHomeByTab[tab.id] = tab.url
+        runCatching { wv?.stopLoading() }
+        progressByTab[tab.id] = 100
+        rawSniffedByTab.remove(tab.id)
+        sniffedByTab[tab.id] = emptyList()
+        canBackByTab[tab.id] = false
+        canFwdByTab[tab.id] = true
+        StreamBrowserStore.updateTab(tab.id, url = "", title = if (tab.isIncognito) "Incognito Tab" else "New Tab")
+        addressField = TextFieldValue("")
+      }
+      allowExit -> exitBrowser()
+    }
+  }
+
+  fun navigateForwardInBrowser() {
+    val tab = activeTab ?: return
+    val wv = webViews[tab.id]
+    if (tab.url.isBlank()) {
+      val saved = lastPageBeforeHomeByTab.remove(tab.id)
+      if (!saved.isNullOrBlank()) {
+        navigateActive(saved)
+      }
+    } else if (wv != null && wv.canGoForward()) {
+      wv.goForward()
+    }
   }
 
   DisposableEffect(Unit) {
@@ -1401,37 +1524,17 @@ internal fun StreamBrowserContent(
         savedOrientation = null
       }
       if (latestSettings.pauseJsWhenBackgrounded) {
-        webViews.values.forEach { it.onPause() }
+        webViews.values.forEach { runCatching { it.onPause() } }
       }
-      webViews.values.forEach { wv ->
-        (wv.parent as? ViewGroup)?.removeView(wv)
-        wv.destroy()
-      }
+      webViews.values.forEach(::safeDestroyWebView)
       webViews.clear()
       tabLastActiveMs.clear()
+      lastPageBeforeHomeByTab.clear()
     }
   }
 
   BackHandler {
-    when {
-      customFullscreenView != null -> {
-        customFullscreenCallback?.onCustomViewHidden()
-        customFullscreenView = null
-        customFullscreenCallback = null
-        savedOrientation?.let { orig ->
-          activity?.requestedOrientation = orig
-          savedOrientation = null
-        }
-      }
-      showTabSwitcher -> showTabSwitcher = false
-      showFindBar -> {
-        showFindBar = false
-        findQuery = ""
-        activeTab?.let { webViews[it.id]?.clearMatches() }
-      }
-      canGoBack -> activeTab?.let { webViews[it.id]?.goBack() }
-      else -> exitBrowser()
-    }
+    navigateBackInBrowser(allowExit = true)
   }
 
   fun copyToClipboard(text: String, msg: String) {
@@ -1533,13 +1636,28 @@ internal fun StreamBrowserContent(
                   Modifier
                 },
               )
-              .padding(horizontal = 8.dp, vertical = 8.dp),
+              .padding(horizontal = 6.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          // Minimize / Back to app
-          BrowserIconBtn(onClick = { exitBrowser() }, tint = inkColor, shape = pillShape, desc = "Return to app") {
-            Icon(Icons.RoundedFilled.ArrowBack, contentDescription = null, modifier = Modifier.size(22.dp))
+          // In-browser Back (never exits browser — returns to Speed Dial homepage at start of tab)
+          BrowserIconBtn(
+            onClick = { if (canStepBack) navigateBackInBrowser(allowExit = false) },
+            tint = if (canStepBack) inkColor else mutedColor.copy(alpha = 0.38f),
+            shape = pillShape,
+            desc = "Back",
+          ) {
+            Icon(Icons.RoundedFilled.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+          }
+
+          // Dedicated In-browser Forward button
+          BrowserIconBtn(
+            onClick = { if (canStepForward) navigateForwardInBrowser() },
+            tint = if (canStepForward) inkColor else mutedColor.copy(alpha = 0.38f),
+            shape = pillShape,
+            desc = "Forward",
+          ) {
+            Icon(Icons.RoundedFilled.ArrowForward, contentDescription = null, modifier = Modifier.size(20.dp))
           }
 
           // Address input box
@@ -1695,28 +1813,29 @@ internal fun StreamBrowserContent(
               Icon(Icons.RoundedFilled.MoreVert, contentDescription = null, modifier = Modifier.size(22.dp))
             }
             AppDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-              // Top quick action icon bar (Back, Forward, Star, Reload, Settings)
+              // Top quick action icon bar (Home, Star, Reload, Settings — Back/Forward live on toolbar)
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = "Back",
-                  tint = if (canGoBack) inkColor else mutedColor.copy(alpha = 0.4f),
-                  modifier = Modifier.size(20.dp).clickable(enabled = canGoBack) {
+                  Icons.RoundedFilled.Home,
+                  contentDescription = "Home (Speed Dial)",
+                  tint = inkColor,
+                  modifier = Modifier.size(20.dp).clickable {
                     showMenu = false
-                    activeTab?.let { webViews[it.id]?.goBack() }
-                  },
-                )
-                Icon(
-                  Icons.RoundedFilled.ArrowForward,
-                  contentDescription = "Forward",
-                  tint = if (canGoForward) inkColor else mutedColor.copy(alpha = 0.4f),
-                  modifier = Modifier.size(20.dp).clickable(enabled = canGoForward) {
-                    showMenu = false
-                    activeTab?.let { webViews[it.id]?.goForward() }
+                    activeTab?.takeIf { it.url.isNotBlank() }?.let { tab ->
+                      lastPageBeforeHomeByTab[tab.id] = tab.url
+                      runCatching { webViews[tab.id]?.stopLoading() }
+                      progressByTab[tab.id] = 100
+                      rawSniffedByTab.remove(tab.id)
+                      sniffedByTab[tab.id] = emptyList()
+                      canBackByTab[tab.id] = false
+                      canFwdByTab[tab.id] = true
+                      StreamBrowserStore.updateTab(tab.id, url = "", title = if (tab.isIncognito) "Incognito Tab" else "New Tab")
+                      addressField = TextFieldValue("")
+                    }
                   },
                 )
                 Icon(
@@ -1959,7 +2078,7 @@ internal fun StreamBrowserContent(
                 onClick = {
                   showMenu = false
                   if (activeHost.isNotBlank()) {
-                    val nowOn = StreamBrowserStore.toggleDarkHost(activeHost)
+                    val nowOn = StreamBrowserStore.toggleDarkHost(activeHost, systemIsDark)
                     activeTab?.let { webViews[it.id]?.evaluateJavascript(buildDarkModeJs(nowOn), null) }
                   } else {
                     val currentlyOn = settings.isDarkModeActive(systemIsDark)
@@ -2735,7 +2854,7 @@ internal fun StreamBrowserContent(
         }
       },
       onClearCache = {
-        applyClearData(cache = true, historyClear = false, cookies = false, storage = false)
+        applyClearData(cache = true, historyClear = false, cookies = false, storage = false, reloadActive = true)
         AppToast.makeText(context, "Cache cleared", AppToast.LENGTH_SHORT).show()
       },
       onClearHistory = {
@@ -2743,12 +2862,16 @@ internal fun StreamBrowserContent(
         AppToast.makeText(context, "History cleared", AppToast.LENGTH_SHORT).show()
       },
       onClearCookies = {
-        applyClearData(cache = false, historyClear = false, cookies = true, storage = false)
+        applyClearData(cache = false, historyClear = false, cookies = true, storage = false, reloadActive = true)
         AppToast.makeText(context, "Cookies cleared", AppToast.LENGTH_SHORT).show()
       },
       onClearStorage = {
-        applyClearData(cache = false, historyClear = false, cookies = false, storage = true)
+        applyClearData(cache = false, historyClear = false, cookies = false, storage = true, reloadActive = true)
         AppToast.makeText(context, "Web storage cleared", AppToast.LENGTH_SHORT).show()
+      },
+      onClearAll = {
+        applyClearData(cache = true, historyClear = true, cookies = true, storage = true, reloadActive = true)
+        AppToast.makeText(context, "All browser data cleared", AppToast.LENGTH_SHORT).show()
       },
       onDismiss = { showSettings = false },
     )

@@ -108,9 +108,11 @@ data class StreamBrowserSettings(
   val openDownloadsOnStart: Boolean = true,
   val customSnifferExtensions: String = "",
   val customSnifferMimeTypes: String = "",
-  // Per-site overrides
+  // Per-site overrides (explicit ON and OFF sets so per-site toggles always beat global settings)
   val desktopModeHosts: Set<String> = emptySet(),
+  val desktopModeOffHosts: Set<String> = emptySet(),
   val darkModeHosts: Set<String> = emptySet(),
+  val darkModeOffHosts: Set<String> = emptySet(),
   val hiddenSelectorsByHost: Map<String, List<String>> = emptyMap(),
   // Privacy & AdBlock
   val adBlockEnabled: Boolean = true,
@@ -127,6 +129,7 @@ data class StreamBrowserSettings(
   val clearHistoryOnExit: Boolean = false,
   val clearCookiesOnExit: Boolean = false,
   val clearStorageOnExit: Boolean = false,
+  val clearTabsOnExit: Boolean = false,
   // Advanced
   val openNewTabsInBackground: Boolean = false,
   val defaultIncognito: Boolean = false,
@@ -148,13 +151,19 @@ data class StreamBrowserSettings(
 ) {
   fun isHostDesktop(host: String): Boolean {
     val clean = host.trim().lowercase().removePrefix("www.")
-    if (clean.isNotBlank() && clean in desktopModeHosts) return true
+    if (clean.isNotBlank()) {
+      if (clean in desktopModeOffHosts) return false
+      if (clean in desktopModeHosts) return true
+    }
     return persistentDesktopMode || userAgentMode == BrowserUserAgentMode.DESKTOP
   }
 
   fun isDarkModeForHost(host: String, systemIsDark: Boolean): Boolean {
     val clean = host.trim().lowercase().removePrefix("www.")
-    if (clean.isNotBlank() && clean in darkModeHosts) return true
+    if (clean.isNotBlank()) {
+      if (clean in darkModeOffHosts) return false
+      if (clean in darkModeHosts) return true
+    }
     return isDarkModeActive(systemIsDark)
   }
 
@@ -271,7 +280,7 @@ object StreamBrowserStore {
       _settings.value = loadedSettings
 
       val loadedTabs =
-        if (loadedSettings.restoreTabsOnStart) {
+        if (loadedSettings.restoreTabsOnStart && !loadedSettings.clearTabsOnExit) {
           decodeTabs(sp.getString(KEY_TABS, null))
         } else {
           emptyList()
@@ -510,6 +519,20 @@ object StreamBrowserStore {
     persistHistory(emptyList())
   }
 
+  fun clearAllTabs() {
+    val fresh =
+      BrowserTabState(
+        id = UUID.randomUUID().toString(),
+        url = _settings.value.homepageUrl,
+        title = if (_settings.value.defaultIncognito) "Incognito Tab" else "New Tab",
+        isIncognito = _settings.value.defaultIncognito,
+      )
+    val next = listOf(fresh)
+    _tabs.value = next
+    _activeTabId.value = fresh.id
+    persistTabs(next, fresh.id)
+  }
+
   fun addSpeedDial(title: String, url: String) {
     val cleanUrl = normalizeInputUrl(url, isIncognito = false) ?: return
     val cleanTitle = title.trim().ifBlank {
@@ -576,23 +599,39 @@ object StreamBrowserStore {
     if (host.isBlank()) return false
     var nowOn = false
     updateSettings { cur ->
-      val next = cur.desktopModeHosts.toMutableSet()
-      nowOn = next.add(host)
-      if (!nowOn) next.remove(host)
-      cur.copy(desktopModeHosts = next)
+      val currentlyOn = cur.isHostDesktop(host)
+      nowOn = !currentlyOn
+      val nextOn = cur.desktopModeHosts.toMutableSet()
+      val nextOff = cur.desktopModeOffHosts.toMutableSet()
+      if (nowOn) {
+        nextOff.remove(host)
+        nextOn.add(host)
+      } else {
+        nextOn.remove(host)
+        nextOff.add(host)
+      }
+      cur.copy(desktopModeHosts = nextOn, desktopModeOffHosts = nextOff)
     }
     return nowOn
   }
 
-  fun toggleDarkHost(rawHostOrUrl: String): Boolean {
+  fun toggleDarkHost(rawHostOrUrl: String, systemIsDark: Boolean): Boolean {
     val host = normalizeHost(rawHostOrUrl)
     if (host.isBlank()) return false
     var nowOn = false
     updateSettings { cur ->
-      val next = cur.darkModeHosts.toMutableSet()
-      nowOn = next.add(host)
-      if (!nowOn) next.remove(host)
-      cur.copy(darkModeHosts = next)
+      val currentlyOn = cur.isDarkModeForHost(host, systemIsDark)
+      nowOn = !currentlyOn
+      val nextOn = cur.darkModeHosts.toMutableSet()
+      val nextOff = cur.darkModeOffHosts.toMutableSet()
+      if (nowOn) {
+        nextOff.remove(host)
+        nextOn.add(host)
+      } else {
+        nextOn.remove(host)
+        nextOff.add(host)
+      }
+      cur.copy(darkModeHosts = nextOn, darkModeOffHosts = nextOff)
     }
     return nowOn
   }
@@ -703,7 +742,9 @@ object StreamBrowserStore {
         .put("customSnifferExtensions", s.customSnifferExtensions)
         .put("customSnifferMimeTypes", s.customSnifferMimeTypes)
         .put("desktopModeHosts", JSONArray(s.desktopModeHosts.sorted()))
+        .put("desktopModeOffHosts", JSONArray(s.desktopModeOffHosts.sorted()))
         .put("darkModeHosts", JSONArray(s.darkModeHosts.sorted()))
+        .put("darkModeOffHosts", JSONArray(s.darkModeOffHosts.sorted()))
         .put(
           "hiddenSelectorsByHost",
           JSONObject().apply {
@@ -726,6 +767,7 @@ object StreamBrowserStore {
         .put("clearHistoryOnExit", s.clearHistoryOnExit)
         .put("clearCookiesOnExit", s.clearCookiesOnExit)
         .put("clearStorageOnExit", s.clearStorageOnExit)
+        .put("clearTabsOnExit", s.clearTabsOnExit)
         .put("openNewTabsInBackground", s.openNewTabsInBackground)
         .put("defaultIncognito", s.defaultIncognito)
         .put("restoreTabsOnStart", s.restoreTabsOnStart)
@@ -859,8 +901,16 @@ object StreamBrowserStore {
           o.optJSONArray("desktopModeHosts")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
           } ?: emptySet(),
+        desktopModeOffHosts =
+          o.optJSONArray("desktopModeOffHosts")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
+          } ?: emptySet(),
         darkModeHosts =
           o.optJSONArray("darkModeHosts")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
+          } ?: emptySet(),
+        darkModeOffHosts =
+          o.optJSONArray("darkModeOffHosts")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optString(it).trim().lowercase().removePrefix("www.").takeIf { h -> h.isNotBlank() } }.toSet()
           } ?: emptySet(),
         hiddenSelectorsByHost =
@@ -889,6 +939,7 @@ object StreamBrowserStore {
         clearHistoryOnExit = o.optBoolean("clearHistoryOnExit", false),
         clearCookiesOnExit = o.optBoolean("clearCookiesOnExit", false),
         clearStorageOnExit = o.optBoolean("clearStorageOnExit", false),
+        clearTabsOnExit = o.optBoolean("clearTabsOnExit", false),
         openNewTabsInBackground = o.optBoolean("openNewTabsInBackground", false),
         defaultIncognito = o.optBoolean("defaultIncognito", false),
         restoreTabsOnStart = o.optBoolean("restoreTabsOnStart", true),
