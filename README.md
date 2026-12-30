@@ -129,6 +129,18 @@ Both flavors share the exact same UI, YouTube/YouTube Music hub, synced lyrics, 
 
 ---
 
+## ⭐ Support the Project
+
+<div align="center">
+
+If you like **Horizon Player**, please consider giving the repository a **⭐ star** on GitHub — it really helps support ongoing development and helps more people discover the app!
+
+[![Star on GitHub](https://img.shields.io/github/stars/Krishna1998/mpvHz-Player?style=for-the-badge&color=eab308&label=Star%20Horizon%20Player&labelColor=0b0914&logo=github)](https://github.com/Krishna1998/mpvHz-Player)
+
+</div>
+
+---
+
 ## 📄 License
 
 Licensed under **AGPL-3.0**. See [LICENSE](LICENSE) for details.
