@@ -3084,6 +3084,13 @@
   <string name="pref_layout_playback_with_buttons">With button row</string>
   <string name="pref_layout_playback_above_seekbar">Above seekbar</string>
   <string name="pref_layout_playback_below_seekbar">Below seekbar</string>
+  <string name="pref_video_button_style_title">Video player button style</string>
+  <string name="pref_video_button_style_default">Default (Follow app theme)</string>
+  <string name="pref_video_button_style_default_summary">Uses the active interface style for player buttons and layout</string>
+  <string name="pref_video_button_style_island_dock">Full Island Dock</string>
+  <string name="pref_video_button_style_island_dock_summary">Clear center frame with seekbar, tools, and Pill Core inside one floating glass island</string>
+  <string name="pref_video_button_style_trio_pills">Trio Glass Pills</string>
+  <string name="pref_video_button_style_trio_pills_summary">Clear center frame with three matching frosted pills (tools, accent Pill Core, tools)</string>
   <string name="pref_action_open_page">Open page</string>
   <string name="pref_action_open_dialog">Open dialog</string>
   <string name="pref_persistent_status_progress_line">Thin playback progress line</string>

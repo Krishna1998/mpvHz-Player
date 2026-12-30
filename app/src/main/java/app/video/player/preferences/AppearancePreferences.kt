@@ -167,6 +167,8 @@ class AppearancePreferences(
     preferenceStore.getEnum("portrait_playback_controls_placement", PlaybackControlsPlacement.Center)
   val landscapePlaybackControlsPlacement =
     preferenceStore.getEnum("landscape_playback_controls_placement", PlaybackControlsPlacement.Center)
+  val videoPlayerButtonStyle =
+    preferenceStore.getEnum("video_player_button_style", VideoPlayerButtonStyle.Default)
   // Absolute background level: 0.55 keeps each button's designed tint, 1 is opaque, 0 is clear.
   // A new key, because "player_buttons_opacity" stored a multiplier whose 100% kept buttons translucent.
   val playerButtonsBackgroundOpacity = preferenceStore.getFloat("player_buttons_background_opacity", 0.55f)
@@ -436,6 +438,12 @@ enum class PlaybackControlsPlacement(@StringRes val titleRes: Int) {
   Center(R.string.pref_layout_playback_center),
   AboveSeekbar(R.string.pref_layout_playback_above_seekbar),
   BelowSeekbar(R.string.pref_layout_playback_below_seekbar),
+}
+
+enum class VideoPlayerButtonStyle(@StringRes val titleRes: Int, @StringRes val summaryRes: Int) {
+  Default(R.string.pref_video_button_style_default, R.string.pref_video_button_style_default_summary),
+  FullIslandDock(R.string.pref_video_button_style_island_dock, R.string.pref_video_button_style_island_dock_summary),
+  TrioGlassPills(R.string.pref_video_button_style_trio_pills, R.string.pref_video_button_style_trio_pills_summary),
 }
 
 @Composable

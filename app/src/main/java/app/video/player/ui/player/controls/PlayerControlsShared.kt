@@ -198,7 +198,8 @@ fun RenderPlayerButton(
       val titleRetro = titleStyle.retroPaletteOrNull()
       val titleSig = titleStyle.signaturePaletteOrNull()
       val titleBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
-      val useStyledSolidTitle = titleRetro != null || titleSig != null
+      val isDockBorderlessTitle = borderless || LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
+      val useStyledSolidTitle = !isDockBorderlessTitle && (titleRetro != null || titleSig != null)
       val titleFontFamily = when {
         titleRetro != null -> androidx.compose.ui.text.font.FontFamily.Monospace
         titleSig?.typographyStyle == app.video.player.ui.theme.SignatureTypographyStyle.Mono -> androidx.compose.ui.text.font.FontFamily.Monospace
@@ -206,7 +207,7 @@ fun RenderPlayerButton(
         else -> null
       }
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      if (enableLiquidGlass && !useStyledSolidTitle) {
+      if (!isDockBorderlessTitle && enableLiquidGlass && !useStyledSolidTitle) {
         LiquidPillButton(
           onClick = {
             if (playlistModeEnabled) {
@@ -469,12 +470,14 @@ fun RenderPlayerButton(
               else -> CircleShape
             }
             val speedBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+            val isDockBorderless = borderless || LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
             Box(
               modifier =
                 speedAnimModifier
                   .height(buttonSize)
                   .then(
                     when {
+                      isDockBorderless -> Modifier
                       speedRetro != null ->
                         Modifier.background(speedRetro.surface, speedShape).border(2.dp, speedRetro.border, speedShape)
                       speedSig != null ->
@@ -501,7 +504,7 @@ fun RenderPlayerButton(
                   )
                   .clip(speedShape)
                   .then(
-                    if (borderless || speedRetro != null || speedSig != null) Modifier
+                    if (isDockBorderless || speedRetro != null || speedSig != null) Modifier
                     else Modifier.background(speedGlassFill, speedShape).border(1.dp, speedSpecularBorder, speedShape),
                   )
                   .combinedClickable(

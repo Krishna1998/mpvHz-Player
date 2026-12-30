@@ -118,12 +118,38 @@ fun TopLeftPlayerControlsLandscape(
               }
             },
           ) {
+            val isClearCenterDock = LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
             val titleSurfaceStyle = rememberSurfaceInterfaceStyle()
             val titleRetroPalette = titleSurfaceStyle.retroPaletteOrNull()
             val titleSigPalette = titleSurfaceStyle.signaturePaletteOrNull()
             val titleBorderScale = rememberSurfaceBorderScale()
-            val useStyledSolidTitle = titleRetroPalette != null || titleSigPalette != null
-            if (enableLiquidGlass && !useStyledSolidTitle) {
+            val useStyledSolidTitle = !isClearCenterDock && (titleRetroPalette != null || titleSigPalette != null)
+            if (isClearCenterDock) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                  Modifier
+                    .heightIn(min = titleHeight)
+                    .clickable(
+                      enabled = playlistModeEnabled,
+                      onClick = {
+                        clickEvent()
+                        onOpenSheet(Sheets.Playlist)
+                      },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+              ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                  androidx.compose.material3.LocalContentColor provides Color.White,
+                ) {
+                  AnimatedVideoTitleRow(
+                    mediaTitle = mediaTitle,
+                    playlistInfo = viewModel.getPlaylistInfo(),
+                    playlistColor = Color.White.copy(alpha = 0.72f),
+                  )
+                }
+              }
+            } else if (enableLiquidGlass && !useStyledSolidTitle) {
                 LiquidPillButton(
                   onClick = {
                     if (playlistModeEnabled) {

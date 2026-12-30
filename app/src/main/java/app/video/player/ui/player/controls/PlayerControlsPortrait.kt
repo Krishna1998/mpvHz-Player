@@ -10,6 +10,7 @@
 package app.video.player.ui.player.controls
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import app.video.player.ui.liquidglass.liquidGlassActive
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -97,8 +98,34 @@ fun TopPlayerControlsPortrait(
               modifier = Modifier.padding(start = 4.dp),
             ) {
               val enableLiquidGlass = liquidGlassActive()
+              val isClearCenterDock = LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
 
-              if (enableLiquidGlass) {
+              if (isClearCenterDock) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier =
+                    Modifier
+                      .heightIn(min = titleHeight)
+                      .clickable(
+                        enabled = playlistModeEnabled,
+                        onClick = {
+                          clickEvent()
+                          onOpenSheet(Sheets.Playlist)
+                        },
+                      )
+                      .padding(horizontal = 4.dp, vertical = 4.dp),
+                ) {
+                  androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides Color.White,
+                  ) {
+                    AnimatedVideoTitleRow(
+                      mediaTitle = mediaTitle,
+                      playlistInfo = viewModel.getPlaylistInfo(),
+                      playlistColor = Color.White.copy(alpha = 0.72f),
+                    )
+                  }
+                }
+              } else if (enableLiquidGlass) {
                 LiquidPillButton(
                   onClick = {
                     if (playlistModeEnabled) {

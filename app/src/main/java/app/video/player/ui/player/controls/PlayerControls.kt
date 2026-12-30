@@ -439,6 +439,8 @@ fun PlayerControls(
     appearancePreferences.portraitPlaybackControlsPlacement.collectAsState()
   val landscapePlaybackControlsPlacement by
     appearancePreferences.landscapePlaybackControlsPlacement.collectAsState()
+  val videoPlayerButtonStyle by appearancePreferences.videoPlayerButtonStyle.collectAsState()
+  val usesClearCenterDock = videoPlayerButtonStyle.usesClearCenterDock()
   val portraitSeekbarPlacement by appearancePreferences.portraitSeekbarPlacement.collectAsState()
   val landscapeSeekbarPlacement by appearancePreferences.landscapeSeekbarPlacement.collectAsState()
   val playerButtonsBackgroundOpacity by appearancePreferences.playerButtonsBackgroundOpacity.collectAsState()
@@ -1253,6 +1255,7 @@ fun PlayerControls(
           LocalPlayerButtonsClickEvent provides { resetControlsTimestamp = System.currentTimeMillis() },
           LocalKyantPlayerBackdrop provides playerKyantBackdrop,
           LocalForceDarkPlayerButtonsBackground provides forceDarkButtonBackground,
+          LocalVideoPlayerButtonStyle provides videoPlayerButtonStyle,
           LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         ) {
       CompositionLocalProvider(
@@ -1334,7 +1337,13 @@ fun PlayerControls(
             if (playerBounds.width > 0) with(density) { playerBounds.width.toDp() } else configuration.screenWidthDp.dp
 
           val playbackPosition =
-            if (isPortrait) portraitPlaybackControlsPlacement else landscapePlaybackControlsPlacement
+            if (usesClearCenterDock) {
+              app.video.player.preferences.PlaybackControlsPlacement.BelowSeekbar
+            } else if (isPortrait) {
+              portraitPlaybackControlsPlacement
+            } else {
+              landscapePlaybackControlsPlacement
+            }
           val sharedLandscapeRow = !isPortrait && playbackPosition != PlaybackControlsPlacement.Center
           val playbackGeometry = resolvePlaybackControlsGeometry(
             width = controlsWidth,
@@ -1345,16 +1354,30 @@ fun PlayerControls(
           val playPauseSize = playbackGeometry.playPauseSize * buttonScaleFactor
           val skipButtonSize = playbackGeometry.skipButtonSize * buttonScaleFactor
           val playbackButtonGap = playbackGeometry.buttonGap * buttonScaleFactor
-          val playbackShadowRoom = if (enableLiquidGlass) 8.dp else 0.dp
-          val fullWidthPlaybackRow = isPortrait && hasPlaylistControls
+          val playbackShadowRoom = if (enableLiquidGlass && !usesClearCenterDock) 8.dp else 0.dp
+          val fullWidthPlaybackRow = isPortrait && (hasPlaylistControls || usesClearCenterDock)
           val landscapePlaybackWidth =
-            if (hasPlaylistControls) playPauseSize + skipButtonSize * 2 + playbackButtonGap * 2 else playPauseSize
+            if (usesClearCenterDock) {
+              if (hasPlaylistControls) 144.dp * buttonScaleFactor.coerceIn(0.75f, 1.3f)
+              else 62.dp * buttonScaleFactor.coerceIn(0.75f, 1.3f)
+            } else if (hasPlaylistControls) {
+              playPauseSize + skipButtonSize * 2 + playbackButtonGap * 2
+            } else {
+              playPauseSize
+            }
           val bottomLayout =
             resolveBottomControlsLayout(
-              seekbarPlacement = if (isPortrait) portraitSeekbarPlacement else landscapeSeekbarPlacement,
-              hasButtons = hasBottomActions,
+              seekbarPlacement =
+                if (usesClearCenterDock) {
+                  app.video.player.preferences.SeekbarPlacement.AboveButtons
+                } else if (isPortrait) {
+                  portraitSeekbarPlacement
+                } else {
+                  landscapeSeekbarPlacement
+                },
+              hasButtons = hasBottomActions && !usesClearCenterDock,
               playbackControlsPlacement = playbackPosition,
-              sharedLandscapeRow = sharedLandscapeRow,
+              sharedLandscapeRow = sharedLandscapeRow || usesClearCenterDock,
             )
           val hasRightButtons =
             automaticShareButton ||
@@ -1363,7 +1386,8 @@ fun PlayerControls(
               automaticAudioModeButton ||
               (if (isPortrait) portraitBottomButtons.isNotEmpty() else bottomRightButtons.isNotEmpty())
           val separateBottomActions =
-            if (isPortrait) hasRightButtons else !sharedLandscapeRow && hasBottomActions
+            if (usesClearCenterDock) false
+            else if (isPortrait) hasRightButtons else !sharedLandscapeRow && hasBottomActions
           val bottomStack = bottomLayout.bottomToTop
 
           fun measured(
@@ -1377,8 +1401,12 @@ fun PlayerControls(
             when (slot) {
               BottomSlot.Buttons -> buttonsHeight
               BottomSlot.Playback ->
-                if (sharedLandscapeRow) {
+                if (usesClearCenterDock && videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock) {
+                  measured(bottomHeights.playback, 96.dp)
+                } else if (sharedLandscapeRow) {
                   maxOf(buttonsHeight, playPauseSize) + playbackShadowRoom * 2
+                } else if (usesClearCenterDock && isPortrait) {
+                  measured(bottomHeights.playback, 96.dp)
                 } else {
                   playPauseSize + playbackShadowRoom * 2
                 }
@@ -2220,7 +2248,35 @@ fun PlayerControls(
           }
 
           val playbackControls: @Composable () -> Unit = {
-            if (sharedLandscapeRow && showBufferingIndicator) {
+            if (usesClearCenterDock && showBufferingIndicator) {
+              Box(Modifier.width(landscapePlaybackWidth).height(42.dp * buttonScaleFactor.coerceIn(0.75f, 1.3f)))
+            } else if (usesClearCenterDock) {
+              PillCoreTransport(
+                style = videoPlayerButtonStyle,
+                isPlaying = paused == false,
+                showSkipButtons = hasPlaylistControls,
+                hasPrevious = viewModel.hasPrevious(),
+                hasNext = viewModel.hasNext(),
+                scaleFactor = buttonScaleFactor,
+                onPrevious = {
+                  if (viewModel.hasPrevious()) {
+                    resetControlsTimestamp = System.currentTimeMillis()
+                    viewModel.playPrevious()
+                  }
+                },
+                onPlayPause = {
+                  resetControlsTimestamp = System.currentTimeMillis()
+                  viewModel.pauseUnpause()
+                },
+                onNext = {
+                  if (viewModel.hasNext()) {
+                    resetControlsTimestamp = System.currentTimeMillis()
+                    viewModel.playNext()
+                  }
+                },
+                playButtonModifier = Modifier.tvInitialFocus(tvPlayFocusRequester),
+              )
+            } else if (sharedLandscapeRow && showBufferingIndicator) {
               Box(Modifier.width(landscapePlaybackWidth).height(playPauseSize))
             } else if (hasPlaylistControls) {
               androidx.compose.foundation.layout.Row(
@@ -2372,58 +2428,7 @@ fun PlayerControls(
             }
           }
 
-          RetainedControlsVisibility(
-            visible = controlsShown && !areControlsLocked && !areSlidersShown && (sharedLandscapeRow || !showBufferingIndicator),
-            animStyle = controlsAnimStyle,
-            reduceMotion = reduceMotion,
-            enterMs = enterMs,
-            exitMs = exitMs,
-            modifier =
-              navigationHorizontalPaddingModifier.constrainAs(playerPauseButton) {
-                val horizontalMargin = if (isPortrait) spacing.large else spacing.medium
-                start.linkTo(parent.start, horizontalMargin)
-                end.linkTo(parent.end, horizontalMargin)
-                if (playbackPosition == PlaybackControlsPlacement.Center) {
-                  top.linkTo(parent.top)
-                  bottom.linkTo(parent.bottom)
-                } else {
-                  linkInBottomStack(BottomSlot.Playback)
-                }
-                if (sharedLandscapeRow || fullWidthPlaybackRow) width = Dimension.fillToConstraints
-              }.onSizeChanged { if (it.height > 0) bottomHeights.playback = it.height }
-                .padding(vertical = playbackShadowRoom),
-          ) { _ ->
-            if (!sharedLandscapeRow) {
-              playbackControls()
-            } else {
-              PlayerButtonTheme {
-                LandscapeControlsRow(
-                  leftButtons = bottomLeftButtons,
-                  rightButtons = bottomRightButtons,
-                  playbackWidth = landscapePlaybackWidth,
-                  renderButton = renderLandscapeButton,
-                  playbackControls = playbackControls,
-                )
-              }
-            }
-          }
-
-          RetainedControlsVisibility(
-            visible = seekbarVisible,
-            animStyle = controlsAnimStyle,
-            reduceMotion = reduceMotion,
-            enterMs = enterMs,
-            exitMs = exitMs,
-            slideDirectionY = 1,
-            modifier =
-              navigationHorizontalPaddingModifier.constrainAs(seekbar) {
-                linkInBottomStack(BottomSlot.Seekbar)
-                val horizontalSpacing = if (isPortrait) spacing.large else spacing.medium
-                start.linkTo(parent.start, horizontalSpacing)
-                end.linkTo(parent.end, horizontalSpacing)
-                width = Dimension.fillToConstraints
-              }.onSizeChanged { if (it.height > 0) bottomHeights.seekbar = it.height },
-          ) { isSeekbarActive ->
+          val renderSeekbarContent: @Composable (Boolean) -> Unit = { isSeekbarActive ->
             val precisePosition by remember(isSeekbarActive) {
               if (isSeekbarActive) viewModel.precisePosition else kotlinx.coroutines.flow.flowOf(viewModel.precisePosition.value)
             }.collectAsStateWithLifecycle(initialValue = viewModel.precisePosition.value)
@@ -2513,6 +2518,173 @@ fun PlayerControls(
             )
           }
 
+          val isFullIslandDockActive =
+            videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock &&
+              controlsShown && !areControlsLocked && !areSlidersShown
+          val portraitDockButtons =
+            remember(
+              portraitBottomButtons,
+              automaticChaptersButton,
+              automaticShareButton,
+              automaticDownloadButton,
+              automaticAudioModeButton,
+            ) {
+              buildList {
+                addAll(portraitBottomButtons)
+                if (automaticChaptersButton) add(PlayerButton.BOOKMARKS_CHAPTERS)
+                if (automaticShareButton) add(PlayerButton.SHARE)
+                if (automaticDownloadButton) add(PlayerButton.DOWNLOAD)
+                if (automaticAudioModeButton) add(PlayerButton.AUDIO_MODE)
+              }
+            }
+
+          RetainedControlsVisibility(
+            visible = controlsShown && !areControlsLocked && !areSlidersShown && (sharedLandscapeRow || usesClearCenterDock || !showBufferingIndicator),
+            animStyle = controlsAnimStyle,
+            reduceMotion = reduceMotion,
+            enterMs = enterMs,
+            exitMs = exitMs,
+            slideDirectionY = if (usesClearCenterDock) 1 else 0,
+            modifier =
+              navigationHorizontalPaddingModifier.constrainAs(playerPauseButton) {
+                val horizontalMargin = if (isPortrait) spacing.large else spacing.medium
+                start.linkTo(parent.start, horizontalMargin)
+                end.linkTo(parent.end, horizontalMargin)
+                if (playbackPosition == PlaybackControlsPlacement.Center) {
+                  top.linkTo(parent.top)
+                  bottom.linkTo(parent.bottom)
+                } else {
+                  linkInBottomStack(BottomSlot.Playback)
+                }
+                if (sharedLandscapeRow || fullWidthPlaybackRow) width = Dimension.fillToConstraints
+              }.onSizeChanged { if (it.height > 0) bottomHeights.playback = it.height }
+                .padding(vertical = playbackShadowRoom),
+          ) { isPlaybackActive ->
+            if (usesClearCenterDock) {
+              val dockControls: @Composable () -> Unit = {
+                CompositionLocalProvider(
+                  LocalContentColor provides Color.White,
+                  LocalBorderlessPlayerControls provides true,
+                  LocalIconShadow provides false,
+                ) {
+                  if (isPortrait) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      playbackControls()
+                      if (hasBottomActions) {
+                        DockSidePillWrapper(
+                          style = videoPlayerButtonStyle,
+                          hasContent = true,
+                        ) {
+                          BottomPlayerControlsPortrait(
+                            buttons = portraitDockButtons,
+                            showVideoQualitySelector = automaticQualityButton,
+                            chapters = chapters,
+                            currentChapter = currentChapter,
+                            isSpeedNonOne = isSpeedNonOne,
+                            currentZoom = currentZoom,
+                            aspect = aspect,
+                            mediaTitle = mediaTitle,
+                            decoder = decoder,
+                            playbackSpeed = playbackSpeed ?: 1f,
+                            onBackPress = onBackPress,
+                            onOpenSheet = onOpenSheet,
+                            onOpenPanel = onOpenPanel,
+                            viewModel = viewModel,
+                            activity = playerActivity,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.small, Alignment.CenterHorizontally),
+                          )
+                        }
+                      }
+                    }
+                  } else {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      val leftActive = bottomLeftButtons.filterNot { it == PlayerButton.NONE }
+                      val rightActive = bottomRightButtons.filterNot { it == PlayerButton.NONE }
+                      Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        DockSidePillWrapper(
+                          style = videoPlayerButtonStyle,
+                          hasContent = leftActive.isNotEmpty(),
+                        ) {
+                          LandscapeActionGroup(
+                            buttons = leftActive,
+                            fillWidth = false,
+                            renderButton = renderLandscapeButton,
+                          )
+                        }
+                      }
+                      Box(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        playbackControls()
+                      }
+                      Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        DockSidePillWrapper(
+                          style = videoPlayerButtonStyle,
+                          hasContent = rightActive.isNotEmpty(),
+                        ) {
+                          LandscapeActionGroup(
+                            buttons = rightActive,
+                            endAligned = true,
+                            fillWidth = false,
+                            renderButton = renderLandscapeButton,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              if (videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock) {
+                BottomIslandDockShell(
+                  seekbarContent = { renderSeekbarContent(isPlaybackActive) },
+                  controlsContent = dockControls,
+                )
+              } else {
+                dockControls()
+              }
+            } else if (!sharedLandscapeRow) {
+              playbackControls()
+            } else {
+              PlayerButtonTheme {
+                LandscapeControlsRow(
+                  leftButtons = bottomLeftButtons,
+                  rightButtons = bottomRightButtons,
+                  playbackWidth = landscapePlaybackWidth,
+                  renderButton = renderLandscapeButton,
+                  playbackControls = playbackControls,
+                )
+              }
+            }
+          }
+
+          RetainedControlsVisibility(
+            visible = seekbarVisible && !isFullIslandDockActive,
+            animStyle = controlsAnimStyle,
+            reduceMotion = reduceMotion,
+            enterMs = enterMs,
+            exitMs = exitMs,
+            slideDirectionY = 1,
+            modifier =
+              navigationHorizontalPaddingModifier.constrainAs(seekbar) {
+                linkInBottomStack(BottomSlot.Seekbar)
+                val horizontalSpacing = if (isPortrait) spacing.large else spacing.medium
+                start.linkTo(parent.start, horizontalSpacing)
+                end.linkTo(parent.end, horizontalSpacing)
+                width = Dimension.fillToConstraints
+              }.onSizeChanged { if (it.height > 0) bottomHeights.seekbar = it.height },
+          ) { isSeekbarActive ->
+            renderSeekbarContent(isSeekbarActive)
+          }
+
           RetainedControlsVisibility(
             visible = controlsShown && !areControlsLocked && !areSlidersShown,
             animStyle = controlsAnimStyle,
@@ -2535,22 +2707,35 @@ fun PlayerControls(
                   }
                 },
           ) { _ ->
-            if (isPortrait) {
-              TopPlayerControlsPortrait(
-                mediaTitle = mediaTitle,
-                onBackPress = onBackPress,
-                onOpenSheet = onOpenSheet,
-                viewModel = viewModel,
-                hideTitle = hideVideoTitle,
-              )
+            val topDockContent: @Composable () -> Unit = {
+              if (isPortrait) {
+                TopPlayerControlsPortrait(
+                  mediaTitle = mediaTitle,
+                  onBackPress = onBackPress,
+                  onOpenSheet = onOpenSheet,
+                  viewModel = viewModel,
+                  hideTitle = hideVideoTitle,
+                )
+              } else {
+                TopLeftPlayerControlsLandscape(
+                  mediaTitle = mediaTitle,
+                  onBackPress = onBackPress,
+                  onOpenSheet = onOpenSheet,
+                  viewModel = viewModel,
+                  hideTitle = hideVideoTitle,
+                )
+              }
+            }
+            if (usesClearCenterDock) {
+              CompositionLocalProvider(
+                LocalBorderlessPlayerControls provides true,
+                LocalContentColor provides Color.White,
+                LocalIconShadow provides true,
+              ) {
+                topDockContent()
+              }
             } else {
-              TopLeftPlayerControlsLandscape(
-                mediaTitle = mediaTitle,
-                onBackPress = onBackPress,
-                onOpenSheet = onOpenSheet,
-                viewModel = viewModel,
-                hideTitle = hideVideoTitle,
-              )
+              topDockContent()
             }
           }
 
@@ -2570,13 +2755,34 @@ fun PlayerControls(
                   width = Dimension.wrapContent
                 },
           ) { _ ->
-            PlayerButtonTheme {
-              LandscapeActionGroup(
-                buttons = topRightButtons + automaticRightButtons,
-                endAligned = true,
-                fillWidth = false,
-                renderButton = renderLandscapeButton,
-              )
+            val topRightButtonsList = topRightButtons + automaticRightButtons
+            if (usesClearCenterDock) {
+              CompositionLocalProvider(
+                LocalBorderlessPlayerControls provides true,
+                LocalContentColor provides Color.White,
+                LocalIconShadow provides (videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock),
+              ) {
+                DockSidePillWrapper(
+                  style = videoPlayerButtonStyle,
+                  hasContent = topRightButtonsList.any { it != PlayerButton.NONE },
+                ) {
+                  LandscapeActionGroup(
+                    buttons = topRightButtonsList,
+                    endAligned = true,
+                    fillWidth = false,
+                    renderButton = renderLandscapeButton,
+                  )
+                }
+              }
+            } else {
+              PlayerButtonTheme {
+                LandscapeActionGroup(
+                  buttons = topRightButtonsList,
+                  endAligned = true,
+                  fillWidth = false,
+                  renderButton = renderLandscapeButton,
+                )
+              }
             }
           }
 

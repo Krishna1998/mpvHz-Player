@@ -62,6 +62,7 @@ import app.video.player.R
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.PlaybackControlsPlacement
 import app.video.player.preferences.PlayerButton
+import app.video.player.preferences.VideoPlayerButtonStyle
 import app.video.player.preferences.allPlayerButtons
 import app.video.player.preferences.preference.Preference
 import app.video.player.preferences.preference.collectAsState
@@ -132,6 +133,7 @@ data class ControlLayoutEditorScreen(
     val playbackPreference =
       if (region.isPortrait) preferences.portraitPlaybackControlsPlacement else preferences.landscapePlaybackControlsPlacement
     val playbackControlsPlacement by playbackPreference.collectAsState()
+    val videoPlayerButtonStyle by preferences.videoPlayerButtonStyle.collectAsState()
     val playbackTitle =
       if (region.isPortrait) R.string.pref_layout_portrait_playback_position else R.string.pref_layout_landscape_playback_position
     var previewPlaylist by rememberSaveable(region) { mutableStateOf(true) }
@@ -300,6 +302,23 @@ data class ControlLayoutEditorScreen(
                   valueToText = { AnnotatedString(stringResource(it.titleRes)) },
                   title = { Text(stringResource(playbackTitle)) },
                   summary = { Text(stringResource(playbackControlsPlacement.titleRes)) },
+                )
+              }
+            }
+            item(key = "button-style", span = { GridItemSpan(maxLineSpan) }) {
+              androidx.compose.material3.Surface(
+                shape = if (editorRetro != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.large,
+                color = editorRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                border = editorCardBorder,
+              ) {
+                AppListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_video_button_style_title),
+                  value = videoPlayerButtonStyle,
+                  onValueChange = { preferences.videoPlayerButtonStyle.set(it) },
+                  values = VideoPlayerButtonStyle.entries,
+                  valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                  title = { Text(stringResource(R.string.pref_video_button_style_title)) },
+                  summary = { Text(stringResource(videoPlayerButtonStyle.summaryRes)) },
                 )
               }
             }

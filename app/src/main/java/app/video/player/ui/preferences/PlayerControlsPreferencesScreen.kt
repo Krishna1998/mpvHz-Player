@@ -55,6 +55,7 @@ import app.video.player.preferences.PlayerButton
 import app.video.player.preferences.PlayerClockFormat
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.SeekbarStyle
+import app.video.player.preferences.VideoPlayerButtonStyle
 import app.video.player.preferences.VolumeAndBrightnessHudStyle
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
@@ -363,6 +364,28 @@ object PlayerControlsPreferencesScreen : Screen {
             var customTimeValue by remember { mutableStateOf("") }
 
             PreferenceCard {
+              val videoPlayerButtonStyle by appearancePrefs.videoPlayerButtonStyle.collectAsState()
+              DevicePreference(R.string.pref_video_button_style_title) {
+                ExpressivePreferenceItem(standalone = true) {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_video_button_style_title),
+                    value = videoPlayerButtonStyle,
+                    onValueChange = appearancePrefs.videoPlayerButtonStyle::set,
+                    values = VideoPlayerButtonStyle.entries,
+                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    title = { Text(stringResource(R.string.pref_video_button_style_title)) },
+                    summary = {
+                      Text(
+                        stringResource(videoPlayerButtonStyle.titleRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+              }
+
               val volumeAndBrightnessHudStyle by appearancePrefs.volumeAndBrightnessHudStyle.collectAsState()
               DevicePreference(R.string.pref_hud_style_title) {
                 ExpressivePreferenceItem(standalone = true) {

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.video.player.R
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.PlaybackControlsPlacement
+import app.video.player.preferences.VideoPlayerButtonStyle
 import app.video.player.preferences.PlayerButton
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.SeekbarStyle
@@ -62,7 +63,12 @@ import app.video.player.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.video.player.ui.player.controls.LandscapeActionGroup
 import app.video.player.ui.player.controls.LandscapeActionSize
 import app.video.player.ui.player.controls.LandscapeControlsRow
+import app.video.player.ui.player.controls.BottomIslandDockShell
 import app.video.player.ui.player.controls.BottomSlot
+import app.video.player.ui.player.controls.DockSidePillWrapper
+import app.video.player.ui.player.controls.LocalVideoPlayerButtonStyle
+import app.video.player.ui.player.controls.PillCoreTransport
+import app.video.player.ui.player.controls.usesClearCenterDock
 import app.video.player.ui.player.controls.PlaybackControlsGeometry
 import app.video.player.ui.player.controls.PlayerSectionGap
 import app.video.player.ui.player.controls.PlayerButtonTheme
@@ -110,6 +116,7 @@ internal fun PlayerLayoutPreview(
   val playbackPreference =
     if (region.isPortrait) appearance.portraitPlaybackControlsPlacement else appearance.landscapePlaybackControlsPlacement
   val playbackControlsPlacement by playbackPreference.collectAsState()
+  val videoPlayerButtonStyle by appearance.videoPlayerButtonStyle.collectAsState()
   val wavy by koinInject<PlayerPreferences>().useWavySeekbar.collectAsState()
   val title = stringResource(region.titleRes)
   val configuration = LocalConfiguration.current
@@ -160,12 +167,13 @@ internal fun PlayerLayoutPreview(
               LocalPlayerButtonScale provides buttonScale.coerceIn(0.7f, 1.4f),
               LocalBorderlessPlayerControls provides hideBackground,
               LocalIconShadow provides hideBackground,
+              LocalVideoPlayerButtonStyle provides videoPlayerButtonStyle,
             ) {
               PlayerButtonTheme {
                 PlayerControlsContentTheme {
                   PreviewScene(
                     region, topRightButtons, bottomRightButtons, bottomLeftButtons, portraitBottomButtons,
-                    preset, playbackControlsPlacement, playlist, glassEnabled, seekbarStyle, seekbarOpacity, hideTitle, wavy, sceneWidth,
+                    preset, playbackControlsPlacement, videoPlayerButtonStyle, playlist, glassEnabled, seekbarStyle, seekbarOpacity, hideTitle, wavy, sceneWidth,
                   )
                 }
               }
@@ -195,6 +203,7 @@ private fun PreviewScene(
   portraitBottomButtons: List<PlayerButton>,
   preset: VideoControlsLayoutPreset,
   playbackControlsPlacement: PlaybackControlsPlacement,
+  buttonStyle: VideoPlayerButtonStyle,
   playlist: Boolean,
   glassEnabled: Boolean,
   seekbarStyle: SeekbarStyle,
@@ -204,10 +213,11 @@ private fun PreviewScene(
   sceneWidth: Dp,
 ) {
   val spacing = MaterialTheme.spacing
+  val usesClearDock = buttonStyle.usesClearCenterDock()
   val hasActions =
     if (region.isPortrait) portraitBottomButtons.isNotEmpty()
     else bottomRightButtons.isNotEmpty() || bottomLeftButtons.isNotEmpty()
-  val sharedLandscapeRow = !region.isPortrait && playbackControlsPlacement != PlaybackControlsPlacement.Center
+  val sharedLandscapeRow = !region.isPortrait && (usesClearDock || playbackControlsPlacement != PlaybackControlsPlacement.Center)
   val scaleFactor = LocalPlayerButtonScale.current.coerceIn(0.7f, 1.4f)
   val rawGeometry = resolvePlaybackControlsGeometry(sceneWidth, spacing, landscape = sharedLandscapeRow)
   val geometry = rawGeometry.copy(
@@ -240,7 +250,13 @@ private fun PreviewScene(
           Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(spacing.small),
         ) {
-          PreviewIcon(Icons.RoundedFilled.ArrowBack, 48.dp * scaleFactor)
+          if (usesClearDock) {
+            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
+              PreviewIcon(Icons.RoundedFilled.ArrowBack, 40.dp * scaleFactor)
+            }
+          } else {
+            PreviewIcon(Icons.RoundedFilled.ArrowBack, 48.dp * scaleFactor)
+          }
           if (!hideTitle) {
             Text(
               stringResource(R.string.ui_video_title), color = Color.White,
@@ -249,22 +265,148 @@ private fun PreviewScene(
           }
         }
         if (!region.isPortrait) {
-          LandscapeActionGroup(
-            buttons = topRightButtons,
-            modifier = Modifier.widthIn(
-              max = (sceneWidth - spacing.large * 2 - LandscapeActionSize * scaleFactor - spacing.extraSmall)
-                .coerceAtLeast(LandscapeActionSize * scaleFactor),
-            ).then(highlightRegion(region == ControlRegion.TOP_RIGHT)),
-            endAligned = true,
-            fillWidth = false,
-            renderButton = previewLandscapeButton,
-          )
+          if (usesClearDock) {
+            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
+              DockSidePillWrapper(
+                style = buttonStyle,
+                hasContent = topRightButtons.any { it != PlayerButton.NONE },
+                modifier = highlightRegion(region == ControlRegion.TOP_RIGHT),
+              ) {
+                LandscapeActionGroup(
+                  buttons = topRightButtons,
+                  modifier = Modifier.widthIn(
+                    max = (sceneWidth - spacing.large * 2 - LandscapeActionSize * scaleFactor - spacing.extraSmall)
+                      .coerceAtLeast(LandscapeActionSize * scaleFactor),
+                  ),
+                  endAligned = true,
+                  fillWidth = false,
+                  renderButton = previewLandscapeButton,
+                )
+              }
+            }
+          } else {
+            LandscapeActionGroup(
+              buttons = topRightButtons,
+              modifier = Modifier.widthIn(
+                max = (sceneWidth - spacing.large * 2 - LandscapeActionSize * scaleFactor - spacing.extraSmall)
+                  .coerceAtLeast(LandscapeActionSize * scaleFactor),
+              ).then(highlightRegion(region == ControlRegion.TOP_RIGHT)),
+              endAligned = true,
+              fillWidth = false,
+              renderButton = previewLandscapeButton,
+            )
+          }
         }
       }
-      if (!sharedLandscapeRow && playbackControlsPlacement == PlaybackControlsPlacement.Center) {
+      if (!usesClearDock && !sharedLandscapeRow && playbackControlsPlacement == PlaybackControlsPlacement.Center) {
         PreviewPlayback(playlist, geometry, Modifier.align(Alignment.Center))
       }
-      Column(
+      if (usesClearDock) {
+        val dockSeekbar: @Composable () -> Unit = {
+          Box(Modifier.alpha(seekbarOpacity.coerceIn(0f, 1f))) {
+            SeekbarStylePreview(seekbarStyle, useWavySeekbar = wavy)
+          }
+        }
+        val dockControls: @Composable () -> Unit = {
+          CompositionLocalProvider(
+            LocalBorderlessPlayerControls provides true,
+            androidx.compose.material3.LocalContentColor provides Color.White,
+          ) {
+            if (region.isPortrait) {
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                PillCoreTransport(
+                  style = buttonStyle,
+                  isPlaying = true,
+                  showSkipButtons = playlist,
+                  hasPrevious = true,
+                  hasNext = true,
+                  scaleFactor = scaleFactor,
+                  onPrevious = {},
+                  onPlayPause = {},
+                  onNext = {},
+                )
+                if (portraitBottomButtons.isNotEmpty()) {
+                  DockSidePillWrapper(style = buttonStyle, hasContent = true) {
+                    PreviewButtons(
+                      portraitBottomButtons,
+                      region == ControlRegion.PORTRAIT_BOTTOM,
+                      Modifier.fillMaxWidth(),
+                      centered = true,
+                      buttonGap = spacing.small,
+                    )
+                  }
+                }
+              }
+            } else {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                  DockSidePillWrapper(
+                    style = buttonStyle,
+                    hasContent = bottomLeftButtons.any { it != PlayerButton.NONE },
+                    modifier = highlightRegion(region == ControlRegion.BOTTOM_LEFT),
+                  ) {
+                    LandscapeActionGroup(
+                      buttons = bottomLeftButtons,
+                      fillWidth = false,
+                      renderButton = previewLandscapeButton,
+                    )
+                  }
+                }
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                  PillCoreTransport(
+                    style = buttonStyle,
+                    isPlaying = true,
+                    showSkipButtons = playlist,
+                    hasPrevious = true,
+                    hasNext = true,
+                    scaleFactor = scaleFactor,
+                    onPrevious = {},
+                    onPlayPause = {},
+                    onNext = {},
+                  )
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                  DockSidePillWrapper(
+                    style = buttonStyle,
+                    hasContent = bottomRightButtons.any { it != PlayerButton.NONE },
+                    modifier = highlightRegion(region == ControlRegion.BOTTOM_RIGHT),
+                  ) {
+                    LandscapeActionGroup(
+                      buttons = bottomRightButtons,
+                      endAligned = true,
+                      fillWidth = false,
+                      renderButton = previewLandscapeButton,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+        Column(
+          Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .padding(horizontal = spacing.medium, vertical = PlayerSectionGap),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (buttonStyle == VideoPlayerButtonStyle.FullIslandDock) {
+            BottomIslandDockShell(
+              seekbarContent = dockSeekbar,
+              controlsContent = dockControls,
+            )
+          } else {
+            dockSeekbar()
+            dockControls()
+          }
+        }
+      } else Column(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
           .padding(horizontal = if (region.isPortrait) spacing.large else 0.dp,
             vertical = PlayerSectionGap),
