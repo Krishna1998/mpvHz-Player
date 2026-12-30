@@ -28,13 +28,7 @@ jobs:
             name: Standard
             gradle: Standard
             dir: standard
-            abis: arm64-v8a armeabi-v7a
-            package: apk
-          - id: no-vulkan
-            name: No Vulkan
-            gradle: NoVulkan
-            dir: noVulkan
-            abis: armeabi-v7a
+            abis: arm64-v8a
             package: apk
     env:
       DISTRIBUTION: ${{ matrix.distribution.id }}
@@ -188,15 +182,6 @@ jobs:
         with:
           name: app-${{ matrix.distribution.id }}-arm64-v8a-release-${{ steps.metadata.outputs.short_sha }}
           path: app/build/outputs/apk/${{ matrix.distribution.dir }}/release/app-${{ matrix.distribution.dir }}-arm64-v8a-release*.apk
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-
-      - name: Upload armeabi-v7a APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-${{ matrix.distribution.id }}-armeabi-v7a-release-${{ steps.metadata.outputs.short_sha }}
-          path: app/build/outputs/apk/${{ matrix.distribution.dir }}/release/app-${{ matrix.distribution.dir }}-armeabi-v7a-release*.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

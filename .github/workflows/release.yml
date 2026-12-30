@@ -106,14 +106,14 @@ jobs:
             name: Standard
             gradle: Standard
             dir: standard
-            abis: universal arm64-v8a armeabi-v7a x86 x86_64
+            abis: universal arm64-v8a armeabi-v7a
             asset: ''
             package: apk
           - id: no-vulkan
             name: No Vulkan
             gradle: NoVulkan
             dir: noVulkan
-            abis: universal arm64-v8a armeabi-v7a x86 x86_64
+            abis: universal
             asset: no-vulkan
             package: apk
     env:
@@ -144,7 +144,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/run_gradle_with_retry.sh "assemble${GRADLE_FLAVOR}Release" -PtargetAbi=arm64-v8a,armeabi-v7a,x86,x86_64 --stacktrace --no-daemon --max-workers=2
+          bash scripts/run_gradle_with_retry.sh "assemble${GRADLE_FLAVOR}Release" -PtargetAbi=arm64-v8a,armeabi-v7a --stacktrace --no-daemon --max-workers=2
 
       - name: Sign and stage release APKs
         shell: bash
@@ -262,7 +262,7 @@ jobs:
         run: |
           set -euo pipefail
           : > checksums.txt
-          variants=(universal arm64-v8a armeabi-v7a x86 x86_64)
+          variants=(universal arm64-v8a armeabi-v7a no-vulkan)
           for variant in "${variants[@]}"; do
             asset="release-assets/HorizonPlayer-${variant}-${VERSION_TAG}.apk"
             if [[ ! -f "$asset" ]]; then
@@ -300,11 +300,13 @@ jobs:
           variant_guide = """
           ### APK variants
 
-          - **universal** (`HorizonPlayer-universal-<version>.apk`): Works on all devices. Recommended if unsure.
-          - **arm64-v8a** (`HorizonPlayer-arm64-v8a-<version>.apk`): 64-bit ARM — most modern Android phones.
+          **Standard (Vulkan + OpenGL ES, Android 9.0+):**
+          - **universal** (`HorizonPlayer-universal-<version>.apk`): Works on all supported ARM devices. Recommended if unsure.
+          - **arm64-v8a** (`HorizonPlayer-arm64-v8a-<version>.apk`): 64-bit ARM — most modern Android phones & tablets.
           - **armeabi-v7a** (`HorizonPlayer-armeabi-v7a-<version>.apk`): 32-bit ARM — older/budget devices.
-          - **x86** (`HorizonPlayer-x86-<version>.apk`): 32-bit x86 — emulators or x86 tablets.
-          - **x86_64** (`HorizonPlayer-x86_64-<version>.apk`): 64-bit x86 — emulators or x86_64 devices.
+
+          **No-Vulkan (OpenGL ES only, Android 8.0+):**
+          - **no-vulkan universal** (`HorizonPlayer-no-vulkan-<version>.apk`) — single universal APK for Android 8.x & legacy ARM devices.
           """.strip()
           Path('release-notes.md').write_text(
               latest + '\n\n---\n' + variant_guide + '\n\n### SHA-256 checksums\n\n```text\n',
