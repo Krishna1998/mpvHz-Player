@@ -392,7 +392,7 @@ object MediaUtils {
           playlist.mapIndexed { idx, pUri ->
             PlaybackItem.fromUri(
               uri = pUri.toString(),
-              title = playlistTitles.getOrNull(idx) ?: title,
+              title = playlistTitles.getOrNull(idx) ?: title?.takeIf { idx == selIndex },
               artist = playlistArtists.getOrNull(idx),
               mimeType = "audio/*",
               headers = headers.orEmpty(),

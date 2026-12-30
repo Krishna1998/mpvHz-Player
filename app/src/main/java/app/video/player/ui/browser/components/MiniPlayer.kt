@@ -384,7 +384,7 @@ private fun MiniPlayerContent(
   val isYouTubeSource = app.video.player.utils.media.HttpUtils.isYouTubeUrl(currentItem?.originalUri)
   val title =
     audiobook?.book?.title
-      ?: queueState.currentItem?.title?.takeIf { queueState.isExplicitQueue && it.isNotBlank() }
+      ?: currentItem?.title?.takeIf { queueState.isExplicitQueue && it.isNotBlank() }
       ?: rawMediaTitle?.takeIf { it.isNotBlank() && (!isYouTubeSource || !app.video.player.utils.media.HttpUtils.isLikelyJunkTitle(it)) }
       ?: currentItem?.title?.takeIf { it.isNotBlank() }
       ?: "Media Track"

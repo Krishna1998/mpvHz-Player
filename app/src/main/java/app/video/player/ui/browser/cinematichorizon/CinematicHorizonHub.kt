@@ -207,26 +207,35 @@ private fun isAudioPlaybackItem(item: PlaybackItem?): Boolean {
 
 private fun matchesPlaybackItem(video: Video, item: PlaybackItem?): Boolean {
   if (item == null) return false
-  val itemUri = item.originalUri
-  val playable = item.playableUri
-  val stableId = item.stableId
-  val videoUriStr = video.uri.toString()
-  val videoPath = video.path
+  val itemUri = item.originalUri.trim()
+  val playable = item.playableUri.trim()
+  val stableId = item.stableId.trim()
+  val videoUriStr = video.uri.toString().trim()
+  val videoPath = video.path.trim()
 
   if (videoPlaybackIdentifiers(video).any { id -> id == stableId || id == itemUri || id == playable }) {
     return true
   }
 
-  if (itemUri.isNotBlank()) {
-    if (itemUri == videoUriStr || itemUri == videoPath || itemUri.endsWith(videoPath) || videoPath.endsWith(itemUri)) return true
+  fun matchesRef(ref: String): Boolean {
+    if (ref.isBlank()) return false
+    if (videoUriStr.isNotBlank() && ref == videoUriStr) return true
+    if (videoPath.isNotBlank() && ref == videoPath) return true
+    val cleanRef = ref.removePrefix("file://")
+    val cleanVideoPath = videoPath.removePrefix("file://")
+    if (cleanRef.isNotBlank() && cleanVideoPath.isNotBlank() && cleanRef == cleanVideoPath) return true
+    return false
   }
-  if (playable.isNotBlank()) {
-    if (playable == videoUriStr || playable == videoPath || playable.endsWith(videoPath) || videoPath.endsWith(playable)) return true
+
+  if (matchesRef(itemUri) || matchesRef(playable)) {
+    return true
   }
   if (stableId.isNotBlank()) {
-    if (stableId == videoPath || stableId == videoUriStr) return true
+    if (matchesRef(stableId)) return true
   }
-  if (!item.title.isNullOrBlank()) {
+  // Only fall back to title matching when the PlaybackItem carries no URI or stable ID;
+  // otherwise a stale/mismatched title can highlight a second, unrelated card simultaneously.
+  if (stableId.isBlank() && itemUri.isBlank() && playable.isBlank() && !item.title.isNullOrBlank()) {
     val cleanName = FileTypeUtils.stripExtension(video.displayName)
     if (item.title.equals(video.displayName, ignoreCase = true) ||
         item.title.equals(video.title, ignoreCase = true) ||

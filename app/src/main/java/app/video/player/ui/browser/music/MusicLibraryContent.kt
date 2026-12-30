@@ -3479,7 +3479,11 @@ private fun SmartPlaylistDetailSheet(
         ) {
           items(songs.size, key = { idx -> songs[idx].id }, contentType = { "smart_playlist_song_row" }) { idx ->
             val song = songs[idx]
-            val isCurrent = isPlaybackActive && (playingUri == song.uri.toString() || recentlyPlayedFilePath == song.path)
+            val isCurrent = when {
+              !isPlaybackActive -> false
+              playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
+              else -> recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath
+            }
             SongListItem(
               song = song,
               isPlaying = isCurrent,

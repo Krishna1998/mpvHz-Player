@@ -874,7 +874,8 @@ fun AudioPlayerControls(
   val currentArtworkUri =
     audiobook?.book?.coverUri?.takeIf(String::isNotBlank)
       ?: currentItem?.artworkUri?.takeIf { it.isNotBlank() }
-      ?: filteredPlaylist.firstOrNull { it.isPlaying || it.path == mediaPath || it.uri.toString() == mediaPath }?.tvgLogo?.takeIf { it.isNotBlank() }
+      ?: filteredPlaylist.firstOrNull { it.isPlaying }?.tvgLogo?.takeIf { it.isNotBlank() }
+      ?: filteredPlaylist.firstOrNull { !mediaPath.isNullOrBlank() && (it.path == mediaPath || it.uri.toString() == mediaPath) }?.tvgLogo?.takeIf { it.isNotBlank() }
 
   val currentAudioPresentation =
     rememberAudioPresentationMetadata(
@@ -1995,15 +1996,24 @@ fun AudioPlayerControls(
       prevTrackedIndex = currentQueueIndex
     }
 
-    val nextItem = remember(filteredPlaylist, mediaPath) {
-      val idx = filteredPlaylist.indexOfFirst { it.isPlaying || it.path == mediaPath || it.uri.toString() == mediaPath }
-      if (idx in 0 until filteredPlaylist.lastIndex) filteredPlaylist[idx + 1] else null
-    }
+    val activeFilteredIdx =
+      remember(filteredPlaylist, mediaPath) {
+        filteredPlaylist.indexOfFirst { it.isPlaying }.takeIf { it >= 0 }
+          ?: if (!mediaPath.isNullOrBlank()) {
+            filteredPlaylist.indexOfFirst { it.path == mediaPath || it.uri.toString() == mediaPath }
+          } else {
+            -1
+          }
+      }
+    val nextItem =
+      remember(filteredPlaylist, activeFilteredIdx) {
+        if (activeFilteredIdx in 0 until filteredPlaylist.lastIndex) filteredPlaylist[activeFilteredIdx + 1] else null
+      }
 
-    val prevItem = remember(filteredPlaylist, mediaPath) {
-      val idx = filteredPlaylist.indexOfFirst { it.isPlaying || it.path == mediaPath || it.uri.toString() == mediaPath }
-      if (idx > 0) filteredPlaylist[idx - 1] else null
-    }
+    val prevItem =
+      remember(filteredPlaylist, activeFilteredIdx) {
+        if (activeFilteredIdx > 0) filteredPlaylist[activeFilteredIdx - 1] else null
+      }
 
     val allowAdjacentPreload = inAppSheet == null || inAppSheet.isSettledOpen
     val nextCoverBitmap =

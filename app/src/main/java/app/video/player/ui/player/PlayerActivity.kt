@@ -3020,6 +3020,7 @@ class PlayerActivity :
     playlistTotalCount = playlist.size
     networkPlaylistPaths = queueState.items.map { item -> item.networkSource?.relativePath.orEmpty() }
     networkPlaylistTitles = queueState.items.map { item -> item.title.orEmpty() }
+    networkPlaylistArtworkUrls = queueState.items.map { item -> item.artworkUri.orEmpty() }
     networkPlaylistHeaders = queueState.items.map(PlaybackItem::headers)
     networkPlaylistConnectionId = currentItem.networkSource?.connectionId ?: -1L
 
@@ -6364,6 +6365,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
       isM3uPlaylist = false
       networkPlaylistPaths = emptyList()
       networkPlaylistTitles = emptyList()
+      networkPlaylistArtworkUrls = emptyList()
       networkPlaylistHeaders = emptyList()
       networkPlaylistConnectionId = -1L
       PlaybackSession.clearQueue()
@@ -8332,6 +8334,9 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?, loadGen
     }
     if (networkPlaylistTitles.size == playlist.size) {
       networkPlaylistTitles = networkPlaylistTitles.toMutableList().apply { add(to, removeAt(from)) }
+    }
+    if (networkPlaylistArtworkUrls.size == playlist.size) {
+      networkPlaylistArtworkUrls = networkPlaylistArtworkUrls.toMutableList().apply { add(to, removeAt(from)) }
     }
     if (networkPlaylistHeaders.size == playlist.size) {
       networkPlaylistHeaders = networkPlaylistHeaders.toMutableList().apply { add(to, removeAt(from)) }
