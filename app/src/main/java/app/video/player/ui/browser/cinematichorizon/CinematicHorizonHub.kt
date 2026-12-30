@@ -844,7 +844,7 @@ private fun CinematicHorizonContent(
   showAudioPulsing: Boolean = true,
   showMusicRail: Boolean = true,
   showSpotlight: Boolean = true,
-  spotlightScale: Float = 1.0f,
+  spotlightScale: Float = 0.7f,
   audioPulsingScale: Float = 1.0f,
   videoRailScale: Float = 1.0f,
   musicRailScale: Float = 1.0f,

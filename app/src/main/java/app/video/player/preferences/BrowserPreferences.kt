@@ -181,7 +181,7 @@ class BrowserPreferences(
   val dualHorizonShowVideoRail = preferenceStore.getBoolean("bentofusion_show_video_rail", true)
   val dualHorizonShowAudioPulsing = preferenceStore.getBoolean("bentofusion_show_audio_pulsing", true)
   val cinematicShowHeroSpotlight = preferenceStore.getBoolean("cinematic_show_hero_spotlight", true)
-  val cinematicSpotlightScale = preferenceStore.getFloat("cinematic_spotlight_scale", 1.0f)
+  val cinematicSpotlightScale = preferenceStore.getFloat("cinematic_spotlight_scale", 0.7f)
   val heroSpotlightSeekbarStyle =
     preferenceStore.getEnum("hero_spotlight_seekbar_style", HeroSpotlightSeekbarStyle.TimestampPill)
   val dualHorizonAudioPulsingScale = preferenceStore.getFloat("bentofusion_audio_pulsing_scale", 1.0f)

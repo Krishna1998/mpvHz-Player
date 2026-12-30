@@ -130,7 +130,7 @@ internal fun BrowserSettingsDialog(
                   },
             )
             Text(
-              text = section?.title ?: "Browser Settings",
+              text = section?.title ?: "Horizon Browser Settings",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
               color = inkColor,

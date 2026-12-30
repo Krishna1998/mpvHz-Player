@@ -65,7 +65,7 @@ class FoldersPreferences(
   // includeNoMediaFolders switch remains the global opt-in, including for SAF grants.
   val libraryScanMarkedFolders = preferenceStore.getBoolean("hidden_scan_library_markers", true)
   val libraryScanDotFolders = preferenceStore.getBoolean("hidden_scan_library_dot_folders", true)
-  val autoCacheCleanMode = preferenceStore.getEnum("auto_cache_clean_mode", AutoCacheCleanMode.OnLaunch)
+  val autoCacheCleanMode = preferenceStore.getEnum("auto_cache_clean_mode", AutoCacheCleanMode.Weekly)
   val lastAutoCacheCleanEpochMs = preferenceStore.getLong("last_auto_cache_clean_epoch_ms", 0L)
   val treeScanMarkedFolders = preferenceStore.getBoolean("hidden_scan_tree_markers", true)
   val treeScanDotFolders = preferenceStore.getBoolean("hidden_scan_tree_dot_folders", true)

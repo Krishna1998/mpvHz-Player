@@ -116,7 +116,7 @@ class AppearancePreferences(
   val liquidGlassHighlightBlur = preferenceStore.getFloat("liquid_glass_highlight_blur", 1f)
   val navigationBarGlow = preferenceStore.getBoolean("navigation_bar_glow", true)
   val bottomNavigationBarStyle =
-    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FullDocked)
+    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FloatingLiquidGlass)
   val surfaceBorderStyle =
     preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
   val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)

@@ -4,6 +4,6 @@ Features:
 - mpv native core with HW+ decoding, Vulkan + GLES (Android 9.0+), and OpenGL ES No-Vulkan (Android 8.0+) builds
 - Bit-Perfect USB DAC output with Accept-first prompt, 2s disconnect cooldown warning, live 15-band AutoEQ, and FFT spectrogram analysis
 - Unified Music Hub, portrait audio player, synced lyrics, .cue chapters, Smart Playlists, Car Mode, and Android Auto
-- Built-in tabbed browser with Ad Blocker, per-page SmartMediaSniffer, 1-32 part parallel downloader, social link resolver, and lossless MKV muxer
+- Built-in tabbed Horizon Browser with Ad Blocker, in-page Translate, per-page SmartMediaSniffer, 1-32 part parallel downloader, social link resolver, and lossless MKV muxer
 - Ad-free YouTube & YouTube Music hub with SponsorBlock, Moods, description toggle, floating mini player, and offline downloads
 - Movies & Series grouping with TMDB/Cinemeta metadata, OpenSubtitles, DLNA/UPnP casting, Biometric Vault, and zero telemetry

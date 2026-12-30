@@ -1324,7 +1324,7 @@ object AppearancePreferencesScreen : Screen {
                       summary = {
                         val pct = (spotlightScale * 100).roundToInt()
                         Text(
-                          text = if (pct == 100) "100% (Default)" else "$pct%",
+                          text = if (pct == 70) "70% (Default)" else "$pct%",
                           color = MaterialTheme.colorScheme.outline,
                         )
                       },
@@ -1348,7 +1348,7 @@ object AppearancePreferencesScreen : Screen {
                         summary = {
                           val pct = (spotlightScale * 100).roundToInt()
                           Text(
-                            text = if (pct == 100) "100% (Default)" else "$pct%",
+                            text = if (pct == 70) "70% (Default)" else "$pct%",
                             color = MaterialTheme.colorScheme.outline,
                           )
                         },

@@ -28,7 +28,7 @@
 | **Bit-Perfect Audio** | `Oboe C++` (Exclusive MMAP) | Bypasses Android AudioFlinger resampling for raw USB DAC lossless output |
 | **Audiophile DSP** | `15-Band Parametric EQ` | Native C++ & live **AutoEQ** headphone/IEM catalog (1-tap toggle in Audio Player `⋮` menu) |
 | **Interface** | `7 Signature & Core Styles` | **Liquid Glass**, **Frosted Satin**, **Minimal Outline**, **Retro Arcade**, **Retro SNES** (+ Scanlines), **Neo-Brutal Pop** & **Void Dot-Red (OLED)** with **120Hz jelly nav** & **Split Islands** top bar |
-| **Browser & Downloader** | `WebView + SmartMediaSniffer` | Tabbed browser, built-in **Ad Blocker**, **per-page HLS/MP4 sniffer**, **1–32 part parallel downloader**, social resolver (**Reddit / IG / FB / TikTok / X / Pinterest**) & lossless MKV muxer |
+| **Horizon Browser** | `WebView + SmartMediaSniffer` | Tabbed **Horizon Browser** with built-in **Ad Blocker**, **in-page Shadow-DOM Translate**, **per-page HLS/MP4 sniffer**, **1–32 part parallel downloader**, social resolver (**Reddit / IG / FB / TikTok / X / Pinterest**) & lossless MKV muxer |
 | **YouTube & SponsorBlock** | `InnerTube + BotGuard + Cipher + SponsorBlock` | Ad-free **YouTube** & **YouTube Music** hub up to **4K (2160p)** with Quick Picks, Liked Music, visual chapters, per-page Card/Grid/List layouts, pause/resume downloads & **Video ↔ Audio** switching |
 | **Privacy & Vault** | `Biometric Vault` | Hardware-backed Secure Folder lock, HTTPS-enforced public network connections, 100% offline local playback, zero ads & zero telemetry |
 
@@ -87,8 +87,8 @@
   - Live **AutoEQ 15-band parametric EQ** (online searchable headphone/IEM catalog including parenthesized variants + `.txt` import, with quick toggle in the Audio Player `⋮` menu), **Headphone Crossfeed**, **Channel Balance**, quiet always-on **Gapless Playback**, and separate **1-Tap Clear Voice (Dialogue Focus)** for Video & Audio players.
 - **🎵 Unified Music Hub, Portrait Player & Synced Lyrics:**
   - Edge-to-edge portrait audio player (with `Switch to Video` & `AutoEQ` tucked into the `⋮` menu), 3-column tablet landscape player, unified Music page with expandable spine deck & online artist photos, deck-matched **MiniPlayer** with live progress & swipe gestures, waveform seekbar, **Audio Pulsing** spotlight, `.cue` sheet chapter parsing, **Edit Tags**, **Smart Playlists**, **Listening Insights**, **Car / Driving Mode**, **Android Auto**, A-B loop, sleep timer, and zero-blur embedded/online synced lyrics with per-letter wave animation, vertical LRC wipe, and translation.
-- **🌐 Built-In Browser, Ad Blocker & 1–32 Part Downloader:**
-  - Tabbed browser with full-screen settings, hosts/filter manager with auto-updates, **Hide Element**, **Page Grabber**, **Translate Page**, **QR Scanner**, per-site **Desktop / Dark mode**, and instant-open address bar.
+- **🌐 Horizon Browser, Ad Blocker & 1–32 Part Downloader:**
+  - Tabbed **Horizon Browser** with full-screen settings, hosts/filter manager with auto-updates, **Hide Element**, **Page Grabber**, in-page **Translate Page** (Shadow-DOM ready for Reddit & SPAs), **QR Scanner**, per-site **Desktop / Dark mode**, and instant-open address bar.
   - **Per-page `SmartMediaSniffer`** (resets cleanly on every navigation/SPA route) with HLS master URL + audio pairing, duplicate-link protection, and **Video + Audio** / **Audio only** quality labels.
   - Dedicated **Streaming** & **Downloads** tabs with **1–32 part parallel HTTP `Range` downloader**, per-segment retry & adaptive concurrency, **Pause / Resume All**, queue/speed limits, Wi-Fi-only mode, **Rename**, social video resolver (**Reddit**, **Instagram**, **Facebook**, **TikTok**, **X/Twitter**, **Pinterest**), pure-Kotlin lossless **MKV muxer**, and optional companion helper plugin.
 - **📺 Ad-Free YouTube Hub & Video ↔ Audio Switching:**

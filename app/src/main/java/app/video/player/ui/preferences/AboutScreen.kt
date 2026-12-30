@@ -573,6 +573,12 @@ object AboutScreen : Screen {
                     accentColor = Color(0xFFF472B6),
                   )
                 }
+                QuantumTelemetryTile(
+                  modifier = Modifier.fillMaxWidth(),
+                  title = "BUILT-IN BROWSER",
+                  value = "Horizon Browser • Ad Blocker • SmartMediaSniffer",
+                  accentColor = Color(0xFFFB923C),
+                )
               }
             }
           }

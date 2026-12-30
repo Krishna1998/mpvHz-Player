@@ -955,7 +955,7 @@ object NetworkStreamingScreen : Screen {
                 onDeselectAll = null,
                 additionalActions = {
                   AppTooltipIconButton(
-                    tooltipTitle = "Built-in Browser",
+                    tooltipTitle = "Horizon Browser",
                     tooltipDescription = "Open full browser with tabs & media sniffer",
                     onClick = {
                       openBrowserTab()
@@ -963,7 +963,7 @@ object NetworkStreamingScreen : Screen {
                   ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Language,
-                      contentDescription = "Open built-in browser",
+                      contentDescription = "Open Horizon Browser",
                       modifier = Modifier.size(21.dp),
                     )
                   }

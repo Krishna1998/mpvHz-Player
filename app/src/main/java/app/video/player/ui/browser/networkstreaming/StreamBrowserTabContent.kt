@@ -136,7 +136,9 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroKeycapPress
 import app.video.player.ui.theme.retroPaletteOrNull
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -325,6 +327,151 @@ private const val HIDE_ELEMENT_PICKER_JS = """
   } catch (e) {}
 })();
 """
+
+private const val TRANSLATE_COLLECT_JS = """
+(function() {
+  try {
+    var skip = { SCRIPT:1, STYLE:1, NOSCRIPT:1, CODE:1, PRE:1, TEXTAREA:1, INPUT:1, SELECT:1, SVG:1, MATH:1, IFRAME:1 };
+    var letterRe = /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+    var records = window.__hzTrNodes = [];
+    var seen = {};
+    var texts = [];
+    function walk(root) {
+      if (!root) return;
+      var kids = root.childNodes;
+      for (var i = 0; i < kids.length && texts.length < 350; i++) {
+        var n = kids[i];
+        if (n.nodeType === 3) {
+          var raw = n.nodeValue;
+          if (!raw) continue;
+          var t = raw.trim();
+          if (t.length < 2 || t.length > 500 || !letterRe.test(t)) continue;
+          if (/^https?:\/\//i.test(t)) continue;
+          records.push({ n: n, t: t, orig: raw });
+          if (!seen[t]) {
+            seen[t] = 1;
+            texts.push(t);
+          }
+        } else if (n.nodeType === 1) {
+          if (skip[n.tagName]) continue;
+          if (n.shadowRoot) walk(n.shadowRoot);
+          walk(n);
+        }
+      }
+    }
+    walk(document.body);
+    return JSON.stringify(texts);
+  } catch (e) {
+    return "[]";
+  }
+})();
+"""
+
+private fun buildTranslateApplyJs(translationsJson: String): String = """
+(function() {
+  try {
+    var map = $translationsJson;
+    var records = window.__hzTrNodes || [];
+    var changed = 0;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (!r || !r.n || !r.n.isConnected) continue;
+      var tr = map[r.t];
+      if (typeof tr !== 'string' || !tr.length) continue;
+      var lead = (r.orig.match(/^\s*/) || [''])[0];
+      var trail = (r.orig.match(/\s*$/) || [''])[0];
+      var nextVal = lead + tr + trail;
+      if (r.n.nodeValue !== nextVal) {
+        r.n.nodeValue = nextVal;
+        changed++;
+      }
+    }
+    return String(changed);
+  } catch (e) {
+    return "0";
+  }
+})();
+"""
+
+private suspend fun translateTextsInPlace(
+  okHttpClient: OkHttpClient,
+  texts: List<String>,
+  targetLang: String = "en",
+): Map<String, String> = withContext(Dispatchers.IO) {
+  val result = LinkedHashMap<String, String>(texts.size)
+  val sanitized = texts.map { it.replace('\r', ' ').replace('\n', ' ').trim() }
+
+  fun parseGtxTranslation(body: String): String? = runCatching {
+    val root = JSONArray(body)
+    val segments = root.optJSONArray(0) ?: return@runCatching null
+    buildString {
+      for (i in 0 until segments.length()) {
+        val seg = segments.optJSONArray(i) ?: continue
+        append(seg.optString(0))
+      }
+    }
+  }.getOrNull()
+
+  fun fetchBatch(chunk: List<String>): String? {
+    val joined = chunk.joinToString("\n")
+    val form = okhttp3.FormBody.Builder()
+      .add("client", "gtx")
+      .add("sl", "auto")
+      .add("tl", targetLang)
+      .add("dt", "t")
+      .add("q", joined)
+      .build()
+    val req = okhttp3.Request.Builder()
+      .url("https://translate.googleapis.com/translate_a/single")
+      .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+      .post(form)
+      .build()
+    return runCatching {
+      okHttpClient.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) null else parseGtxTranslation(resp.body.string())
+      }
+    }.getOrNull()
+  }
+
+  val chunks = mutableListOf<Pair<List<String>, List<String>>>()
+  val curOrig = mutableListOf<String>()
+  val curClean = mutableListOf<String>()
+  var curLen = 0
+  for (i in texts.indices) {
+    val clean = sanitized[i]
+    if (clean.isEmpty()) continue
+    if (curClean.isNotEmpty() && curLen + clean.length + 1 > 1800) {
+      chunks.add(curOrig.toList() to curClean.toList())
+      curOrig.clear()
+      curClean.clear()
+      curLen = 0
+    }
+    curOrig.add(texts[i])
+    curClean.add(clean)
+    curLen += clean.length + 1
+  }
+  if (curClean.isNotEmpty()) {
+    chunks.add(curOrig.toList() to curClean.toList())
+  }
+
+  for ((origChunk, cleanChunk) in chunks) {
+    val translatedJoined = fetchBatch(cleanChunk)
+    val translatedLines = translatedJoined?.split('\n')?.map { it.trim() }
+    if (translatedLines != null && translatedLines.size == cleanChunk.size) {
+      for (j in origChunk.indices) {
+        val tr = translatedLines[j]
+        if (tr.isNotEmpty()) result[origChunk[j]] = tr
+      }
+    } else {
+      // Fallback: translate items individually if Google merged/split newlines in this batch.
+      for (j in origChunk.indices) {
+        val single = fetchBatch(listOf(cleanChunk[j]))?.trim()
+        if (!single.isNullOrEmpty()) result[origChunk[j]] = single
+      }
+    }
+  }
+  result
+}
 
 private const val PAGE_RESOURCES_SCAN_JS = """
 (function() {
@@ -2118,8 +2265,48 @@ internal fun StreamBrowserContent(
                   leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
                   onClick = {
                     showMenu = false
-                    val translateUrl = "https://translate.google.com/translate?sl=auto&tl=en&u=${Uri.encode(activeTab.url)}"
-                    StreamBrowserStore.createTab(url = translateUrl, incognito = activeTab.isIncognito, switchTo = true)
+                    val wv = webViews[activeTab.id]
+                    if (wv == null || !activeTab.url.startsWith("http", true)) {
+                      AppToast.makeText(context, "Open a web page first to translate", AppToast.LENGTH_SHORT).show()
+                      return@AppDropdownMenuItem
+                    }
+                    // Translate visible text nodes in place (including Shadow DOM on sites like Reddit)
+                    // instead of redirecting through translate.google.com proxy, which anti-bot/CSP sites block.
+                    AppToast.makeText(context, "Translating page to English…", AppToast.LENGTH_SHORT).show()
+                    wv.evaluateJavascript(TRANSLATE_COLLECT_JS) { raw ->
+                      val texts = runCatching {
+                        val decoded = JSONTokener(raw ?: "[]").nextValue() as? String ?: "[]"
+                        val arr = JSONArray(decoded)
+                        buildList(arr.length()) {
+                          for (i in 0 until arr.length()) {
+                            val s = arr.optString(i)
+                            if (s.isNotBlank()) add(s)
+                          }
+                        }
+                      }.getOrDefault(emptyList())
+                      if (texts.isEmpty()) {
+                        AppToast.makeText(context, "No translatable text found on this page", AppToast.LENGTH_SHORT).show()
+                        return@evaluateJavascript
+                      }
+                      scope.launch {
+                        val translated = translateTextsInPlace(okHttpClient, texts, targetLang = "en")
+                        if (translated.isEmpty()) {
+                          AppToast.makeText(context, "Could not translate page right now", AppToast.LENGTH_SHORT).show()
+                          return@launch
+                        }
+                        val payload = org.json.JSONObject().apply {
+                          translated.forEach { (k, v) -> put(k, v) }
+                        }.toString()
+                        wv.evaluateJavascript(buildTranslateApplyJs(payload)) { changedRaw ->
+                          val changed = changedRaw?.trim('"')?.toIntOrNull() ?: 0
+                          AppToast.makeText(
+                            context,
+                            if (changed > 0) "Translated $changed text blocks to English" else "Page is already in English",
+                            AppToast.LENGTH_SHORT,
+                          ).show()
+                        }
+                      }
+                    }
                   },
                 )
                 AppDropdownMenuItem(
