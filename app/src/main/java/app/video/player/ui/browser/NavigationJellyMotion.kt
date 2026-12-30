@@ -38,6 +38,7 @@ internal data class NavigationJellyFrame(
   val originX: Float = 0f,
   val glowY: Float = 0f,
   val glowOpacity: Float = 0f,
+  val lensProgress: Float = 0f,
 )
 
 @Stable
@@ -233,6 +234,7 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
       originX = originX.toFloat(),
       glowY = downY.toFloat(),
       glowOpacity = glow.value.toFloat().coerceIn(0f, 1f),
+      lensProgress = press.value.toFloat().coerceIn(0f, 1f),
     )
   }
 }
