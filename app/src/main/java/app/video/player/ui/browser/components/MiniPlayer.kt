@@ -91,6 +91,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -100,15 +101,21 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -125,6 +132,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -832,6 +840,9 @@ private fun MiniPlayerContent(
     val cardWidth = if (safeAspect < 1f) 124.dp else 212.dp
     val videoCardShape = RoundedCornerShape(14.dp)
 
+    val videoAccentStart = MaterialTheme.colorScheme.primary
+    val videoAccentEnd = MaterialTheme.colorScheme.tertiary
+
     Box(
       modifier = Modifier.fillMaxWidth(),
       contentAlignment = Alignment.BottomEnd,
@@ -852,6 +863,15 @@ private fun MiniPlayerContent(
             } else {
               Modifier
             },
+          )
+          .miniPlayerHorizonEffect(
+            cornerRadius = 14.dp,
+            glowStart = videoAccentStart,
+            glowEnd = videoAccentEnd,
+            glowAlpha = if (isDarkSurface) 0.44f else 0.28f,
+            scrimAlpha = if (isDarkSurface) 0.46f else 0.20f,
+            rimTopColor = if (borderScale > 0f) Color.White.copy(alpha = 0.38f * borderScale) else Color.Transparent,
+            rimSideColor = if (borderScale > 0f) Color.White.copy(alpha = 0.16f * borderScale) else Color.Transparent,
           )
           .shadow(
             elevation = 12.dp,
@@ -1128,18 +1148,84 @@ private fun MiniPlayerContent(
       }
     }
 
+  val cardCornerDp = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.cardCornerRadius
+    else -> 14.dp
+  }
+  val hasHardShadow = retroPalette != null || sigPalette?.hardShadowColor != null
+  val defaultHorizonStart = MaterialTheme.colorScheme.primary
+  val defaultHorizonEnd = MaterialTheme.colorScheme.tertiary
+  val sampledHorizonColors by produceState<Pair<Color, Color>?>(initialValue = null, key1 = coverArt, key2 = hasHardShadow) {
+    value =
+      if (hasHardShadow || coverArt == null) null
+      else withContext(Dispatchers.Default) { sampleMiniPlayerHorizonColors(coverArt) }
+  }
+  val sampled = sampledHorizonColors
+  val targetHorizonStart =
+    when {
+      sigPalette != null && sigPalette.isDark -> sigPalette.primary
+      sampled != null -> sampled.first
+      else -> defaultHorizonStart
+    }
+  val targetHorizonEnd =
+    when {
+      sigPalette != null && sigPalette.isDark -> sigPalette.primary
+      sampled != null -> sampled.second
+      else -> defaultHorizonEnd
+    }
+  val animatedHorizonStart by androidx.compose.animation.animateColorAsState(
+    targetValue = targetHorizonStart,
+    animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
+    label = "miniHorizonGlowStart",
+  )
+  val animatedHorizonEnd by androidx.compose.animation.animateColorAsState(
+    targetValue = targetHorizonEnd,
+    animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
+    label = "miniHorizonGlowEnd",
+  )
+  val rimTopColor =
+    when {
+      borderScale <= 0f -> Color.Transparent
+      sigPalette != null -> sigPalette.primary.copy(alpha = (if (sigPalette.isDark) 0.54f else 0.30f) * borderScale)
+      isDarkSurface -> Color.White.copy(alpha = (if (isWallpaperActive) 0.44f else 0.40f) * borderScale)
+      else -> Color.Black.copy(alpha = 0.14f * borderScale)
+    }
+  val rimSideColor =
+    when {
+      borderScale <= 0f -> Color.Transparent
+      sigPalette != null -> sigPalette.primary.copy(alpha = (if (sigPalette.isDark) 0.24f else 0.14f) * borderScale)
+      isDarkSurface -> Color.White.copy(alpha = (if (isWallpaperActive) 0.18f else 0.15f) * borderScale)
+      else -> Color.Black.copy(alpha = 0.08f * borderScale)
+    }
+
   LiquidGlassSurface(
-    modifier = gestureCardModifier,
+    modifier = gestureCardModifier.miniPlayerHorizonEffect(
+      cornerRadius = cardCornerDp,
+      glowStart = animatedHorizonStart,
+      glowEnd = animatedHorizonEnd,
+      glowAlpha = when {
+        hasHardShadow -> 0f
+        sigPalette != null && sigPalette.isDark -> 0.42f
+        isDarkSurface -> 0.50f
+        else -> 0.30f
+      },
+      scrimAlpha = when {
+        hasHardShadow -> 0f
+        isDarkSurface && isWallpaperActive -> 0.50f
+        isDarkSurface -> 0.44f
+        else -> 0.18f
+      },
+      rimTopColor = rimTopColor,
+      rimSideColor = rimSideColor,
+      enabled = !hasHardShadow,
+    ),
     shape = activeDeckShape,
     style = LiquidGlassStyle.MiniPlayer,
     glassColor = glassTint,
     fallbackColor = fallbackBg,
     contentColor = deckFg,
-    cornerRadius = when {
-      retroPalette != null -> 0.dp
-      sigPalette != null -> sigPalette.cardCornerRadius
-      else -> 14.dp
-    },
+    cornerRadius = cardCornerDp,
   ) {
     val posterLeftCorner = when {
       retroPalette != null -> 0.dp
@@ -1646,6 +1732,146 @@ private fun MiniTrackTitleText(
       overflow = TextOverflow.Ellipsis,
       modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
     )
+  }
+}
+
+/**
+ * Samples vibrant left/right ambient colors from a non-hardware artwork bitmap for the
+ * Mini Player's top-lip Horizon glow. Runs off the main thread.
+ */
+private fun sampleMiniPlayerHorizonColors(bitmap: android.graphics.Bitmap): Pair<Color, Color>? =
+  runCatching {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+      bitmap.config == android.graphics.Bitmap.Config.HARDWARE
+    ) {
+      return null
+    }
+    fun avgSide(startX: Int, endX: Int): Int {
+      var rSum = 0L
+      var gSum = 0L
+      var bSum = 0L
+      var count = 0L
+      val xStep = ((endX - startX) / 4).coerceAtLeast(1)
+      val yStep = (bitmap.height / 6).coerceAtLeast(1)
+      var y = yStep / 2
+      while (y < bitmap.height) {
+        var x = startX + xStep / 2
+        while (x < endX) {
+          val p = bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1))
+          rSum += android.graphics.Color.red(p)
+          gSum += android.graphics.Color.green(p)
+          bSum += android.graphics.Color.blue(p)
+          count++
+          x += xStep
+        }
+        y += yStep
+      }
+      if (count == 0L) return android.graphics.Color.rgb(168, 85, 247)
+      val hsv = FloatArray(3)
+      android.graphics.Color.RGBToHSV(
+        (rSum / count).toInt(),
+        (gSum / count).toInt(),
+        (bSum / count).toInt(),
+        hsv,
+      )
+      hsv[1] = hsv[1].coerceIn(0.32f, 0.88f)
+      hsv[2] = hsv[2].coerceIn(0.66f, 0.96f)
+      return android.graphics.Color.HSVToColor(hsv)
+    }
+    val mid = (bitmap.width / 2).coerceAtLeast(1)
+    Color(avgSide(0, mid)) to Color(avgSide(mid, bitmap.width))
+  }.getOrNull()
+
+/**
+ * Horizon Combo visibility effect strictly outside the card:
+ * - Soft dark drop shadow framing all 4 sides
+ * - Dynamic top-lip horizontal artwork/accent glow (pure GPU layered gradient ovals)
+ * - Crisp top-specular rim fading gently along the sides
+ */
+private fun Modifier.miniPlayerHorizonEffect(
+  cornerRadius: Dp,
+  glowStart: Color,
+  glowEnd: Color,
+  glowAlpha: Float,
+  scrimAlpha: Float,
+  rimTopColor: Color,
+  rimSideColor: Color,
+  spread: Dp = 16.dp,
+  enabled: Boolean = true,
+): Modifier {
+  if (!enabled) return this
+  return drawWithCache {
+    val rPx = cornerRadius.toPx().coerceAtLeast(0f)
+    val spreadPx = spread.toPx()
+    val cardPath = Path().apply {
+      addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(rPx, rPx)))
+    }
+    val scrimSteps = 9
+    val glowBrush =
+      Brush.horizontalGradient(
+        0.0f to Color.Transparent,
+        0.16f to glowStart.copy(alpha = glowAlpha),
+        0.50f to androidx.compose.ui.graphics.lerp(glowStart, glowEnd, 0.5f).copy(alpha = glowAlpha * 0.92f),
+        0.84f to glowEnd.copy(alpha = glowAlpha),
+        1.0f to Color.Transparent,
+      )
+    val rimWidthPx = 1.25.dp.toPx()
+    val rimStroke = Stroke(width = rimWidthPx)
+    val rimBrush =
+      Brush.verticalGradient(
+        0.0f to rimTopColor,
+        0.38f to rimSideColor,
+        1.0f to rimSideColor.copy(alpha = rimSideColor.alpha * 0.65f),
+      )
+    val lipGlowH = 30.dp.toPx()
+    val lipGlowInsetX = 6.dp.toPx()
+    val lipLayers = 6
+    onDrawBehind {
+      clipPath(cardPath, ClipOp.Difference) {
+        // 1. Soft grounding shadow all around
+        if (scrimAlpha > 0f) {
+          for (i in scrimSteps downTo 1) {
+            val frac = i.toFloat() / scrimSteps.toFloat()
+            val pad = spreadPx * frac
+            val layerAlpha = scrimAlpha * (1f - frac * 0.85f) * 0.25f
+            drawRoundRect(
+              color = Color.Black.copy(alpha = layerAlpha.coerceIn(0f, 1f)),
+              topLeft = Offset(-pad, -pad * 0.72f + 2.dp.toPx() * frac),
+              size = Size(size.width + pad * 2f, size.height + pad * 2f),
+              cornerRadius = CornerRadius(rPx + pad, rPx + pad),
+            )
+          }
+        }
+        // 2. Dynamic Horizon top-lip glow bleeding softly upward from behind the top edge
+        if (glowAlpha > 0f && size.width > lipGlowInsetX * 2f) {
+          for (i in lipLayers downTo 1) {
+            val frac = i.toFloat() / lipLayers.toFloat()
+            val layerH = lipGlowH * frac
+            val insetX = lipGlowInsetX * (1f - frac * 0.55f)
+            val topY = -layerH * 0.58f
+            val alphaScale = (1f - frac * 0.78f) * 0.34f
+            drawOval(
+              brush = glowBrush,
+              topLeft = Offset(insetX, topY),
+              size = Size(size.width - insetX * 2f, layerH),
+              alpha = alphaScale.coerceIn(0f, 1f),
+            )
+          }
+        }
+        // 3. Crisp top-specular rim fading gently along sides & bottom
+        if (rimTopColor.alpha > 0f || rimSideColor.alpha > 0f) {
+          val halfRim = rimWidthPx / 2f
+          drawRoundRect(
+            brush = rimBrush,
+            topLeft = Offset(-halfRim, -halfRim),
+            size = Size(size.width + rimWidthPx, size.height + rimWidthPx),
+            cornerRadius = CornerRadius(rPx + halfRim, rPx + halfRim),
+            style = rimStroke,
+          )
+        }
+      }
+    }
   }
 }
 

@@ -776,6 +776,50 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
 
         // Animated bottom navigation bar with slide animations
         val isTopMainScreen = backStack.lastOrNull() == MainScreen
+        val curtainStyle = rememberSurfaceInterfaceStyle()
+        val curtainRetro = curtainStyle.retroPaletteOrNull()
+        val curtainSig = curtainStyle.signaturePaletteOrNull()
+        val showMiniPlayerCurtain =
+          NavigationBarState.isMiniPlayerVisible &&
+            isTopMainScreen &&
+            !isTelevision &&
+            !isYouTubeFocusMode &&
+            curtainRetro == null &&
+            curtainSig?.hardShadowColor == null
+        val curtainAlpha by animateFloatAsState(
+          targetValue = if (showMiniPlayerCurtain) 1f else 0f,
+          animationSpec = if (reduceMotion) snap() else tween(240, easing = FastOutSlowInEasing),
+          label = "mini_player_bottom_curtain",
+        )
+        if (curtainAlpha > 0.01f) {
+          val curtainWallpaperActive = LocalAppWallpaperActive.current
+          val curtainIsDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+          val curtainBase =
+            when {
+              curtainWallpaperActive && curtainIsDark -> Color.Black
+              curtainWallpaperActive -> Color.White
+              else -> MaterialTheme.colorScheme.background
+            }
+          val curtainBottomAlpha = if (curtainWallpaperActive) 0.88f else 0.96f
+          val curtainBrush =
+            remember(curtainBase, curtainBottomAlpha) {
+              Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.28f to curtainBase.copy(alpha = curtainBottomAlpha * 0.36f),
+                0.58f to curtainBase.copy(alpha = curtainBottomAlpha * 0.82f),
+                1.0f to curtainBase.copy(alpha = curtainBottomAlpha),
+              )
+            }
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(NavigationBarState.bottomOverlayClearance + 52.dp)
+                .align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = curtainAlpha }
+                .background(curtainBrush),
+          )
+        }
         ProvideLiquidGlassBackdrop(
           backdrop = liquidLayerBackdrop,
           enabled = captureLayerBackdrop,
