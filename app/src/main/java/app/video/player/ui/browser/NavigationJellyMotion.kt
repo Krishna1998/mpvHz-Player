@@ -42,11 +42,11 @@ internal data class NavigationJellyFrame(
 
 @Stable
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
-  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 500.0, 0.62)
-  private val velocity = NavigationJellySpring(0.0, 320.0, 0.58)
-  private val press = NavigationJellySpring(0.0, 720.0, 0.68)
-  private val scaleX = NavigationJellySpring(1.0, 400.0, 0.45)
-  private val scaleY = NavigationJellySpring(1.0, 460.0, 0.54)
+  private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 760.0, 0.80)
+  private val velocity = NavigationJellySpring(0.0, 420.0, 0.72)
+  private val press = NavigationJellySpring(0.0, 820.0, 0.78)
+  private val scaleX = NavigationJellySpring(1.0, 480.0, 0.60)
+  private val scaleY = NavigationJellySpring(1.0, 520.0, 0.66)
   private val panel = NavigationJellySpring(0.0, 300.0, 1.0)
   private val distortionDamping = 18.0 / (2 * sqrt(240.0 * 0.9))
   private val trackY = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
@@ -122,10 +122,10 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     shapeTargetY = 1.0
     val dist = abs(target - position.value)
     if (dist > 0.05) {
-      // Crisp horizontal jelly stretch & area-preserving vertical squash that stays inside the bar.
-      val impulse = dist.coerceAtMost(2.5)
-      scaleX.velocity = 1.95 * impulse
-      scaleY.velocity = -0.82 * impulse
+      // Smooth area-preserving liquid stretch that settles crisply with the tab transition.
+      val impulse = dist.coerceAtMost(2.2)
+      scaleX.velocity = 1.55 * impulse
+      scaleY.velocity = -0.62 * impulse
     }
     running = true
   }
@@ -174,9 +174,10 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   }
 
   fun advance(seconds: Double) {
-    // Fixed-step capped integration keeps jelly bounce smooth across 60/90/120Hz and frame hitches.
-    val clamped = seconds.coerceIn(0.0, 0.05)
-    val subSteps = max(1, kotlin.math.ceil(clamped / (1.0 / 120.0)).toInt().coerceAtMost(6))
+    // Fixed-step capped integration keeps jelly bounce smooth across 60/90/120Hz and frame hitches
+    // without letting the pill visibly trail behind the active page after a heavy tab mount.
+    val clamped = seconds.coerceIn(0.0, 0.10)
+    val subSteps = max(1, kotlin.math.ceil(clamped / (1.0 / 120.0)).toInt().coerceAtMost(8))
     val stepDelta = clamped / subSteps
     repeat(subSteps) {
       stepAdvance(stepDelta)
@@ -216,10 +217,10 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
 
   private fun publish() {
     val speedMag = velocity.value.coerceAtLeast(0.0)
-    // Smooth saturating stretch curve: snappy on jumps, zero explosive overshoot.
-    val stretchFactor = speedMag / (speedMag + 3.2)
-    val nextScaleX = (scaleX.value + stretchFactor * 0.22).coerceIn(0.88, 1.24)
-    val nextScaleY = (scaleY.value - stretchFactor * 0.12).coerceIn(0.80, 1.06)
+    // Smooth saturating stretch curve: fluid glide on jumps, zero harsh wobble.
+    val stretchFactor = speedMag / (speedMag + 3.6)
+    val nextScaleX = (scaleX.value + stretchFactor * 0.16).coerceIn(0.91, 1.18)
+    val nextScaleY = (scaleY.value - stretchFactor * 0.09).coerceIn(0.84, 1.05)
     frame = NavigationJellyFrame(
       position = position.value.toFloat(),
       pillScaleX = nextScaleX.toFloat(),

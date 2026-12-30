@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -385,7 +386,10 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     }
     var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
     var activeAnimationTargetTab by remember { mutableStateOf<MainTab?>(null) }
-    val tabContentAlpha = remember { Animatable(1f) }
+    val tabTransitionProgress = remember { Animatable(1f) }
+    var tabTransitionDirection by remember { mutableStateOf(1f) }
+    val lowEndDevice = app.video.player.ui.theme.rememberLowEndDevice()
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     var isDirectTabJumpInProgress by remember { mutableStateOf(false) }
 
     // Adjacent tabs are pre-composed for instant swipes, but not during startup: composing Music
@@ -406,7 +410,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     LaunchedEffect(pagerState, visibleTabs) {
       tabNavigationJob?.cancelAndJoin()
       tabNavigationJob = null
-      tabContentAlpha.snapTo(1f)
+      tabTransitionProgress.snapTo(1f)
       isDirectTabJumpInProgress = false
       if (visibleTabs.isEmpty()) {
         persistentSelectedTab = MainTab.HOME
@@ -470,37 +474,39 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         // Bottom-nav taps switch between independent full-screen tabs cleanly using fade + instant
         // pager switch instead of sliding two full-screen blurred Scaffolds side-by-side.
         tabNavigationJob?.cancel()
+        val previousPageIndex = pagerState.currentPage
+        val rawDir = if (targetIndex >= previousPageIndex) 1f else -1f
+        val dirSign = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -rawDir else rawDir
         activeAnimationTargetTab = tab
         tabNavigationJob =
           coroutineScope.launch {
-            tabContentAlpha.stop()
+            tabTransitionProgress.stop()
 
             if (navStyle == NavigationAnimStyle.None || reduceMotion) {
               isDirectTabJumpInProgress = true
               try {
                 pagerState.scrollToPage(targetIndex)
               } finally {
-                tabContentAlpha.snapTo(1f)
+                tabTransitionProgress.snapTo(1f)
                 isDirectTabJumpInProgress = false
                 if (activeAnimationTargetTab == tab) activeAnimationTargetTab = null
               }
             } else {
               isDirectTabJumpInProgress = true
               try {
-                // Let the GPU nav glide start immediately on the tap frame before mounting the next heavy tab.
-                withFrameNanos { }
+                tabTransitionDirection = dirSign
+                tabTransitionProgress.snapTo(0f)
                 pagerState.scrollToPage(targetIndex)
-                tabContentAlpha.snapTo(0.84f)
-                tabContentAlpha.animateTo(
+                tabTransitionProgress.animateTo(
                   targetValue = 1f,
                   animationSpec =
                     tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 110),
-                      easing = FastOutSlowInEasing,
+                      durationMillis = navigationDurationMillis(animSpeed, 210),
+                      easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
                     ),
                 )
               } finally {
-                tabContentAlpha.snapTo(1f)
+                tabTransitionProgress.snapTo(1f)
                 isDirectTabJumpInProgress = false
                 if (activeAnimationTargetTab == tab) activeAnimationTargetTab = null
               }
@@ -674,7 +680,14 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .fillMaxSize()
                   .padding(tvContentPadding)
                   .clipToBounds()
-                  .graphicsLayer { alpha = tabContentAlpha.value }
+                  .graphicsLayer {
+                    val p = tabTransitionProgress.value
+                    alpha = 0.40f + 0.60f * p
+                    translationX = tabTransitionDirection * (1f - p) * 18.dp.toPx()
+                    val s = 0.986f + 0.014f * p
+                    scaleX = s
+                    scaleY = s
+                  }
                   .nestedScroll(NavigationBarState.navScrollConnection)
                   .then(
                     when {
@@ -683,7 +696,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     },
                   ),
               key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
-              beyondViewportPageCount = if (adjacentTabsWarm) 1 else 0,
+              beyondViewportPageCount =
+                when {
+                  !adjacentTabsWarm -> 0
+                  lowEndDevice -> 1
+                  else -> (visibleTabs.size - 1).coerceIn(1, 4)
+                },
               userScrollEnabled = swipeBetweenMainTabs && !isTelevision,
               activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
             ) { page ->
@@ -702,6 +720,39 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 MainTab.PROFILE -> app.video.player.ui.browser.profile.ProfileScreen.Content()
               }
             }
+          }
+        }
+
+        // Soft status-bar fade scrim so scrolled content (e.g. Home greeting) fades cleanly
+        // behind the clock & system icons instead of overlapping them.
+        if (!isTelevision) {
+          val scrimDensity = LocalDensity.current
+          val statusTopDp = with(scrimDensity) { WindowInsets.statusBars.getTop(this).toDp() }
+          if (statusTopDp > 0.dp) {
+            val scrimWallpaperActive = LocalAppWallpaperActive.current
+            val scrimSurfaceIsDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val scrimBaseColor =
+              when {
+                scrimWallpaperActive && scrimSurfaceIsDark -> Color.Black.copy(alpha = 0.65f)
+                scrimWallpaperActive -> Color.White.copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.background
+              }
+            val scrimBrush =
+              remember(scrimBaseColor, scrimWallpaperActive) {
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                  0.0f to scrimBaseColor,
+                  0.68f to scrimBaseColor.copy(alpha = if (scrimWallpaperActive) 0.52f else 0.88f),
+                  1.0f to Color.Transparent,
+                )
+              }
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .height(statusTopDp + 18.dp)
+                  .align(Alignment.TopCenter)
+                  .background(scrimBrush),
+            )
           }
         }
 
@@ -972,7 +1023,7 @@ internal fun ExpressivePillNavigationBar(
   )
   val activeTabGlowColor by animateColorAsState(
     targetValue = mainTabGlowColor(selectedTab),
-    animationSpec = if (reducedMotion) snap() else tween(320, easing = NavigationBarEasing),
+    animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
     label = "navigation_tab_glow_color",
   )
   val compactIcons = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
@@ -1087,10 +1138,10 @@ internal fun ExpressivePillNavigationBar(
               }
 
             val iconPopScale by animateFloatAsState(
-              targetValue = if (isTabSelected) 1.12f else 0.96f,
+              targetValue = if (isTabSelected) 1.10f else 0.97f,
               animationSpec =
                 if (reducedMotion) snap()
-                else spring(dampingRatio = 0.45f, stiffness = 580f),
+                else spring(dampingRatio = 0.62f, stiffness = 520f),
               label = "nav_tab_icon_pop",
             )
             Box(
