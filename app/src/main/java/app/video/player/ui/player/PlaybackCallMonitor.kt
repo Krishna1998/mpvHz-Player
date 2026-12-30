@@ -231,6 +231,10 @@ internal object PlaybackCallMonitor {
       val isPlaying =
         PlaybackSession.getPropertyBoolean("pause") == false || !sessionState.paused
       if (isPlaying) {
+        app.video.player.audio.BitPerfectFlightRecorder.record(
+          "call:pause mode=${runCatching { audioManager?.mode }.getOrNull()}",
+          syncToDisk = false,
+        )
         pausedByCall = true
         PlaybackSession.setPropertyBoolean("pause", true)
       }

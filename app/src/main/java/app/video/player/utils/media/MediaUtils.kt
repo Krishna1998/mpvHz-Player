@@ -173,7 +173,7 @@ object MediaUtils {
     }
     PlaybackSession.load(
       item = item,
-      restoreSavedPosition = true,
+      restoreSavedPosition = false,
       initialPositionSeconds = startPositionSeconds?.takeIf { it.isFinite() && it > 0 },
     )
     PlaybackSession.setPropertyBoolean("pause", false)

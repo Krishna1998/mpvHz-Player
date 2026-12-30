@@ -426,11 +426,19 @@ class MediaPlaybackService :
       when (change) {
         AudioManager.AUDIOFOCUS_LOSS -> {
           Log.i(TAG, "AUDIOFOCUS_LOSS received (bitPerfect=${PlaybackSession.isBitPerfectActive}); pausing")
+          app.video.player.audio.BitPerfectFlightRecorder.record(
+            "svc:focus_loss bp=${PlaybackSession.isBitPerfectActive}",
+            syncToDisk = false,
+          )
           resumeAfterFocusGain = false
           PlaybackSession.setPropertyBoolean("pause", true)
           abandonAudioOwnership()
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          app.video.player.audio.BitPerfectFlightRecorder.record(
+            "svc:focus_loss_transient bp=${PlaybackSession.isBitPerfectActive}",
+            syncToDisk = false,
+          )
           hasAudioFocus = false
           resumeAfterFocusGain =
             resumeAfterFocusGain || PlaybackSession.getPropertyBoolean("pause") == false
@@ -468,6 +476,7 @@ class MediaPlaybackService :
           if ((PlaybackSession.isPipMode || !usesAudioBackgroundPlayback) &&
             playerPreferences.pipPauseOnScreenLock.get()
           ) {
+            app.video.player.audio.BitPerfectFlightRecorder.record("svc:pause reason=screen_off", syncToDisk = false)
             PlaybackSession.setPropertyBoolean("pause", true)
           }
         }
@@ -475,6 +484,7 @@ class MediaPlaybackService :
         if (canHandleDetachedTransport() &&
           intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY
         ) {
+          app.video.player.audio.BitPerfectFlightRecorder.record("svc:pause reason=becoming_noisy", syncToDisk = false)
           PlaybackSession.setPropertyBoolean("pause", true)
         }
       }
@@ -545,6 +555,7 @@ class MediaPlaybackService :
     isServiceRunning = true
     mpvAccessReleased = false
     handingBackToActivity = false
+    app.video.player.audio.BitPerfectFlightRecorder.init(applicationContext)
 
     // Ensure notification channel exists before starting foreground service
     createNotificationChannel(this)
@@ -618,6 +629,7 @@ class MediaPlaybackService :
       }.distinctUntilChanged().drop(1).collect { enabled ->
         if (!enabled) {
           Log.d(TAG, "Background playback disabled; stopping service")
+          app.video.player.audio.BitPerfectFlightRecorder.record("svc:stop reason=bg_disabled", syncToDisk = false)
           stopDetachedPlaybackIfNeeded()
           stopForegroundNotification()
           stopSelf()
@@ -643,6 +655,7 @@ class MediaPlaybackService :
     serviceScope.launch {
       advancedPreferences.notificationStyle.changes().drop(1).collect {
         if (!notificationsEnabled()) {
+          app.video.player.audio.BitPerfectFlightRecorder.record("svc:stop reason=notif_disabled", syncToDisk = false)
           stopDetachedPlaybackIfNeeded()
           stopForegroundNotification()
           stopSelf()
@@ -846,8 +859,9 @@ class MediaPlaybackService :
     // the process-wide session back to READY and/or marks a handoff. Re-requesting focus from the
     // service in that window can make PlayerActivity receive AUDIOFOCUS_LOSS and pause the video.
     val sessionState = PlaybackSession.state.value
+    val isLoadingAudio = sessionState.phase == PlaybackPhase.LOADING && (notificationIsAudio || usesAudioBackgroundPlayback)
     val shouldTakeDetachedAudioFocus =
-      ((sessionState.phase == PlaybackPhase.BACKGROUND && !sessionState.surfaceAttached) ||
+      (((sessionState.phase == PlaybackPhase.BACKGROUND || isLoadingAudio) && !sessionState.surfaceAttached) ||
         PlaybackSession.isBitPerfectActive) &&
         !activityForeground &&
         !handingBackToActivity
@@ -1471,8 +1485,13 @@ class MediaPlaybackService :
   private fun stopPlaybackAndService(
     force: Boolean = false,
     deferStopStartId: Int? = null,
+    reason: String = "unspecified",
   ) {
     if (!force && !canHandleTransportAction()) return
+    app.video.player.audio.BitPerfectFlightRecorder.record(
+      "svc:stop reason=$reason force=$force gen=${PlaybackSession.state.value.generation}",
+      syncToDisk = false,
+    )
     queueTransitionSeq++
     _isTransitioningQueueItem.value = false
     queueLoadJob?.cancel()
@@ -1512,7 +1531,13 @@ class MediaPlaybackService :
   private fun handleDetachedEndOfFile(expectedGeneration: Long, naturalEnd: Boolean = false) {
     // A retained TextureView, mini player or external display is not an Activity playback owner.
     // Only the foreground handoff decides whether the Activity or service advances the queue.
-    if (!canHandleDetachedTransport() || !foregroundReady) return
+    if (!canHandleDetachedTransport() || !foregroundReady) {
+      app.video.player.audio.BitPerfectFlightRecorder.record(
+        "svc:eof_drop gen=$expectedGeneration natural=$naturalEnd fg=$foregroundReady detached=${canHandleDetachedTransport()}",
+        syncToDisk = false,
+      )
+      return
+    }
     val state = PlaybackSession.state.value
     if (state.generation != expectedGeneration || handledEofGeneration == expectedGeneration) return
     if (state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
@@ -1520,17 +1545,31 @@ class MediaPlaybackService :
     ) return
     if (!naturalEnd) {
       if (PlaybackSession.getPropertyBoolean("eof-reached") != true) return
+      if (PlaybackSession.getPropertyBoolean("seeking") == true) return
       // Read the live timeline here; the notification's throttled/coroutine-updated fields can
       // still describe the previous position when the EOF property event arrives.
       val duration = PlaybackSession.getPropertyDouble("duration") ?: mediaDurationSeconds
       val position = PlaybackSession.getPropertyDouble("time-pos") ?: currentPositionSeconds
+      val isNetwork = PlaybackSession.isActiveItemNetworkStream()
       val eofToleranceSeconds =
         if (state.currentItem?.stableId?.startsWith("youtube:") == true) 5.0 else 2.0
-      if (duration > 0.0 && position < duration - eofToleranceSeconds) return
+      if (duration > 0.0 && position < duration - eofToleranceSeconds) {
+        if (isNetwork) {
+          app.video.player.audio.BitPerfectFlightRecorder.record(
+            "svc:eof_ignored gen=$expectedGeneration pos=$position dur=$duration tol=$eofToleranceSeconds",
+            syncToDisk = false,
+          )
+          return
+        }
+        app.video.player.audio.BitPerfectFlightRecorder.record(
+          "svc:eof_local_early gen=$expectedGeneration pos=$position dur=$duration",
+          syncToDisk = false,
+        )
+      }
     }
     handledEofGeneration = expectedGeneration
     if (PlaybackSession.sleepTimerEndOfTrack) {
-      stopPlaybackAndService()
+      stopPlaybackAndService(reason = "sleep_timer_eot")
       return
     }
     if (AudiobookPlayback.handleEndOfFile()) return
@@ -1542,15 +1581,24 @@ class MediaPlaybackService :
     val autoplay = queueState.currentItem?.audiobook != null ||
       isYouTubePlaylist ||
       if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
+    app.video.player.audio.BitPerfectFlightRecorder.record(
+      "svc:eof gen=$expectedGeneration natural=$naturalEnd bp=${PlaybackSession.isBitPerfectActive} autoplay=$autoplay repeat=${queueState.repeatMode} shuffle=${queueState.shuffleEnabled} qIdx=${queueState.currentIndex}/${queueState.items.size} hasNext=${PlaybackSession.hasNext()}",
+      syncToDisk = false,
+    )
     when {
       queueState.repeatMode == RepeatMode.ONE -> {
-        PlaybackSession.command("seek", "0", "absolute")
-        PlaybackSession.setPropertyBoolean("pause", false)
+        val currentItem = queueState.currentItem
+        if (PlaybackSession.isBitPerfectActive && currentItem != null) {
+          PlaybackSession.load(item = currentItem, restoreSavedPosition = false, initialPositionSeconds = 0.0)
+        } else {
+          PlaybackSession.command("seek", "0", "absolute")
+          PlaybackSession.setPropertyBoolean("pause", false)
+        }
       }
       autoplay || queueState.repeatMode == RepeatMode.ALL -> {
-        if (!playNextFromSession()) stopPlaybackAndService()
+        if (!playNextFromSession()) stopPlaybackAndService(reason = "eof_no_next")
       }
-      else -> stopPlaybackAndService()
+      else -> stopPlaybackAndService(reason = "eof_autoplay_off")
     }
   }
 
@@ -2411,8 +2459,10 @@ class MediaPlaybackService :
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
       val generation = PlaybackSession.state.value.generation
       if (PlaybackSession.isNaturalEndFile(data)) {
+        app.video.player.audio.BitPerfectFlightRecorder.record("svc:end_file reason=eof gen=$generation", syncToDisk = false)
         serviceScope.launch { handleDetachedEndOfFile(generation, naturalEnd = true) }
       } else if (PlaybackSession.isErrorEndFile(data)) {
+        app.video.player.audio.BitPerfectFlightRecorder.record("svc:end_file reason=error gen=$generation", syncToDisk = false)
         serviceScope.launch {
           if (!canHandleDetachedTransport() || !foregroundReady) return@launch
           val state = PlaybackSession.state.value
@@ -2636,6 +2686,10 @@ class MediaPlaybackService :
   override fun onDestroy() {
     try {
       Log.d(TAG, "Service destroyed")
+      app.video.player.audio.BitPerfectFlightRecorder.record(
+        "svc:destroy gen=${PlaybackSession.state.value.generation} paused=$paused",
+        syncToDisk = false,
+      )
 
       queueTransitionSeq++
       _isTransitioningQueueItem.value = false

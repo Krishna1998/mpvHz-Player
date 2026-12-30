@@ -704,6 +704,7 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
         }
 
         applicationContext = context.applicationContext
+        app.video.player.audio.BitPerfectFlightRecorder.init(applicationContext)
         appliedSpatialFilter = null
         appliedBalanceFilter = null
         appliedAutoEqFilter = null
@@ -1629,17 +1630,30 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             val resolvedItem = item ?: PlaybackItem.fromUri(playableUri)
             loadedPlaybackItem = null
             if (resolvedItem.audiobook != null) AudiobookPlayback.ensureStarted()
+            val isAudioOnlyItem = resolvedItem.isDefinitelyAudioOnly()
             val savedAudiobookSpeed = speedBeforeAudiobook
-            if (resolvedItem.audiobook == null && savedAudiobookSpeed != null) {
-              if (!MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) MPVLib.setPropertyDouble("speed", savedAudiobookSpeed.toDouble())
-              speedBeforeAudiobook = null
-            } else if (resolvedItem.audiobook == null && !MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) {
-              val targetSpeed = if (resolvedItem.isDefinitelyAudioOnly()) {
-                audioPreferences.defaultAudioSpeed.get()
+            val effectiveTargetSpeed =
+              if (resolvedItem.audiobook == null && savedAudiobookSpeed != null) {
+                if (!MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) MPVLib.setPropertyDouble("speed", savedAudiobookSpeed.toDouble())
+                speedBeforeAudiobook = null
+                savedAudiobookSpeed
+              } else if (resolvedItem.audiobook == null && !MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) {
+                val targetSpeed = if (isAudioOnlyItem) {
+                  audioPreferences.defaultAudioSpeed.get()
+                } else {
+                  playerPreferences.defaultSpeed.get()
+                }
+                MPVLib.setPropertyDouble("speed", targetSpeed.toDouble())
+                targetSpeed
               } else {
-                playerPreferences.defaultSpeed.get()
+                runCatching { MPVLib.getPropertyDouble("speed")?.toFloat() }.getOrNull() ?: 1f
               }
-              MPVLib.setPropertyDouble("speed", targetSpeed.toDouble())
+            if (!MpvConfigOverridePolicy.isOwnedByMpvConf("audio-buffer")) {
+              val targetAudioBuffer = if (isAudioOnlyItem && effectiveTargetSpeed <= 1.05f) 0.2 else 0.5
+              val currentAudioBuffer = runCatching { MPVLib.getPropertyDouble("audio-buffer") }.getOrNull()
+              if (currentAudioBuffer == null || kotlin.math.abs(currentAudioBuffer - targetAudioBuffer) > 0.01) {
+                runCatching { MPVLib.setPropertyDouble("audio-buffer", targetAudioBuffer) }
+              }
             }
             val videoSelection = resolvedItem.videoSelection()
             // MediaCodec needs a valid native window when the video decoder is created. The optimized
@@ -1959,18 +1973,22 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
             },
             onError = { error ->
               val msg = error.message.orEmpty()
-              val isDisconnectError =
-                msg.contains("disconnected", ignoreCase = true) ||
+              val hasExplicitDisconnect =
+                msg.contains("usb dac", ignoreCase = true) ||
                   msg.contains("no such device", ignoreCase = true) ||
                   msg.contains("enodev", ignoreCase = true) ||
-                  msg.contains("errno=19", ignoreCase = true) ||
-                  !app.video.player.audio.UsbDacMonitor.hasAnyUsbAudioDevice(ctx)
-              Log.w(TAG, "BitPerfectLocalAudioPlayer failed (disconnect=$isDisconnectError), falling back to libmpv", error)
+                  msg.contains("errno=19", ignoreCase = true)
+              var isDisconnectError = false
               var resumePosSec = 0.0
               var shouldNotifyDisconnect = false
               val shouldFallback =
                 stateLock.withLock {
                   if (bitPerfectActive && bitPerfectGeneration == generation && _state.value.generation == generation) {
+                    val wasUserspaceUsb = bitPerfectUsingUserspaceUsb
+                    isDisconnectError =
+                      hasExplicitDisconnect ||
+                        (wasUserspaceUsb && msg.contains("disconnected", ignoreCase = true)) ||
+                        (wasUserspaceUsb && !app.video.player.audio.UsbDacMonitor.hasAnyUsbAudioDevice(ctx))
                     resumePosSec = bitPerfectPositionSec.coerceAtLeast(0.0)
                     val wasPlaying = !desiredPaused
                     stopBitPerfectLocked()
@@ -1987,6 +2005,11 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                     false
                   }
                 }
+              Log.w(TAG, "BitPerfectLocalAudioPlayer failed (disconnect=$isDisconnectError), falling back to libmpv", error)
+              app.video.player.audio.BitPerfectFlightRecorder.record(
+                "session:bp_fallback gen=$generation disconnect=$isDisconnectError pos=$resumePosSec fallback=$shouldFallback err=${msg.take(100)}",
+                syncToDisk = false,
+              )
               if (shouldNotifyDisconnect) {
                 app.video.player.audio.UsbDacMonitor.notifyBitPerfectStreamDisconnected()
               }
@@ -3333,6 +3356,10 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
                       "event=${runCatching { data.toJson() }.getOrDefault("unavailable")}",
                   )
                 }
+                app.video.player.audio.BitPerfectFlightRecorder.record(
+                  "session:end_file gen=${current.generation} reason=${reason.name.lowercase()} fail=$isFailure err=${error.orEmpty().take(80)}",
+                  syncToDisk = false,
+                )
                 updateState {
                   it.copy(
                     phase = if (isFailure) PlaybackPhase.ERROR else PlaybackPhase.IDLE,
@@ -3429,6 +3456,13 @@ internal fun userScriptsNeedReload(currentKey: String): Boolean {
       updateState { it.copy(bufferingReason = reason) }
     }
     }
+  }
+
+  internal fun isActiveItemNetworkStream(): Boolean {
+    val item = _state.value.currentItem
+    if (item?.stableId?.startsWith("youtube:") == true || item?.networkSource != null) return true
+    if (item?.originalUri?.requiresStreamingOptions() == true) return true
+    return withReadyCore(false) { activeFileUsesNetworkLocked() }
   }
 
   private fun activeFileUsesNetworkLocked(): Boolean {

@@ -4919,13 +4919,15 @@ class PlayerActivity :
     if (isAdvancingAtEof) return
     // Enabling background playback while watching does not transfer EOF ownership to the service.
     if (!MediaPlaybackService.activityForeground) return
+    if (PlaybackSession.getPropertyBoolean("seeking") == true) return
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
     // position at (or within a couple of seconds of) the known duration is a real end.
     val durationSecs = viewModel.duration ?: 0
     val positionSecs = viewModel.pos ?: 0
+    val isNetwork = PlaybackSession.isActiveItemNetworkStream()
     val eofToleranceSeconds =
       if (PlaybackSession.state.value.currentItem?.stableId?.startsWith("youtube:") == true) 5 else 2
-    if (durationSecs > 0 && positionSecs < durationSecs - eofToleranceSeconds) return
+    if (isNetwork && durationSecs > 0 && positionSecs < durationSecs - eofToleranceSeconds) return
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
     val isAudiobook = PlaybackSession.state.value.currentItem?.audiobook != null
@@ -4986,6 +4988,11 @@ class PlayerActivity :
 
   private fun restartCurrentAtEof() {
     isAdvancingAtEof = false
+    val currentItem = PlaybackSession.queue.value.currentItem
+    if (PlaybackSession.isBitPerfectActive && currentItem != null) {
+      PlaybackSession.load(item = currentItem, restoreSavedPosition = false, initialPositionSeconds = 0.0)
+      return
+    }
     PlaybackSession.command("seek", "0", "absolute")
     viewModel.unpause()
   }

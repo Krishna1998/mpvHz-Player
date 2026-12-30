@@ -469,7 +469,14 @@ class BitPerfectLocalAudioPlayer(
                 }
                 syncPauseState()
                 if (!bitPerfectManager.isStreamAlive()) {
-                  error("Bit-perfect direct stream disconnected")
+                  val wasUsb = bitPerfectManager.isUsingUserspaceUsb
+                  val stateDesc = bitPerfectManager.describeStreamState()
+                  BitPerfectFlightRecorder.record("player:stream_dead usb=$wasUsb state=$stateDesc")
+                  if (wasUsb) {
+                    error("USB DAC direct stream disconnected ($stateDesc)")
+                  } else {
+                    error("Direct audio stream interrupted ($stateDesc)")
+                  }
                 }
                 val volNow = System.currentTimeMillis()
                 if (volNow - lastVolumeSyncMs >= 30L) {
@@ -493,18 +500,16 @@ class BitPerfectLocalAudioPlayer(
         }
 
         if (outputDone && isActive) {
-          // Wait for the native lock-free ring buffer to finish draining before closing the stream.
-          val drainDeadlineMs = System.currentTimeMillis() + 1_500L
-          while (
-            isActive &&
-            bitPerfectManager.isStreamAlive() &&
-            bitPerfectManager.bufferedFrames() > 0L &&
-            System.currentTimeMillis() < drainDeadlineMs
-          ) {
-            Thread.sleep(10)
+          // Wait for queued audio (including in-flight USB ISO URBs and direct track buffers)
+          // to finish draining before signaling EOF or closing the stream.
+          bitPerfectManager.drainPendingAudio(
+            isCancelled = { !isActive || pendingSeekUs.get() >= 0L },
+          )
+          if (isActive && pendingSeekUs.get() < 0L) {
+            BitPerfectFlightRecorder.record("player:eof durMs=$durationMs usb=${bitPerfectManager.isUsingUserspaceUsb}", syncToDisk = false)
+            onProgress(durationMs, durationMs)
+            onCompleted()
           }
-          onProgress(durationMs, durationMs)
-          onCompleted()
         }
       } catch (t: Throwable) {
         if (t !is CancellationException) {

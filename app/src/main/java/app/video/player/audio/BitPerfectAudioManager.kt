@@ -599,6 +599,21 @@ class BitPerfectAudioManager(
     return counters.size >= 4 && counters[3] == 1L
   }
 
+  /** Human-readable backend status for diagnostics when a direct stream drops. */
+  fun describeStreamState(): String {
+    activeUsbStream?.let { return "usb(alive=${it.isAlive},frames=${it.framesWritten})" }
+    activeDirectTrack?.let {
+      return "directTrack(alive=${it.isAlive()},written=${it.writtenFrames()},played=${it.playedFrames()},underruns=${it.underruns()})"
+    }
+    val stream = activeStream ?: return "none"
+    val counters = stream.counters()
+    return if (counters.size >= 4) {
+      "aaudio(alive=${counters[3]},buffered=${counters[1]},consumed=${counters[0]},underruns=${counters[2]})"
+    } else {
+      "aaudio(counters=${counters.size})"
+    }
+  }
+
   /** Returns the number of frames currently buffered in the active direct output. */
   fun bufferedFrames(): Long {
     if (activeUsbStream != null) return 0L
@@ -606,6 +621,52 @@ class BitPerfectAudioManager(
     val stream = activeStream ?: return 0L
     val counters = stream.counters()
     return if (counters.size >= 2) counters[1].coerceAtLeast(0L) else 0L
+  }
+
+  /**
+   * Waits for queued audio in the active backend (including in-flight USB ISO URBs) to finish
+   * playing out before EOF closes or replaces the stream. Aborts early if [isCancelled] becomes
+   * true or if buffered output stops advancing (stalled HAL).
+   */
+  fun drainPendingAudio(
+    isCancelled: () -> Boolean,
+    maxWaitMs: Long = 5_000L,
+    stallTimeoutMs: Long = 600L,
+  ) {
+    activeUsbStream?.let { usbStream ->
+      if (!isCancelled() && usbStream.isAlive) {
+        val ok = runCatching { usbStream.drain() }.getOrDefault(false)
+        BitPerfectFlightRecorder.record("usb:drain_eof ok=$ok frames=${usbStream.framesWritten}", syncToDisk = false)
+      }
+      return
+    }
+    val startedAt = SystemClock.elapsedRealtime()
+    val deadlineMs = startedAt + maxWaitMs
+    var lastProgressAt = startedAt
+    var lastPlayedOrConsumed = -1L
+    while (!isCancelled() && isStreamAlive() && bufferedFrames() > 0L) {
+      val now = SystemClock.elapsedRealtime()
+      if (now >= deadlineMs) {
+        BitPerfectFlightRecorder.record("drain:timeout ${describeStreamState()}", syncToDisk = false)
+        break
+      }
+      val progressMetric =
+        activeDirectTrack?.playedFrames()
+          ?: activeStream?.counters()?.getOrNull(0)
+          ?: -1L
+      if (progressMetric != lastPlayedOrConsumed) {
+        lastPlayedOrConsumed = progressMetric
+        lastProgressAt = now
+      } else if (now - lastProgressAt >= stallTimeoutMs) {
+        BitPerfectFlightRecorder.record("drain:stalled ${describeStreamState()}", syncToDisk = false)
+        break
+      }
+      try {
+        Thread.sleep(10)
+      } catch (_: InterruptedException) {
+        break
+      }
+    }
   }
 
   /**
