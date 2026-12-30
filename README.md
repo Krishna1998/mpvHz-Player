@@ -6,14 +6,14 @@
 
 ### `NEXT-GEN CINEMA • BIT-PERFECT HI-RES AUDIO • LIQUID GLASS`
 
-[![Release](https://img.shields.io/github/v/release/Krishna1998/Horizon-Player?style=for-the-badge&color=a855f7&labelColor=0b0914)](https://github.com/Krishna1998/Horizon-Player/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Krishna1998/Horizon-Player/total?style=for-the-badge&color=ec4899&labelColor=0b0914)](https://github.com/Krishna1998/Horizon-Player/releases)
-[![Stars](https://img.shields.io/github/stars/Krishna1998/Horizon-Player?style=for-the-badge&color=eab308&labelColor=0b0914)](https://github.com/Krishna1998/Horizon-Player/stargazers)
-[![Android](https://img.shields.io/badge/Android-9.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0914)](https://github.com/Krishna1998/Horizon-Player/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Krishna1998/mpvHz-Player?style=for-the-badge&color=a855f7&labelColor=0b0914)](https://github.com/Krishna1998/mpvHz-Player/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Krishna1998/mpvHz-Player/total?style=for-the-badge&color=ec4899&labelColor=0b0914)](https://github.com/Krishna1998/mpvHz-Player/releases)
+[![Stars](https://img.shields.io/github/stars/Krishna1998/mpvHz-Player?style=for-the-badge&color=eab308&labelColor=0b0914)](https://github.com/Krishna1998/mpvHz-Player/stargazers)
+[![Android](https://img.shields.io/badge/Android-9.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0914)](https://github.com/Krishna1998/mpvHz-Player/releases/latest)
 [![Engine](https://img.shields.io/badge/Engine-mpv%20%2B%20Oboe%20C%2B%2B-6366f1?style=for-the-badge&labelColor=0b0914)](https://mpv.io/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-8b5cf6?style=for-the-badge&labelColor=0b0914)](LICENSE)
 
-[Download APK](https://github.com/Krishna1998/Horizon-Player/releases/latest) • [Changelog](CHANGELOG.md)
+[Download APK](https://github.com/Krishna1998/mpvHz-Player/releases/latest) • [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -135,7 +135,7 @@ Both flavors share the exact same UI, YouTube/YouTube Music hub, synced lyrics, 
 
 If you like **Horizon Player**, please consider giving the repository a **⭐ star** on GitHub — it really helps support ongoing development and helps more people discover the app!
 
-[![Star on GitHub](https://img.shields.io/github/stars/Krishna1998/mpvHz-Player?style=for-the-badge&color=eab308&label=Star%20Horizon%20Player&labelColor=0b0914&logo=github)](https://github.com/Krishna1998/mpvHz-Player)
+[![Star on GitHub](https://img.shields.io/badge/Star%20Horizon%20Player-%E2%AD%90-eab308?style=for-the-badge&labelColor=0b0914&logo=github&logoColor=white)](https://github.com/Krishna1998/mpvHz-Player)
 
 </div>
 
