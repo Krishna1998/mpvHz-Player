@@ -77,6 +77,7 @@ import app.video.player.ui.preferences.components.PlayerButtonChip
 import app.video.player.ui.preferences.components.PlayerLayoutPreview
 import app.video.player.ui.utils.LocalBackStack
 import app.video.player.ui.utils.popSafely
+import app.video.player.ui.utils.rememberReorderFeedback
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import sh.calvin.reorderable.ReorderableItem
@@ -221,6 +222,7 @@ data class ControlLayoutEditorScreen(
         LaunchedEffect(searchTarget?.requestId, region) {
           if (searchTarget?.screen == this@ControlLayoutEditorScreen) gridState.scrollToItem(0)
         }
+        val reorderFeedback = rememberReorderFeedback()
         val reorderableState =
           rememberReorderableLazyGridState(gridState) { from, to ->
             val fromKey = from.key as? PlayerButton
@@ -230,6 +232,7 @@ data class ControlLayoutEditorScreen(
               val fromIndex = current.indexOf(fromKey)
               val toIndex = current.indexOf(toKey)
               if (fromIndex in current.indices && toIndex in current.indices && fromIndex != toIndex) {
+                reorderFeedback.move(fromIndex, toIndex)
                 current.toMutableList().apply {
                   add(toIndex, removeAt(fromIndex))
                 }
@@ -388,7 +391,7 @@ data class ControlLayoutEditorScreen(
             } else {
               items(
                 count = selectedButtons.size,
-                key = { "${selectedButtons[it]}#$it" },
+                key = { selectedButtons[it] },
                 span = { index ->
                   val button = selectedButtons[index]
                   if (button == PlayerButton.CURRENT_CHAPTER || button == PlayerButton.VIDEO_TITLE) {
@@ -409,7 +412,10 @@ data class ControlLayoutEditorScreen(
                   androidx.compose.material3.Surface(
                     modifier =
                       Modifier
-                        .draggableHandle()
+                        .longPressDraggableHandle(
+                          interactionSource = reorderFeedback.interactions,
+                          onDragStarted = { reorderFeedback.start() },
+                        )
                         .then(
                           if (button == PlayerButton.CURRENT_CHAPTER || button == PlayerButton.VIDEO_TITLE) {
                             Modifier.wrapContentWidth(Alignment.Start)
