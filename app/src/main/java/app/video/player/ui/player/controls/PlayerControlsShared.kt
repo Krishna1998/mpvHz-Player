@@ -151,8 +151,13 @@ fun RenderPlayerButton(
   compact: Boolean = false,
 ) {
   PlayerButtonContentTheme {
+    val inClearCenterDock = LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
     val controlColor =
-      if (compact) androidx.compose.material3.LocalContentColor.current else defaultControlColor
+      if (compact || (borderless && inClearCenterDock)) {
+        androidx.compose.material3.LocalContentColor.current
+      } else {
+        defaultControlColor
+      }
     val clickEvent = LocalPlayerButtonsClickEvent.current
     val bookmarkHaptics = app.video.player.ui.utils.rememberAppHaptics()
     val addPlaybackBookmark = {

@@ -3308,7 +3308,7 @@ fun AudioPlayerControls(
           when {
             transportRetroPalette != null -> RoundedCornerShape(0.dp)
             transportSigPalette != null -> RoundedCornerShape(transportSigPalette.controlCornerRadius)
-            else -> RoundedCornerShape(playCorner)
+            else -> RoundedCornerShape(playCorner.coerceAtLeast(0.dp))
           }
         val borderScale = rememberSurfaceBorderScale()
         ReactiveSurfaceButton(

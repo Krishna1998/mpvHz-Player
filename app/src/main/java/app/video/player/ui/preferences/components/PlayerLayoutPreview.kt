@@ -338,9 +338,10 @@ private fun PreviewScene(
           }
         }
         val dockControls: @Composable () -> Unit = {
+          val dockPalette = rememberVideoDockPalette(buttonStyle)
           CompositionLocalProvider(
             LocalBorderlessPlayerControls provides true,
-            androidx.compose.material3.LocalContentColor provides Color.White,
+            androidx.compose.material3.LocalContentColor provides dockPalette.ink,
           ) {
             if (region.isPortrait) {
               Column(

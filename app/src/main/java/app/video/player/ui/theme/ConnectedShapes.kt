@@ -193,10 +193,10 @@ fun rememberConnectedShape(
   val bottomStart by animateDpAsState(target.bottomStart, animationSpec, label = "connectedBottomStart")
   return remember(topStart, topEnd, bottomEnd, bottomStart, layoutDirection) {
     RoundedCornerShape(
-      topStart = topStart,
-      topEnd = topEnd,
-      bottomEnd = bottomEnd,
-      bottomStart = bottomStart,
+      topStart = topStart.coerceAtLeast(0.dp),
+      topEnd = topEnd.coerceAtLeast(0.dp),
+      bottomEnd = bottomEnd.coerceAtLeast(0.dp),
+      bottomStart = bottomStart.coerceAtLeast(0.dp),
     )
   }
 }

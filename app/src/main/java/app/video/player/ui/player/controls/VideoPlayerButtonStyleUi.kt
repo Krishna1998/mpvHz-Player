@@ -166,7 +166,7 @@ internal fun rememberVideoDockPalette(style: VideoPlayerButtonStyle): VideoDockP
         isDark = sig.isDark,
         dockBg = sig.surface.copy(alpha = baseDockAlpha),
         topBg = sig.surface.copy(alpha = baseTopAlpha),
-        titleBg = sig.surface.copy(alpha = if (lightSig) 0.86f else 0.56f),
+        titleBg = sig.surface.copy(alpha = if (lightSig) 0.90f else 0.68f),
         sideBg = sig.surfaceAlt.copy(alpha = if (lightSig) 0.86f else 0.44f),
         coreBg = sig.surfaceHighest.copy(alpha = if (lightSig) 0.92f else 0.62f),
         ink = sig.ink,
@@ -198,10 +198,14 @@ internal fun rememberVideoDockPalette(style: VideoPlayerButtonStyle): VideoDockP
         else -> scheme.surface.copy(alpha = 0.88f)
       }
       val topFill = when {
-        isIsland && darkTheme -> scheme.surfaceContainer.copy(alpha = 0.62f)
-        isIsland -> scheme.surface.copy(alpha = 0.86f)
-        darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.34f)
-        else -> scheme.surface.copy(alpha = 0.76f)
+        isIsland && darkTheme -> scheme.surfaceContainer.copy(alpha = 0.64f)
+        isIsland -> scheme.surface.copy(alpha = 0.88f)
+        darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.48f)
+        else -> scheme.surface.copy(alpha = 0.84f)
+      }
+      val titleFill = when {
+        darkTheme -> scheme.surfaceContainer.copy(alpha = if (isIsland) 0.64f else 0.58f)
+        else -> scheme.surface.copy(alpha = 0.88f)
       }
       val sideFill = when {
         darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.30f)
@@ -222,7 +226,7 @@ internal fun rememberVideoDockPalette(style: VideoPlayerButtonStyle): VideoDockP
         isDark = darkTheme,
         dockBg = dockFill,
         topBg = topFill,
-        titleBg = topFill.copy(alpha = (topFill.alpha * 0.86f).coerceIn(0f, 1f)),
+        titleBg = titleFill,
         sideBg = sideFill,
         coreBg = coreFill,
         ink = ink,
@@ -316,7 +320,7 @@ internal fun Modifier.videoDockTopRightSurface(style: VideoPlayerButtonStyle): M
 }
 
 internal fun videoDockTopTitleHasBorder(style: VideoPlayerButtonStyle): Boolean =
-  style == VideoPlayerButtonStyle.FullIslandDock || style == VideoPlayerButtonStyle.SoftSquircle
+  style.usesClearCenterDock()
 
 @Composable
 internal fun PillCoreTransport(
@@ -358,10 +362,10 @@ internal fun PillCoreTransport(
       isPlaying -> (13.dp * scale).coerceIn(10.dp, 16.dp)
       else -> playHeight / 2f
     },
-    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
+    animationSpec = if (reduceMotion || palette.isRetro) snap() else spring(dampingRatio = 0.72f, stiffness = 420f),
     label = "pillCorePlayCorner",
   )
-  val playShape = RoundedCornerShape(playCorner)
+  val playShape = RoundedCornerShape(playCorner.coerceAtLeast(0.dp))
   val playBg by animateColorAsState(
     targetValue = palette.playBg,
     animationSpec = if (reduceMotion) snap() else tween(180),

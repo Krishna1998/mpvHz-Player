@@ -64,10 +64,11 @@ internal fun PlayerButtonTheme(
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val hideBackground by appearancePreferences.hidePlayerButtonsBackground.collectAsState()
+  val inClearCenterDock = LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
   val borderless = LocalBorderlessPlayerControls.current || hideBackground
   CompositionLocalProvider(
     LocalBorderlessPlayerControls provides borderless,
-    LocalIconShadow provides borderless,
+    LocalIconShadow provides (borderless && !inClearCenterDock),
     content = content,
   )
 }
