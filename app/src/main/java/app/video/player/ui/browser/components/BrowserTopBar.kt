@@ -1678,7 +1678,7 @@ private fun SelectionTopBar(
         ) {
           Box(Modifier.weight(1f, fill = false)) {
             Text(
-              stringResource(R.string.selected_items, totalCount, totalCount),
+              "$totalCount / $totalCount",
               style = MaterialTheme.typography.titleMedium,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -1698,7 +1698,7 @@ private fun SelectionTopBar(
               label = "selectionCount",
             ) { count ->
               Text(
-                stringResource(R.string.selected_items, count, totalCount),
+                "$count / $totalCount",
                 style = MaterialTheme.typography.titleMedium,
                 color = countInk,
                 maxLines = 1,

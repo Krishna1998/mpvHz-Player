@@ -777,16 +777,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         // Animated bottom navigation bar with slide animations
         val isTopMainScreen = backStack.lastOrNull() == MainScreen
         val curtainStyle = rememberSurfaceInterfaceStyle()
-        val curtainRetro = curtainStyle.retroPaletteOrNull()
-        val curtainSig = curtainStyle.signaturePaletteOrNull()
         val showMiniPlayerCurtain =
-          NavigationBarState.isMiniPlayerVisible &&
+          (NavigationBarState.isMiniPlayerVisible || showBottomNavigation) &&
             !NavigationBarState.isInSelectionMode &&
             isTopMainScreen &&
             !isTelevision &&
-            !isYouTubeFocusMode &&
-            curtainRetro == null &&
-            curtainSig?.hardShadowColor == null
+            !isYouTubeFocusMode
         val curtainAlpha by animateFloatAsState(
           targetValue = if (showMiniPlayerCurtain) 1f else 0f,
           animationSpec =
@@ -803,21 +799,23 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               curtainWallpaperActive -> Color.White
               else -> MaterialTheme.colorScheme.background
             }
-          val curtainBottomAlpha = if (curtainWallpaperActive) 0.88f else 0.96f
+          val curtainPeakAlpha = if (curtainWallpaperActive) 0.78f else 0.96f
+          val curtainMidAlpha = if (curtainWallpaperActive) 0.58f else 0.86f
+          val curtainLowAlpha = if (curtainWallpaperActive) 0.26f else 0.42f
           val curtainBrush =
-            remember(curtainBase, curtainBottomAlpha) {
+            remember(curtainBase, curtainPeakAlpha, curtainMidAlpha, curtainLowAlpha) {
               Brush.verticalGradient(
                 0.0f to Color.Transparent,
-                0.28f to curtainBase.copy(alpha = curtainBottomAlpha * 0.36f),
-                0.58f to curtainBase.copy(alpha = curtainBottomAlpha * 0.82f),
-                1.0f to curtainBase.copy(alpha = curtainBottomAlpha),
+                0.28f to curtainBase.copy(alpha = curtainLowAlpha),
+                0.64f to curtainBase.copy(alpha = curtainMidAlpha),
+                1.0f to curtainBase.copy(alpha = curtainPeakAlpha),
               )
             }
           Box(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .height(NavigationBarState.bottomOverlayClearance + 52.dp)
+                .height(NavigationBarState.bottomOverlayClearance + 28.dp)
                 .align(Alignment.BottomCenter)
                 .graphicsLayer { alpha = curtainAlpha }
                 .background(curtainBrush),
@@ -1638,25 +1636,50 @@ internal fun ExpressivePillNavigationBar(
         val currentPos = f.position
         if (isSlimHairline) {
           val centerX = insetPx + slotW * (currentPos + 0.5f)
-          val barW = (16.dp.toPx() * f.pillScaleX).coerceIn(12.dp.toPx(), slotW * 0.72f)
-          val barH = (2.5.dp.toPx() * f.pillScaleY).coerceIn(2.dp.toPx(), 4.dp.toPx())
-          val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
-          val indicatorColor =
-            when {
-              retroNavPalette != null -> retroNavPalette.primary
-              navSigPreview != null -> navSigPreview.primary
-              isDarkTheme -> Color.White
-              else -> accentColor
-            }
-          val cornerR =
-            if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero
-            else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
-          drawRoundRect(
-            color = indicatorColor,
-            topLeft = androidx.compose.ui.geometry.Offset(centerX - barW / 2f, topY),
-            size = androidx.compose.ui.geometry.Size(barW, barH),
-            cornerRadius = cornerR,
-          )
+          if (retroNavPalette != null) {
+            val boxW = (slotW * 0.72f * f.pillScaleX).coerceIn(36.dp.toPx(), slotW - 4.dp.toPx())
+            val boxH = (size.height - 14.dp.toPx()).coerceAtLeast(30.dp.toPx())
+            val boxLeft = (centerX - boxW / 2f).coerceIn(insetPx, (size.width - insetPx - boxW).coerceAtLeast(insetPx))
+            val boxTop = (size.height - boxH) / 2f
+            val shadowPx = 1.5.dp.toPx()
+            val boxOffset = androidx.compose.ui.geometry.Offset(boxLeft, boxTop)
+            val boxSize = androidx.compose.ui.geometry.Size(boxW, boxH)
+            drawRect(
+              color = retroNavPalette.shadow,
+              topLeft = androidx.compose.ui.geometry.Offset(boxLeft + shadowPx, boxTop + shadowPx),
+              size = boxSize,
+            )
+            drawRect(
+              color = retroNavPalette.surface,
+              topLeft = boxOffset,
+              size = boxSize,
+            )
+            drawRect(
+              color = retroNavPalette.border,
+              topLeft = boxOffset,
+              size = boxSize,
+              style = Stroke(width = 1.5.dp.toPx()),
+            )
+          } else {
+            val barW = (16.dp.toPx() * f.pillScaleX).coerceIn(12.dp.toPx(), slotW * 0.72f)
+            val barH = (2.5.dp.toPx() * f.pillScaleY).coerceIn(2.dp.toPx(), 4.dp.toPx())
+            val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
+            val indicatorColor =
+              when {
+                navSigPreview != null -> navSigPreview.primary
+                isDarkTheme -> Color.White
+                else -> accentColor
+              }
+            val cornerR =
+              if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero
+              else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
+            drawRoundRect(
+              color = indicatorColor,
+              topLeft = androidx.compose.ui.geometry.Offset(centerX - barW / 2f, topY),
+              size = androidx.compose.ui.geometry.Size(barW, barH),
+              cornerRadius = cornerR,
+            )
+          }
         } else {
           val basePillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
           val maxPillH = (size.height - insetPx * 1.4f).coerceAtLeast(0f)

@@ -101,6 +101,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.browser.states.EmptyState
 import app.video.player.ui.browser.videolist.VideoWithPlaybackInfo
 import app.video.player.ui.icons.Icon
@@ -401,6 +407,22 @@ private fun MoviePosterCard(
   }
 
   val cardPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val movieStyle = rememberSurfaceInterfaceStyle()
+  val movieRetro = movieStyle.retroPaletteOrNull()
+  val movieSig = movieStyle.signaturePaletteOrNull()
+  val movieIsDark = rememberSurfaceIsDark()
+  val badgeCorner = when {
+    movieRetro != null -> 0.dp
+    movieSig != null -> (movieSig.controlCornerRadius * 0.5f).coerceIn(2.dp, 6.dp)
+    else -> 4.dp
+  }
+  val badgeShape = RoundedCornerShape(badgeCorner)
+  val badgeBorder = when {
+    movieRetro != null -> BorderStroke(1.5.dp, movieRetro.border)
+    movieSig != null -> BorderStroke(movieSig.borderWidth.coerceAtMost(1.5.dp), movieSig.border)
+    else -> null
+  }
+  val hasBadgeHardShadow = movieRetro != null || movieSig?.hardShadowColor != null
   val cardShape = RoundedCornerShape(14.dp)
   Surface(
     modifier = modifier
@@ -458,11 +480,22 @@ private fun MoviePosterCard(
         // Episode / Series badge (top-start)
         if (episodeBadge != null) {
           Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+            shape = badgeShape,
+            color = movieRetro?.surfaceAlt
+              ?: movieSig?.surfaceAlt
+              ?: MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+            border = badgeBorder,
             modifier = Modifier
               .align(Alignment.TopStart)
-              .padding(6.dp),
+              .padding(6.dp)
+              .then(
+                when {
+                  movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.5.dp)
+                  movieSig?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(movieStyle, offset = 1.5.dp, cornerRadius = badgeCorner)
+                  else -> Modifier
+                },
+              ),
           ) {
             Text(
               text = episodeBadge,
@@ -470,7 +503,7 @@ private fun MoviePosterCard(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
               ),
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              color = movieRetro?.ink ?: movieSig?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
             )
           }
@@ -485,13 +518,32 @@ private fun MoviePosterCard(
               .padding(6.dp),
           )
         } else if (item.isWatched) {
+          val watchedShape = when {
+            movieRetro != null -> RoundedCornerShape(0.dp)
+            movieSig != null -> RoundedCornerShape((movieSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 6.dp))
+            else -> androidx.compose.foundation.shape.CircleShape
+          }
+          val watchedCorner = when {
+            movieRetro != null -> 0.dp
+            movieSig != null -> (movieSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 6.dp)
+            else -> 11.dp
+          }
           Surface(
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = Color(0xFF2E7D32),
+            shape = watchedShape,
+            color = if (movieIsDark) Color(0xFF16A34A) else Color(0xFF2E7D32),
+            border = badgeBorder,
             modifier = Modifier
               .align(Alignment.TopEnd)
               .padding(6.dp)
-              .size(22.dp),
+              .then(
+                when {
+                  movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.5.dp)
+                  movieSig?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(movieStyle, offset = 1.5.dp, cornerRadius = watchedCorner)
+                  else -> Modifier
+                },
+              )
+              .size(if (hasBadgeHardShadow) 21.dp else 22.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(

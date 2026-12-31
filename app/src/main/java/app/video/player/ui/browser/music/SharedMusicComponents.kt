@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.video.player.R
 import app.video.player.preferences.AudioPreferences
 import app.video.player.preferences.MusicPlayingIndicatorStyle
@@ -322,31 +323,46 @@ fun SharedMusicTrackListItem(
             }
           }
         }
-        val audioFormatBadge = remember(audioSong?.path) {
-          val ext = audioSong?.path?.substringAfterLast('.', "")?.uppercase().orEmpty()
-          when (ext) {
-            "FLAC", "WAV", "ALAC" -> "FLAC"
-            "OPUS", "OGG" -> "OPUS"
-            "M4A", "AAC" -> "AAC"
-            "MP3" -> "320K"
-            else -> ext.takeIf { it.length in 2..4 }
-          }
+        if (!subtitle.isNullOrBlank()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+      }
+
+      val audioFormatBadge = remember(audioSong?.path) {
+        val ext = audioSong?.path?.substringAfterLast('.', "")?.uppercase().orEmpty()
+        when (ext) {
+          "FLAC", "WAV", "ALAC" -> "FLAC"
+          "OPUS", "OGG" -> "OPUS"
+          "M4A", "AAC" -> "AAC"
+          "MP3" -> "320K"
+          else -> ext.takeIf { it.length in 2..4 }
+        }
+      }
+      val hasDurationText = durationSeconds != null && durationSeconds > 0
+      val rightTimeText =
+        if (hasDurationText) DateUtils.formatElapsedTime(durationSeconds)
+        else trailingText?.takeIf { it.isNotBlank() }
+      val hasRightFormatBadge = showFormatBadge && audioFormatBadge != null
+      if (rightTimeText != null || hasRightFormatBadge) {
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          if (!subtitle.isNullOrBlank()) {
+          if (rightTimeText != null) {
             Text(
-              text = subtitle,
-              style = MaterialTheme.typography.bodySmall,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              color = if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.weight(1f, fill = false),
+              text = rightTimeText,
+              style = MaterialTheme.typography.labelMedium,
+              color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          if (showFormatBadge && audioFormatBadge != null) {
+          if (hasRightFormatBadge) {
             val isLosslessBadge = audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC"
             Surface(
               shape = if (trackRetro != null) RoundedCornerShape(0.dp) else CircleShape,
@@ -374,7 +390,7 @@ fun SharedMusicTrackListItem(
             ) {
               Text(
                 text = audioFormatBadge,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                 fontWeight = FontWeight.Bold,
                 color = when {
                   trackRetro != null && isLosslessBadge -> trackRetro.ink
@@ -382,27 +398,11 @@ fun SharedMusicTrackListItem(
                   isLosslessBadge -> MaterialTheme.colorScheme.primary
                   else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
               )
             }
           }
         }
-      }
-
-      if (durationSeconds != null && durationSeconds > 0) {
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = DateUtils.formatElapsedTime(durationSeconds),
-          style = MaterialTheme.typography.labelMedium,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      } else if (!trailingText.isNullOrBlank()) {
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = trailingText,
-          style = MaterialTheme.typography.labelMedium,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
       }
 
       if (onFavoriteClick != null) {

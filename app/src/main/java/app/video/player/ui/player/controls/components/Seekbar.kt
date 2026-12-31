@@ -667,13 +667,16 @@ private fun SeekbarContent(
   // Precompute skip-segment geometry fractions and colors once per (segments, duration)
   // change instead of allocating Color objects and recomputing positions on every Canvas
   // redraw (the overlay redraws on every position tick, ~20x/sec while scrubbing).
+  val skipSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val skipRetro = skipSurfaceStyle.retroPaletteOrNull()
+  val skipSig = skipSurfaceStyle.signaturePaletteOrNull()
   val skipSegmentOverlays =
-    remember(skipSegments, duration) {
+    remember(skipSegments, duration, skipRetro, skipSig) {
       if (duration <= 0f || skipSegments.isEmpty()) {
         emptyList()
       } else {
         skipSegments.map { segment ->
-          val color = segment.type.accentColor
+          val color = skipSig?.primary ?: skipRetro?.primary ?: segment.type.accentColor
           SkipSegmentOverlay(
             startFraction = (segment.startSeconds / duration).toFloat().coerceIn(0f, 1f),
             endFraction = (segment.endSeconds / duration).toFloat().coerceIn(0f, 1f),
@@ -908,13 +911,17 @@ private fun SeekbarContent(
       }
     }
 
-    val skipOverlayRetro = rememberSurfaceInterfaceStyle().isRetro
+    val skipOverlayShape = when {
+      skipRetro != null -> RoundedCornerShape(0.dp)
+      skipSig != null -> RoundedCornerShape((skipSig.controlCornerRadius * 0.5f).coerceIn(0.dp, 6.dp))
+      else -> RoundedCornerShape(percent = 50)
+    }
     Canvas(
       modifier =
         Modifier
           .fillMaxWidth()
           .height(overlayTrackHeight)
-          .clip(if (skipOverlayRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(percent = 50))
+          .clip(skipOverlayShape)
           .align(Alignment.Center),
     ) {
       if (skipSegmentOverlays.isNotEmpty()) {
@@ -1104,7 +1111,7 @@ private fun SignatureSeekbar(
       val ls = (loopStart / duration).coerceIn(0f, 1f) * totalWidth
       val le = (loopEnd / duration).coerceIn(0f, 1f) * totalWidth
       drawRoundRect(
-        color = sig.secondary.copy(alpha = 0.55f),
+        color = sig.primary.copy(alpha = 0.45f),
         topLeft = Offset(ls, trackTop),
         size = Size((le - ls).coerceAtLeast(2.dp.toPx()), trackH),
         cornerRadius = corner,

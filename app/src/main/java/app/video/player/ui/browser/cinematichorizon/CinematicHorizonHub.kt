@@ -1955,26 +1955,6 @@ private fun BentoHorizonAudioCard(
           )
         }
 
-        // Bottom-right Duration / Remaining Time Pill
-        Surface(
-          modifier = Modifier
-            .padding(7.dp)
-            .align(Alignment.BottomEnd),
-          shape = audioBadgeShape,
-          color = cardRetro?.surfaceAlt ?: Color.Black.copy(alpha = 0.75f),
-          border = cardRetro?.let { BorderStroke(1.5.dp, it.border) },
-        ) {
-          Text(
-            text = displayTime,
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontSize = 9.5.sp,
-              fontWeight = if (cardRetro != null) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = cardRetro?.ink ?: Color.White,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-          )
-        }
-
         // Mini progress indicator on thumbnail if track is playing or in progress
         if (effectiveProgress != null && effectiveProgress > 0f && (!item.isWatched || isCurrentlyInSession)) {
           LinearProgressIndicator(
@@ -1996,9 +1976,14 @@ private fun BentoHorizonAudioCard(
           .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        val (artist, title) = SortUtils.getAudioArtistAndTitle(video)
+        val (artist, rawTitle) = SortUtils.getAudioArtistAndTitle(video)
+        val cleanAudioTitle = rawTitle.trimEnd { it in "-–—|:,( " }.ifBlank { rawTitle }
+        val audioSubtitle = listOfNotNull(
+          artist.takeIf { it.isNotBlank() },
+          displayTime.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
         Text(
-          text = title,
+          text = cleanAudioTitle,
           style = MaterialTheme.typography.titleSmall.copy(
             fontSize = 14.sp,
             fontWeight = if (isCurrentlyInSession) FontWeight.ExtraBold else FontWeight.Bold,
@@ -2008,9 +1993,9 @@ private fun BentoHorizonAudioCard(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        if (artist.isNotBlank()) {
+        if (audioSubtitle.isNotBlank()) {
           Text(
-            text = artist,
+            text = audioSubtitle,
             style = MaterialTheme.typography.bodySmall.copy(
               fontSize = 12.sp,
             ),
@@ -2261,11 +2246,11 @@ private fun HeroSpotlightBox(
 
       val rawHeroTitle = if (video.title.isNotBlank()) video.title else FileTypeUtils.stripExtension(video.displayName)
       val heroEpisodeMatch = Regex("""(?i)^(.*?\bS\d{1,2}E\d{1,2})\b""").find(rawHeroTitle)
-      val heroDisplayTitle = if (heroEpisodeMatch != null) {
+      val heroDisplayTitle = (if (heroEpisodeMatch != null) {
         heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
       } else {
         rawHeroTitle.replace('_', ' ').replace(Regex("""\s{2,}"""), " ").trim()
-      }
+      }).trimEnd { it in "-–—|:,( " }
 
       Text(
         text = heroDisplayTitle,
@@ -2284,15 +2269,52 @@ private fun HeroSpotlightBox(
         overflow = TextOverflow.Ellipsis,
       )
 
-      // Seekbar Placed Directly Below Media Title
+      // Seekbar Placed Directly Below Media Title (theme-adaptive shape & borders)
       if (progress > 0f) {
         when (heroSpotlightSeekbarStyle) {
           HeroSpotlightSeekbarStyle.TimestampPill -> {
+            val heroStyle = rememberSurfaceInterfaceStyle()
+            val heroRetro = heroStyle.retroPaletteOrNull()
+            val heroSig = heroStyle.signaturePaletteOrNull()
+            val heroPillShape = when {
+              heroRetro != null -> RoundedCornerShape(0.dp)
+              heroSig != null -> RoundedCornerShape(heroSig.controlCornerRadius)
+              else -> CircleShape
+            }
+            val heroTrackShape = when {
+              heroRetro != null -> RoundedCornerShape(0.dp)
+              heroSig != null -> RoundedCornerShape((heroSig.controlCornerRadius * 0.5f).coerceAtLeast(1.dp))
+              else -> CircleShape
+            }
+            val heroPillBg = when {
+              heroRetro != null -> heroRetro.surface.copy(alpha = 0.94f)
+              heroSig != null -> heroSig.surface.copy(alpha = if (heroSig.isDark) 0.90f else 0.94f)
+              else -> Color.Black.copy(alpha = 0.55f)
+            }
+            val heroPillBorder = when {
+              heroRetro != null -> BorderStroke(1.5.dp, heroRetro.border)
+              heroSig != null -> BorderStroke(heroSig.borderWidth.coerceAtMost(1.5.dp), heroSig.border)
+              else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+            }
+            val heroInk = heroRetro?.ink ?: heroSig?.ink ?: Color.White
+            val heroMuted = heroRetro?.muted ?: heroSig?.muted ?: Color.White.copy(alpha = 0.65f)
+            val heroTrackBg = heroRetro?.surfaceHighest ?: heroSig?.surfaceAlt ?: Color.White.copy(alpha = 0.2f)
+            val heroAccent = heroRetro?.primary ?: heroSig?.primary ?: MaterialTheme.colorScheme.primary
+            val heroOnAccent = heroRetro?.onPrimary ?: heroSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
             Surface(
-              modifier = Modifier.padding(top = 4.dp),
-              shape = CircleShape,
-              color = Color.Black.copy(alpha = 0.55f),
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+              modifier = Modifier
+                .padding(top = 4.dp)
+                .then(
+                  when {
+                    heroRetro != null -> Modifier.retroHardShadow(heroStyle, offset = 2.dp)
+                    heroSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(heroStyle, offset = 2.dp, cornerRadius = heroSig.controlCornerRadius)
+                    else -> Modifier
+                  },
+                ),
+              shape = heroPillShape,
+              color = heroPillBg,
+              border = heroPillBorder,
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -2300,8 +2322,9 @@ private fun HeroSpotlightBox(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Surface(
-                  shape = CircleShape,
-                  color = MaterialTheme.colorScheme.primary,
+                  shape = heroPillShape,
+                  color = heroAccent,
+                  border = if (heroRetro != null) BorderStroke(1.dp, heroRetro.border) else if (heroSig?.hardShadowColor != null) BorderStroke(1.dp, heroSig.border) else null,
                   modifier = Modifier.size(18.dp),
                 ) {
                   Box(
@@ -2314,34 +2337,34 @@ private fun HeroSpotlightBox(
                       modifier = Modifier
                         .size(12.dp)
                         .padding(start = 0.75.dp),
-                      tint = MaterialTheme.colorScheme.onPrimary,
+                      tint = heroOnAccent,
                     )
                   }
                 }
                 Text(
                   text = elapsedFormatted,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
+                  color = heroInk,
                 )
                 Box(
                   modifier = Modifier
                     .width(80.dp)
                     .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f)),
+                    .clip(heroTrackShape)
+                    .background(heroTrackBg),
                 ) {
                   Box(
                     modifier = Modifier
                       .fillMaxWidth(progress)
                       .fillMaxHeight()
-                      .background(MaterialTheme.colorScheme.primary),
+                      .background(heroAccent),
                   )
                 }
                 if (remainingFormatted.isNotBlank() && remainingMs > 0L) {
                   Text(
                     text = "-$remainingFormatted",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = heroMuted,
                   )
                 }
               }
