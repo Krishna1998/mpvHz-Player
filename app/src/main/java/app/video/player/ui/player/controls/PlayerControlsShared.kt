@@ -160,8 +160,8 @@ internal fun Modifier.playerTitleMarquee(): Modifier =
         drawRect(
           brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.06f to Color.Black,
-            0.94f to Color.Black,
+            0.05f to Color.Black,
+            0.88f to Color.Black,
             1f to Color.Transparent,
           ),
           blendMode = BlendMode.DstIn,
@@ -2003,11 +2003,8 @@ fun RenderPlayerButton(
     }
 
     PlayerButton.BATTERY_SAVER -> {
-      val isBatterySaver by viewModel.isBatterySaver.collectAsState()
       val batterySaverColor =
-        if (isBatterySaver) {
-          MaterialTheme.colorScheme.primary
-        } else if (borderless) {
+        if (borderless) {
           controlColor
         } else {
           MaterialTheme.colorScheme.onSurface

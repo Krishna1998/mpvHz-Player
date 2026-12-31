@@ -51,6 +51,7 @@ import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
@@ -263,15 +264,23 @@ private fun DynamicIslandHud(
     Brush.horizontalGradient(listOf(colors.error, colors.errorContainer))
   }
 
+  val hasHardShadow = retroPalette != null || sigPalette?.hardShadowColor != null
+  val dashedHudSig = sigPalette?.takeIf { it.useDashedBorders }
+  val hudCorner = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.controlCornerRadius
+    else -> 17.dp
+  }
   Box(
     modifier = modifier
-      .width(324.dp)
-      .height(56.dp)
+      .then(if (hasHardShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
+      .widthIn(min = 200.dp, max = 236.dp)
+      .height(34.dp)
       .then(
         when {
-          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 3.dp)
+          retroPalette != null -> Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
           sigPalette?.hardShadowColor != null ->
-            Modifier.neoBrutalShadow(surfaceStyle, offset = 3.dp, cornerRadius = sigPalette.controlCornerRadius)
+            Modifier.neoBrutalShadow(surfaceStyle, offset = 2.5.dp, cornerRadius = hudCorner)
           glassBackdrop != null ->
             Modifier.drawBackdrop(
               backdrop = glassBackdrop,
@@ -285,7 +294,7 @@ private fun DynamicIslandHud(
                 )
               },
               highlight = { glassSettings.highlight(Highlight.Default) },
-              shadow = { Shadow(color = Color.Black.copy(alpha = 0.35f), radius = 10.dp) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.30f), radius = 8.dp) },
               innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 1.5.dp) },
             )
           else -> Modifier
@@ -295,19 +304,31 @@ private fun DynamicIslandHud(
       .background(
         retroPalette?.surfaceAlt
           ?: sigPalette?.surfaceAlt?.copy(alpha = 0.94f)
-          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.45f else 0.78f),
+          ?: Color.Black.copy(alpha = if (glassBackdrop != null) 0.48f else 0.78f),
       )
-      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = sigPalette?.controlCornerRadius ?: 0.dp))
-      .border(
+      .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = hudCorner))
+      .then(
         when {
-          retroPalette != null -> 2.5.dp
-          sigPalette != null -> sigPalette.borderWidth
-          else -> 1.dp
+          dashedHudSig != null ->
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = dashedHudSig.border,
+              cornerRadius = hudCorner,
+              strokeWidth = dashedHudSig.borderWidth,
+            )
+          else ->
+            Modifier.border(
+              when {
+                retroPalette != null -> 2.dp
+                sigPalette != null -> sigPalette.borderWidth
+                else -> 1.dp
+              },
+              retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.22f),
+              shape,
+            )
         },
-        retroPalette?.border ?: sigPalette?.border ?: Color.White.copy(alpha = 0.22f),
-        shape,
       )
-      .padding(horizontal = 18.dp),
+      .padding(horizontal = 12.dp),
     contentAlignment = Alignment.CenterStart,
   ) {
     Row(
@@ -318,28 +339,29 @@ private fun DynamicIslandHud(
         imageVector = icon,
         contentDescription = null,
         tint = if (overflow > 0f) colors.error else highContrastAccent,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(18.dp),
       )
 
-      Spacer(modifier = Modifier.width(12.dp))
+      Spacer(modifier = Modifier.width(8.dp))
 
       Box(
         modifier = Modifier
           .weight(1f)
-          .height(if (retroPalette != null) 12.dp else 10.dp)
+          .height(if (retroPalette != null || sigPalette?.hardShadowColor != null) 7.dp else 6.dp)
           .clip(shape)
           .background(
             when {
               retroPalette != null -> retroPalette.surfaceHighest
-              sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.22f)
+              sigPalette != null && !sigPalette.isDark -> sigPalette.ink.copy(alpha = 0.20f)
               sigPalette != null -> sigPalette.surfaceHighest
               else -> Color.White.copy(alpha = 0.22f)
             },
           )
           .then(
             when {
-              retroPalette != null -> Modifier.border(1.5.dp, retroPalette.border, shape)
-              sigPalette != null -> Modifier.border(sigPalette.borderWidth.coerceAtMost(1.5.dp), sigPalette.border, shape)
+              retroPalette != null -> Modifier.border(1.dp, retroPalette.border, shape)
+              sigPalette != null && !sigPalette.useDashedBorders ->
+                Modifier.border(sigPalette.borderWidth.coerceAtMost(1.dp), sigPalette.border, shape)
               else -> Modifier
             },
           ),
@@ -360,11 +382,11 @@ private fun DynamicIslandHud(
         }
       }
 
-      Spacer(modifier = Modifier.width(12.dp))
+      Spacer(modifier = Modifier.width(8.dp))
 
       Text(
         text = label,
-        style = MaterialTheme.typography.titleSmall.withTabularDigits().copy(fontSize = 15.sp),
+        style = MaterialTheme.typography.labelMedium.withTabularDigits().copy(fontSize = 12.sp),
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.End,
         color = if (overflow > 0f) colors.error else (retroPalette?.ink ?: sigPalette?.ink ?: Color.White),
@@ -373,16 +395,16 @@ private fun DynamicIslandHud(
       )
 
       if (overflow > 0f && isVolume) {
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Box(
           modifier = Modifier
             .clip(if (retroPalette != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp))
             .background(colors.error.copy(alpha = 0.22f))
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 3.dp, vertical = 1.dp),
         ) {
           Text(
             text = "+dB",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
             color = colors.error,
           )
         }

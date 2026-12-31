@@ -311,8 +311,14 @@ internal fun Modifier.videoIslandDockSurface(): Modifier {
   val palette = rememberVideoDockPalette(VideoPlayerButtonStyle.FullIslandDock)
   val hasShadow = palette.isRetro || palette.isSignatureHardShadow
   return this
-    .then(if (hasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
-    .applyDockShadow(palette, shapeCorner = palette.dockCornerDp)
+    .then(if (hasShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
+    .then(
+      when {
+        palette.isRetro -> Modifier.retroHardShadow(surfaceStyle, offset = 2.5.dp)
+        palette.isSignatureHardShadow -> Modifier.neoBrutalShadow(surfaceStyle, offset = 2.5.dp, cornerRadius = palette.dockCornerDp)
+        else -> Modifier
+      },
+    )
     .clip(palette.dockShape)
     .background(palette.dockBg, palette.dockShape)
     .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = palette.dockCornerDp))
@@ -559,8 +565,8 @@ internal fun BottomIslandDockShell(
       modifier
         .fillMaxWidth()
         .videoIslandDockSurface()
-        .padding(horizontal = 12.dp, vertical = 5.dp),
-    verticalArrangement = Arrangement.spacedBy(2.dp),
+        .padding(horizontal = 12.dp, vertical = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(1.dp),
   ) {
     CompositionLocalProvider(
       LocalContentColor provides palette.ink,

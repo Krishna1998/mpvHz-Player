@@ -150,7 +150,7 @@ fun TopLeftPlayerControlsLandscape(
                         onOpenSheet(Sheets.Playlist)
                       },
                     )
-                    .padding(horizontal = if (hasTitleBorder) 12.dp else 4.dp, vertical = 4.dp),
+                    .padding(horizontal = if (hasTitleBorder) 14.dp else 4.dp, vertical = 4.dp),
               ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                   androidx.compose.material3.LocalContentColor provides
@@ -316,7 +316,7 @@ internal fun RowScope.AnimatedVideoTitleRow(
   ) { (titleText, infoText) ->
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(7.dp),
+      horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
       Text(
         titleText,

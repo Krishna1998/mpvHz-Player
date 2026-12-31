@@ -26,8 +26,9 @@ internal val LandscapeActionSize = 44.dp
 internal val LandscapeActionGap = 6.dp
 
 private fun playerTopGroup(button: PlayerButton): Int = when (button) {
-  PlayerButton.LOCK_CONTROLS -> 1
-  PlayerButton.SHARE, PlayerButton.DOWNLOAD -> 2
+  PlayerButton.DECODER -> 1
+  PlayerButton.LOCK_CONTROLS -> 2
+  PlayerButton.SHARE, PlayerButton.DOWNLOAD -> 3
   else -> 0
 }
 

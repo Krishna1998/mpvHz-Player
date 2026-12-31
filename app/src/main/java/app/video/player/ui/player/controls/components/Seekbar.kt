@@ -634,22 +634,30 @@ private fun SeekbarContent(
     remember(chapters, safeDuration) {
       normalizeSeekerSegments(chapters, safeDuration)
     }
+  val skipSurfaceStyle = rememberSurfaceInterfaceStyle()
+  val skipRetro = skipSurfaceStyle.retroPaletteOrNull()
+  val skipSig = skipSurfaceStyle.signaturePaletteOrNull()
   val overlayTrackHeight by animateDpAsState(
-    targetValue = when (seekbarStyle) {
-      SeekbarStyle.Normal -> if (isVisuallyInteracting) 6.dp else 4.dp
-      SeekbarStyle.Slim ->
-        when {
-          isVisuallyInteracting -> 15.dp
-          paused -> 6.dp
-          else -> 8.dp
+    targetValue =
+      if (skipRetro != null) {
+        if (isVisuallyInteracting) 12.dp else if (paused) 10.dp else 8.dp
+      } else {
+        when (seekbarStyle) {
+          SeekbarStyle.Normal -> if (isVisuallyInteracting) 6.dp else 4.dp
+          SeekbarStyle.Slim ->
+            when {
+              isVisuallyInteracting -> 15.dp
+              paused -> 6.dp
+              else -> 8.dp
+            }
+          SeekbarStyle.Thick -> if (paused || isVisuallyInteracting) 11.2.dp else 16.dp
+          SeekbarStyle.Standard -> if (paused || isVisuallyInteracting) 5.6.dp else 8.dp
+          SeekbarStyle.Wavy -> 8.dp
+          SeekbarStyle.Liquid -> liquidSeekbarTrackHeight(paused)
+          SeekbarStyle.CyberLaser -> 6.dp
+          SeekbarStyle.FrostedCapsule -> if (isVisuallyInteracting) 14.dp else 8.dp
         }
-      SeekbarStyle.Thick -> if (paused || isVisuallyInteracting) 11.2.dp else 16.dp
-      SeekbarStyle.Standard -> if (paused || isVisuallyInteracting) 5.6.dp else 8.dp
-      SeekbarStyle.Wavy -> 8.dp
-      SeekbarStyle.Liquid -> liquidSeekbarTrackHeight(paused)
-      SeekbarStyle.CyberLaser -> 6.dp
-      SeekbarStyle.FrostedCapsule -> if (isVisuallyInteracting) 14.dp else 8.dp
-    },
+      },
     animationSpec = spring(
       dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
       stiffness = AppMotion.Spatial.Expressive.stiffness,
@@ -667,9 +675,6 @@ private fun SeekbarContent(
   // Precompute skip-segment geometry fractions and colors once per (segments, duration)
   // change instead of allocating Color objects and recomputing positions on every Canvas
   // redraw (the overlay redraws on every position tick, ~20x/sec while scrubbing).
-  val skipSurfaceStyle = rememberSurfaceInterfaceStyle()
-  val skipRetro = skipSurfaceStyle.retroPaletteOrNull()
-  val skipSig = skipSurfaceStyle.signaturePaletteOrNull()
   val skipSegmentOverlays =
     remember(skipSegments, duration, skipRetro, skipSig) {
       if (duration <= 0f || skipSegments.isEmpty()) {
@@ -926,31 +931,41 @@ private fun SeekbarContent(
     ) {
       if (skipSegmentOverlays.isNotEmpty()) {
         val trackHeight = size.height
-        val edgeStroke = 2.dp.toPx()
+        val edgeStroke = 1.dp.toPx()
         val minimumMarkerWidth = 2.dp.toPx().coerceAtMost(size.width)
         skipSegmentOverlays.forEach { overlay ->
           val requestedStartX = overlay.startFraction * size.width
           val requestedEndX = overlay.endFraction * size.width
-          val markerWidth = maxOf(requestedEndX - requestedStartX, minimumMarkerWidth)
-          val startX = requestedStartX.coerceIn(0f, (size.width - markerWidth).coerceAtLeast(0f))
-          val endX = (startX + markerWidth).coerceAtMost(size.width)
-          drawRect(
-            color = overlay.fillColor,
-            topLeft = Offset(startX, 0f),
-            size = Size(endX - startX, trackHeight),
-          )
-          drawLine(
-            color = overlay.edgeColor,
-            start = Offset(startX, 0f),
-            end = Offset(startX, trackHeight),
-            strokeWidth = edgeStroke,
-          )
-          drawLine(
-            color = overlay.edgeColor,
-            start = Offset(endX, 0f),
-            end = Offset(endX, trackHeight),
-            strokeWidth = edgeStroke,
-          )
+          val rawWidth = requestedEndX - requestedStartX
+          if (rawWidth < 6.dp.toPx()) {
+            val tickX = requestedStartX.coerceIn(minimumMarkerWidth / 2f, (size.width - minimumMarkerWidth / 2f).coerceAtLeast(0f))
+            drawLine(
+              color = overlay.edgeColor,
+              start = Offset(tickX, 0f),
+              end = Offset(tickX, trackHeight),
+              strokeWidth = 2.dp.toPx(),
+            )
+          } else {
+            val startX = requestedStartX.coerceIn(0f, (size.width - minimumMarkerWidth).coerceAtLeast(0f))
+            val endX = requestedEndX.coerceIn(startX + minimumMarkerWidth, size.width)
+            drawRect(
+              color = overlay.fillColor,
+              topLeft = Offset(startX, 0f),
+              size = Size(endX - startX, trackHeight),
+            )
+            drawLine(
+              color = overlay.edgeColor,
+              start = Offset(startX, 0f),
+              end = Offset(startX, trackHeight),
+              strokeWidth = edgeStroke,
+            )
+            drawLine(
+              color = overlay.edgeColor,
+              start = Offset(endX, 0f),
+              end = Offset(endX, trackHeight),
+              strokeWidth = edgeStroke,
+            )
+          }
         }
       }
 
@@ -1226,7 +1241,7 @@ private fun RetroSeekbar(
     label = "retro_seekbar_height",
   )
   val thumbHeightDp by animateDpAsState(
-    targetValue = if (isScrubbing) 22.dp else 16.dp,
+    targetValue = if (isScrubbing) 22.dp else 18.dp,
     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
     label = "retro_seekbar_thumb_h",
   )
@@ -1322,8 +1337,8 @@ private fun RetroSeekbar(
       style = Stroke(width = strokePx),
     )
 
-    // Chunky square pixel-block thumb
-    val thumbW = if (isScrubbing) 10.dp.toPx() else 8.dp.toPx()
+    // Cohesive rectangular retro thumb matching themed sliders
+    val thumbW = if (isScrubbing) 12.dp.toPx() else 10.dp.toPx()
     val thumbH = thumbHeightDp.toPx()
     val thumbLeft = (playedPx - thumbW / 2f).coerceIn(0f, (totalWidth - thumbW).coerceAtLeast(0f))
     val thumbTop = centerY - thumbH / 2f
@@ -1333,9 +1348,16 @@ private fun RetroSeekbar(
       size = Size(thumbW, thumbH),
     )
     drawRect(
-      color = thumbFillColor,
+      color = playedColor,
       topLeft = Offset(thumbLeft, thumbTop),
       size = Size(thumbW, thumbH),
+    )
+    val notchW = 2.dp.toPx()
+    val notchH = (thumbH * 0.45f).coerceAtLeast(6.dp.toPx())
+    drawRect(
+      color = thumbFillColor.copy(alpha = 0.9f),
+      topLeft = Offset(thumbLeft + (thumbW - notchW) / 2f, centerY - notchH / 2f),
+      size = Size(notchW, notchH),
     )
     drawRect(
       color = thumbBorderColor,

@@ -1563,7 +1563,7 @@ fun PlayerControls(
                 if (hudStyle.isTopHorizontal) {
                   start.linkTo(parent.start)
                   end.linkTo(parent.end)
-                  top.linkTo(parent.top, if (isPortrait) 32.dp else 24.dp)
+                  top.linkTo(parent.top, if (isPortrait) 20.dp else 12.dp)
                 } else {
                   if (swapVolumeAndBrightness) {
                     start.linkTo(parent.start, if (isPortrait) spacing.large else spacing.extraLarge)
@@ -1612,7 +1612,7 @@ fun PlayerControls(
                 if (hudStyle.isTopHorizontal) {
                   start.linkTo(parent.start)
                   end.linkTo(parent.end)
-                  top.linkTo(parent.top, if (isPortrait) 32.dp else 24.dp)
+                  top.linkTo(parent.top, if (isPortrait) 20.dp else 12.dp)
                 } else {
                   if (swapVolumeAndBrightness) {
                     end.linkTo(parent.end, if (isPortrait) spacing.large else spacing.extraLarge)
@@ -2865,7 +2865,7 @@ fun PlayerControls(
                     buttons = topRightButtonsList,
                     endAligned = true,
                     fillWidth = false,
-                    dividerColor = dockPalette.borderColor.copy(alpha = if (dockPalette.isDark) 0.28f else 0.30f),
+                    dividerColor = dockPalette.borderColor.copy(alpha = if (dockPalette.isDark) 0.44f else 0.50f),
                     renderButton = renderLandscapeButton,
                   )
                 }
