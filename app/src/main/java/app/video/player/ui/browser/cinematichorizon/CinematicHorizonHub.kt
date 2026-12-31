@@ -106,6 +106,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
@@ -254,12 +255,12 @@ fun getAudioCodec(video: Video): String {
   val ext = video.path.substringAfterLast('.', "").uppercase()
   val mime = video.mimeType.lowercase()
   return when {
-    ext in listOf("FLAC", "WAV", "MP3", "AAC", "M4A", "OPUS", "OGG", "ALAC", "WMA", "AIFF", "APE", "DSD", "DSF", "DFF", "AMR") -> ext
+    ext == "M4A" || ext == "AAC" -> "AAC"
+    ext in listOf("FLAC", "WAV", "MP3", "OPUS", "OGG", "ALAC", "WMA", "AIFF", "APE", "DSD", "DSF", "DFF", "AMR") -> ext
     mime.contains("flac") -> "FLAC"
     mime.contains("wav") || mime.contains("wave") -> "WAV"
     mime.contains("mp3") || mime.contains("mpeg") -> "MP3"
-    mime.contains("aac") -> "AAC"
-    mime.contains("m4a") -> "M4A"
+    mime.contains("aac") || mime.contains("m4a") -> "AAC"
     mime.contains("opus") -> "OPUS"
     mime.contains("ogg") || mime.contains("vorbis") -> "OGG"
     mime.contains("alac") -> "ALAC"
@@ -1042,8 +1043,8 @@ private fun CinematicHorizonContent(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(bottom = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+      .padding(bottom = 14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     HomeGreetingBanner(
       modifier = Modifier
@@ -1362,7 +1363,7 @@ private fun HorizonRailSection(
 
   Column(
     modifier = Modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
     Row(
       modifier = Modifier
@@ -1377,6 +1378,7 @@ private fun HorizonRailSection(
         DualHorizonHeaderStyle.LiquidCapsule -> {
           val capRetro = surfaceStyle.retroPaletteOrNull()
           val capSig = surfaceStyle.signaturePaletteOrNull()
+          val capDashed = capSig?.takeIf { it.useDashedBorders }
           val capCorner = capSig?.controlCornerRadius ?: 999.dp
           val capShape = when {
             capRetro != null -> RoundedCornerShape(0.dp)
@@ -1393,6 +1395,7 @@ private fun HorizonRailSection(
             color = capRetro?.surfaceAlt ?: capSig?.surfaceAlt ?: capsuleBg,
             border =
               when {
+                capDashed != null -> null
                 capRetro != null -> BorderStroke(width = 2.dp, color = capRetro.border)
                 capSig != null -> capSig.toBorderStroke(borderScale)
                 else -> BorderStroke(
@@ -1402,12 +1405,34 @@ private fun HorizonRailSection(
               },
             shadowElevation = if (capRetro != null || capSig != null || !isDark || surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline) 0.dp else 4.dp,
             modifier =
-              when {
-                capRetro != null -> Modifier.retroHardShadow(surfaceStyle, offset = 2.dp)
-                capSig?.hardShadowColor != null ->
-                  Modifier.neoBrutalShadow(surfaceStyle, offset = 2.dp, cornerRadius = capCorner)
-                else -> Modifier
-              },
+              Modifier
+                .then(
+                  if (capRetro != null || capSig?.hardShadowColor != null) Modifier.padding(end = 2.dp, bottom = 2.dp)
+                  else Modifier,
+                )
+                .then(
+                  when {
+                    capRetro != null -> Modifier.retroHardShadow(surfaceStyle, offset = 2.dp)
+                    capSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(surfaceStyle, offset = 2.dp, cornerRadius = capCorner)
+                    else -> Modifier
+                  },
+                )
+                .softClayHighlight(surfaceStyle, cornerRadius = if (capSig != null) capCorner else 20.dp)
+                .then(
+                  if (capDashed != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = capDashed.border.copy(
+                        alpha = if (capDashed.borderRespectsScale) (capDashed.border.alpha * borderScale).coerceIn(0f, 1f) else capDashed.border.alpha,
+                      ),
+                      cornerRadius = capCorner,
+                      strokeWidth = capDashed.borderWidth,
+                    )
+                  } else {
+                    Modifier
+                  },
+                ),
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1579,18 +1604,86 @@ private fun HorizonRailSection(
       }
       }
       if (onSeeAllClick != null && style != DualHorizonHeaderStyle.BentoStrip) {
-        Text(
-          text = "See all ›",
-          style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            shadow = headingShadow,
-          ),
-          color = if (wallpaperActive) Color.White else safeAccentForText,
+        val seeRetro = surfaceStyle.retroPaletteOrNull()
+        val seeSig = surfaceStyle.signaturePaletteOrNull()
+        val seeDashed = seeSig?.takeIf { it.useDashedBorders }
+        val seeCorner = when {
+          seeRetro != null -> 0.dp
+          seeSig != null -> (seeSig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+          else -> 999.dp
+        }
+        val seeShape = when {
+          seeRetro != null -> RoundedCornerShape(0.dp)
+          seeSig != null -> RoundedCornerShape(seeCorner)
+          else -> CircleShape
+        }
+        val hasSeeShadow = seeRetro != null || seeSig?.hardShadowColor != null
+        val seeInk = when {
+          wallpaperActive -> Color.White
+          seeRetro != null -> seeRetro.ink
+          seeSig != null -> seeSig.ink
+          else -> MaterialTheme.colorScheme.onSurface
+        }
+        val seeBg = when {
+          seeRetro != null -> seeRetro.surface
+          seeSig != null -> seeSig.surface
+          wallpaperActive -> Color.Black.copy(alpha = 0.45f)
+          else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val seeBorderColor = when {
+          seeRetro != null -> seeRetro.border
+          seeSig != null -> seeSig.border.copy(
+            alpha = if (seeSig.borderRespectsScale) (seeSig.border.alpha * borderScale).coerceIn(0f, 1f) else seeSig.border.alpha,
+          )
+          wallpaperActive -> Color.White.copy(alpha = 0.24f)
+          else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)
+        }
+        Box(
           modifier = Modifier
+            .then(if (hasSeeShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier)
+            .then(
+              when {
+                seeRetro != null -> Modifier.retroHardShadow(surfaceStyle, offset = 1.5.dp)
+                seeSig?.hardShadowColor != null ->
+                  Modifier.neoBrutalShadow(surfaceStyle, offset = 1.5.dp, cornerRadius = seeCorner)
+                else -> Modifier
+              },
+            )
+            .clip(seeShape)
+            .background(seeBg, seeShape)
+            .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = seeCorner))
+            .then(
+              when {
+                seeRetro != null -> Modifier.border(1.5.dp, seeBorderColor, seeShape)
+                seeDashed != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = seeBorderColor,
+                  cornerRadius = seeCorner,
+                  strokeWidth = 0.85.dp,
+                  dashLength = 2.5.dp,
+                  gapLength = 2.dp,
+                )
+                seeSig != null && (!seeSig.borderRespectsScale || borderScale > 0f) ->
+                  Modifier.border(if (!seeSig.borderRespectsScale) 1.25.dp else 0.9.dp, seeBorderColor, seeShape)
+                seeSig == null && (wallpaperActive || borderScale > 0f) ->
+                  Modifier.border(0.75.dp, seeBorderColor, seeShape)
+                else -> Modifier
+              },
+            )
             .clickable(onClick = onSeeAllClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        )
+            .padding(horizontal = 8.dp, vertical = 3.5.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "See all ›",
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 11.sp,
+            ),
+            color = seeInk,
+            maxLines = 1,
+          )
+        }
       }
     }
 
@@ -1850,6 +1943,8 @@ private fun BentoHorizonAudioCard(
   val cardSurfaceStyle = rememberSurfaceInterfaceStyle()
   val cardRetro = cardSurfaceStyle.retroPaletteOrNull()
   val cardSig = cardSurfaceStyle.signaturePaletteOrNull()
+  val cardDashed = cardSig?.takeIf { it.useDashedBorders }
+  val cardBorderScale = rememberSurfaceBorderScale()
   val cardIsDark = rememberSurfaceIsDark()
   val audioRadius = cardSig?.cardCornerRadius ?: 18.dp
   val audioCardShape = if (cardRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(audioRadius)
@@ -1866,6 +1961,10 @@ private fun BentoHorizonAudioCard(
     modifier = modifier
       .width(cardWidth)
       .then(
+        if (cardRetro != null || cardSig?.hardShadowColor != null) Modifier.padding(end = 2.dp, bottom = 2.dp)
+        else Modifier,
+      )
+      .then(
         when {
           cardRetro != null -> Modifier.retroHardShadow(cardSurfaceStyle, offset = 2.dp)
           cardSig?.hardShadowColor != null ->
@@ -1874,6 +1973,20 @@ private fun BentoHorizonAudioCard(
         },
       )
       .clip(audioCardShape)
+      .then(
+        if (cardDashed != null) {
+          Modifier.voidDashedBorder(
+            enabled = true,
+            color = if (isCurrentlyInSession) cardDashed.primary else cardDashed.border.copy(
+              alpha = if (cardDashed.borderRespectsScale) (cardDashed.border.alpha * cardBorderScale).coerceIn(0f, 1f) else cardDashed.border.alpha,
+            ),
+            cornerRadius = audioRadius,
+            strokeWidth = if (isCurrentlyInSession) 1.5.dp else cardDashed.borderWidth,
+          )
+        } else {
+          Modifier
+        },
+      )
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick?.let { action ->
@@ -1895,8 +2008,9 @@ private fun BentoHorizonAudioCard(
         },
     ),
     border = when {
+      cardDashed != null -> null
       cardRetro != null -> BorderStroke(if (isCurrentlyInSession) 2.5.dp else 2.dp, if (isCurrentlyInSession) cardRetro.primary else cardRetro.border)
-      cardSig != null -> if (isCurrentlyInSession) BorderStroke(cardSig.borderWidth.coerceAtLeast(1.5.dp), cardSig.primary) else cardSig.toBorderStroke(rememberSurfaceBorderScale())
+      cardSig != null -> if (isCurrentlyInSession) BorderStroke(cardSig.borderWidth.coerceAtLeast(1.5.dp), cardSig.primary) else cardSig.toBorderStroke(cardBorderScale)
       else -> BorderStroke(
         width = if (isCurrentlyInSession) 1.5.dp else 1.dp,
         color = when {
@@ -1977,7 +2091,11 @@ private fun BentoHorizonAudioCard(
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         val (artist, rawTitle) = SortUtils.getAudioArtistAndTitle(video)
-        val cleanAudioTitle = rawTitle.trimEnd { it in "-–—|:,( " }.ifBlank { rawTitle }
+        val cleanAudioTitle = remember(rawTitle) {
+          app.video.player.ui.browser.music.cleanDisplayMusicTitle(
+            rawTitle.trimEnd { it in "-–—|:,( " }.ifBlank { rawTitle },
+          )
+        }
         val audioSubtitle = listOfNotNull(
           artist.takeIf { it.isNotBlank() },
           displayTime.takeIf { it.isNotBlank() },
@@ -2108,11 +2226,28 @@ private fun HeroSpotlightBox(
 
   val heroSurfaceStyle = rememberSurfaceInterfaceStyle()
   val heroRetro = heroSurfaceStyle.retroPaletteOrNull()
-  val heroShape = if (heroRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
+  val heroSig = heroSurfaceStyle.signaturePaletteOrNull()
+  val heroDashed = heroSig?.takeIf { it.useDashedBorders }
+  val heroBorderScale = rememberSurfaceBorderScale()
+  val heroCorner = when {
+    heroRetro != null -> 0.dp
+    heroSig != null -> heroSig.cardCornerRadius
+    else -> 22.dp
+  }
+  val heroShape = RoundedCornerShape(heroCorner)
+  val hasHeroShadow = heroRetro != null || heroSig?.hardShadowColor != null
   Box(
     modifier = modifier
       .height(cardHeight)
-      .then(if (heroRetro != null) Modifier.retroHardShadow(heroSurfaceStyle, offset = 3.dp) else Modifier)
+      .then(if (hasHeroShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
+      .then(
+        when {
+          heroRetro != null -> Modifier.retroHardShadow(heroSurfaceStyle, offset = 2.5.dp)
+          heroSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(heroSurfaceStyle, offset = 2.5.dp, cornerRadius = heroCorner)
+          else -> Modifier
+        },
+      )
       .clip(heroShape)
       .combinedClickable(
         onClick = {
@@ -2134,11 +2269,25 @@ private fun HeroSpotlightBox(
           onVideoAction(video)
         },
       )
-      .background(heroRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest)
-      .border(
-        if (heroRetro != null) 2.5.dp else 1.dp,
-        heroRetro?.border ?: Color.White.copy(alpha = 0.14f),
-        heroShape,
+      .background(heroRetro?.surfaceAlt ?: heroSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest)
+      .then(Modifier.softClayHighlight(heroSurfaceStyle, cornerRadius = heroCorner))
+      .then(
+        when {
+          heroRetro != null -> Modifier.border(2.5.dp, heroRetro.border, heroShape)
+          heroDashed != null -> Modifier.voidDashedBorder(
+            enabled = true,
+            color = heroDashed.border.copy(
+              alpha = if (heroDashed.borderRespectsScale) (heroDashed.border.alpha * heroBorderScale).coerceIn(0f, 1f) else heroDashed.border.alpha,
+            ),
+            cornerRadius = heroCorner,
+            strokeWidth = heroDashed.borderWidth,
+          )
+          heroSig != null ->
+            heroSig.toBorderStroke(heroBorderScale)?.let { Modifier.border(it, heroShape) } ?: Modifier
+          heroBorderScale > 0f ->
+            Modifier.border(1.dp, Color.White.copy(alpha = 0.14f * heroBorderScale), heroShape)
+          else -> Modifier
+        },
       ),
   ) {
     // Backdrop Media Thumbnail (High definition for hero spotlight banner)
@@ -2246,11 +2395,14 @@ private fun HeroSpotlightBox(
 
       val rawHeroTitle = if (video.title.isNotBlank()) video.title else FileTypeUtils.stripExtension(video.displayName)
       val heroEpisodeMatch = Regex("""(?i)^(.*?\bS\d{1,2}E\d{1,2})\b""").find(rawHeroTitle)
-      val heroDisplayTitle = (if (heroEpisodeMatch != null) {
-        heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
-      } else {
-        rawHeroTitle.replace('_', ' ').replace(Regex("""\s{2,}"""), " ").trim()
-      }).trimEnd { it in "-–—|:,( " }
+      val heroDisplayTitle = remember(rawHeroTitle) {
+        val baseTitle = (if (heroEpisodeMatch != null) {
+          heroEpisodeMatch.groupValues[1].replace('.', ' ').replace('_', ' ').trim()
+        } else {
+          rawHeroTitle.replace('_', ' ').replace(Regex("""\s{2,}"""), " ").trim()
+        }).trimEnd { it in "-–—|:,( " }
+        app.video.player.ui.player.controls.cleanDisplayVideoTitle(baseTitle)
+      }
 
       Text(
         text = heroDisplayTitle,
@@ -2291,7 +2443,9 @@ private fun HeroSpotlightBox(
               heroSig != null -> heroSig.surface.copy(alpha = if (heroSig.isDark) 0.90f else 0.94f)
               else -> Color.Black.copy(alpha = 0.55f)
             }
+            val heroDashed = heroSig?.takeIf { it.useDashedBorders }
             val heroPillBorder = when {
+              heroDashed != null -> null
               heroRetro != null -> BorderStroke(1.5.dp, heroRetro.border)
               heroSig != null -> BorderStroke(heroSig.borderWidth.coerceAtMost(1.5.dp), heroSig.border)
               else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
@@ -2304,12 +2458,27 @@ private fun HeroSpotlightBox(
             Surface(
               modifier = Modifier
                 .padding(top = 4.dp)
+                .then(if (heroRetro != null || heroSig?.hardShadowColor != null) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
                 .then(
                   when {
                     heroRetro != null -> Modifier.retroHardShadow(heroStyle, offset = 2.dp)
                     heroSig?.hardShadowColor != null ->
                       Modifier.neoBrutalShadow(heroStyle, offset = 2.dp, cornerRadius = heroSig.controlCornerRadius)
                     else -> Modifier
+                  },
+                )
+                .then(
+                  if (heroDashed != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = heroDashed.border,
+                      cornerRadius = heroSig.controlCornerRadius,
+                      strokeWidth = 0.9.dp,
+                      dashLength = 3.dp,
+                      gapLength = 2.dp,
+                    )
+                  } else {
+                    Modifier
                   },
                 ),
               shape = heroPillShape,

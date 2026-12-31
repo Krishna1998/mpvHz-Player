@@ -11,10 +11,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,8 +40,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,9 +57,18 @@ import app.video.player.R
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.background.FestivalDates
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import org.koin.compose.koinInject
 import java.time.LocalDate
 import java.time.LocalTime
@@ -268,6 +281,19 @@ private fun FestivalWatermarkBanner(
     ImageBitmap.imageResource(context.resources, festival.artworkRes)
   }
   val useLightCardFallback = !isDark && !wallpaperActive
+  val bannerStyle = rememberSurfaceInterfaceStyle()
+  val bannerRetro = bannerStyle.retroPaletteOrNull()
+  val bannerSig = bannerStyle.signaturePaletteOrNull()
+  val bannerDashed = bannerSig?.takeIf { it.useDashedBorders }
+  val bannerBorderScale = rememberSurfaceBorderScale()
+  val hasStyledCard = useLightCardFallback || bannerRetro != null || bannerSig != null
+  val hasHardShadow = bannerRetro != null || bannerSig?.hardShadowColor != null
+  val bannerCorner = when {
+    bannerRetro != null -> 0.dp
+    bannerSig != null -> bannerSig.cardCornerRadius
+    else -> 18.dp
+  }
+  val bannerShape = RoundedCornerShape(bannerCorner)
   val textShadow = Shadow(
     color = Color.Black.copy(alpha = 0.80f),
     offset = Offset(0f, 1.5f),
@@ -277,21 +303,62 @@ private fun FestivalWatermarkBanner(
   Box(
     modifier = modifier
       .fillMaxWidth()
+      .then(if (hasHardShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
       .heightIn(min = 104.dp)
       .then(
-        if (useLightCardFallback) {
+        when {
+          bannerRetro != null -> Modifier.retroHardShadow(bannerStyle, offset = 2.5.dp)
+          bannerSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(bannerStyle, offset = 2.5.dp, cornerRadius = bannerCorner)
+          else -> Modifier
+        },
+      )
+      .then(
+        if (hasStyledCard) {
           Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF0A0A0E), Color(0xFF14111B))))
+            .clip(bannerShape)
+            .background(
+              Brush.horizontalGradient(
+                when {
+                  bannerRetro != null -> listOf(Color(0xFF0E0D0C), Color(0xFF1A1715))
+                  bannerSig?.isDark == true -> listOf(bannerSig.surface.copy(alpha = 0.92f), Color(0xFF101016))
+                  else -> listOf(Color(0xFF09090D), Color(0xFF16131E))
+                },
+              ),
+              bannerShape,
+            )
+            .then(Modifier.softClayHighlight(bannerStyle, cornerRadius = bannerCorner))
+            .then(
+              when {
+                bannerRetro != null -> Modifier.border(2.dp, bannerRetro.border, bannerShape)
+                bannerDashed != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = bannerDashed.border.copy(
+                    alpha = if (bannerDashed.borderRespectsScale) (bannerDashed.border.alpha * bannerBorderScale).coerceIn(0f, 1f) else bannerDashed.border.alpha,
+                  ),
+                  cornerRadius = bannerCorner,
+                  strokeWidth = bannerDashed.borderWidth,
+                )
+                bannerSig != null ->
+                  bannerSig.toBorderStroke(bannerBorderScale)?.let { Modifier.border(it, bannerShape) } ?: Modifier
+                bannerBorderScale > 0f ->
+                  Modifier.border(0.75.dp, Color.White.copy(alpha = 0.14f * bannerBorderScale), bannerShape)
+                else -> Modifier
+              },
+            )
         } else {
           Modifier
         },
       ),
     contentAlignment = Alignment.CenterStart,
   ) {
-    // Fit 16:9 artwork by height on the right edge (no vertical cropping) and screen-blend
-    // pure #000 pixels cleanly into OLED black or custom wallpapers at 85% opacity.
-    Canvas(modifier = Modifier.matchParentSize()) {
+    // Fit 16:9 artwork on the right edge inside an offscreen layer masked with a smooth
+    // horizontal fade so there is zero visible rectangular seam behind the greeting text.
+    Canvas(
+      modifier = Modifier
+        .matchParentSize()
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+    ) {
       val dstH = size.height.coerceAtLeast(1f)
       val aspect = artworkBitmap.width.toFloat() / artworkBitmap.height.toFloat().coerceAtLeast(1f)
       val dstW = (dstH * aspect).coerceAtLeast(1f)
@@ -303,7 +370,16 @@ private fun FestivalWatermarkBanner(
         dstOffset = IntOffset(dstOffsetX, 0),
         dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
         alpha = 0.85f,
-        blendMode = if (useLightCardFallback) BlendMode.SrcOver else BlendMode.Screen,
+        blendMode = if (hasStyledCard) BlendMode.SrcOver else BlendMode.Screen,
+      )
+      drawRect(
+        brush = Brush.horizontalGradient(
+          0f to Color.Transparent,
+          (dstOffsetX.toFloat() / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.72f) to Color.Transparent,
+          ((dstOffsetX.toFloat() + dstW * 0.45f) / size.width.coerceAtLeast(1f)).coerceIn(0.25f, 0.96f) to Color.Black,
+          1f to Color.Black,
+        ),
+        blendMode = BlendMode.DstIn,
       )
     }
 
@@ -311,7 +387,7 @@ private fun FestivalWatermarkBanner(
       modifier = Modifier
         .fillMaxWidth()
         .padding(
-          start = if (useLightCardFallback) 16.dp else 4.dp,
+          start = if (hasStyledCard) 16.dp else 4.dp,
           end = 108.dp,
           top = 12.dp,
           bottom = 12.dp,

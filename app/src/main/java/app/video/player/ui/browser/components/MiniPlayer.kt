@@ -176,10 +176,17 @@ import app.video.player.ui.player.toObject
 import app.video.player.ui.player.controls.components.AbLoopIcon
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.utils.device.DeviceFormFactor
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import app.video.player.ui.theme.AppMotion
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.utils.LocalBackStack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1309,6 +1316,21 @@ private fun MiniPlayerContent(
             }
           }
         }
+        Box(
+          modifier = Modifier
+            .width(
+              when {
+                retroPalette != null || sigPalette?.hardShadowColor != null -> 1.5.dp
+                else -> 1.dp
+              },
+            )
+            .height(64.dp)
+            .background(
+              retroPalette?.border
+                ?: sigPalette?.border?.copy(alpha = if (sigPalette.borderRespectsScale) (sigPalette.border.alpha * borderScale).coerceIn(0f, 1f) else sigPalette.border.alpha)
+                ?: deckFg.copy(alpha = if (borderScale > 0f) 0.12f * borderScale else 0f),
+            ),
+        )
 
       // Title & Artist / Live Status
       Column(
@@ -1361,7 +1383,17 @@ private fun MiniPlayerContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        val playShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+        val dashedSig = sigPalette?.takeIf { it.useDashedBorders }
+        val btnCorner = when {
+          retroPalette != null -> 0.dp
+          sigPalette != null && sigPalette.controlCornerRadius <= 4.dp -> sigPalette.controlCornerRadius
+          else -> 999.dp
+        }
+        val playShape = when {
+          retroPalette != null -> RoundedCornerShape(0.dp)
+          sigPalette != null && sigPalette.controlCornerRadius <= 4.dp -> RoundedCornerShape(sigPalette.controlCornerRadius)
+          else -> CircleShape
+        }
         val audioPlayLabel = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play)
         val playInteraction = remember { MutableInteractionSource() }
         val playToggleScale by animateFloatAsState(
@@ -1436,9 +1468,34 @@ private fun MiniPlayerContent(
           Box(
             modifier = Modifier
               .size(38.dp)
+              .then(if (hasHardShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier)
+              .then(
+                when {
+                  retroPalette != null -> Modifier.retroHardShadow(interfaceStyle, offset = 1.5.dp)
+                  sigPalette?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(interfaceStyle, offset = 1.5.dp, cornerRadius = btnCorner)
+                  else -> Modifier
+                },
+              )
               .clip(playShape)
-              .background(progressColor)
-              .then(if (retroPalette != null) Modifier.border(2.dp, retroPalette.border, playShape) else Modifier),
+              .background(progressColor, playShape)
+              .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = if (btnCorner > 20.dp) 19.dp else btnCorner))
+              .then(
+                when {
+                  retroPalette != null -> Modifier.border(2.dp, retroPalette.border, playShape)
+                  dashedSig != null -> Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = Color.White.copy(alpha = 0.85f),
+                    cornerRadius = btnCorner,
+                    strokeWidth = 0.9.dp,
+                    dashLength = 3.dp,
+                    gapLength = 2.dp,
+                  )
+                  sigPalette != null ->
+                    sigPalette.toBorderStroke(borderScale)?.let { Modifier.border(it, playShape) } ?: Modifier
+                  else -> Modifier
+                },
+              ),
             contentAlignment = Alignment.Center,
           ) {
             AnimatedIcon(
@@ -1451,7 +1508,7 @@ private fun MiniPlayerContent(
           }
         }
 
-        val nextShape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape
+        val nextShape = playShape
         val nextLabel = stringResource(R.string.pref_gesture_media_next)
         val nextInteraction = remember { MutableInteractionSource() }
         val nextKickX = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1460,9 +1517,34 @@ private fun MiniPlayerContent(
             .size(36.dp)
             .graphicsLayer { translationX = nextKickX.value }
             .appPressFeedback(nextInteraction, pressedScale = 0.86f, reduceMotion = reduceMotion)
+            .then(if (hasHardShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier)
+            .then(
+              when {
+                retroPalette != null -> Modifier.retroHardShadow(interfaceStyle, offset = 1.5.dp)
+                sigPalette?.hardShadowColor != null ->
+                  Modifier.neoBrutalShadow(interfaceStyle, offset = 1.5.dp, cornerRadius = btnCorner)
+                else -> Modifier
+              },
+            )
             .clip(nextShape)
-            .background(controlBg)
-            .then(if (controlBorder != null) Modifier.border(controlBorder, nextShape) else Modifier)
+            .background(controlBg, nextShape)
+            .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = if (btnCorner > 18.dp) 18.dp else btnCorner))
+            .then(
+              when {
+                dashedSig != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = dashedSig.border.copy(
+                    alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+                  ),
+                  cornerRadius = btnCorner,
+                  strokeWidth = 0.9.dp,
+                  dashLength = 3.dp,
+                  gapLength = 2.dp,
+                )
+                controlBorder != null -> Modifier.border(controlBorder, nextShape)
+                else -> Modifier
+              },
+            )
             .clickable(interactionSource = nextInteraction, indication = null) {
               actionHaptics.tick()
               trackSlideDirection = -1
@@ -1730,7 +1812,24 @@ private fun MiniTrackTitleText(
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
+      modifier = if (reduceMotion) {
+        Modifier
+      } else {
+        Modifier
+          .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+          .drawWithContent {
+            drawContent()
+            drawRect(
+              brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                0f to Color.Black,
+                0.88f to Color.Black,
+                1f to Color.Transparent,
+              ),
+              blendMode = BlendMode.DstIn,
+            )
+          }
+          .basicMarquee()
+      },
     )
   }
 }
