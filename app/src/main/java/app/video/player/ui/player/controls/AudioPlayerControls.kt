@@ -64,7 +64,9 @@ import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -107,6 +109,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1491,7 +1494,7 @@ fun AudioPlayerControls(
             Icon(
               imageVector = if (showInPlaceLyrics || isLyricsFullscreen) Icons.RoundedFilled.ArrowBack else Icons.RoundedFilled.ExpandMore,
               contentDescription = headerBackLabel,
-              tint = audioRetroPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
+              tint = headerInk,
               modifier = Modifier.size((if (showInPlaceLyrics || isLyricsFullscreen) 26.dp else 30.dp) * audioButtonScale),
             )
           }
@@ -1511,7 +1514,8 @@ fun AudioPlayerControls(
           null
         }
 
-        Column(
+        val centerPillText = trackText ?: stringResource(R.string.ui_now_playing)
+        Row(
           modifier =
             Modifier
               .align(Alignment.Center)
@@ -1521,32 +1525,27 @@ fun AudioPlayerControls(
                 highlightAlpha = 0.24f,
                 elevation = 3.dp,
               )
-              .padding(horizontal = 20.dp, vertical = 6.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
+              .height(42.dp * audioButtonScale)
+              .combinedClickable(
+                onClick = { if (trackText != null) onOpenSheet(Sheets.Chapters) },
+                onLongClick = {
+                  if (trackText != null && viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
+                },
+              )
+              .padding(horizontal = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.Center,
         ) {
           Text(
-            text = stringResource(R.string.ui_now_playing),
-            style = MaterialTheme.typography.labelMedium,
-            color =
-              audioRetroPalette?.muted
-                ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDarkTheme) 0.7f else 0.88f),
-            letterSpacing = 1.8.sp,
+            text = centerPillText,
+            style = MaterialTheme.typography.labelLarge.copy(
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.4.sp,
+            ).withTabularDigits(),
+            color = headerInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
-          if (trackText != null) {
-            Text(
-              text = trackText,
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-              color = audioRetroPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.combinedClickable(
-                onClick = { onOpenSheet(Sheets.Chapters) },
-                onLongClick = {
-                  if (viewModel.preparePlaybackBookmark()) onOpenSheet(Sheets.BookmarkEditor)
-                },
-              ),
-            )
-          }
         }
 
         Row(
@@ -1607,19 +1606,39 @@ fun AudioPlayerControls(
             val autoEqEnabled by audioPreferences.autoEqEnabled.collectAsState()
             val autoEqModel by audioPreferences.autoEqModel.collectAsState()
             val autoEqCustomPeq by audioPreferences.autoEqCustomPeq.collectAsState()
-            val menuItemCount =
-              9 +
-                (if (canSwitchToVideo) 1 else 0) +
+            val playbackGroupCount = 2 + (if (canSwitchToVideo) 1 else 0)
+            var playbackIdx = 0
+            val audioGroupCount = 5 + (if (showAudioBgOption) 1 else 0)
+            var audioIdx = 0
+            val libraryGroupCount =
+              2 +
                 (if (canShareTrack) 1 else 0) +
-                (if (canDownloadTrack) 1 else 0) +
-                (if (showAudioBgOption) 1 else 0)
-            var nextMenuIndex = 0
+                (if (canDownloadTrack) 1 else 0)
+            var libraryIdx = 0
+            val menuSectionLabelColor =
+              audioRetroPalette?.muted
+                ?: audioSigPalette?.muted
+                ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            val menuSectionDividerColor =
+              audioRetroPalette?.border?.copy(alpha = 0.35f)
+                ?: audioSigPalette?.border?.copy(alpha = 0.45f)
+                ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
 
             AppDropdownMenu(
               expanded = moreMenuExpanded,
               onDismissRequest = { moreMenuExpanded = false },
               offset = DpOffset(0.dp, 8.dp),
             ) {
+              Text(
+                text = "PLAYBACK",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 1.1.sp,
+                ),
+                color = menuSectionLabelColor,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+              )
               if (canSwitchToVideo) {
                 AppDropdownMenuItem(
                   text = { Text(stringResource(R.string.player_switch_to_video)) },
@@ -1630,8 +1649,8 @@ fun AudioPlayerControls(
                       modifier = Modifier.size(20.dp),
                     )
                   },
-                  index = nextMenuIndex++,
-                  itemCount = menuItemCount,
+                  index = playbackIdx++,
+                  itemCount = playbackGroupCount,
                   onClick = {
                     moreMenuExpanded = false
                     viewModel.switchToVideoMode(context = context, inAppSheet = inAppSheet)
@@ -1656,8 +1675,8 @@ fun AudioPlayerControls(
                 },
                 enabled = !speedConfigOwned,
                 selected = speedActive,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                index = playbackIdx++,
+                itemCount = playbackGroupCount,
                 onClick = {
                   moreMenuExpanded = false
                   onOpenSheet(Sheets.PlaybackSpeed)
@@ -1671,84 +1690,38 @@ fun AudioPlayerControls(
                   AbLoopIcon(
                     modifier = Modifier.size(20.dp),
                     tint =
-                      if (abLoopA != null || abLoopB != null) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.onSurface
+                      when {
+                        abActive && audioRetroPalette != null -> audioRetroPalette.onPrimary
+                        abLoopA != null || abLoopB != null ->
+                          audioSigPalette?.primary ?: MaterialTheme.colorScheme.primary
+                        else -> audioRetroPalette?.ink ?: audioSigPalette?.ink ?: MaterialTheme.colorScheme.onSurface
                       },
                     isASet = abLoopA != null,
                     isBSet = abLoopB != null,
                   )
                 },
                 selected = abActive,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                index = playbackIdx++,
+                itemCount = playbackGroupCount,
                 onClick = {
                   moreMenuExpanded = false
                   viewModel.toggleABLoopExpanded()
                 },
               )
 
-              if (canShareTrack) {
-                AppDropdownMenuItem(
-                  text = { Text("Share") },
-                  leadingIcon = {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Share,
-                      contentDescription = null,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  },
-                  index = nextMenuIndex++,
-                  itemCount = menuItemCount,
-                  onClick = {
-                    moreMenuExpanded = false
-                    actionHaptics.confirm()
-                    sharePlaybackItem(
-                      context = context,
-                      item = currentItem,
-                      fallbackUri = currentMediaSource ?: mediaPath,
-                      fallbackTitle = audiobook?.book?.title ?: cleanSongTitle(lastValidTitle, displayArtist),
-                    )
-                  },
-                )
-              }
-
-              if (canDownloadTrack) {
-                AppDropdownMenuItem(
-                  text = { Text("Download") },
-                  leadingIcon = {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Download,
-                      contentDescription = null,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  },
-                  index = nextMenuIndex++,
-                  itemCount = menuItemCount,
-                  onClick = {
-                    moreMenuExpanded = false
-                    actionHaptics.confirm()
-                    youtubeDownloadController.triggerDownload(currentItem)
-                  },
-                )
-              }
-
-              AppDropdownMenuItem(
-                text = { Text(stringResource(R.string.ui_add_to_playlist)) },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.PlaylistAdd,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                  )
-                },
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
-                onClick = {
-                  moreMenuExpanded = false
-                  addToPlaylistDialogOpen = true
-                },
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                color = menuSectionDividerColor,
+              )
+              Text(
+                text = "AUDIO & OUTPUT",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 1.1.sp,
+                ),
+                color = menuSectionLabelColor,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
               )
 
               AppDropdownMenuItem(
@@ -1761,80 +1734,66 @@ fun AudioPlayerControls(
                   )
                 },
                 enabled = !audioFiltersConfigOwned,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                index = audioIdx++,
+                itemCount = audioGroupCount,
                 onClick = {
                   moreMenuExpanded = false
                   onOpenSheet(Sheets.Equalizer)
                 },
               )
 
-              if (showAudioBgOption) {
-                AppDropdownMenuItem(
-                  text = { Text(stringResource(R.string.btn_label_background_playback)) },
-                  leadingIcon = {
+              val hasAutoEqProfile = autoEqCustomPeq.isNotBlank()
+              val autoEqLabel =
+                if (autoEqEnabled && autoEqModel.isNotBlank() && autoEqModel != "None") {
+                  "AutoEQ (${autoEqModel.substringBefore(" (").take(18)})"
+                } else {
+                  "AutoEQ"
+                }
+              AppDropdownMenuItem(
+                text = { Text(autoEqLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Tune,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                trailingIcon = {
+                  if (autoEqEnabled && hasAutoEqProfile) {
                     Icon(
-                      imageVector = Icons.RoundedFilled.Headset,
+                      imageVector = Icons.RoundedFilled.Check,
                       contentDescription = null,
-                      modifier = Modifier.size(20.dp),
+                      modifier = Modifier.size(18.dp),
                     )
-                  },
-                  trailingIcon = {
-                    if (backgroundPlaybackEnabled) {
-                      Icon(
-                        imageVector = Icons.RoundedFilled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                      )
-                    }
-                  },
-                  selected = backgroundPlaybackEnabled,
-                  index = nextMenuIndex++,
-                  itemCount = menuItemCount,
-                  onClick = {
-                    moreMenuExpanded = false
-                    val act = context as? PlayerActivity
-                    if (act != null) {
-                      act.toggleAudioBackgroundPlayback()
-                    } else {
-                      audioPreferences.audioBackgroundPlayback.set(!backgroundPlaybackEnabled)
-                    }
-                  },
-                )
-              }
-
-              AppDropdownMenuItem(
-                text = { Text("Car / Driving Mode") },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Speed,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                  )
+                  }
                 },
-                selected = carDrivingMode,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                selected = autoEqEnabled && hasAutoEqProfile,
+                index = audioIdx++,
+                itemCount = audioGroupCount,
                 onClick = {
                   moreMenuExpanded = false
-                  audioPreferences.carDrivingMode.set(!carDrivingMode)
-                },
-              )
-
-              AppDropdownMenuItem(
-                text = { Text("Cast to TV / DLNA") },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Cast,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                  )
-                },
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
-                onClick = {
-                  moreMenuExpanded = false
-                  showAudioCastDialog = true
+                  val enabled = !autoEqEnabled
+                  if (enabled && !hasAutoEqProfile) {
+                    Toast.makeText(
+                      context,
+                      "Select a headphone model in Audio Settings → AutoEQ first",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                    return@AppDropdownMenuItem
+                  }
+                  if (enabled && bitPerfectAudio) {
+                    audioPreferences.bitPerfectAutoEnabled.set(false)
+                    audioPreferences.bitPerfectAudio.set(false)
+                    PlaybackSession.onBitPerfectToggled(false)
+                  }
+                  audioPreferences.autoEqEnabled.set(enabled)
+                  val profileName =
+                    autoEqModel.takeIf { it.isNotBlank() && it != "None" } ?: "Custom PEQ"
+                  Toast.makeText(
+                    context,
+                    if (enabled) "AutoEQ ON — $profileName" else "AutoEQ OFF",
+                    Toast.LENGTH_SHORT,
+                  ).show()
                 },
               )
 
@@ -1842,7 +1801,7 @@ fun AudioPlayerControls(
                 text = { Text("Bit-Perfect Audio") },
                 leadingIcon = {
                   Icon(
-                    imageVector = Icons.RoundedFilled.Audiotrack,
+                    imageVector = Icons.RoundedFilled.GraphicEq,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                   )
@@ -1857,8 +1816,8 @@ fun AudioPlayerControls(
                   }
                 },
                 selected = bitPerfectAudio,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                index = audioIdx++,
+                itemCount = audioGroupCount,
                 onClick = {
                   moreMenuExpanded = false
                   val enabled = !bitPerfectAudio
@@ -1898,60 +1857,151 @@ fun AudioPlayerControls(
                 },
               )
 
-              val hasAutoEqProfile = autoEqCustomPeq.isNotBlank()
-              val autoEqLabel =
-                if (autoEqEnabled && autoEqModel.isNotBlank() && autoEqModel != "None") {
-                  "AutoEQ (${autoEqModel.substringBefore(" (").take(18)})"
-                } else {
-                  "AutoEQ"
-                }
+              if (showAudioBgOption) {
+                AppDropdownMenuItem(
+                  text = { Text(stringResource(R.string.btn_label_background_playback)) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Headset,
+                      contentDescription = null,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  trailingIcon = {
+                    if (backgroundPlaybackEnabled) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  },
+                  selected = backgroundPlaybackEnabled,
+                  index = audioIdx++,
+                  itemCount = audioGroupCount,
+                  onClick = {
+                    moreMenuExpanded = false
+                    val act = context as? PlayerActivity
+                    if (act != null) {
+                      act.toggleAudioBackgroundPlayback()
+                    } else {
+                      audioPreferences.audioBackgroundPlayback.set(!backgroundPlaybackEnabled)
+                    }
+                  },
+                )
+              }
+
               AppDropdownMenuItem(
-                text = { Text(autoEqLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = { Text("Car / Driving Mode") },
                 leadingIcon = {
                   Icon(
-                    imageVector = Icons.RoundedFilled.Equalizer,
+                    imageVector = Icons.RoundedFilled.Explore,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                   )
                 },
-                trailingIcon = {
-                  if (autoEqEnabled && hasAutoEqProfile) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Check,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                },
-                selected = autoEqEnabled && hasAutoEqProfile,
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                selected = carDrivingMode,
+                index = audioIdx++,
+                itemCount = audioGroupCount,
                 onClick = {
                   moreMenuExpanded = false
-                  val enabled = !autoEqEnabled
-                  if (enabled && !hasAutoEqProfile) {
-                    Toast.makeText(
-                      context,
-                      "Select a headphone model in Audio Settings → AutoEQ first",
-                      Toast.LENGTH_LONG,
-                    ).show()
-                    return@AppDropdownMenuItem
-                  }
-                  if (enabled && bitPerfectAudio) {
-                    audioPreferences.bitPerfectAutoEnabled.set(false)
-                    audioPreferences.bitPerfectAudio.set(false)
-                    PlaybackSession.onBitPerfectToggled(false)
-                  }
-                  audioPreferences.autoEqEnabled.set(enabled)
-                  val profileName =
-                    autoEqModel.takeIf { it.isNotBlank() && it != "None" } ?: "Custom PEQ"
-                  Toast.makeText(
-                    context,
-                    if (enabled) "AutoEQ ON — $profileName" else "AutoEQ OFF",
-                    Toast.LENGTH_SHORT,
-                  ).show()
+                  audioPreferences.carDrivingMode.set(!carDrivingMode)
                 },
               )
+
+              AppDropdownMenuItem(
+                text = { Text("Cast to TV / DLNA") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Cast,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                index = audioIdx++,
+                itemCount = audioGroupCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  showAudioCastDialog = true
+                },
+              )
+
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                color = menuSectionDividerColor,
+              )
+              Text(
+                text = "LIBRARY",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 1.1.sp,
+                ),
+                color = menuSectionLabelColor,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+              )
+
+              AppDropdownMenuItem(
+                text = { Text(stringResource(R.string.ui_add_to_playlist)) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.PlaylistAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                },
+                index = libraryIdx++,
+                itemCount = libraryGroupCount,
+                onClick = {
+                  moreMenuExpanded = false
+                  addToPlaylistDialogOpen = true
+                },
+              )
+
+              if (canShareTrack) {
+                AppDropdownMenuItem(
+                  text = { Text("Share") },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Share,
+                      contentDescription = null,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  index = libraryIdx++,
+                  itemCount = libraryGroupCount,
+                  onClick = {
+                    moreMenuExpanded = false
+                    actionHaptics.confirm()
+                    sharePlaybackItem(
+                      context = context,
+                      item = currentItem,
+                      fallbackUri = currentMediaSource ?: mediaPath,
+                      fallbackTitle = audiobook?.book?.title ?: cleanSongTitle(lastValidTitle, displayArtist),
+                    )
+                  },
+                )
+              }
+
+              if (canDownloadTrack) {
+                AppDropdownMenuItem(
+                  text = { Text("Download") },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Download,
+                      contentDescription = null,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  },
+                  index = libraryIdx++,
+                  itemCount = libraryGroupCount,
+                  onClick = {
+                    moreMenuExpanded = false
+                    actionHaptics.confirm()
+                    youtubeDownloadController.triggerDownload(currentItem)
+                  },
+                )
+              }
 
               AppDropdownMenuItem(
                 text = { Text("Song Details") },
@@ -1962,8 +2012,8 @@ fun AudioPlayerControls(
                     modifier = Modifier.size(20.dp),
                   )
                 },
-                index = nextMenuIndex++,
-                itemCount = menuItemCount,
+                index = libraryIdx++,
+                itemCount = libraryGroupCount,
                 onClick = {
                   moreMenuExpanded = false
                   onOpenSheet(Sheets.MediaInfo)
@@ -2353,7 +2403,7 @@ fun AudioPlayerControls(
                   Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 68.dp)
+                    .padding(top = 58.dp)
                 } else {
                   Modifier
                     .align(Alignment.CenterEnd)
@@ -2365,14 +2415,108 @@ fun AudioPlayerControls(
               val showBoost = boostCap > 0 || currentBoost > 0
               val effBoostCap = maxOf(boostCap, currentBoost)
 
-              VolumeSlider(
-                volume = (sliderVolumePercent * viewModel.maxVolume / 100f).roundToInt(),
-                volumePercentage = sliderVolumePercent,
-                mpvVolume = currentMPVVolume ?: 100,
-                range = 0..viewModel.maxVolume,
-                boostRange = if (showBoost) 0..effBoostCap else null,
-                displayAsPercentage = displayVolumeAsPercentage,
-              )
+              if (hudStyle.isTopHorizontal) {
+                val hudSurfaceStyle = rememberSurfaceInterfaceStyle()
+                val hudRetro = hudSurfaceStyle.retroPaletteOrNull()
+                val hudSig = hudSurfaceStyle.signaturePaletteOrNull()
+                val hudShape = when {
+                  hudRetro != null -> RoundedCornerShape(0.dp)
+                  hudSig != null -> RoundedCornerShape(hudSig.controlCornerRadius)
+                  else -> CircleShape
+                }
+                val barShape = if (hudRetro != null) RoundedCornerShape(0.dp) else CircleShape
+                val effectivePercent = if (currentBoost > 0) 100 + currentBoost else sliderVolumePercent
+                val baseFraction = (sliderVolumePercent / 100f).coerceIn(0f, 1f)
+                val boostFraction =
+                  if (showBoost && effBoostCap > 0 && currentBoost > 0) {
+                    (currentBoost.toFloat() / effBoostCap.toFloat()).coerceIn(0f, 1f)
+                  } else {
+                    0f
+                  }
+                val volIcon = when {
+                  sliderVolumePercent <= 0 && currentBoost <= 0 -> Icons.RoundedFilled.VolumeOff
+                  sliderVolumePercent < 50 && currentBoost <= 0 -> Icons.RoundedFilled.VolumeDown
+                  else -> Icons.RoundedFilled.VolumeUp
+                }
+                val hudFill = hudRetro?.primary ?: hudSig?.primary ?: MaterialTheme.colorScheme.primary
+                val hudBoostFill = hudRetro?.tertiary ?: hudSig?.tertiary ?: MaterialTheme.colorScheme.tertiary
+                val hudTextColor = hudRetro?.ink ?: hudSig?.ink ?: MaterialTheme.colorScheme.onSurface
+                val hudTrackBg = hudTextColor.copy(alpha = if (hudRetro != null || hudSig?.isDark == false) 0.16f else 0.18f)
+                val volLabel =
+                  if (displayVolumeAsPercentage) {
+                    "$effectivePercent%"
+                  } else {
+                    "${(sliderVolumePercent * viewModel.maxVolume / 100f).roundToInt()}"
+                  }
+                Row(
+                  modifier =
+                    Modifier
+                      .widthIn(min = 160.dp, max = 200.dp)
+                      .audioGlassSurface(
+                        shape = hudShape,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
+                        highlightAlpha = 0.28f,
+                        elevation = 3.dp,
+                      )
+                      .height(30.dp)
+                      .padding(horizontal = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = volIcon,
+                    contentDescription = null,
+                    tint = hudFill,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Box(
+                    modifier =
+                      Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(barShape)
+                        .background(hudTrackBg),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .fillMaxHeight()
+                          .fillMaxWidth(baseFraction)
+                          .clip(barShape)
+                          .background(hudFill),
+                    )
+                    if (boostFraction > 0f) {
+                      Box(
+                        modifier =
+                          Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(boostFraction)
+                            .clip(barShape)
+                            .background(hudBoostFill),
+                      )
+                    }
+                  }
+                  Text(
+                    text = volLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                    ).withTabularDigits(),
+                    color = hudTextColor,
+                    maxLines = 1,
+                    softWrap = false,
+                  )
+                }
+              } else {
+                VolumeSlider(
+                  volume = (sliderVolumePercent * viewModel.maxVolume / 100f).roundToInt(),
+                  volumePercentage = sliderVolumePercent,
+                  mpvVolume = currentMPVVolume ?: 100,
+                  range = 0..viewModel.maxVolume,
+                  boostRange = if (showBoost) 0..effBoostCap else null,
+                  displayAsPercentage = displayVolumeAsPercentage,
+                )
+              }
             }
           }
         }
@@ -2418,20 +2562,38 @@ fun AudioPlayerControls(
             label = "audioTrackMetadataTransition",
             modifier = Modifier.weight(1f),
           ) { (_, slotTitle, slotArtist) ->
+            val cleanedSlotTitle = remember(slotTitle, isAudiobook) {
+              if (isAudiobook) slotTitle else app.video.player.ui.browser.music.cleanDisplayMusicTitle(slotTitle)
+            }
             Column(
               modifier = Modifier.fillMaxWidth(),
               horizontalAlignment = Alignment.Start,
             ) {
               // 1. Song Title Only
               Text(
-                text = slotTitle,
+                text = cleanedSlotTitle,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                fontFamily = fontFamilyForText(slotTitle),
+                fontFamily = fontFamilyForText(cleanedSlotTitle),
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                      drawContent()
+                      drawRect(
+                        brush = Brush.horizontalGradient(
+                          0f to Color.Black,
+                          0.90f to Color.Black,
+                          1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                      )
+                    }
+                    .basicMarquee(iterations = Int.MAX_VALUE),
               )
               Spacer(modifier = Modifier.height(2.dp))
 
@@ -2444,7 +2606,22 @@ fun AudioPlayerControls(
                 textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                      drawContent()
+                      drawRect(
+                        brush = Brush.horizontalGradient(
+                          0f to Color.Black,
+                          0.90f to Color.Black,
+                          1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                      )
+                    }
+                    .basicMarquee(iterations = Int.MAX_VALUE),
               )
             }
           }
@@ -2453,6 +2630,9 @@ fun AudioPlayerControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
+            val actionSurfaceStyle = rememberSurfaceInterfaceStyle()
+            val actionRetro = actionSurfaceStyle.retroPaletteOrNull()
+            val actionSig = actionSurfaceStyle.signaturePaletteOrNull()
             if (!isAudiobook) {
               val lyricsActive = if (isTabletLandscape) tabletDualPaneTab == 1 else showInPlaceLyrics
               ReactiveIconButton(
@@ -2478,6 +2658,19 @@ fun AudioPlayerControls(
                         },
                       highlightAlpha = if (lyricsActive) 0.40f else 0.28f,
                       elevation = 3.dp,
+                      themedContainerColor =
+                        if (lyricsActive) {
+                          actionRetro?.primary
+                            ?: actionSig?.let { it.primary.copy(alpha = if (it.isDark) 0.24f else 0.18f) }
+                        } else {
+                          null
+                        },
+                      themedBorderColor =
+                        if (lyricsActive) {
+                          actionRetro?.border ?: actionSig?.primary
+                        } else {
+                          null
+                        },
                     )
                     .size(actionBtnSize),
               ) {
@@ -2485,10 +2678,11 @@ fun AudioPlayerControls(
                   imageVector = Icons.RoundedFilled.Lyrics,
                   contentDescription = "Lyrics",
                   tint =
-                    if (lyricsActive) {
-                      MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                      MaterialTheme.colorScheme.onSurface
+                    when {
+                      lyricsActive && actionRetro != null -> actionRetro.onPrimary
+                      lyricsActive && actionSig != null -> if (actionSig.isDark) actionSig.primary else actionSig.ink
+                      lyricsActive -> MaterialTheme.colorScheme.onPrimaryContainer
+                      else -> actionRetro?.ink ?: actionSig?.ink ?: MaterialTheme.colorScheme.onSurface
                     },
                   modifier = Modifier.size(actionIconSize),
                 )
@@ -2535,13 +2729,27 @@ fun AudioPlayerControls(
                       },
                     highlightAlpha = if (isCurrentTrackFavorite) 0.40f else 0.28f,
                     elevation = 3.dp,
+                    themedContainerColor =
+                      if (isCurrentTrackFavorite && (actionRetro != null || actionSig != null)) {
+                        Color(0xFFE91E63).copy(alpha = if (actionRetro?.isDark == true || actionSig?.isDark == true) 0.26f else 0.16f)
+                      } else {
+                        null
+                      },
+                    themedBorderColor =
+                      if (isCurrentTrackFavorite && actionSig != null) {
+                        Color(0xFFFF4081)
+                      } else {
+                        null
+                      },
                   )
                   .size(actionBtnSize),
             ) {
               AnimatedIcon(
                 imageVector = if (isCurrentTrackFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
                 contentDescription = favTitle,
-                tint = if (isCurrentTrackFavorite) Color(0xFFFF4081) else MaterialTheme.colorScheme.onSurface,
+                tint =
+                  if (isCurrentTrackFavorite) Color(0xFFFF4081)
+                  else actionRetro?.ink ?: actionSig?.ink ?: MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(23.dp * audioButtonScale),
                 reduceMotion = AppMotion.playerReducedMotion(),
               )
@@ -2566,7 +2774,7 @@ fun AudioPlayerControls(
                 Icon(
                   imageVector = Icons.RoundedFilled.QueueMusic,
                   contentDescription = queueTitle,
-                  tint = MaterialTheme.colorScheme.onSurface,
+                  tint = actionRetro?.ink ?: actionSig?.ink ?: MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.size(actionIconSize),
                 )
               }
@@ -3101,6 +3309,16 @@ fun AudioPlayerControls(
             else -> CircleShape
           }
           audioFormatInfo?.let { format ->
+            val isLosslessOrHiRes =
+              format.quality == AudioQuality.HiRes ||
+                format.quality == AudioQuality.Lossless ||
+                format.quality == AudioQuality.Dsd
+            val formatTextColor = when {
+              isLosslessOrHiRes ->
+                formatRetroPalette?.primary ?: formatSigPalette?.primary ?: MaterialTheme.colorScheme.primary
+              else ->
+                formatRetroPalette?.muted ?: formatSigPalette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+            }
             Surface(
               shape = formatShape,
               color = Color.Transparent,
@@ -3108,9 +3326,27 @@ fun AudioPlayerControls(
                 Modifier
                   .audioGlassSurface(
                     shape = formatShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.50f),
-                    highlightAlpha = 0.28f,
-                    elevation = 3.dp,
+                    containerColor =
+                      if (isLosslessOrHiRes) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+                      } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.46f)
+                      },
+                    highlightAlpha = if (isLosslessOrHiRes) 0.34f else 0.24f,
+                    elevation = 2.dp,
+                    themedContainerColor =
+                      if (isLosslessOrHiRes) {
+                        formatSigPalette?.let { it.primary.copy(alpha = if (it.isDark) 0.16f else 0.12f) }
+                      } else {
+                        null
+                      },
+                    themedBorderColor =
+                      if (isLosslessOrHiRes) {
+                        formatRetroPalette?.primary
+                          ?: formatSigPalette?.primary?.copy(alpha = if (formatSigPalette.isDark) 0.65f else 0.80f)
+                      } else {
+                        null
+                      },
                   )
                   .clickable { onOpenSheet(Sheets.AudioProperties) },
             ) {
@@ -3121,8 +3357,8 @@ fun AudioPlayerControls(
                   else -> "${format.codecLabel} · $qualityLabel"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 0.8.sp),
-                color = formatRetroPalette?.ink ?: formatSigPalette?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                color = formatTextColor,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -3487,19 +3723,42 @@ fun AudioPlayerControls(
     val playbackModeButtons: @Composable RowScope.() -> Unit = {
       val audioButtonScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
       val chipHeight = 52.dp * audioButtonScale
-      val modeIsRetro = rememberSurfaceInterfaceStyle().isRetro
-      val leftPillShape =
-        if (modeIsRetro) RoundedCornerShape(0.dp)
-        else RoundedCornerShape(
+      val modeStyle = rememberSurfaceInterfaceStyle()
+      val modeRetro = modeStyle.retroPaletteOrNull()
+      val modeSig = modeStyle.signaturePaletteOrNull()
+      val leftPillShape = when {
+        modeRetro != null -> RoundedCornerShape(0.dp)
+        modeSig != null -> RoundedCornerShape(modeSig.controlCornerRadius)
+        else -> RoundedCornerShape(
           topStart = CornerSize(50),
           bottomStart = CornerSize(50),
           topEnd = CornerSize(8.dp),
           bottomEnd = CornerSize(8.dp),
         )
-      val midPillShape = if (modeIsRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
+      }
+      val midPillShape = when {
+        modeRetro != null -> RoundedCornerShape(0.dp)
+        modeSig != null -> RoundedCornerShape(modeSig.controlCornerRadius)
+        else -> RoundedCornerShape(8.dp)
+      }
       val inactiveContainer =
         if (isDarkTheme) Color.White.copy(alpha = 0.14f)
         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+      val activeThemedFill =
+        modeRetro?.primary
+          ?: modeSig?.let { it.primary.copy(alpha = if (it.isDark) 0.24f else 0.18f) }
+      val activeThemedBorder = modeRetro?.border ?: modeSig?.primary
+      val activeIconTint = when {
+        modeRetro != null -> modeRetro.onPrimary
+        modeSig != null -> if (modeSig.isDark) modeSig.primary else modeSig.ink
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+      }
+      val activeDotColor = when {
+        modeRetro != null -> modeRetro.onPrimary
+        modeSig != null -> modeSig.primary
+        else -> MaterialTheme.colorScheme.primary
+      }
+      val inactiveIconTint = modeRetro?.ink ?: modeSig?.ink ?: MaterialTheme.colorScheme.onSurface
       if (isAudiobook) {
         val rewindTitle = stringResource(R.string.audiobook_smart_rewind)
         ReactiveIconButton(
@@ -3518,7 +3777,11 @@ fun AudioPlayerControls(
                 elevation = 4.dp,
               ),
         ) {
-          Icon(Icons.RoundedFilled.Replay, rewindTitle, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          Icon(
+            Icons.RoundedFilled.Replay,
+            rewindTitle,
+            tint = modeRetro?.ink ?: modeSig?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       } else {
         ReactiveIconButton(
@@ -3533,19 +3796,35 @@ fun AudioPlayerControls(
               .height(chipHeight)
               .audioGlassSurface(
                 shape = leftPillShape,
-                containerColor = if (shuffleEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else inactiveContainer,
+                containerColor = if (shuffleEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f) else inactiveContainer,
                 highlightAlpha = if (shuffleEnabled) 0.42f else 0.28f,
                 elevation = 4.dp,
+                themedContainerColor = if (shuffleEnabled) activeThemedFill else null,
+                themedBorderColor = if (shuffleEnabled) activeThemedBorder else null,
               ),
         ) {
-          AnimatedIcon(
-            if (shuffleEnabled) Icons.RoundedFilled.ShuffleOn else Icons.RoundedFilled.Shuffle,
-            stringResource(R.string.btn_label_shuffle),
-            tint = if (shuffleEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(21.dp * audioButtonScale),
-            reduceMotion = AppMotion.playerReducedMotion(),
-          )
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AnimatedIcon(
+              if (shuffleEnabled) Icons.RoundedFilled.ShuffleOn else Icons.RoundedFilled.Shuffle,
+              stringResource(R.string.btn_label_shuffle),
+              tint = if (shuffleEnabled) activeIconTint else inactiveIconTint,
+              modifier = Modifier.size(21.dp * audioButtonScale),
+              reduceMotion = AppMotion.playerReducedMotion(),
+            )
+            if (shuffleEnabled) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .size(4.dp)
+                    .clip(if (modeRetro != null) RoundedCornerShape(0.dp) else CircleShape)
+                    .background(activeDotColor),
+              )
+            }
+          }
         }
+        val repeatActive = repeatMode != RepeatMode.OFF
         ReactiveIconButton(
           onClick = { viewModel.cycleRepeatMode(); actionHaptics.confirm() },
           boxModifier = Modifier.weight(1f),
@@ -3557,39 +3836,68 @@ fun AudioPlayerControls(
               .height(chipHeight)
               .audioGlassSurface(
                 shape = midPillShape,
-                containerColor = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else inactiveContainer,
-                highlightAlpha = if (repeatMode != RepeatMode.OFF) 0.42f else 0.28f,
+                containerColor = if (repeatActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f) else inactiveContainer,
+                highlightAlpha = if (repeatActive) 0.42f else 0.28f,
                 elevation = 4.dp,
+                themedContainerColor = if (repeatActive) activeThemedFill else null,
+                themedBorderColor = if (repeatActive) activeThemedBorder else null,
               ),
         ) {
-          AnimatedIcon(
-            when (repeatMode) {
-              RepeatMode.OFF -> Icons.RoundedFilled.Repeat
-              RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
-              RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
-            },
-            stringResource(R.string.btn_label_repeat_mode),
-            tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(21.dp * audioButtonScale),
-            reduceMotion = AppMotion.playerReducedMotion(),
-          )
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AnimatedIcon(
+              when (repeatMode) {
+                RepeatMode.OFF -> Icons.RoundedFilled.Repeat
+                RepeatMode.ONE -> Icons.RoundedFilled.RepeatOne
+                RepeatMode.ALL -> Icons.RoundedFilled.RepeatOn
+              },
+              stringResource(R.string.btn_label_repeat_mode),
+              tint = if (repeatActive) activeIconTint else inactiveIconTint,
+              modifier = Modifier.size(21.dp * audioButtonScale),
+              reduceMotion = AppMotion.playerReducedMotion(),
+            )
+            if (repeatActive) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .size(4.dp)
+                    .clip(if (modeRetro != null) RoundedCornerShape(0.dp) else CircleShape)
+                    .background(activeDotColor),
+              )
+            }
+          }
         }
       }
     }
 
     val bottomActionRow = @Composable {
-      val bottomIsRetro = rememberSurfaceInterfaceStyle().isRetro
-      val rightPillShape =
-        if (bottomIsRetro) RoundedCornerShape(0.dp)
-        else RoundedCornerShape(
+      val bottomStyle = rememberSurfaceInterfaceStyle()
+      val bottomRetro = bottomStyle.retroPaletteOrNull()
+      val bottomSig = bottomStyle.signaturePaletteOrNull()
+      val rightPillShape = when {
+        bottomRetro != null -> RoundedCornerShape(0.dp)
+        bottomSig != null -> RoundedCornerShape(bottomSig.controlCornerRadius)
+        else -> RoundedCornerShape(
           topStart = CornerSize(8.dp),
           bottomStart = CornerSize(8.dp),
           topEnd = CornerSize(50),
           bottomEnd = CornerSize(50),
         )
+      }
       val rightInactiveContainer =
         if (isDarkTheme) Color.White.copy(alpha = 0.14f)
         else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+      val timerActiveThemedFill =
+        bottomRetro?.primary
+          ?: bottomSig?.let { it.primary.copy(alpha = if (it.isDark) 0.24f else 0.18f) }
+      val timerActiveThemedBorder = bottomRetro?.border ?: bottomSig?.primary
+      val timerActiveContentTint = when {
+        bottomRetro != null -> bottomRetro.onPrimary
+        bottomSig != null -> if (bottomSig.isDark) bottomSig.primary else bottomSig.ink
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+      }
+      val timerInactiveTint = bottomRetro?.ink ?: bottomSig?.ink ?: MaterialTheme.colorScheme.onSurface
       Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
@@ -3600,7 +3908,7 @@ fun AudioPlayerControls(
               .widthIn(max = if (isPortrait) 320.dp else 360.dp)
               .fillMaxWidth(0.78f),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           playbackModeButtons()
           if (!isAudiobook) {
@@ -3633,9 +3941,11 @@ fun AudioPlayerControls(
                       .height(52.dp * audioButtonScale)
                       .audioGlassSurface(
                         shape = rightPillShape,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
                         highlightAlpha = 0.42f,
                         elevation = 4.dp,
+                        themedContainerColor = timerActiveThemedFill,
+                        themedBorderColor = timerActiveThemedBorder,
                       ),
                 ) {
                   Row(
@@ -3646,13 +3956,13 @@ fun AudioPlayerControls(
                     Icon(
                       imageVector = Icons.RoundedFilled.Timer,
                       contentDescription = "Sleep Timer",
-                      tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                      tint = timerActiveContentTint,
                       modifier = Modifier.size(18.dp * audioButtonScale),
                     )
                     Text(
                       text = DateUtils.formatElapsedTime(activeSleepTimerSeconds.toLong()),
                       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).withTabularDigits(),
-                      color = MaterialTheme.colorScheme.onPrimaryContainer,
+                      color = timerActiveContentTint,
                       maxLines = 1,
                       softWrap = false,
                     )
@@ -3678,7 +3988,7 @@ fun AudioPlayerControls(
                   Icon(
                     imageVector = Icons.RoundedFilled.Timer,
                     contentDescription = "Sleep Timer",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = timerInactiveTint,
                     modifier = Modifier.size(21.dp * audioButtonScale),
                   )
                 }
@@ -4944,6 +5254,8 @@ private fun Modifier.audioGlassSurface(
   highlightAlpha: Float = 0.28f,
   borderWidth: Dp = 1.dp,
   elevation: Dp = 4.dp,
+  themedContainerColor: Color? = null,
+  themedBorderColor: Color? = null,
 ): Modifier {
   val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val baseFallbackColor = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -4970,26 +5282,53 @@ private fun Modifier.audioGlassSurface(
   if (retroPalette != null) {
     val retroShape = if (shape is CornerBasedShape) RoundedCornerShape(0.dp) else shape
     return this
+      .padding(end = 2.5.dp, bottom = 2.5.dp)
       .retroHardShadow(interfaceStyle, offset = 2.5.dp)
       .clip(retroShape)
-      .background(retroPalette.surfaceAlt, retroShape)
-      .border(2.dp, retroPalette.border, retroShape)
+      .background(themedContainerColor ?: retroPalette.surfaceAlt, retroShape)
+      .border(2.dp, themedBorderColor ?: retroPalette.border, retroShape)
   }
   val sigPalette = interfaceStyle.signaturePaletteOrNull()
   if (sigPalette != null) {
+    val borderScale = rememberSurfaceBorderScale()
     val sigShape = if (shape is CornerBasedShape) RoundedCornerShape(sigPalette.controlCornerRadius) else shape
-    val sigBorder = sigPalette.toBorderStroke(rememberSurfaceBorderScale())
+    val sigBorder = when {
+      sigPalette.useDashedBorders -> null
+      themedBorderColor != null -> BorderStroke(sigPalette.borderWidth, themedBorderColor)
+      else -> sigPalette.toBorderStroke(borderScale)
+    }
+    val dashedBorderColor = themedBorderColor ?: sigPalette.border.copy(
+      alpha = (sigPalette.border.alpha * if (sigPalette.borderRespectsScale) borderScale else 1f).coerceIn(0f, 1f),
+    )
+    val showDashed =
+      sigPalette.useDashedBorders &&
+        (themedBorderColor != null || !sigPalette.borderRespectsScale || borderScale > 0f)
     return this
       .then(
         if (sigPalette.hardShadowColor != null) {
-          Modifier.neoBrutalShadow(interfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
+          Modifier
+            .padding(end = 2.5.dp, bottom = 2.5.dp)
+            .neoBrutalShadow(interfaceStyle, offset = 2.5.dp, cornerRadius = sigPalette.controlCornerRadius)
         } else {
           Modifier
         },
       )
       .clip(sigShape)
-      .background(sigPalette.surfaceAlt, sigShape)
-      .then(if (sigBorder != null) Modifier.border(sigBorder, sigShape) else Modifier)
+      .background(themedContainerColor ?: sigPalette.surfaceAlt, sigShape)
+      .softClayHighlight(interfaceStyle, cornerRadius = sigPalette.controlCornerRadius)
+      .then(
+        when {
+          showDashed ->
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = dashedBorderColor,
+              cornerRadius = sigPalette.controlCornerRadius,
+              strokeWidth = sigPalette.borderWidth,
+            )
+          sigBorder != null -> Modifier.border(sigBorder, sigShape)
+          else -> Modifier
+        },
+      )
   }
   val isBlurInterface =
     interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ||
