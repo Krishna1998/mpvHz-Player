@@ -278,6 +278,17 @@ private val HOME_YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
 private val HOME_SERIES_EP_SUFFIX_REGEX =
   Regex("""(?i)[\s._-]*(?:(?:season|series|s)[\s._-]*\d{1,2}[\s._-]*)?(?:S\d{1,2}[\s._-]*E\d{1,4}|\d{1,2}[xX]\d{1,4}|(?:EP?|Episode)[\s._-]*\d{1,4})(?![\p{L}\p{N}]).*$""")
 
+private fun filterMovieSubCategoryItems(
+  items: List<VideoWithPlaybackInfo>,
+  movieMetadataRepo: MovieMetadataRepository,
+  movieExcludedFolders: Set<String>,
+): List<VideoWithPlaybackInfo> =
+  items.filter {
+    val parentPath = java.io.File(it.video.path).parent.orEmpty()
+    parentPath !in movieExcludedFolders &&
+      MovieClassifier.isActualMovie(it.video, movieMetadataRepo.getMemoryCachedMetadata(it.video))
+  }
+
 private fun groupHomeVideoItemsForRail(
   items: List<VideoWithPlaybackInfo>,
 ): Pair<List<VideoWithPlaybackInfo>, Map<String, List<VideoWithPlaybackInfo>>> {
@@ -505,10 +516,16 @@ fun DualHorizonHeader(
   val onlineMusicArtworkRepository = koinInject<OnlineMusicArtworkRepository>()
   val minVideoMinutes by browserPreferences.minimumVideoHorizonDurationMinutes.collectAsState()
   val minVideoDurationMs = remember(minVideoMinutes) { (minVideoMinutes * 60 * 1000L).coerceAtLeast(0L) }
+  val movieMetadataRepo = koinInject<MovieMetadataRepository>()
+  val movieMetadataRevision by movieMetadataRepo.metadataRevision.collectAsState()
+  val movieExcludedFolders by browserPreferences.movieExcludedFolders.collectAsState()
 
   // 1. Separate video items and audio items (applying video duration cut-out)
   val videoItems = remember(videosWithInfo, minVideoDurationMs) {
     videosWithInfo.filter { !it.video.isAudio && (minVideoDurationMs <= 0L || it.video.duration >= minVideoDurationMs) }
+  }
+  val movieRailItems = remember(videosWithInfo, movieMetadataRevision, movieExcludedFolders) {
+    filterMovieSubCategoryItems(videosWithInfo, movieMetadataRepo, movieExcludedFolders)
   }
   val allAudioItems = remember(videosWithInfo) {
     videosWithInfo.filter { it.video.isAudio }
@@ -726,6 +743,7 @@ fun DualHorizonHeader(
   CinematicHorizonContent(
     modifier = modifier,
     videoItems = videoItems,
+    movieRailItems = movieRailItems,
     sortedAudioByTitle = sortedAudioByTitle,
     heroAudio = heroAudio,
     heroVideo = heroVideo,
@@ -844,6 +862,7 @@ fun DualHorizonHeader(
 private fun CinematicHorizonContent(
   modifier: Modifier = Modifier,
   videoItems: List<VideoWithPlaybackInfo>,
+  movieRailItems: List<VideoWithPlaybackInfo> = videoItems,
   sortedAudioByTitle: List<VideoWithPlaybackInfo>,
   heroAudio: VideoWithPlaybackInfo?,
   heroVideo: VideoWithPlaybackInfo?,
@@ -878,8 +897,8 @@ private fun CinematicHorizonContent(
   val portraitHeroHeight = (290f * spotlightScale.coerceIn(0.7f, 1.3f)).dp
 
   val hasDualHeroLandscape = isLandscape && showSpotlight && spotlightItem != null && showAudioPulsing && heroToDisplay != null
-  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(videoItems) {
-    groupHomeVideoItemsForRail(videoItems)
+  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(movieRailItems) {
+    groupHomeVideoItemsForRail(movieRailItems)
   }
 
   @Composable
@@ -1205,14 +1224,15 @@ fun DualHorizonRails(
   val showVideoRail by browserPreferences.dualHorizonShowVideoRail.collectAsState()
   val dualHorizonHeaderStyle by browserPreferences.dualHorizonHeaderStyle.collectAsState()
   val showMusicRail by browserPreferences.dualHorizonShowMusicRail.collectAsState()
-  val minVideoMinutes by browserPreferences.minimumVideoHorizonDurationMinutes.collectAsState()
-  val minVideoDurationMs = remember(minVideoMinutes) { (minVideoMinutes * 60 * 1000L).coerceAtLeast(0L) }
+  val movieMetadataRepo = koinInject<MovieMetadataRepository>()
+  val movieMetadataRevision by movieMetadataRepo.metadataRevision.collectAsState()
+  val movieExcludedFolders by browserPreferences.movieExcludedFolders.collectAsState()
 
-  val videoItems = remember(videosWithInfo, minVideoDurationMs) {
-    videosWithInfo.filter { !it.video.isAudio && (minVideoDurationMs <= 0L || it.video.duration >= minVideoDurationMs) }
+  val movieRailItems = remember(videosWithInfo, movieMetadataRevision, movieExcludedFolders) {
+    filterMovieSubCategoryItems(videosWithInfo, movieMetadataRepo, movieExcludedFolders)
   }
-  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(videoItems) {
-    groupHomeVideoItemsForRail(videoItems)
+  val (groupedVideoItems, seriesEpisodesByRepPath) = remember(movieRailItems) {
+    groupHomeVideoItemsForRail(movieRailItems)
   }
   val allAudioItems = remember(videosWithInfo) {
     videosWithInfo.filter { it.video.isAudio }

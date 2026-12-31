@@ -265,6 +265,7 @@ fun MoviesTabContent(
                 item = item,
                 mergedSeriesEpisodes = mergedEpisodes,
                 movieMetadataRepo = movieMetadataRepo,
+                metadataRevision = metadataRevision,
                 isSelected = isSelected,
                 onClick = { handleMovieTap(item) },
                 onPlayClick = { handleMovieTap(item) },
@@ -296,6 +297,7 @@ fun MoviesTabContent(
                 item = item,
                 mergedSeriesEpisodes = mergedEpisodes,
                 movieMetadataRepo = movieMetadataRepo,
+                metadataRevision = metadataRevision,
                 isSelected = isSelected,
                 onClick = { handleMovieTap(item) },
                 onLongClick = { selectionManager?.handleLongClick(item.video) },
@@ -353,17 +355,18 @@ private fun MoviePosterCard(
   item: VideoWithPlaybackInfo,
   mergedSeriesEpisodes: List<VideoWithPlaybackInfo>?,
   movieMetadataRepo: MovieMetadataRepository,
+  metadataRevision: Int,
   isSelected: Boolean,
   onClick: () -> Unit,
   onLongClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val video = item.video
-  var metadata by remember(video.path) {
+  var metadata by remember(video.path, metadataRevision) {
     mutableStateOf(movieMetadataRepo.getMemoryCachedMetadata(video))
   }
 
-  LaunchedEffect(video.path) {
+  LaunchedEffect(video.path, metadataRevision) {
     if (metadata == null) {
       metadata = movieMetadataRepo.getOrFetchMetadata(video)
     }
@@ -532,6 +535,7 @@ private fun MovieListItemCard(
   item: VideoWithPlaybackInfo,
   mergedSeriesEpisodes: List<VideoWithPlaybackInfo>?,
   movieMetadataRepo: MovieMetadataRepository,
+  metadataRevision: Int,
   isSelected: Boolean,
   onClick: () -> Unit,
   onPlayClick: () -> Unit,
@@ -539,11 +543,11 @@ private fun MovieListItemCard(
   modifier: Modifier = Modifier,
 ) {
   val video = item.video
-  var metadata by remember(video.path) {
+  var metadata by remember(video.path, metadataRevision) {
     mutableStateOf(movieMetadataRepo.getMemoryCachedMetadata(video))
   }
 
-  LaunchedEffect(video.path) {
+  LaunchedEffect(video.path, metadataRevision) {
     if (metadata == null) {
       metadata = movieMetadataRepo.getOrFetchMetadata(video)
     }

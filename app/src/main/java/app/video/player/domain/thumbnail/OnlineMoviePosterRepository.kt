@@ -24,6 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
@@ -56,6 +58,8 @@ private data class TmdbSearchResultItem(
   val backdrop: String? = null,
   val voteAverage: Double? = null,
   val popularity: Double? = null,
+  val originalLanguage: String? = null,
+  val originCountry: List<String> = emptyList(),
 )
 
 @Serializable
@@ -124,11 +128,6 @@ class OnlineMoviePosterRepository(
       val oldFile = posterFileForPath(oldPath)
       if (oldFile.isFile && oldFile.length() > 500) return true
     }
-    val parsed = MediaInfoParser.parse(video.displayName.ifBlank { video.title })
-    if (parsed.title.isNotBlank()) {
-      val fileByTitle = posterFileForTitleYear(parsed.title, parsed.year)
-      if (fileByTitle.isFile && fileByTitle.length() > 500) return true
-    }
     return false
   }
 
@@ -145,11 +144,6 @@ class OnlineMoviePosterRepository(
         }
         return if (fileByPath.isFile && fileByPath.length() > 500) fileByPath else oldFile
       }
-    }
-    val parsed = MediaInfoParser.parse(video.displayName.ifBlank { video.title })
-    if (parsed.title.isNotBlank()) {
-      val fileByTitle = posterFileForTitleYear(parsed.title, parsed.year)
-      if (fileByTitle.isFile && fileByTitle.length() > 500) return fileByTitle
     }
     return null
   }
@@ -210,8 +204,8 @@ class OnlineMoviePosterRepository(
     }
     if (cleanTitle.isBlank()) return@withContext null
 
-    val cacheKey = cleanTitle.lowercase() + "_" + (parsed.year ?: "")
-    val lastFailed = negativeCache.get(cacheKey)
+    val pathKey = video.path.ifBlank { video.uri.toString() }
+    val lastFailed = negativeCache.get(pathKey)
     if (lastFailed != null && System.currentTimeMillis() - lastFailed < NEGATIVE_CACHE_TTL_MS) {
       return@withContext null
     }
@@ -226,10 +220,10 @@ class OnlineMoviePosterRepository(
     }
 
     if (fetchedBitmap != null && !fetchedBitmap.isRecycled) {
-      memoryCache.put(video.path.ifBlank { video.uri.toString() }, fetchedBitmap)
+      memoryCache.put(pathKey, fetchedBitmap)
       return@withContext fetchedBitmap
     } else {
-      negativeCache.put(cacheKey, System.currentTimeMillis())
+      negativeCache.put(pathKey, System.currentTimeMillis())
       return@withContext null
     }
   }
@@ -246,11 +240,11 @@ class OnlineMoviePosterRepository(
     }
     if (cleanTitle.isBlank()) return
 
-    val cacheKey = cleanTitle.lowercase() + "_" + (parsed.year ?: "")
-    val lastFailed = negativeCache.get(cacheKey)
+    val pathKey = video.path.ifBlank { video.uri.toString() }
+    val lastFailed = negativeCache.get(pathKey)
     if (lastFailed != null && System.currentTimeMillis() - lastFailed < NEGATIVE_CACHE_TTL_MS) return
 
-    if (ongoingFetches.containsKey(cacheKey)) return
+    if (ongoingFetches.containsKey(pathKey)) return
 
     val job = scope.launch {
       try {
@@ -260,10 +254,10 @@ class OnlineMoviePosterRepository(
         }
       } catch (_: Exception) {
       } finally {
-        ongoingFetches.remove(cacheKey)
+        ongoingFetches.remove(pathKey)
       }
     }
-    ongoingFetches[cacheKey] = job
+    ongoingFetches[pathKey] = job
   }
 
   private suspend fun downloadPosterForMedia(
@@ -305,37 +299,58 @@ class OnlineMoviePosterRepository(
     year: String?,
     type: String,
   ): String? = runCatching {
-    val encoded = URLEncoder.encode(title, "UTF-8")
-    val url = "$TMDB_SEARCH_URL?q=$encoded"
-    val req = Request.Builder()
-      .url(url)
-      .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
-      .build()
-
-    client.newCall(req).awaitResponse().use { response ->
-      if (!response.isSuccessful) return@use null
-      val body = response.body.string()
-      val results = json.decodeFromString<TmdbSearchResponse>(body).results
-      if (results.isEmpty()) return@use null
-
-      // Pick best match
-      val match = when {
-        year != null -> results.firstOrNull { it.releaseYear == year }
-          ?: results.firstOrNull { it.releaseYear?.startsWith(year.take(3)) == true }
-          ?: results.firstOrNull { it.mediaType.equals(type, ignoreCase = true) }
-          ?: results[0]
-        else -> results.firstOrNull { it.mediaType.equals(type, ignoreCase = true) } ?: results[0]
+    suspend fun queryTmdb(q: String): List<TmdbSearchResultItem> = runCatching {
+      val encoded = URLEncoder.encode(q, "UTF-8")
+      val url = "$TMDB_SEARCH_URL?q=$encoded"
+      val req = Request.Builder()
+        .url(url)
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+        .build()
+      client.newCall(req).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@use emptyList()
+        val body = response.body.string()
+        json.decodeFromString<TmdbSearchResponse>(body).results
       }
+    }.getOrDefault(emptyList())
 
-      // Prefer cinematic 16:9 landscape backdrop over vertical portrait poster
-      val backdrop = match.backdrop?.trim()?.takeIf { it.isNotBlank() }
-      if (backdrop != null) {
-        return@use formatTmdbBackdropUrl(backdrop)
-      }
-
-      val poster = match.poster?.trim()?.takeIf { it.isNotBlank() } ?: return@use null
-      formatTmdbPosterUrl(poster)
+    val cleanYear = year?.trim()?.takeIf { it.isNotBlank() }
+    val results = coroutineScope {
+      val plain = async { queryTmdb(title) }
+      val withYear = if (cleanYear != null && !title.contains(cleanYear)) {
+        async { queryTmdb("$title $cleanYear") }
+      } else null
+      buildList {
+        if (withYear != null) addAll(withYear.await())
+        addAll(plain.await())
+      }.distinctBy { it.id to it.mediaType }
     }
+    if (results.isEmpty()) return@runCatching null
+
+    // Pick best match without blindly falling back to wrong-year titles
+    val queryYearInt = cleanYear?.take(4)?.toIntOrNull()
+    val match = when {
+      queryYearInt != null -> {
+        val compatible = results.filter { item ->
+          val rYear = item.releaseYear?.take(4)?.toIntOrNull()
+          rYear == null || kotlin.math.abs(queryYearInt - rYear) <= 1
+        }
+        compatible.firstOrNull { it.releaseYear == cleanYear && it.mediaType.equals(type, ignoreCase = true) }
+          ?: compatible.firstOrNull { it.releaseYear == cleanYear }
+          ?: compatible.firstOrNull { it.mediaType.equals(type, ignoreCase = true) }
+          ?: compatible.firstOrNull()
+          ?: return@runCatching null
+      }
+      else -> results.firstOrNull { it.mediaType.equals(type, ignoreCase = true) } ?: results[0]
+    }
+
+    // Prefer cinematic 16:9 landscape backdrop over vertical portrait poster
+    val backdrop = match.backdrop?.trim()?.takeIf { it.isNotBlank() }
+    if (backdrop != null) {
+      return@runCatching formatTmdbBackdropUrl(backdrop)
+    }
+
+    val poster = match.poster?.trim()?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    formatTmdbPosterUrl(poster)
   }.getOrNull()
 
   private fun formatTmdbBackdropUrl(backdrop: String): String = when {
@@ -419,15 +434,9 @@ class OnlineMoviePosterRepository(
       val bytes = response.body.bytes()
       if (bytes.size < 500) return@use null
 
-      // Save to file by path
+      // Save strictly by file path so same-title / year-less movies never collide
       val pathFile = posterFileForPath(video.path.ifBlank { video.uri.toString() })
       FileOutputStream(pathFile).use { it.write(bytes) }
-
-      // Also save to file by title_year for instant reuse
-      val titleFile = posterFileForTitleYear(title, year)
-      if (!titleFile.exists() || titleFile.length() == 0L) {
-        FileOutputStream(titleFile).use { it.write(bytes) }
-      }
 
       decodeBitmapFromBytes(bytes, widthPx, heightPx)
     }
@@ -495,6 +504,17 @@ class OnlineMoviePosterRepository(
           oldFile.copyTo(newFile, overwrite = false)
         }
       }
+    }
+  }
+
+  fun evictPosterForVideo(video: Video) {
+    val pathKey = video.path.ifBlank { video.uri.toString() }
+    ongoingFetches.remove(pathKey)?.cancel()
+    negativeCache.remove(pathKey)
+    memoryCache.remove(pathKey)
+    runCatching {
+      val file = posterFileForPath(pathKey)
+      if (file.exists()) file.delete()
     }
   }
 

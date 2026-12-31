@@ -295,26 +295,8 @@ object AppearancePreferencesScreen : Screen {
             // Leave previews off a painted panel; only the actual preference controls
             // belong to the per-item connected background group.
             Column(modifier = Modifier.fillMaxWidth()) {
-              val showDailyGreeting by preferences.showDailyGreeting.collectAsState()
               val showIndianFestivalWishes by preferences.showIndianFestivalWishes.collectAsState()
               PreferenceCard {
-                ExpressivePreferenceItem(standalone = false) {
-                  SwitchPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_home_daily_greeting_title),
-                    value = showDailyGreeting,
-                    onValueChange = { enabled ->
-                      preferences.showDailyGreeting.set(enabled)
-                      if (enabled) preferences.dismissedGreetingKey.set("")
-                    },
-                    title = { Text(stringResource(R.string.pref_home_daily_greeting_title)) },
-                    summary = {
-                      Text(
-                        text = stringResource(R.string.pref_home_daily_greeting_summary),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-                }
                 ExpressivePreferenceItem(standalone = false) {
                   SwitchPreference(
                     modifier = Modifier.settingsSearchTarget(R.string.pref_home_festival_wishes_title),

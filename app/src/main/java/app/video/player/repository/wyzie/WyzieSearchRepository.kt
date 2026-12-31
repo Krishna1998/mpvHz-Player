@@ -77,6 +77,8 @@ data class WyzieTmdbResult(
   val imdbId: String? = null,
   val voteAverage: Float? = null,
   val popularity: Double? = null,
+  val originalLanguage: String? = null,
+  val originCountry: List<String> = emptyList(),
 )
 
 @Serializable
@@ -768,6 +770,41 @@ class WyzieSearchRepository(
     }
 
   /**
+   * Queries both TMDB (title and optional "title year") and Cinemeta in parallel,
+   * returning deduplicated candidates so users can manually pick the right version
+   * when same-name movies conflict across years or industries.
+   */
+  suspend fun searchMediaCandidates(
+    query: String,
+    year: String? = null,
+  ): Result<List<WyzieTmdbResult>> =
+    withContext(Dispatchers.IO) {
+      try {
+        val cleanQuery = query.trim()
+        val cleanYear = year?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanQuery.isBlank()) return@withContext Result.success(emptyList())
+        val merged = coroutineScope {
+          val tmdbPlain = async { runCatching { tmdbSearch(cleanQuery) }.getOrDefault(emptyList()) }
+          val tmdbWithYear = if (cleanYear != null && !cleanQuery.contains(cleanYear)) {
+            async { runCatching { tmdbSearch("$cleanQuery $cleanYear") }.getOrDefault(emptyList()) }
+          } else null
+          val cinemeta = async { runCatching { cinemetaSearchMedia(cleanQuery) }.getOrDefault(emptyList()) }
+          buildList {
+            if (tmdbWithYear != null) addAll(tmdbWithYear.await())
+            addAll(tmdbPlain.await())
+            addAll(cinemeta.await())
+          }.distinctBy { it.id to it.mediaType }
+        }
+        Result.success(merged)
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (e: Exception) {
+        Log.w("WyzieSearchRepository", "Media candidate search failed: ${e.message}")
+        Result.failure(e)
+      }
+    }
+
+  /**
    * Resolves the single best TMDB/Cinemeta result for [query], preferring [expectedMediaType] ("tv" or "movie")
    * via [WyzieMediaMatcher] and falling back to Cinemeta search when Wyzie returns nothing.
    */
@@ -775,33 +812,51 @@ class WyzieSearchRepository(
     query: String,
     year: String? = null,
     expectedMediaType: String? = null,
+    languageHints: Set<String> = emptySet(),
   ): Result<WyzieTmdbResult?> =
     withContext(Dispatchers.IO) {
       try {
+        val cleanYear = year?.trim()?.takeIf { it.isNotBlank() }
+        val queryYearInt = cleanYear?.take(4)?.toIntOrNull()
         var cinemetaFallbackCache: List<WyzieTmdbResult>? = null
-        val candidates = buildList {
-          addAll(runCatching { tmdbSearch(query) }.getOrDefault(emptyList()))
-          if (isEmpty() && !year.isNullOrBlank()) {
-            addAll(runCatching { tmdbSearch("$query $year") }.getOrDefault(emptyList()))
+        val tmdbCandidates = coroutineScope {
+          val plain = async { runCatching { tmdbSearch(query) }.getOrDefault(emptyList()) }
+          val withYear = if (cleanYear != null && !query.contains(cleanYear)) {
+            async { runCatching { tmdbSearch("$query $cleanYear") }.getOrDefault(emptyList()) }
+          } else null
+          buildList {
+            if (withYear != null) addAll(withYear.await())
+            addAll(plain.await())
+          }.distinctBy { it.id to it.mediaType }
+        }
+        val candidates = if (tmdbCandidates.isNotEmpty()) {
+          tmdbCandidates
+        } else {
+          val cinemeta = runCatching { cinemetaSearchMedia(query) }.getOrDefault(emptyList())
+          cinemetaFallbackCache = cinemeta
+          cinemeta
+        }
+        fun compatibleFallback(pool: List<WyzieTmdbResult>): WyzieTmdbResult? {
+          if (pool.isEmpty()) return null
+          if (queryYearInt == null) return bestTmdbResult(pool, null)
+          val yearCompatible = pool.filter { candidate ->
+            val rYear = candidate.releaseYear?.take(4)?.toIntOrNull()
+            rYear == null || kotlin.math.abs(queryYearInt - rYear) <= 1
           }
-          if (isEmpty()) {
-            val cinemeta = runCatching { cinemetaSearchMedia(query) }.getOrDefault(emptyList())
-            cinemetaFallbackCache = cinemeta
-            addAll(cinemeta)
-          }
+          return if (yearCompatible.isNotEmpty()) bestTmdbResult(yearCompatible, cleanYear) else null
         }
         val matched = when {
           expectedMediaType != null -> {
-            WyzieMediaMatcher.pickBest(candidates, expectedMediaType, query, year)
+            WyzieMediaMatcher.pickBest(candidates, expectedMediaType, query, cleanYear, languageHints)
               ?: run {
                 val cinemetaCandidates = cinemetaFallbackCache
                   ?: runCatching { cinemetaSearchMedia(query) }.getOrDefault(emptyList())
-                WyzieMediaMatcher.pickBest(cinemetaCandidates, expectedMediaType, query, year)
+                WyzieMediaMatcher.pickBest(cinemetaCandidates, expectedMediaType, query, cleanYear, languageHints)
               }
-              ?: bestTmdbResult(candidates.filter { it.mediaType.equals(expectedMediaType, ignoreCase = true) }, year)
-              ?: bestTmdbResult(candidates, year)
+              ?: compatibleFallback(candidates.filter { it.mediaType.equals(expectedMediaType, ignoreCase = true) })
+              ?: compatibleFallback(candidates)
           }
-          else -> bestTmdbResult(candidates, year)
+          else -> compatibleFallback(candidates)
         }
         Result.success(matched)
       } catch (cancellation: CancellationException) {

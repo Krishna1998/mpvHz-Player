@@ -4,25 +4,28 @@
 
 package app.video.player.ui.browser.cinematichorizon
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,12 +35,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.video.player.R
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.ui.background.FestivalDates
@@ -48,13 +60,17 @@ import org.koin.compose.koinInject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.MonthDay
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private data class HomeFestivalWish(
   val id: String,
   val title: String,
   val subtitle: String,
-  val emoji: String,
   val accentColor: Color,
+  val warmColor: Color,
+  @DrawableRes val artworkRes: Int,
 )
 
 private object IndianFestivalCalendar {
@@ -133,33 +149,33 @@ private object IndianFestivalCalendar {
     val md = MonthDay.from(date)
     return when {
       FestivalDates.diwali[y]?.let { date in it.minusDays(2)..it.plusDays(2) } == true ->
-        HomeFestivalWish("diwali", "Happy Diwali", "Festival of Lights!", "\uD83E\uDE94", Color(0xFFFFB74D))
+        HomeFestivalWish("diwali", "Happy Diwali", "Festival of Lights!", Color(0xFFFFB74D), Color(0xFFFEF08A), R.drawable.festival_banner_diwali)
       FestivalDates.holi[y]?.let { date in it.minusDays(1)..it } == true ->
-        HomeFestivalWish("holi", "Happy Holi", "Festival of Colors!", "\uD83C\uDFA8", Color(0xFFFF5CA8))
+        HomeFestivalWish("holi", "Happy Holi", "Festival of Colors!", Color(0xFFFF5CA8), Color(0xFFFDE047), R.drawable.festival_banner_holi)
       md == MonthDay.of(1, 26) ->
-        HomeFestivalWish("republic_day", "Happy Republic Day", "26 January Special", "\uD83C\uDDEE\uD83C\uDDF3", Color(0xFFFF9933))
+        HomeFestivalWish("republic_day", "Happy Republic Day", "26 January Special", Color(0xFFFF9933), Color(0xFFFFB74D), R.drawable.festival_banner_india)
       md == MonthDay.of(8, 15) ->
-        HomeFestivalWish("independence_day", "Happy Independence Day", "15 August Special", "\uD83C\uDDEE\uD83C\uDDF3", Color(0xFFFF9933))
+        HomeFestivalWish("independence_day", "Happy Independence Day", "15 August Special", Color(0xFFFF9933), Color(0xFFFFB74D), R.drawable.festival_banner_india)
       md in MonthDay.of(1, 13)..MonthDay.of(1, 15) ->
-        HomeFestivalWish("sankranti", "Happy Makar Sankranti", "Lohri & Pongal Wishes!", "\uD83C\uDF3E", Color(0xFFFFCA28))
+        HomeFestivalWish("sankranti", "Happy Makar Sankranti", "Lohri & Pongal Wishes!", Color(0xFFFFCA28), Color(0xFFFDE68A), R.drawable.festival_banner_sankranti)
       eidUlFitr[y]?.let { date == it } == true ->
-        HomeFestivalWish("eid_fitr", "Eid Mubarak", "Wishing you joy & peace!", "\uD83C\uDF19", Color(0xFFFFD54F))
+        HomeFestivalWish("eid_fitr", "Eid Mubarak", "Wishing you joy & peace!", Color(0xFF2DD4BF), Color(0xFFFDE68A), R.drawable.festival_banner_eid)
       eidUlAdha[y]?.let { date == it } == true ->
-        HomeFestivalWish("eid_adha", "Eid-ul-Adha Mubarak", "Warm wishes to you!", "\uD83C\uDF19", Color(0xFFFFD54F))
+        HomeFestivalWish("eid_adha", "Eid-ul-Adha Mubarak", "Warm wishes to you!", Color(0xFF2DD4BF), Color(0xFFFDE68A), R.drawable.festival_banner_eid)
       rakshaBandhan[y]?.let { date == it } == true ->
-        HomeFestivalWish("rakhi", "Happy Raksha Bandhan", "Celebrating the bond!", "\uD83C\uDF80", Color(0xFFF06292))
+        HomeFestivalWish("rakhi", "Happy Raksha Bandhan", "Celebrating the bond!", Color(0xFFF06292), Color(0xFFFCE7F3), R.drawable.festival_banner_rakhi)
       janmashtami[y]?.let { date == it } == true ->
-        HomeFestivalWish("janmashtami", "Happy Janmashtami", "Jai Shri Krishna!", "\uD83E\uDD9A", Color(0xFF4FC3F7))
+        HomeFestivalWish("janmashtami", "Happy Janmashtami", "Jai Shri Krishna!", Color(0xFF4FC3F7), Color(0xFFBAE6FD), R.drawable.festival_banner_janmashtami)
       ganeshChaturthi[y]?.let { date == it } == true ->
-        HomeFestivalWish("ganesh", "Ganpati Bappa Morya", "Happy Ganesh Chaturthi!", "\uD83D\uDE4F", Color(0xFFFFA726))
+        HomeFestivalWish("ganesh", "Ganpati Bappa Morya", "Happy Ganesh Chaturthi!", Color(0xFFFFA726), Color(0xFFFDE68A), R.drawable.festival_banner_ganesh)
       dussehra[y]?.let { date == it } == true ->
-        HomeFestivalWish("dussehra", "Happy Dussehra", "Victory of Good over Evil!", "\uD83C\uDFF9", Color(0xFFFF8A65))
+        HomeFestivalWish("dussehra", "Happy Dussehra", "Victory of Good over Evil!", Color(0xFFFF8A65), Color(0xFFFDBA74), R.drawable.festival_banner_dussehra)
       chhathPuja[y]?.let { date == it } == true ->
-        HomeFestivalWish("chhath", "Happy Chhath Puja", "Jai Chhathi Maiya!", "\uD83C\uDF05", Color(0xFFFFB74D))
+        HomeFestivalWish("chhath", "Happy Chhath Puja", "Jai Chhathi Maiya!", Color(0xFFFFB74D), Color(0xFFFEF08A), R.drawable.festival_banner_chhath)
       md == MonthDay.of(12, 25) ->
-        HomeFestivalWish("christmas", "Merry Christmas", "Warm wishes to you!", "\uD83C\uDF84", Color(0xFFEF5350))
+        HomeFestivalWish("christmas", "Merry Christmas", "Warm wishes to you!", Color(0xFFEF5350), Color(0xFFFDE68A), R.drawable.festival_banner_christmas)
       md == MonthDay.of(12, 31) || md == MonthDay.of(1, 1) ->
-        HomeFestivalWish("new_year", "Happy New Year", "Cheers to a great year!", "\uD83C\uDF86", Color(0xFF7C4DFF))
+        HomeFestivalWish("new_year", "Happy New Year", "Cheers to a great year!", Color(0xFFA78BFA), Color(0xFFFDE68A), R.drawable.festival_banner_new_year)
       else -> null
     }
   }
@@ -169,15 +185,20 @@ private data class TimeGreeting(
   val id: String,
   val title: String,
   val subtitle: String,
-  val emoji: String,
+  val softColor: Color,
+  val warmColor: Color,
 )
+
+private val INLINE_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
+private val DAY_OF_WEEK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+private val MONTH_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
 
 private fun currentTimeGreeting(hour: Int = LocalTime.now().hour): TimeGreeting =
   when (hour) {
-    in 5..11 -> TimeGreeting("morning", "Good Morning", "Start your day with great media", "\u2600\uFE0F")
-    in 12..16 -> TimeGreeting("afternoon", "Good Afternoon", "Hope you're having a great day", "\uD83C\uDF24\uFE0F")
-    in 17..20 -> TimeGreeting("evening", "Good Evening", "Time to unwind & enjoy", "\uD83C\uDF06")
-    else -> TimeGreeting("night", "Good Night", "Relax with music or a movie", "\uD83C\uDF19")
+    in 5..11 -> TimeGreeting("morning", "Good Morning", "Start your day with great media", Color(0xFFFDE68A), Color(0xFFFEF08A))
+    in 12..16 -> TimeGreeting("afternoon", "Good Afternoon", "Hope you're having a great day", Color(0xFFBAE6FD), Color(0xFFF0F9FF))
+    in 17..20 -> TimeGreeting("evening", "Good Evening", "Time to unwind & enjoy", Color(0xFFFDBA74), Color(0xFFFDE68A))
+    else -> TimeGreeting("night", "Good Night", "Relax with music or a movie", Color(0xFFD6BCFA), Color(0xFFE9D5FF))
   }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -194,120 +215,283 @@ fun HomeGreetingBanner(
   val today = remember { LocalDate.now() }
   val timeGreeting = remember { currentTimeGreeting() }
   val festivalWish = remember(today) { IndianFestivalCalendar.todayWish(today) }
-
   val activeFestival = if (showFestival) festivalWish else null
 
-  // Option C: permanent minimal borderless text greeting (never dismissed, no card box or gradient).
+  val inlineDate = remember(today) { today.format(INLINE_DATE_FORMATTER).uppercase(Locale.ENGLISH) }
+  val dayOfWeekLabel = remember(today) { today.format(DAY_OF_WEEK_FORMATTER).uppercase(Locale.ENGLISH) }
+  val dayNumberLabel = remember(today) { today.dayOfMonth.toString().padStart(2, '0') }
+  val monthLabel = remember(today) { today.format(MONTH_FORMATTER).uppercase(Locale.ENGLISH) }
+
+  // Permanent greeting banner:
+  // - Festival days (W1 @ 85%): borderless OLED watermark artwork + inline date eyebrow.
+  // - Normal days (D2): minimal greeting + hairline divider + stacked live date stamp.
   AnimatedVisibility(
     visible = true,
     enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220)) + expandVertically(tween(240)),
     exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(160)) + shrinkVertically(tween(200)),
   ) {
-    val emoji = activeFestival?.emoji ?: timeGreeting.emoji
-    val title = activeFestival?.title ?: timeGreeting.title
-    val subtitle =
-      if (activeFestival != null) "${timeGreeting.title} • ${activeFestival.subtitle}"
-      else timeGreeting.subtitle
-    val useLightInk = wallpaperActive && isDark
-    val useDarkInk = wallpaperActive && !isDark
-    val textShadow =
-      when {
-        useLightInk ->
-          Shadow(
-            color = Color.Black.copy(alpha = 0.78f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 6f,
-          )
-        useDarkInk ->
-          Shadow(
-            color = Color.White.copy(alpha = 0.72f),
-            offset = Offset(0f, 1f),
-            blurRadius = 4f,
-          )
-        else -> null
-      }
+    if (activeFestival != null) {
+      FestivalWatermarkBanner(
+        festival = activeFestival,
+        timeGreeting = timeGreeting,
+        inlineDate = inlineDate,
+        isDark = isDark,
+        wallpaperActive = wallpaperActive,
+        modifier = modifier,
+      )
+    } else {
+      DailyDateStampBanner(
+        timeGreeting = timeGreeting,
+        dayOfWeekLabel = dayOfWeekLabel,
+        dayNumberLabel = dayNumberLabel,
+        monthLabel = monthLabel,
+        isDark = isDark,
+        wallpaperActive = wallpaperActive,
+        modifier = modifier,
+      )
+    }
+  }
+}
 
-    Row(
-      modifier = modifier
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FestivalWatermarkBanner(
+  festival: HomeFestivalWish,
+  timeGreeting: TimeGreeting,
+  inlineDate: String,
+  isDark: Boolean,
+  wallpaperActive: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val artworkBitmap = remember(festival.artworkRes) {
+    ImageBitmap.imageResource(context.resources, festival.artworkRes)
+  }
+  val useLightCardFallback = !isDark && !wallpaperActive
+  val textShadow = Shadow(
+    color = Color.Black.copy(alpha = 0.80f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 8f,
+  )
+
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .heightIn(min = 104.dp)
+      .then(
+        if (useLightCardFallback) {
+          Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF0A0A0E), Color(0xFF14111B))))
+        } else {
+          Modifier
+        },
+      ),
+    contentAlignment = Alignment.CenterStart,
+  ) {
+    // Fit 16:9 artwork by height on the right edge (no vertical cropping) and screen-blend
+    // pure #000 pixels cleanly into OLED black or custom wallpapers at 85% opacity.
+    Canvas(modifier = Modifier.matchParentSize()) {
+      val dstH = size.height.coerceAtLeast(1f)
+      val aspect = artworkBitmap.width.toFloat() / artworkBitmap.height.toFloat().coerceAtLeast(1f)
+      val dstW = (dstH * aspect).coerceAtLeast(1f)
+      val dstOffsetX = (size.width - dstW).roundToInt()
+      drawImage(
+        image = artworkBitmap,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(artworkBitmap.width, artworkBitmap.height),
+        dstOffset = IntOffset(dstOffsetX, 0),
+        dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
+        alpha = 0.85f,
+        blendMode = if (useLightCardFallback) BlendMode.SrcOver else BlendMode.Screen,
+      )
+    }
+
+    Column(
+      modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 4.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+        .padding(
+          start = if (useLightCardFallback) 16.dp else 4.dp,
+          end = 108.dp,
+          top = 12.dp,
+          bottom = 12.dp,
+        ),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      // Show emblem only on festivals; keep everyday greetings clean text-only.
-      if (activeFestival != null) {
-        Box(
-          modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(
-              when {
-                useLightInk -> Color.Black.copy(alpha = 0.42f)
-                useDarkInk -> Color.White.copy(alpha = 0.56f)
-                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-              },
-            )
-            .then(
-              if (wallpaperActive) {
-                Modifier.border(
-                  BorderStroke(0.8.dp, if (useLightInk) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)),
-                  CircleShape,
-                )
-              } else {
-                Modifier
-              },
-            ),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = emoji,
-            fontSize = 22.sp,
-          )
-        }
-      }
+      Text(
+        text = "${timeGreeting.title.uppercase(Locale.ENGLISH)} · $inlineDate",
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = 10.5.sp,
+          letterSpacing = 1.3.sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Bold,
+        color = festival.warmColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+      )
+      Text(
+        text = festival.title,
+        style = MaterialTheme.typography.headlineSmall.copy(
+          fontSize = 25.sp,
+          lineHeight = 29.sp,
+          letterSpacing = (-0.55).sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Black,
+        color = Color.White,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+      )
+      Text(
+        text = festival.subtitle,
+        style = MaterialTheme.typography.bodyMedium.copy(
+          fontSize = 13.sp,
+          lineHeight = 17.sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Medium,
+        color = Color.White.copy(alpha = 0.78f),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+      )
+    }
+  }
+}
 
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.headlineSmall.copy(
-            fontSize = 24.sp,
-            lineHeight = 29.sp,
-            letterSpacing = (-0.3).sp,
-            shadow = textShadow,
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DailyDateStampBanner(
+  timeGreeting: TimeGreeting,
+  dayOfWeekLabel: String,
+  dayNumberLabel: String,
+  monthLabel: String,
+  isDark: Boolean,
+  wallpaperActive: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val useLightInk = wallpaperActive && isDark
+  val useDarkInk = wallpaperActive && !isDark
+  val textShadow =
+    when {
+      useLightInk -> Shadow(Color.Black.copy(alpha = 0.78f), Offset(0f, 1.5f), 6f)
+      useDarkInk -> Shadow(Color.White.copy(alpha = 0.72f), Offset(0f, 1f), 4f)
+      else -> null
+    }
+  val primaryTextColor = when {
+    useLightInk -> Color.White
+    useDarkInk -> Color(0xFF111318)
+    else -> MaterialTheme.colorScheme.onSurface
+  }
+  val secondaryTextColor = when {
+    useLightInk -> Color.White.copy(alpha = 0.80f)
+    useDarkInk -> Color(0xFF111318).copy(alpha = 0.72f)
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+  }
+  val stampNumColor = if (isDark) timeGreeting.warmColor else MaterialTheme.colorScheme.primary
+  val stampMonColor = if (isDark) timeGreeting.softColor else MaterialTheme.colorScheme.onSurfaceVariant
+  val dividerColor = if (isDark) Color.White.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant
+
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(horizontal = 4.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+      Text(
+        text = timeGreeting.title,
+        style = MaterialTheme.typography.headlineSmall.copy(
+          fontSize = 25.sp,
+          lineHeight = 29.sp,
+          letterSpacing = (-0.55).sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Black,
+        color = primaryTextColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+      )
+      Text(
+        text = timeGreeting.subtitle,
+        style = MaterialTheme.typography.bodyMedium.copy(
+          fontSize = 13.sp,
+          lineHeight = 17.sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Medium,
+        color = secondaryTextColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+      )
+    }
+
+    Box(
+      modifier = Modifier
+        .width(1.dp)
+        .height(44.dp)
+        .background(
+          Brush.verticalGradient(
+            listOf(Color.Transparent, dividerColor, Color.Transparent),
           ),
-          fontWeight = FontWeight.ExtraBold,
-          color = when {
-            useLightInk -> Color.White
-            useDarkInk -> Color(0xFF111318)
-            else -> MaterialTheme.colorScheme.onSurface
-          },
-          maxLines = 1,
-          softWrap = false,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-        )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            shadow = textShadow,
-          ),
-          fontWeight = FontWeight.Medium,
-          color = when {
-            useLightInk -> Color.White.copy(alpha = 0.85f)
-            useDarkInk -> Color(0xFF111318).copy(alpha = 0.78f)
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
-          },
-          maxLines = 1,
-          softWrap = false,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-        )
-      }
+        ),
+    )
+
+    Column(
+      modifier = Modifier.widthIn(min = 44.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+      Text(
+        text = dayOfWeekLabel,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = 9.sp,
+          lineHeight = 10.sp,
+          letterSpacing = 1.4.sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Bold,
+        color = secondaryTextColor.copy(alpha = 0.72f),
+        textAlign = TextAlign.Center,
+      )
+      Text(
+        text = dayNumberLabel,
+        style = MaterialTheme.typography.titleLarge.copy(
+          fontSize = 22.sp,
+          lineHeight = 23.sp,
+          letterSpacing = (-0.6).sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.Black,
+        color = stampNumColor,
+        textAlign = TextAlign.Center,
+      )
+      Text(
+        text = monthLabel,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = 9.5.sp,
+          lineHeight = 10.sp,
+          letterSpacing = 1.4.sp,
+          shadow = textShadow,
+        ),
+        fontWeight = FontWeight.ExtraBold,
+        color = stampMonColor,
+        textAlign = TextAlign.Center,
+      )
     }
   }
 }

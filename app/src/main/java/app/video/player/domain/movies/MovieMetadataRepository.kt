@@ -12,7 +12,9 @@ package app.video.player.domain.movies
 import android.content.Context
 import android.util.Log
 import app.video.player.domain.media.model.Video
+import app.video.player.repository.wyzie.WyzieMediaMatcher
 import app.video.player.repository.wyzie.WyzieSearchRepository
+import app.video.player.repository.wyzie.WyzieTmdbResult
 import app.video.player.utils.media.MediaInfoParser
 import app.video.player.utils.storage.VideoScanUtils
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +55,8 @@ data class MovieMetadata(
   val isMovieOverride: Boolean? = null,
   val mediaType: String? = null,
   val imdbId: String? = null,
+  val originalLanguage: String? = null,
+  val originCountry: List<String> = emptyList(),
   val episodeTitles: Map<String, String> = emptyMap(),
   val episodeStills: Map<String, String> = emptyMap(),
   val episodeOverviews: Map<String, String> = emptyMap(),
@@ -215,13 +219,25 @@ class MovieMetadataRepository(
 
       try {
         val expectedType = if (isSeries) "tv" else "movie"
-        val matchResult = wyzieSearchRepository.findBestMediaMatch(cleanTitle, year, expectedMediaType = expectedType)
+        val languageHints = WyzieMediaMatcher.detectLanguageHints(
+          video.displayName,
+          video.title,
+          video.bucketDisplayName,
+          video.path,
+        )
+        val matchResult = wyzieSearchRepository.findBestMediaMatch(
+          query = cleanTitle,
+          year = year,
+          expectedMediaType = expectedType,
+          languageHints = languageHints,
+        )
         val tmdb = matchResult.getOrNull()
         if (tmdb != null) {
           val posterUrl = formatImageUrl(tmdb.poster, isBackdrop = false)
           val backdropUrl = formatImageUrl(tmdb.backdrop, isBackdrop = true)
           movieMeta = movieMeta.copy(
             title = tmdb.title.takeIf { it.isNotBlank() } ?: cleanTitle,
+            originalTitle = tmdb.originalTitle,
             releaseYear = tmdb.releaseYear ?: year,
             synopsis = tmdb.overview?.takeIf { it.isNotBlank() },
             posterUrl = posterUrl,
@@ -230,6 +246,8 @@ class MovieMetadataRepository(
             tmdbId = tmdb.id,
             mediaType = tmdb.mediaType,
             imdbId = tmdb.imdbId,
+            originalLanguage = tmdb.originalLanguage,
+            originCountry = tmdb.originCountry,
           )
         }
       } catch (e: Exception) {
@@ -318,6 +336,54 @@ class MovieMetadataRepository(
       cacheFileForPath(pathKey).writeText(json.encodeToString(meta))
     }
     _metadataRevision.update { it + 1 }
+  }
+
+  suspend fun applyTmdbMatch(
+    video: Video,
+    base: MovieMetadata?,
+    tmdb: WyzieTmdbResult,
+    seasonsToEnrich: List<Int> = emptyList(),
+  ): MovieMetadata = withContext(Dispatchers.IO) {
+    val pathKey = video.path.ifBlank { video.uri.toString() }
+    val sameEntry = base != null && base.tmdbId == tmdb.id && base.mediaType == tmdb.mediaType
+    val durationFormatted = base?.durationFormatted?.takeIf { it.isNotBlank() }
+      ?: video.durationFormatted.ifBlank {
+        if (video.duration > 0) VideoScanUtils.formatDuration(video.duration) else ""
+      }
+    val resolution = base?.resolution?.takeIf { it.isNotBlank() } ?: if (video.height > 0) {
+      when {
+        video.height >= 2160 || video.width >= 3840 -> "4K"
+        video.height >= 1080 || video.width >= 1920 -> "1080p"
+        video.height >= 720 || video.width >= 1280 -> "720p"
+        else -> "${video.height}p"
+      }
+    } else ""
+    var updated = MovieMetadata(
+      title = tmdb.title.takeIf { it.isNotBlank() } ?: base?.title ?: video.displayName,
+      originalTitle = tmdb.originalTitle,
+      releaseYear = tmdb.releaseYear ?: base?.releaseYear,
+      durationFormatted = durationFormatted,
+      resolution = resolution,
+      synopsis = tmdb.overview?.takeIf { it.isNotBlank() },
+      posterUrl = formatImageUrl(tmdb.poster, isBackdrop = false),
+      backdropUrl = formatImageUrl(tmdb.backdrop, isBackdrop = true),
+      voteAverage = tmdb.voteAverage?.toDouble(),
+      tmdbId = tmdb.id,
+      sourcePath = pathKey,
+      isMovieOverride = base?.isMovieOverride,
+      mediaType = tmdb.mediaType,
+      imdbId = tmdb.imdbId,
+      originalLanguage = tmdb.originalLanguage,
+      originCountry = tmdb.originCountry,
+      episodeTitles = if (sameEntry) base.episodeTitles else emptyMap(),
+      episodeStills = if (sameEntry) base.episodeStills else emptyMap(),
+      episodeOverviews = if (sameEntry) base.episodeOverviews else emptyMap(),
+    )
+    if (tmdb.mediaType.equals("tv", ignoreCase = true) && seasonsToEnrich.isNotEmpty()) {
+      updated = fetchEpisodeDetailsInto(updated, seasonsToEnrich.distinct())
+    }
+    persistMetadata(pathKey, updated)
+    updated
   }
 
   suspend fun saveCustomMetadata(video: Video, updated: MovieMetadata) = withContext(Dispatchers.IO) {

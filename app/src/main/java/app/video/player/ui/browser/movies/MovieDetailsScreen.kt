@@ -12,6 +12,7 @@ package app.video.player.ui.browser.movies
 import androidx.compose.material3.TooltipAnchorPosition
 import app.video.player.ui.components.AppTooltipIconButton
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -45,11 +46,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,12 +64,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -98,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -108,17 +115,22 @@ import app.video.player.domain.movies.MovieClassifier
 import app.video.player.domain.movies.MovieMetadata
 import app.video.player.domain.movies.MovieMetadataRepository
 import app.video.player.domain.playbackstate.repository.PlaybackStateRepository
+import app.video.player.domain.thumbnail.OnlineMoviePosterRepository
 import app.video.player.domain.thumbnail.ThumbnailRepository
 import app.video.player.preferences.BrowserPreferences
 import app.video.player.presentation.Screen
 import app.video.player.presentation.components.RemoteImage
 import app.video.player.repository.MediaFileRepository
+import app.video.player.repository.wyzie.WyzieSearchRepository
+import app.video.player.repository.wyzie.WyzieTmdbResult
+import app.video.player.utils.media.MediaInfoParser
 import app.video.player.ui.browser.LocalNavigationBarHeight
 import app.video.player.ui.browser.dialogs.DeleteConfirmationDialog
 import app.video.player.ui.browser.videolist.videoPlaybackIdentifiers
 import app.video.player.ui.components.AppToast as Toast
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.mediainfo.MediaInfoActivity
 import app.video.player.ui.mediainfo.overviewBadges
 import app.video.player.ui.player.controls.components.MediaFormatBadges
 import app.video.player.ui.player.videoToFormatBadges
@@ -165,6 +177,8 @@ data class MovieDetailsScreen(
     val backStack = LocalBackStack.current
     val coroutineScope = rememberCoroutineScope()
     val movieMetadataRepo = koinInject<MovieMetadataRepository>()
+    val wyzieSearchRepository = koinInject<WyzieSearchRepository>()
+    val onlineMoviePosterRepo = koinInject<OnlineMoviePosterRepository>()
     val browserPreferences = koinInject<BrowserPreferences>()
     val thumbnailRepository = koinInject<ThumbnailRepository>()
     val playbackStateRepo = koinInject<PlaybackStateRepository>()
@@ -186,6 +200,8 @@ data class MovieDetailsScreen(
     var selectedSeason by remember { mutableIntStateOf(1) }
     var seasonInitialized by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showFixMatchDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -680,51 +696,213 @@ data class MovieDetailsScreen(
 
               Spacer(modifier = Modifier.height(6.dp))
 
-              // Prominent Full-Width Play Button (green when all episodes watched)
-              Button(
-                onClick = {
-                  MediaUtils.playFile(
-                    source = activeEpisode?.first ?: currentVideo,
-                    context = context,
-                    launchSource = "movie_details",
-                  )
-                },
-                shape = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
-                border = if (app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null,
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = if (allEpisodesWatched) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
-                  contentColor = if (allEpisodesWatched) Color.White else MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(52.dp),
+              // Prominent Play Button + More Options Menu (clean poster above)
+              val isRetroAction = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+              val actionButtonShape = if (isRetroAction) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
+              val actionButtonBorder = if (isRetroAction) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Button(
+                  onClick = {
+                    MediaUtils.playFile(
+                      source = activeEpisode?.first ?: currentVideo,
+                      context = context,
+                      launchSource = "movie_details",
+                    )
+                  },
+                  shape = actionButtonShape,
+                  border = actionButtonBorder,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = if (allEpisodesWatched) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                    contentColor = if (allEpisodesWatched) Color.White else MaterialTheme.colorScheme.onPrimary,
+                  ),
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
                 ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                  )
-                  val playLabel = if (activeEpisode != null) {
-                    val (epVid, epInf) = activeEpisode
-                    val epKey = MovieMetadataRepository.episodeKey(epInf.season, epInf.episode)
-                    val epName = currentMeta?.episodeTitles?.get(epKey)?.takeIf { it.isNotBlank() }
-                      ?: epVid.displayName.substringBeforeLast('.')
-                    "Play S%02dE%02d: %s".format(epInf.season, epInf.episode, epName)
-                  } else {
-                    "Play"
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.PlayArrow,
+                      contentDescription = null,
+                      modifier = Modifier.size(24.dp),
+                    )
+                    val playLabel = if (activeEpisode != null) {
+                      val (epVid, epInf) = activeEpisode
+                      val epKey = MovieMetadataRepository.episodeKey(epInf.season, epInf.episode)
+                      val epName = currentMeta?.episodeTitles?.get(epKey)?.takeIf { it.isNotBlank() }
+                        ?: epVid.displayName.substringBeforeLast('.')
+                      "Play S%02dE%02d: %s".format(epInf.season, epInf.episode, epName)
+                    } else {
+                      "Play"
+                    }
+                    Text(
+                      text = playLabel,
+                      style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                      ),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
-                  Text(
-                    text = playLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                      fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+                }
+
+                Box {
+                  Surface(
+                    onClick = { showMoreMenu = true },
+                    shape = actionButtonShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = actionButtonBorder ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(52.dp),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      if (isRefreshing) {
+                        CircularProgressIndicator(
+                          modifier = Modifier.size(20.dp),
+                          strokeWidth = 2.dp,
+                          color = MaterialTheme.colorScheme.onSurface,
+                        )
+                      } else {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.MoreVert,
+                          contentDescription = "More options",
+                          tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                      }
+                    }
+                  }
+
+                  val watchedTitle =
+                    if (isWatched) {
+                      stringResource(R.string.movie_details_mark_unwatched)
+                    } else {
+                      stringResource(R.string.movie_details_mark_watched)
+                    }
+                  DropdownMenu(
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false },
+                  ) {
+                    DropdownMenuItem(
+                      text = { Text(stringResource(R.string.movie_details_refresh)) },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Refresh,
+                          contentDescription = null,
+                          modifier = if (isRefreshing) Modifier.rotate(spinAngle) else Modifier,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        coroutineScope.launch {
+                          isRefreshing = true
+                          val seasonsPresent = seriesEpisodes.map { it.second.season }.distinct()
+                          val fresh = movieMetadataRepo.getOrFetchMetadata(
+                            video = currentVideo,
+                            forceRefresh = true,
+                            seasonsToEnrich = seasonsPresent,
+                          )
+                          metadata = fresh
+                          isRefreshing = false
+                          Toast.makeText(context, context.getString(R.string.movie_details_refresh), Toast.LENGTH_SHORT).show()
+                        }
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = { Text(stringResource(R.string.movie_details_edit)) },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Edit,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        showEditDialog = true
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = { Text("Fix Match / Change Movie") },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Search,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        showFixMatchDialog = true
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = { Text("File Details") },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Info,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        val targetVideo = activeEpisode?.first ?: currentVideo
+                        runCatching {
+                          context.startActivity(
+                            Intent(context, MediaInfoActivity::class.java).apply {
+                              action = Intent.ACTION_VIEW
+                              data = targetVideo.uri
+                            },
+                          )
+                        }.onFailure {
+                          Toast.makeText(context, "Unable to open file details", Toast.LENGTH_SHORT).show()
+                        }
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = { Text(watchedTitle) },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.CheckCircle,
+                          contentDescription = null,
+                          tint = if (isWatched) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        val newWatched = !isWatched
+                        val targets = if (seriesEpisodes.isNotEmpty()) seriesEpisodes.map { it.first } else listOf(currentVideo)
+                        coroutineScope.launch {
+                          PlaybackStateOps.setWatched(targets, newWatched)
+                          computePlaybackSnapshot(currentVideo, seriesEpisodes)
+                          val msg = if (newWatched) context.getString(R.string.movie_details_mark_watched)
+                          else context.getString(R.string.movie_details_mark_unwatched)
+                          Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = {
+                        Text(
+                          text = stringResource(R.string.movie_details_delete),
+                          color = MaterialTheme.colorScheme.error,
+                        )
+                      },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Delete,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.error,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        showDeleteDialog = true
+                      },
+                    )
+                  }
                 }
               }
 
@@ -929,15 +1107,12 @@ data class MovieDetailsScreen(
                 .background(Color.Black.copy(alpha = 0.35f), topActionShape)
             }
           val topActionIconTint = detailRetroPalette?.ink ?: Color.White
-          val watchedActiveTint =
-            if (detailRetroPalette != null && !detailRetroPalette.isDark) Color(0xFF2E7D32)
-            else Color(0xFF4CAF50)
           Row(
             modifier = Modifier
               .fillMaxWidth()
               .padding(top = topInset)
               .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             AppTooltipIconButton(
@@ -953,101 +1128,6 @@ data class MovieDetailsScreen(
                 tint = topActionIconTint,
               )
             }
-
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              // Refresh / Re-scrape TMDB + Cinemeta metadata including all seasons
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.movie_details_refresh),
-                tooltipDescription = "Re-fetch poster, cast, and episode details",
-                anchorPosition = TooltipAnchorPosition.Below,
-                onClick = {
-                  coroutineScope.launch {
-                    isRefreshing = true
-                    val seasonsPresent = seriesEpisodes.map { it.second.season }.distinct()
-                    val fresh = movieMetadataRepo.getOrFetchMetadata(
-                      video = currentVideo,
-                      forceRefresh = true,
-                      seasonsToEnrich = seasonsPresent,
-                    )
-                    metadata = fresh
-                    isRefreshing = false
-                    Toast.makeText(context, context.getString(R.string.movie_details_refresh), Toast.LENGTH_SHORT).show()
-                  }
-                },
-                modifier = topActionModifier,
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Refresh,
-                  contentDescription = stringResource(R.string.movie_details_refresh),
-                  tint = topActionIconTint,
-                  modifier = if (isRefreshing) Modifier.rotate(spinAngle) else Modifier,
-                )
-              }
-
-              // Edit metadata
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.movie_details_edit),
-                tooltipDescription = "Edit title, year, or match TMDB info",
-                anchorPosition = TooltipAnchorPosition.Below,
-                onClick = { showEditDialog = true },
-                modifier = topActionModifier,
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Edit,
-                  contentDescription = stringResource(R.string.movie_details_edit),
-                  tint = topActionIconTint,
-                )
-              }
-
-              // Watched / Unwatched toggle (marks all episodes if series)
-              val watchedTitle =
-                if (isWatched) {
-                  stringResource(R.string.movie_details_mark_unwatched)
-                } else {
-                  stringResource(R.string.movie_details_mark_watched)
-                }
-              AppTooltipIconButton(
-                tooltipTitle = watchedTitle,
-                tooltipDescription = if (seriesEpisodes.isNotEmpty()) "Update watched status for all episodes" else "Toggle watched status",
-                anchorPosition = TooltipAnchorPosition.Below,
-                onClick = {
-                  val newWatched = !isWatched
-                  val targets = if (seriesEpisodes.isNotEmpty()) seriesEpisodes.map { it.first } else listOf(currentVideo)
-                  coroutineScope.launch {
-                    PlaybackStateOps.setWatched(targets, newWatched)
-                    computePlaybackSnapshot(currentVideo, seriesEpisodes)
-                    val msg = if (newWatched) context.getString(R.string.movie_details_mark_watched)
-                    else context.getString(R.string.movie_details_mark_unwatched)
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                  }
-                },
-                modifier = topActionModifier,
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.CheckCircle,
-                  contentDescription = watchedTitle,
-                  tint = if (isWatched) watchedActiveTint else topActionIconTint,
-                )
-              }
-
-              // Delete button
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.movie_details_delete),
-                tooltipDescription = "Delete media from device storage",
-                anchorPosition = TooltipAnchorPosition.Below,
-                onClick = { showDeleteDialog = true },
-                modifier = topActionModifier,
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Delete,
-                  contentDescription = stringResource(R.string.movie_details_delete),
-                  tint = topActionIconTint,
-                )
-              }
-            }
           }
         }
       }
@@ -1059,6 +1139,10 @@ data class MovieDetailsScreen(
         initialTitle = currentMeta?.title ?: currentVideo.displayName,
         initialSynopsis = currentMeta?.synopsis ?: "",
         onDismiss = { showEditDialog = false },
+        onFixMatch = {
+          showEditDialog = false
+          showFixMatchDialog = true
+        },
         onSave = { newTitle, newSynopsis ->
           showEditDialog = false
           val updated = (currentMeta ?: MovieMetadata(title = newTitle)).copy(
@@ -1068,6 +1152,39 @@ data class MovieDetailsScreen(
           metadata = updated
           coroutineScope.launch {
             movieMetadataRepo.saveCustomMetadata(currentVideo, updated)
+          }
+        },
+      )
+    }
+
+    // Manual Fix Match Dialog (disambiguate same-name movies across years / industries)
+    if (showFixMatchDialog && currentVideo != null) {
+      val parsedForSearch = remember(currentVideo.displayName, currentVideo.title) {
+        MediaInfoParser.parse(currentVideo.displayName.ifBlank { currentVideo.title })
+      }
+      FixMatchDialog(
+        fileName = currentVideo.displayName,
+        initialQuery = parsedForSearch.title.trim().ifBlank { currentMeta?.title ?: currentVideo.displayName },
+        initialYear = parsedForSearch.year ?: currentMeta?.releaseYear.orEmpty(),
+        currentTmdbId = currentMeta?.tmdbId,
+        currentMediaType = currentMeta?.mediaType,
+        wyzieSearchRepository = wyzieSearchRepository,
+        onDismiss = { showFixMatchDialog = false },
+        onSelect = { candidate ->
+          showFixMatchDialog = false
+          coroutineScope.launch {
+            isRefreshing = true
+            onlineMoviePosterRepo.evictPosterForVideo(currentVideo)
+            val seasonsPresent = seriesEpisodes.map { it.second.season }.distinct()
+            val updated = movieMetadataRepo.applyTmdbMatch(
+              video = currentVideo,
+              base = currentMeta,
+              tmdb = candidate,
+              seasonsToEnrich = seasonsPresent,
+            )
+            metadata = updated
+            isRefreshing = false
+            Toast.makeText(context, "Matched: ${updated.title}", Toast.LENGTH_SHORT).show()
           }
         },
       )
@@ -1317,6 +1434,7 @@ private fun EditMovieDialog(
   initialTitle: String,
   initialSynopsis: String,
   onDismiss: () -> Unit,
+  onFixMatch: () -> Unit,
   onSave: (title: String, synopsis: String) -> Unit,
 ) {
   var title by remember { mutableStateOf(initialTitle) }
@@ -1342,6 +1460,19 @@ private fun EditMovieDialog(
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.onSurface,
         )
+
+        OutlinedButton(
+          onClick = onFixMatch,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Fix Match / Change Movie")
+        }
 
         OutlinedTextField(
           value = title,
@@ -1374,6 +1505,297 @@ private fun EditMovieDialog(
             enabled = title.isNotBlank(),
           ) {
             Text(stringResource(R.string.movie_details_save))
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun formatMatchPosterPreviewUrl(raw: String?): String? {
+  val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+  return when {
+    trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+    trimmed.startsWith("/") -> "https://image.tmdb.org/t/p/w185$trimmed"
+    else -> "https://image.tmdb.org/t/p/w185/$trimmed"
+  }
+}
+
+@Composable
+private fun FixMatchDialog(
+  fileName: String,
+  initialQuery: String,
+  initialYear: String,
+  currentTmdbId: Int?,
+  currentMediaType: String?,
+  wyzieSearchRepository: WyzieSearchRepository,
+  onDismiss: () -> Unit,
+  onSelect: (WyzieTmdbResult) -> Unit,
+) {
+  val scope = rememberCoroutineScope()
+  var query by remember { mutableStateOf(initialQuery) }
+  var yearText by remember { mutableStateOf(initialYear) }
+  var results by remember { mutableStateOf<List<WyzieTmdbResult>>(emptyList()) }
+  var isSearching by remember { mutableStateOf(false) }
+  var hasSearched by remember { mutableStateOf(false) }
+  var errorText by remember { mutableStateOf<String?>(null) }
+
+  fun performSearch() {
+    val q = query.trim()
+    if (q.isBlank()) return
+    val y = yearText.trim().takeIf { it.isNotBlank() }
+    scope.launch {
+      isSearching = true
+      errorText = null
+      val res = wyzieSearchRepository.searchMediaCandidates(q, y)
+      res.onSuccess { list ->
+        results = list
+      }.onFailure { err ->
+        results = emptyList()
+        errorText = err.message ?: "Search failed"
+      }
+      hasSearched = true
+      isSearching = false
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    if (query.isNotBlank()) {
+      performSearch()
+    }
+  }
+
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(24.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      tonalElevation = 6.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
+        .heightIn(max = 600.dp),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "Fix Match",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = fileName,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Title") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+          )
+          OutlinedTextField(
+            value = yearText,
+            onValueChange = { input -> yearText = input.filter { it.isDigit() }.take(4) },
+            label = { Text("Year") },
+            singleLine = true,
+            modifier = Modifier.width(84.dp),
+          )
+        }
+
+        Button(
+          onClick = { performSearch() },
+          enabled = query.isNotBlank() && !isSearching,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(if (isSearching) "Searching..." else "Search TMDB / Cinemeta")
+        }
+
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .heightIn(min = 120.dp, max = 360.dp),
+        ) {
+          when {
+            isSearching -> {
+              Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+              }
+            }
+            errorText != null -> {
+              Text(
+                text = errorText.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(vertical = 16.dp),
+              )
+            }
+            hasSearched && results.isEmpty() -> {
+              Text(
+                text = "No matching movies or shows found. Try changing the title or clearing the year.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+              )
+            }
+            else -> {
+              LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(
+                  items = results,
+                  key = { "${it.mediaType}_${it.id}" },
+                ) { candidate ->
+                  val isCurrent = currentTmdbId != null &&
+                    candidate.id == currentTmdbId &&
+                    candidate.mediaType.equals(currentMediaType, ignoreCase = true)
+                  val posterUrl = remember(candidate.poster) { formatMatchPosterPreviewUrl(candidate.poster) }
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isCurrent) {
+                      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                    } else {
+                      MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    border = if (isCurrent) {
+                      BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                      BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(14.dp))
+                      .clickable { onSelect(candidate) },
+                  ) {
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .width(48.dp)
+                          .height(72.dp)
+                          .clip(RoundedCornerShape(8.dp))
+                          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        if (posterUrl != null) {
+                          RemoteImage(
+                            url = posterUrl,
+                            contentDescription = candidate.title,
+                            contentScale = ContentScale.Crop,
+                            maxDimensionPx = 220,
+                            modifier = Modifier.fillMaxSize(),
+                          )
+                        } else {
+                          Icon(
+                            imageVector = Icons.RoundedFilled.Movie,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(22.dp),
+                          )
+                        }
+                      }
+
+                      Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                          Text(
+                            text = candidate.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                          )
+                          if (isCurrent) {
+                            Icon(
+                              imageVector = Icons.RoundedFilled.CheckCircle,
+                              contentDescription = "Selected",
+                              tint = MaterialTheme.colorScheme.primary,
+                              modifier = Modifier.size(18.dp),
+                            )
+                          }
+                        }
+
+                        Row(
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          val badges = buildList {
+                            candidate.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            add(if (candidate.mediaType.equals("tv", ignoreCase = true)) "TV" else "MOVIE")
+                            candidate.originalLanguage?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
+                            candidate.voteAverage?.takeIf { it > 0f }?.let { add(String.format("★ %.1f", it)) }
+                          }
+                          Text(
+                            text = badges.joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+
+                        val snippet = candidate.overview?.takeIf { it.isNotBlank() }
+                        if (snippet != null) {
+                          Text(
+                            text = snippet,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+        ) {
+          TextButton(onClick = onDismiss) {
+            Text("Cancel")
           }
         }
       }

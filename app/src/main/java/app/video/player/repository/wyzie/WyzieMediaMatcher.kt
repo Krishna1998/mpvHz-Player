@@ -30,11 +30,56 @@ object WyzieMediaMatcher {
   private val APOSTROPHES = Regex("""['’`]""")
   private val YEAR = Regex("""(?:19|20)\d{2}""")
 
+  private val LANGUAGE_HINT_PATTERNS: List<Pair<String, Regex>> = listOf(
+    "hi" to Regex("""(?i)(?<![\p{L}\p{N}])(hindi|hin|bollywood)(?![\p{L}\p{N}])"""),
+    "te" to Regex("""(?i)(?<![\p{L}\p{N}])(telugu|tel|tollywood)(?![\p{L}\p{N}])"""),
+    "ta" to Regex("""(?i)(?<![\p{L}\p{N}])(tamil|tam|kollywood)(?![\p{L}\p{N}])"""),
+    "ml" to Regex("""(?i)(?<![\p{L}\p{N}])(malayalam|mal|mollywood)(?![\p{L}\p{N}])"""),
+    "kn" to Regex("""(?i)(?<![\p{L}\p{N}])(kannada|kan|sandalwood)(?![\p{L}\p{N}])"""),
+    "bn" to Regex("""(?i)(?<![\p{L}\p{N}])(bengali|bangla)(?![\p{L}\p{N}])"""),
+    "pa" to Regex("""(?i)(?<![\p{L}\p{N}])punjabi(?![\p{L}\p{N}])"""),
+    "mr" to Regex("""(?i)(?<![\p{L}\p{N}])marathi(?![\p{L}\p{N}])"""),
+    "gu" to Regex("""(?i)(?<![\p{L}\p{N}])gujarati(?![\p{L}\p{N}])"""),
+    "en" to Regex("""(?i)(?<![\p{L}\p{N}])(english|eng|hollywood)(?![\p{L}\p{N}])"""),
+    "ja" to Regex("""(?i)(?<![\p{L}\p{N}])(japanese|jpn|anime)(?![\p{L}\p{N}])"""),
+    "ko" to Regex("""(?i)(?<![\p{L}\p{N}])(korean|kor|kdrama)(?![\p{L}\p{N}])"""),
+  )
+  private val INDIAN_REGION_REGEX = Regex(
+    """(?i)(?<![\p{L}\p{N}])(south[\s._-]*indian?|indian?|desi|bollywood|tollywood|kollywood|mollywood|sandalwood|hindi|telugu|tamil|malayalam|kannada|bengali|bangla|punjabi|marathi|gujarati|bhojpuri)(?![\p{L}\p{N}])""",
+  )
+  private val DUAL_MULTI_AUDIO_REGEX = Regex(
+    """(?i)(?<![\p{L}\p{N}])(dual[\s._-]*audio|multi[\s._-]*audio)(?![\p{L}\p{N}])""",
+  )
+  private val INDIAN_LANG_CODES = setOf("hi", "te", "ta", "ml", "kn", "bn", "pa", "mr", "gu", "bho")
+  private const val HINT_COUNTRY_IN = "country:IN"
+  private const val HINT_DUAL_AUDIO = "flag:dual_audio"
+
+  /**
+   * Detects language / industry hints (ISO-639-1 codes + India region marker)
+   * from filenames, titles, and folder paths to break ties between same-name movies.
+   */
+  fun detectLanguageHints(vararg texts: String?): Set<String> {
+    val combined = texts.filterNotNull().filter { it.isNotBlank() }.joinToString(" ")
+    if (combined.isBlank()) return emptySet()
+    val hints = mutableSetOf<String>()
+    for ((code, regex) in LANGUAGE_HINT_PATTERNS) {
+      if (regex.containsMatchIn(combined)) hints.add(code)
+    }
+    if (INDIAN_REGION_REGEX.containsMatchIn(combined)) {
+      hints.add(HINT_COUNTRY_IN)
+    }
+    if (DUAL_MULTI_AUDIO_REGEX.containsMatchIn(combined)) {
+      hints.add(HINT_DUAL_AUDIO)
+    }
+    return hints
+  }
+
   fun pickBest(
     results: List<WyzieTmdbResult>,
     expectedMediaType: String,
     title: String,
     year: String?,
+    languageHints: Set<String> = emptySet(),
   ): WyzieTmdbResult? {
     if (results.isEmpty() || title.isBlank()) return null
 
@@ -76,13 +121,26 @@ object WyzieMediaMatcher {
       }
       val titleYearScore = if (matchesTitleWithYear) 50.0 else 0.0
 
+      val candLang = result.originalLanguage?.lowercase(Locale.ROOT)?.trim()
+      val candIsIndian = candLang in INDIAN_LANG_CODES ||
+        result.originCountry.any { it.equals("IN", ignoreCase = true) }
+      val hasEnglishHint = "en" in languageHints
+      val isDualAudio = HINT_DUAL_AUDIO in languageHints
+      val hasIndianHint = HINT_COUNTRY_IN in languageHints || languageHints.any { it in INDIAN_LANG_CODES }
+      val languageScore = when {
+        candLang != null && candLang in languageHints && !(isDualAudio && hasEnglishHint && candLang == "hi") -> 20.0
+        hasIndianHint && candIsIndian && !(isDualAudio && hasEnglishHint) -> 12.0
+        hasIndianHint && !hasEnglishHint && !isDualAudio && candLang == "en" -> -8.0
+        else -> 0.0
+      }
+
       val orderScore = (typedResults.size - index).toDouble() / typedResults.size
       val candidate = ScoredCandidate(
         result = result,
         similarity = similarity,
         yearDelta = yearDelta,
         matchesTitleWithYear = matchesTitleWithYear,
-        score = similarity * 100.0 + yearScore + titleYearScore + orderScore,
+        score = similarity * 100.0 + yearScore + titleYearScore + languageScore + orderScore,
       )
       val current = best
       if (current == null || candidate.score > current.score) {
@@ -97,9 +155,9 @@ object WyzieMediaMatcher {
       (!isSeries || !hasRunningShowYear(queryYear, winner.result.releaseYear))
 
     return when {
-      winner.similarity >= 0.95 -> winner.result
       winner.matchesTitleWithYear -> winner.result
       yearConflict -> null
+      winner.similarity >= 0.95 -> winner.result
       winner.similarity >= 0.50 -> winner.result
       typedResults.size == 1 && (winner.yearDelta == null || winner.yearDelta <= 1) ->
         winner.result

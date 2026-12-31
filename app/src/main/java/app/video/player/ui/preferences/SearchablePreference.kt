@@ -1385,10 +1385,6 @@ object SearchablePreferences {
         SearchEntrySpec(R.string.pref_library_sub_tabs_order_title, listOf("dual", "horizon", "library", "tabs", "order", "reorder", "drag", "all media", "video", "music")),
         // Show profile tab removed from search
         SearchEntrySpec(
-          R.string.pref_home_daily_greeting_title,
-          listOf("greeting", "good morning", "afternoon", "evening", "night", "banner", "home", "welcome", "hide", "show"),
-        ),
-        SearchEntrySpec(
           R.string.pref_home_festival_wishes_title,
           listOf("festival", "indian", "diwali", "holi", "eid", "dussehra", "republic", "independence", "christmas", "chhath", "ganesh", "rakhi", "janmashtami", "wishes", "greeting", "banner", "home"),
         ),
