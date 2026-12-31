@@ -69,6 +69,10 @@ import app.video.player.ui.player.controls.DockSidePillWrapper
 import app.video.player.ui.player.controls.LocalVideoPlayerButtonStyle
 import app.video.player.ui.player.controls.PillCoreTransport
 import app.video.player.ui.player.controls.usesClearCenterDock
+import app.video.player.ui.player.controls.videoDockTopBackSurface
+import app.video.player.ui.player.controls.videoDockTopRightSurface
+import app.video.player.ui.player.controls.videoDockTopTitleHasBorder
+import app.video.player.ui.player.controls.videoDockTopTitleSurface
 import app.video.player.ui.player.controls.PlaybackControlsGeometry
 import app.video.player.ui.player.controls.PlayerSectionGap
 import app.video.player.ui.player.controls.PlayerButtonTheme
@@ -252,25 +256,47 @@ private fun PreviewScene(
         ) {
           if (usesClearDock) {
             CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
-              PreviewIcon(Icons.RoundedFilled.ArrowBack, 40.dp * scaleFactor)
+              Box(
+                modifier = Modifier.videoDockTopBackSurface(buttonStyle),
+                contentAlignment = Alignment.Center,
+              ) {
+                PreviewIcon(Icons.RoundedFilled.ArrowBack, 38.dp * scaleFactor)
+              }
             }
           } else {
             PreviewIcon(Icons.RoundedFilled.ArrowBack, 48.dp * scaleFactor)
           }
           if (!hideTitle) {
+            val hasTitleBorder = usesClearDock && videoDockTopTitleHasBorder(buttonStyle)
             Text(
-              stringResource(R.string.ui_video_title), color = Color.White,
-              maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+              stringResource(R.string.ui_video_title),
+              color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .weight(1f, fill = !hasTitleBorder)
+                .then(
+                  if (hasTitleBorder) {
+                    Modifier
+                      .videoDockTopTitleSurface(buttonStyle)
+                      .padding(horizontal = 10.dp, vertical = 6.dp)
+                  } else {
+                    Modifier
+                  },
+                ),
             )
           }
         }
         if (!region.isPortrait) {
           if (usesClearDock) {
+            val hasTopRight = topRightButtons.any { it != PlayerButton.NONE }
             CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
-              DockSidePillWrapper(
-                style = buttonStyle,
-                hasContent = topRightButtons.any { it != PlayerButton.NONE },
-                modifier = highlightRegion(region == ControlRegion.TOP_RIGHT),
+              Box(
+                modifier =
+                  Modifier
+                    .then(if (hasTopRight) Modifier.videoDockTopRightSurface(buttonStyle) else Modifier)
+                    .then(highlightRegion(region == ControlRegion.TOP_RIGHT)),
+                contentAlignment = Alignment.Center,
               ) {
                 LandscapeActionGroup(
                   buttons = topRightButtons,

@@ -593,17 +593,10 @@ fun GestureHandler(
                       longPressTriggeredDuringTouch = true
                       actionHaptics.pickup()
                       originalSpeed = playbackSpeed ?: 1f
-                      // Ramp speed up incrementally to avoid audio filter stutter
-                      val startSpeed = originalSpeed
+                      // Apply target speed in a single shot to avoid repeated audio-filter resyncs
+                      // and Surface.setFrameRate churn during an incremental ramp.
                       val targetSpeed = nearestHoldSpeedPreset(multipleSpeedGesture)
-                      val steps = 5
-                      val stepDelay = 16L // ~one frame per step
-                      for (i in 1..steps) {
-                        val t = i.toFloat() / steps
-                        val intermediateSpeed = startSpeed + (targetSpeed - startSpeed) * t
-                        PlaybackSession.setPropertyFloat("speed", intermediateSpeed)
-                        if (i < steps) delay(stepDelay)
-                      }
+                      PlaybackSession.setPropertyFloat("speed", targetSpeed)
 
                       isDynamicSpeedControlActive = true
                       hasSwipedEnough = false
@@ -953,19 +946,8 @@ fun GestureHandler(
                 isDynamicSpeedControlActive = false
                 hasSwipedEnough = false
                 if (!isSpeedLocked) {
-                  // Ramp speed back down incrementally to avoid audio filter stutter
-                  val currentSpeed = PlaybackSession.getPropertyFloat("speed") ?: multipleSpeedGesture
-                  val targetSpeed = originalSpeed
-                  val steps = 5
-                  val stepDelay = 16L
-                  coroutineScope.launch {
-                    for (i in 1..steps) {
-                      val t = i.toFloat() / steps
-                      val intermediateSpeed = currentSpeed + (targetSpeed - currentSpeed) * t
-                      PlaybackSession.setPropertyFloat("speed", intermediateSpeed)
-                      if (i < steps) delay(stepDelay)
-                    }
-                  }
+                  // Restore original speed in a single shot to avoid repeated filter/clock resyncs.
+                  PlaybackSession.setPropertyFloat("speed", originalSpeed)
                 }
                 viewModel.playerUpdate.update { PlayerUpdates.None }
               }

@@ -498,6 +498,7 @@ class PlayerActivity :
   private var playerControlsComposed = false
   private var systemBarsAutoHideJob: Job? = null
   private var videoParamRefreshJob: Job? = null
+  private var speedFrameRateJob: Job? = null
   private var intentSubtitleJob: Job? = null
   private var mediaLoadJob: Job? = null
   private var playbackLoadRetryJob: Job? = null
@@ -2033,6 +2034,7 @@ class PlayerActivity :
     viewModel.prepareForPlayerTeardown()
     intentSubtitleJob?.cancel()
     videoParamRefreshJob?.cancel()
+    speedFrameRateJob?.cancel()
     backgroundServiceSyncJob?.cancel()
     backgroundHandoffJob?.cancel()
     deferredFontSyncJob?.cancel()
@@ -5076,7 +5078,15 @@ class PlayerActivity :
       }
       "speed" -> {
         if (!mpvInitialized || player.isExiting || isFinishing) return
-        player.updateFrameRate(speed = value)
+        // Debounce display frame-rate renegotiation so rapid speed adjustments or short 2x holds
+        // do not trigger back-to-back Surface.setFrameRate mode switches.
+        speedFrameRateJob?.cancel()
+        speedFrameRateJob =
+          lifecycleScope.launch {
+            delay(120)
+            if (!mpvInitialized || player.isExiting || isFinishing) return@launch
+            player.updateFrameRate(speed = value)
+          }
       }
     }
   }

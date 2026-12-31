@@ -82,15 +82,22 @@ fun TopPlayerControlsPortrait(
           .fillMaxWidth()
           .padding(top = MaterialTheme.spacing.medium),
     ) {
+      val activeButtonStyle = LocalVideoPlayerButtonStyle.current
+      val isDockActive = activeButtonStyle.usesClearCenterDock()
       Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isDockActive) 8.dp else 0.dp),
       ) {
         ControlsGroup {
+          val backSize = (if (isDockActive) 42.dp else 48.dp) * LocalPlayerButtonScale.current.coerceIn(0.7f, 1.4f)
           ControlsButton(
             icon = Icons.RoundedFilled.ArrowBack,
             onClick = onBackPress,
-            color = playerButtonContentColor(),
-            modifier = Modifier.size(48.dp * LocalPlayerButtonScale.current.coerceIn(0.7f, 1.4f)),
+            color = if (isDockActive) Color.White else playerButtonContentColor(),
+            modifier =
+              Modifier
+                .size(backSize)
+                .then(if (isDockActive) Modifier.videoDockTopBackSurface(activeButtonStyle) else Modifier),
           )
 
           if (!hideTitle) {
@@ -101,11 +108,13 @@ fun TopPlayerControlsPortrait(
               val isClearCenterDock = LocalVideoPlayerButtonStyle.current.usesClearCenterDock()
 
               if (isClearCenterDock) {
+                val hasTitleBorder = videoDockTopTitleHasBorder(activeButtonStyle)
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier =
                     Modifier
-                      .heightIn(min = titleHeight)
+                      .heightIn(min = if (hasTitleBorder) 40.dp else titleHeight)
+                      .videoDockTopTitleSurface(activeButtonStyle)
                       .clickable(
                         enabled = playlistModeEnabled,
                         onClick = {
@@ -113,7 +122,7 @@ fun TopPlayerControlsPortrait(
                           onOpenSheet(Sheets.Playlist)
                         },
                       )
-                      .padding(horizontal = 4.dp, vertical = 4.dp),
+                      .padding(horizontal = if (hasTitleBorder) 12.dp else 4.dp, vertical = 4.dp),
                 ) {
                   androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.material3.LocalContentColor provides Color.White,

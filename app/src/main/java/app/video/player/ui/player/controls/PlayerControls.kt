@@ -2757,14 +2757,20 @@ fun PlayerControls(
           ) { _ ->
             val topRightButtonsList = topRightButtons + automaticRightButtons
             if (usesClearCenterDock) {
+              val hasTopRight = topRightButtonsList.any { it != PlayerButton.NONE }
               CompositionLocalProvider(
                 LocalBorderlessPlayerControls provides true,
                 LocalContentColor provides Color.White,
                 LocalIconShadow provides (videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock),
               ) {
-                DockSidePillWrapper(
-                  style = videoPlayerButtonStyle,
-                  hasContent = topRightButtonsList.any { it != PlayerButton.NONE },
+                Box(
+                  modifier =
+                    if (hasTopRight) {
+                      Modifier.videoDockTopRightSurface(videoPlayerButtonStyle)
+                    } else {
+                      Modifier
+                    },
+                  contentAlignment = Alignment.Center,
                 ) {
                   LandscapeActionGroup(
                     buttons = topRightButtonsList,

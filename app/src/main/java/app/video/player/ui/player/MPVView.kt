@@ -794,17 +794,18 @@ class MPVView(
     if (!regimeChanged && lastRequestedFrameRate.isFinite() && abs(lastRequestedFrameRate - requested) < threshold) return
 
     try {
-      // At accelerated speeds (e.g. 2x), do not pin the display to the base container FPS (24/25Hz)
-      // with CHANGE_FRAME_RATE_ALWAYS; let the compositor keep a smooth high-refresh cadence.
+      // Avoid jarring display-mode switches when entering or leaving accelerated speeds (e.g. 2x);
+      // only use FIXED_SOURCE + CHANGE_FRAME_RATE_ALWAYS during initial steady 1x cadence.
+      val avoidHardSwitch = isAccelerated || lastRequestedFrameRateAccelerated
       val compatibility =
-        if (isAccelerated) {
+        if (avoidHardSwitch) {
           android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
         } else {
           android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
         }
       if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
         val strategy =
-          if (isAccelerated) {
+          if (avoidHardSwitch) {
             android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
           } else {
             android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
