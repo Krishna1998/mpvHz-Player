@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -64,9 +65,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -233,6 +237,11 @@ internal fun UnifiedMusicHomeContent(
     count
   }
 
+  val musicStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val musicRetro = musicStyle.retroPaletteOrNull()
+  val musicSig = musicStyle.signaturePaletteOrNull()
+  val hasHardShadow = musicRetro != null || musicSig?.hardShadowColor != null
+
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = listState,
@@ -243,15 +252,15 @@ internal fun UnifiedMusicHomeContent(
         end = 10.dp,
         bottom = navBarHeight + 12.dp,
       ),
-      verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
+      verticalArrangement = Arrangement.spacedBy(if (hasHardShadow) 2.dp else 3.dp),
     ) {
       // 1. Artists Horizontal Rail (quick links moved into Music ▾ top bar dropdown)
       if (artists.isNotEmpty()) {
         item(key = "artists_rail", contentType = "artists_rail") {
           val reduceMotion = AppMotion.shouldReduceMotion()
-          Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
             SectionTitleRow(title = "Artists")
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             LazyRow(
               modifier = Modifier.fillMaxWidth().nestedScroll(horizontalEdgeTrap),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -296,72 +305,200 @@ internal fun UnifiedMusicHomeContent(
 
       // All Songs Header + Spotify-grade Toolbar
       item(key = "all_songs_header", contentType = "songs_header") {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
+        val dashedSig = musicSig?.takeIf { it.useDashedBorders }
+        val btnCorner = when {
+          musicRetro != null -> 0.dp
+          musicSig != null -> musicSig.controlCornerRadius
+          else -> 999.dp
+        }
+        val musicBtnShape = when {
+          musicRetro != null -> RoundedCornerShape(0.dp)
+          musicSig != null -> RoundedCornerShape(btnCorner)
+          else -> CircleShape
+        }
+        val countCorner = when {
+          musicRetro != null -> 0.dp
+          musicSig != null -> (musicSig.controlCornerRadius * 0.55f).coerceAtLeast(3.dp)
+          else -> 999.dp
+        }
+        val countShape = when {
+          musicRetro != null -> RoundedCornerShape(0.dp)
+          musicSig != null -> RoundedCornerShape(countCorner)
+          else -> CircleShape
+        }
+        val countBorder = when {
+          musicRetro != null -> BorderStroke(1.5.dp, musicRetro.border)
+          dashedSig != null -> null
+          musicSig != null -> musicSig.toBorderStroke(borderScale)
+          borderScale > 0f -> BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale))
+          else -> null
+        }
+        val btnBorder = when {
+          musicRetro != null -> BorderStroke(2.dp, musicRetro.border)
+          dashedSig != null -> null
+          musicSig != null -> musicSig.toBorderStroke(borderScale)
+          else -> cardPalette.border
+        }
+        val playAllBorder = when {
+          musicRetro != null -> BorderStroke(2.dp, musicRetro.border)
+          dashedSig != null -> null
+          musicSig != null -> musicSig.toBorderStroke(borderScale)
+          borderScale > 0f -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f * borderScale))
+          else -> null
+        }
+        val btnShadowMod = when {
+          musicRetro != null -> Modifier.retroHardShadow(musicStyle, offset = 2.dp)
+          musicSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(musicStyle, offset = 2.dp, cornerRadius = btnCorner)
+          else -> Modifier
+        }
+        val countShadowMod = when {
+          musicRetro != null -> Modifier.retroHardShadow(musicStyle, offset = 1.5.dp)
+          musicSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(musicStyle, offset = 1.5.dp, cornerRadius = countCorner)
+          else -> Modifier
+        }
+
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Text(
-              text = "All Songs (${songs.size})",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.onSurface,
+            Row(
               modifier = Modifier.weight(1f),
-            )
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "All Songs",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = musicRetro?.ink ?: musicSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Box(
+                modifier = Modifier
+                  .then(if (hasHardShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier)
+                  .then(countShadowMod)
+                  .clip(countShape)
+                  .background(
+                    musicRetro?.surfaceAlt ?: musicSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                    countShape,
+                  )
+                  .then(
+                    when {
+                      dashedSig != null -> Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = dashedSig.border.copy(
+                          alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+                        ),
+                        cornerRadius = countCorner,
+                        strokeWidth = dashedSig.borderWidth,
+                        dashLength = 3.dp,
+                        gapLength = 2.dp,
+                      )
+                      countBorder != null -> Modifier.border(countBorder, countShape)
+                      else -> Modifier
+                    },
+                  )
+                  .padding(horizontal = 7.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = "${songs.size}",
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = musicRetro?.ink ?: musicSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                )
+              }
+            }
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              val musicStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
-              val isRetroMusic = musicStyle.isRetro
-              val musicSig = musicStyle.signaturePaletteOrNull()
-              val musicBtnShape = when {
-                isRetroMusic -> RoundedCornerShape(0.dp)
-                musicSig != null -> RoundedCornerShape(musicSig.controlCornerRadius)
-                else -> CircleShape
-              }
-              val playAllBorder = musicSig?.toBorderStroke(1f)
-              Surface(
+              Box(
                 modifier = Modifier
+                  .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
                   .size(38.dp)
+                  .then(btnShadowMod)
                   .clip(musicBtnShape)
-                  .clickable { onShuffleAll() },
-                shape = musicBtnShape,
-                color = cardPalette.containerColor,
-                border = cardPalette.border,
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Shuffle,
-                    contentDescription = "Shuffle All",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp),
+                  .background(
+                    musicRetro?.surface ?: musicSig?.surface ?: cardPalette.containerColor,
+                    musicBtnShape,
                   )
-                }
-              }
-              Button(
-                onClick = onPlayAll,
-                shape = musicBtnShape,
-                border = playAllBorder,
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.primary,
-                  contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                modifier = Modifier.height(38.dp),
+                  .then(Modifier.softClayHighlight(musicStyle, cornerRadius = musicSig?.controlCornerRadius ?: 0.dp))
+                  .then(
+                    when {
+                      dashedSig != null -> Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = dashedSig.border.copy(
+                          alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+                        ),
+                        cornerRadius = btnCorner,
+                        strokeWidth = dashedSig.borderWidth,
+                      )
+                      btnBorder != null -> Modifier.border(btnBorder, musicBtnShape)
+                      else -> Modifier
+                    },
+                  )
+                  .clickable { onShuffleAll() },
+                contentAlignment = Alignment.Center,
               ) {
                 Icon(
-                  imageVector = Icons.RoundedFilled.PlayArrow,
-                  contentDescription = null,
+                  imageVector = Icons.RoundedFilled.Shuffle,
+                  contentDescription = "Shuffle All",
+                  tint = musicRetro?.ink ?: musicSig?.ink ?: MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.size(18.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "Play All",
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.Bold,
-                )
+              }
+              Box(
+                modifier = Modifier
+                  .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+                  .height(38.dp)
+                  .then(btnShadowMod)
+                  .clip(musicBtnShape)
+                  .background(
+                    musicRetro?.primary ?: musicSig?.primary ?: MaterialTheme.colorScheme.primary,
+                    musicBtnShape,
+                  )
+                  .then(Modifier.softClayHighlight(musicStyle, cornerRadius = musicSig?.controlCornerRadius ?: 0.dp))
+                  .then(
+                    when {
+                      dashedSig != null -> Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = Color.White.copy(alpha = 0.72f),
+                        cornerRadius = btnCorner,
+                        strokeWidth = dashedSig.borderWidth,
+                      )
+                      playAllBorder != null -> Modifier.border(playAllBorder, musicBtnShape)
+                      else -> Modifier
+                    },
+                  )
+                  .clickable { onPlayAll() }
+                  .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  val playAllInk = musicRetro?.onPrimary ?: musicSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+                  Icon(
+                    imageVector = Icons.RoundedFilled.PlayArrow,
+                    contentDescription = null,
+                    tint = playAllInk,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = "Play All",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = playAllInk,
+                  )
+                }
               }
             }
           }
@@ -387,7 +524,7 @@ internal fun UnifiedMusicHomeContent(
           coverArtSizeDp = coverArtSizeDp,
           isFavorite = song.path in favoritePaths,
           onFavoriteClick = null,
-          showFormatBadge = false,
+          showFormatBadge = true,
           onClick = { onSongClick(song) },
           onLongClick = { onSongLongClick(song) },
           isWatched = isWatched,

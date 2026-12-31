@@ -1016,8 +1016,16 @@ private fun NormalTopBar(
   )
 
   val topBarContent: @Composable (Modifier) -> Unit = { rowModifier ->
-    val actionRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-    val islandShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
+    val actionStyle = rememberSurfaceInterfaceStyle()
+    val actionRetro = actionStyle.retroPaletteOrNull()
+    val actionSig = actionStyle.signaturePaletteOrNull()
+    val actionIconTint = actionRetro?.ink ?: actionSig?.ink
+    val actionTitleTint = actionRetro?.ink ?: actionSig?.let { if (!it.isDark) it.ink else it.primary }
+    val islandShape = when {
+      actionRetro != null -> RoundedCornerShape(0.dp)
+      actionSig != null -> RoundedCornerShape(actionSig.controlCornerRadius)
+      else -> CircleShape
+    }
     Row(
       modifier = rowModifier
         .fillMaxWidth()
@@ -1071,7 +1079,7 @@ private fun NormalTopBar(
                     Icons.RoundedFilled.ArrowBack,
                     contentDescription = stringResource(R.string.back),
                     modifier = Modifier.size(20.dp),
-                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                    tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                   )
                 }
                 Spacer(modifier = Modifier.width(2.dp))
@@ -1157,7 +1165,7 @@ private fun NormalTopBar(
                       } else {
                         MaterialTheme.typography.titleLargeEmphasized.copy(fontWeight = FontWeight.ExtraBold)
                       },
-                    color = actionRetro?.ink ?: MaterialTheme.colorScheme.primary.onWallpaper(),
+                    color = actionTitleTint ?: MaterialTheme.colorScheme.primary.onWallpaper(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -1167,7 +1175,7 @@ private fun NormalTopBar(
                   Icon(
                     imageVector = Icons.RoundedFilled.ArrowDropDown,
                     contentDescription = "Switch section",
-                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.primary.onWallpaper(),
+                    tint = actionTitleTint ?: MaterialTheme.colorScheme.primary.onWallpaper(),
                     modifier = Modifier
                       .size(22.dp)
                       .graphicsLayer { rotationZ = dropdownChevronRotation },
@@ -1272,7 +1280,7 @@ private fun NormalTopBar(
                   Icons.RoundedFilled.Search,
                   contentDescription = searchLabel,
                   modifier = Modifier.size(21.dp),
-                  tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                  tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                 )
               }
               if (hasSort || hasSettings) {
@@ -1296,7 +1304,7 @@ private fun NormalTopBar(
                   Icons.RoundedFilled.SortByAlpha,
                   contentDescription = stringResource(R.string.sort),
                   modifier = Modifier.size(21.dp),
-                  tint = actionRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                  tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                 )
               }
               if (hasSettings) {
@@ -1328,7 +1336,7 @@ private fun NormalTopBar(
                       .clip(avatarShape)
                       .border(
                         width = 1.5.dp,
-                        color = actionRetro?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        color = actionRetro?.border ?: actionSig?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                         shape = avatarShape,
                       ),
                   )
@@ -1337,7 +1345,7 @@ private fun NormalTopBar(
                     imageVector = Icons.RoundedFilled.Settings,
                     contentDescription = stringResource(R.string.ui_settings),
                     modifier = Modifier.size(21.dp),
-                    tint = actionRetro?.ink ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
+                    tint = actionIconTint ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
                   )
                 }
               }

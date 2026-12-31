@@ -398,7 +398,7 @@ fun Modifier.neoBrutalShadow(
   val shadowColor = style.signaturePaletteOrNull()?.hardShadowColor ?: return this
   return drawBehind {
     val px = offset.toPx()
-    val cr = cornerRadius.toPx()
+    val cr = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
     drawRoundRect(
       color = shadowColor,
       topLeft = Offset(px, px),
@@ -423,8 +423,9 @@ fun Modifier.voidDashedBorder(
   return drawWithCache {
     val sw = strokeWidth.toPx()
     val half = sw / 2f
-    val topCr = (topCornerRadius.toPx() - half).coerceAtLeast(0f)
-    val botCr = (bottomCornerRadius.toPx() - half).coerceAtLeast(0f)
+    val maxCr = minOf(size.width - sw, size.height - sw).coerceAtLeast(0f) / 2f
+    val topCr = (topCornerRadius.toPx() - half).coerceIn(0f, maxCr)
+    val botCr = (bottomCornerRadius.toPx() - half).coerceIn(0f, maxCr)
     val path = androidx.compose.ui.graphics.Path().apply {
       addRoundRect(
         androidx.compose.ui.geometry.RoundRect(

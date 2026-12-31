@@ -89,6 +89,7 @@ import app.video.player.ui.browser.cards.rememberMediaSelectionShape
 import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.AnimatedIcon
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
@@ -96,6 +97,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.browser.cards.mediaCardClickable
 import app.video.player.ui.icons.Icons
@@ -112,6 +114,17 @@ import app.video.player.domain.thumbnail.ThumbnailRepository
 import app.video.player.domain.thumbnail.getArtwork
 import app.video.player.ui.theme.AppShapeScale
 import org.koin.compose.koinInject
+
+private val SoundtrackSuffixRegex = Regex(
+  """\s*(?:[-–—|]\s*from\b.*|\(\s*from\b[^)]*\)?)\s*$""",
+  RegexOption.IGNORE_CASE,
+)
+
+/** Strips noisy trailing soundtrack tags for display only without altering stored metadata. */
+internal fun cleanDisplayMusicTitle(raw: String): String {
+  val cleaned = raw.replace(SoundtrackSuffixRegex, "").trim()
+  return cleaned.ifEmpty { raw }
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -157,6 +170,7 @@ fun SharedMusicTrackListItem(
   val leftAction by preferences.videoSwipeLeft.collectAsState()
   val rightAction by preferences.videoSwipeRight.collectAsState()
   val borderScale = rememberSurfaceBorderScale()
+  val dashedSig = trackSig?.takeIf { it.useDashedBorders }
   VideoSwipeSurface(
     identity = swipeIdentity,
     leftAction = leftAction,
@@ -184,6 +198,15 @@ fun SharedMusicTrackListItem(
       .then(Modifier.softClayHighlight(trackStyle, cornerRadius = trackSig?.cardCornerRadius ?: 0.dp))
       .then(
         when {
+          dashedSig != null && !isSelected ->
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = if (isPlaying) dashedSig.primary else dashedSig.border.copy(
+                alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+              ),
+              cornerRadius = dashedSig.cardCornerRadius,
+              strokeWidth = if (isPlaying) dashedSig.borderWidth.coerceAtLeast(1.5.dp) else dashedSig.borderWidth,
+            )
           trackRetro != null && isPlaying && !isSelected ->
             Modifier.border(2.dp, trackRetro.primary, cardShape)
           trackRetro != null && !isSelected ->
@@ -223,15 +246,22 @@ fun SharedMusicTrackListItem(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = 64.dp)
-        .padding(horizontal = 12.dp, vertical = 4.dp),
+        .heightIn(min = 56.dp)
+        .padding(horizontal = 10.dp, vertical = 3.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       val itemArtSize = if (isCircular) (coverArtSizeDp * 1.3f).toInt().coerceAtLeast(48).dp else coverArtSizeDp.dp
+      val artCorner = when {
+        isCircular -> 999.dp
+        trackRetro != null -> 0.dp
+        trackSig != null -> (trackSig.controlCornerRadius * 0.75f).coerceAtLeast(2.dp)
+        else -> 12.dp
+      }
       val artShape =
         when {
           isCircular -> CircleShape
           trackRetro != null -> RoundedCornerShape(0.dp)
+          trackSig != null -> RoundedCornerShape(artCorner)
           else -> AppShapeScale.medium
         }
       Box(
@@ -239,10 +269,38 @@ fun SharedMusicTrackListItem(
           .size(itemArtSize)
           .clip(artShape)
           .then(
-            if (trackRetro != null && !isCircular) Modifier.border(1.5.dp, trackRetro.border, artShape)
-            else Modifier,
+            when {
+              trackRetro != null -> Modifier.border(1.5.dp, trackRetro.border, artShape)
+              dashedSig != null ->
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = dashedSig.border.copy(alpha = (dashedSig.border.alpha * 0.85f).coerceIn(0f, 1f)),
+                  cornerRadius = artCorner,
+                  strokeWidth = 1.dp,
+                  dashLength = 3.dp,
+                  gapLength = 2.5.dp,
+                )
+              trackSig != null && (!trackSig.borderRespectsScale || borderScale > 0f) -> {
+                val thumbWidth = if (!trackSig.borderRespectsScale) 1.5.dp else 1.dp
+                val alphaScale = if (trackSig.borderRespectsScale) borderScale else 1f
+                Modifier.border(
+                  thumbWidth,
+                  trackSig.border.copy(alpha = (trackSig.border.alpha * alphaScale).coerceIn(0f, 1f)),
+                  artShape,
+                )
+              }
+              trackSig == null && borderScale > 0f ->
+                Modifier.border(
+                  width = if (trackStyle == SurfaceInterfaceStyle.MinimalOutline) 1.dp else 0.75.dp,
+                  color = MaterialTheme.colorScheme.onSurface.copy(
+                    alpha = (if (trackStyle == SurfaceInterfaceStyle.MinimalOutline) 0.28f else 0.14f) * borderScale,
+                  ),
+                  shape = artShape,
+                )
+              else -> Modifier
+            },
           )
-          .background(trackRetro?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceContainerHighest),
+          .background(trackRetro?.surfaceHighest ?: trackSig?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
       ) {
         when {
@@ -292,7 +350,20 @@ fun SharedMusicTrackListItem(
         )
       }
 
-      Spacer(modifier = Modifier.width(14.dp))
+      Spacer(modifier = Modifier.width(12.dp))
+
+      val displayTitle = remember(title) { cleanDisplayMusicTitle(title) }
+      val playingTextColor = when {
+        trackRetro != null -> trackRetro.primary
+        trackSig != null && !trackSig.isDark -> trackSig.ink
+        trackSig != null -> trackSig.primary
+        else -> MaterialTheme.colorScheme.primary
+      }
+      val playingSubtitleColor = when {
+        trackRetro != null -> trackRetro.muted
+        trackSig != null && !trackSig.isDark -> trackSig.muted
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+      }
 
       Column(modifier = Modifier.weight(1f)) {
         Row(
@@ -300,24 +371,54 @@ fun SharedMusicTrackListItem(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
-            text = title,
+            text = displayTitle,
             style = if (isPlaying) MaterialTheme.typography.bodyLargeEmphasized else MaterialTheme.typography.bodyLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            color = if (isPlaying) playingTextColor else (trackRetro?.ink ?: trackSig?.ink ?: MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f, fill = false),
           )
           if (isPlaying) {
+            val playingCorner = when {
+              trackRetro != null -> 0.dp
+              trackSig != null -> (trackSig.controlCornerRadius * 0.45f).coerceAtLeast(2.dp)
+              else -> 4.dp
+            }
+            val playingShape = RoundedCornerShape(playingCorner)
             Surface(
-              shape = if (trackRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(4.dp),
-              color = trackRetro?.primary ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-              border = trackRetro?.let { BorderStroke(1.dp, it.border) },
+              shape = playingShape,
+              color = when {
+                trackRetro != null -> trackRetro.primary
+                trackSig != null -> trackSig.primary
+                else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+              },
+              border = when {
+                trackRetro != null -> BorderStroke(1.dp, trackRetro.border)
+                dashedSig != null -> null
+                trackSig != null -> BorderStroke(
+                  if (!trackSig.borderRespectsScale) 1.dp else 0.75.dp,
+                  if (trackSig.isDark) trackSig.primary else trackSig.border,
+                )
+                else -> null
+              },
+              modifier = if (dashedSig != null) {
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = dashedSig.primary,
+                  cornerRadius = playingCorner,
+                  strokeWidth = 0.9.dp,
+                  dashLength = 2.5.dp,
+                  gapLength = 2.dp,
+                )
+              } else {
+                Modifier
+              },
             ) {
               Text(
                 text = "PLAYING",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = trackRetro?.onPrimary ?: MaterialTheme.colorScheme.primary,
+                color = trackRetro?.onPrimary ?: trackSig?.onPrimary ?: MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
               )
             }
@@ -329,7 +430,7 @@ fun SharedMusicTrackListItem(
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isPlaying) playingSubtitleColor else MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
@@ -359,42 +460,70 @@ fun SharedMusicTrackListItem(
             Text(
               text = rightTimeText,
               style = MaterialTheme.typography.labelMedium,
-              color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              color = if (isPlaying) playingTextColor else MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
           if (hasRightFormatBadge) {
             val isLosslessBadge = audioFormatBadge == "FLAC" || audioFormatBadge == "WAV" || audioFormatBadge == "ALAC"
+            val badgeCorner = when {
+              trackRetro != null -> 0.dp
+              trackSig != null -> (trackSig.controlCornerRadius * 0.45f).coerceAtLeast(2.dp)
+              else -> 999.dp
+            }
+            val badgeShape = when {
+              trackRetro != null -> RoundedCornerShape(0.dp)
+              trackSig != null -> RoundedCornerShape(badgeCorner)
+              else -> CircleShape
+            }
+            val badgeBorderColor = when {
+              trackRetro != null -> if (isLosslessBadge) trackRetro.primary else trackRetro.border
+              trackSig != null && isLosslessBadge -> trackSig.primary
+              trackSig != null -> trackSig.border.copy(
+                alpha = if (trackSig.borderRespectsScale) (trackSig.border.alpha * borderScale).coerceIn(0f, 1f) else trackSig.border.alpha,
+              )
+              isLosslessBadge -> MaterialTheme.colorScheme.primary.copy(alpha = 0.50f * borderScale)
+              else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)
+            }
             Surface(
-              shape = if (trackRetro != null) RoundedCornerShape(0.dp) else CircleShape,
+              shape = badgeShape,
               color = when {
                 trackRetro != null && isLosslessBadge -> trackRetro.primary.copy(alpha = 0.22f)
                 trackRetro != null -> trackRetro.surfaceHighest
+                trackSig != null && isLosslessBadge -> trackSig.primary.copy(alpha = if (trackSig.isDark) 0.20f else 0.16f)
+                trackSig != null -> trackSig.surfaceAlt
                 isLosslessBadge -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                 else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
               },
               border = when {
-                trackRetro != null -> BorderStroke(
-                  1.dp,
-                  if (isLosslessBadge) trackRetro.primary else trackRetro.border,
-                )
-                borderScale > 0f -> BorderStroke(
-                  0.75.dp,
-                  if (isLosslessBadge) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f * borderScale)
-                  } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)
-                  },
-                )
+                trackRetro != null -> BorderStroke(1.dp, badgeBorderColor)
+                dashedSig != null -> null
+                trackSig != null && (!trackSig.borderRespectsScale || borderScale > 0f) ->
+                  BorderStroke(if (!trackSig.borderRespectsScale) 1.dp else 0.75.dp, badgeBorderColor)
+                trackSig == null && borderScale > 0f -> BorderStroke(0.75.dp, badgeBorderColor)
                 else -> null
+              },
+              modifier = if (dashedSig != null) {
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = badgeBorderColor,
+                  cornerRadius = badgeCorner,
+                  strokeWidth = 0.8.dp,
+                  dashLength = 2.5.dp,
+                  gapLength = 2.dp,
+                )
+              } else {
+                Modifier
               },
             ) {
               Text(
                 text = audioFormatBadge,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, letterSpacing = 0.3.sp),
                 fontWeight = FontWeight.Bold,
                 color = when {
                   trackRetro != null && isLosslessBadge -> trackRetro.ink
                   trackRetro != null -> trackRetro.muted
+                  trackSig != null && isLosslessBadge -> if (trackSig.isDark) trackSig.primary else trackSig.ink
+                  trackSig != null -> trackSig.ink.copy(alpha = if (trackSig.isDark) 0.88f else 0.82f)
                   isLosslessBadge -> MaterialTheme.colorScheme.primary
                   else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },

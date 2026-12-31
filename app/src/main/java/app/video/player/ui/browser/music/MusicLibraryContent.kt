@@ -22,8 +22,16 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import app.video.player.ui.theme.AppMotion
-import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.preferences.SurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -1717,14 +1725,54 @@ internal fun ArtistAvatarImage(
   val reduceMotion = AppMotion.shouldReduceMotion()
   val avatarStyle = rememberSurfaceInterfaceStyle()
   val avatarRetro = avatarStyle.retroPaletteOrNull()
+  val avatarSig = avatarStyle.signaturePaletteOrNull()
+  val avatarDashed = avatarSig?.takeIf { it.useDashedBorders }
+  val avatarBorderScale = rememberSurfaceBorderScale()
+  val hasAvatarShadow = avatarRetro != null || avatarSig?.hardShadowColor != null
   val avatarShape = if (avatarRetro != null) RoundedCornerShape(0.dp) else CircleShape
-  BoxWithConstraints(
-    modifier = modifier
-      .clip(avatarShape)
-      .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg)
-      .then(if (avatarRetro != null) Modifier.border(2.dp, avatarRetro.border, avatarShape) else Modifier),
-    contentAlignment = Alignment.Center
+  val avatarShadowMod = when {
+    avatarRetro != null -> Modifier.retroHardShadow(avatarStyle, offset = 2.dp)
+    avatarSig?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(avatarStyle, offset = 2.dp, cornerRadius = 999.dp)
+    else -> Modifier
+  }
+  val avatarBorderMod = when {
+    avatarRetro != null -> Modifier.border(2.dp, avatarRetro.border, avatarShape)
+    avatarDashed != null -> Modifier.voidDashedBorder(
+      enabled = true,
+      color = avatarDashed.border.copy(
+        alpha = if (avatarDashed.borderRespectsScale) (avatarDashed.border.alpha * avatarBorderScale).coerceIn(0f, 1f) else avatarDashed.border.alpha,
+      ),
+      cornerRadius = 999.dp,
+      strokeWidth = avatarDashed.borderWidth,
+      dashLength = 4.dp,
+      gapLength = 3.dp,
+    )
+    avatarSig != null -> avatarSig.toBorderStroke(avatarBorderScale)?.let { Modifier.border(it, avatarShape) } ?: Modifier
+    avatarBorderScale > 0f -> {
+      val borderWidth = if (avatarStyle == SurfaceInterfaceStyle.MinimalOutline) 1.dp else 1.dp
+      val borderColor = when (avatarStyle) {
+        SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.outline.copy(alpha = 0.55f * avatarBorderScale)
+        SurfaceInterfaceStyle.AmoledMatte -> Color.White.copy(alpha = 0.16f * avatarBorderScale)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * avatarBorderScale)
+      }
+      Modifier.border(borderWidth, borderColor, avatarShape)
+    }
+    else -> Modifier
+  }
+  Box(
+    modifier = modifier.then(if (hasAvatarShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier),
   ) {
+    BoxWithConstraints(
+      modifier = Modifier
+        .fillMaxSize()
+        .then(avatarShadowMod)
+        .clip(avatarShape)
+        .background(if (!url.isNullOrBlank()) MaterialTheme.colorScheme.surfaceVariant else fallbackBg)
+        .then(Modifier.softClayHighlight(avatarStyle, cornerRadius = 999.dp))
+        .then(avatarBorderMod),
+      contentAlignment = Alignment.Center,
+    ) {
     val maxWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() * 2 }
     val widthDp = maxWidth
     androidx.compose.animation.Crossfade(
@@ -1765,6 +1813,7 @@ internal fun ArtistAvatarImage(
           )
         }
       }
+    }
     }
   }
 }
@@ -1986,6 +2035,43 @@ private fun MusicQuickActionBar(
   onPlayAll: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val barStyle = rememberSurfaceInterfaceStyle()
+  val barRetro = barStyle.retroPaletteOrNull()
+  val barSig = barStyle.signaturePaletteOrNull()
+  val barDashed = barSig?.takeIf { it.useDashedBorders }
+  val barBorderScale = rememberSurfaceBorderScale()
+  val hasBarShadow = barRetro != null || barSig?.hardShadowColor != null
+  val barCorner = when {
+    barRetro != null -> 0.dp
+    barSig != null -> barSig.controlCornerRadius
+    else -> 999.dp
+  }
+  val barShape = when {
+    barRetro != null -> RoundedCornerShape(0.dp)
+    barSig != null -> RoundedCornerShape(barCorner)
+    else -> CircleShape
+  }
+  val barShadowMod = when {
+    barRetro != null -> Modifier.retroHardShadow(barStyle, offset = 2.dp)
+    barSig?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(barStyle, offset = 2.dp, cornerRadius = barCorner)
+    else -> Modifier
+  }
+  val shuffleBorder = when {
+    barRetro != null -> BorderStroke(2.dp, barRetro.border)
+    barDashed != null -> null
+    barSig != null -> barSig.toBorderStroke(barBorderScale)
+    barBorderScale > 0f -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f * barBorderScale))
+    else -> null
+  }
+  val actionPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
+  val playAllBorder = when {
+    barRetro != null -> BorderStroke(2.dp, barRetro.border)
+    barDashed != null -> null
+    barSig != null -> barSig.toBorderStroke(barBorderScale)
+    else -> actionPalette.border ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+  }
+
   Row(
     modifier = modifier
       .fillMaxWidth()
@@ -1993,61 +2079,99 @@ private fun MusicQuickActionBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Button(
-      onClick = onShuffleAll,
+    Box(
       modifier = Modifier
         .weight(1.15f)
-        .height(46.dp),
-      shape = CircleShape,
-      elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
-      colors = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-      ),
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        .then(if (hasBarShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+        .height(44.dp)
+        .then(barShadowMod)
+        .clip(barShape)
+        .background(barRetro?.primary ?: barSig?.primary ?: MaterialTheme.colorScheme.primary, barShape)
+        .then(Modifier.softClayHighlight(barStyle, cornerRadius = barSig?.controlCornerRadius ?: 0.dp))
+        .then(
+          when {
+            barDashed != null -> Modifier.voidDashedBorder(
+              enabled = true,
+              color = Color.White.copy(alpha = 0.72f),
+              cornerRadius = barCorner,
+              strokeWidth = barDashed.borderWidth,
+            )
+            shuffleBorder != null -> Modifier.border(shuffleBorder, barShape)
+            else -> Modifier
+          },
+        )
+        .clickable { onShuffleAll() }
+        .padding(horizontal = 14.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      Icon(
-        imageVector = Icons.RoundedFilled.Shuffle,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = "Shuffle ($totalCount)",
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+      val shuffleInk = barRetro?.onPrimary ?: barSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.Shuffle,
+          contentDescription = null,
+          tint = shuffleInk,
+          modifier = Modifier.size(18.dp),
+        )
+        Text(
+          text = "Shuffle ($totalCount)",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = shuffleInk,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
 
-    val actionPalette = app.video.player.ui.liquidglass.rememberUnifiedMediaCardPalette()
-    FilledTonalButton(
-      onClick = onPlayAll,
+    Box(
       modifier = Modifier
         .weight(1f)
-        .height(46.dp),
-      shape = CircleShape,
-      colors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = actionPalette.containerColor,
-        contentColor = actionPalette.titleColor,
-      ),
-      border = actionPalette.border ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        .then(if (hasBarShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+        .height(44.dp)
+        .then(barShadowMod)
+        .clip(barShape)
+        .background(barRetro?.surface ?: barSig?.surface ?: actionPalette.containerColor, barShape)
+        .then(Modifier.softClayHighlight(barStyle, cornerRadius = barSig?.controlCornerRadius ?: 0.dp))
+        .then(
+          when {
+            barDashed != null -> Modifier.voidDashedBorder(
+              enabled = true,
+              color = barDashed.border.copy(
+                alpha = if (barDashed.borderRespectsScale) (barDashed.border.alpha * barBorderScale).coerceIn(0f, 1f) else barDashed.border.alpha,
+              ),
+              cornerRadius = barCorner,
+              strokeWidth = barDashed.borderWidth,
+            )
+            playAllBorder != null -> Modifier.border(playAllBorder, barShape)
+            else -> Modifier
+          },
+        )
+        .clickable { onPlayAll() }
+        .padding(horizontal = 14.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      Icon(
-        imageVector = Icons.RoundedFilled.PlayArrow,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-        tint = MaterialTheme.colorScheme.primary,
-      )
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = "Play All",
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-      )
+      val playAllInk = barRetro?.ink ?: barSig?.ink ?: actionPalette.titleColor
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.PlayArrow,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+          tint = barRetro?.ink ?: barSig?.primary ?: MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "Play All",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = playAllInk,
+          maxLines = 1,
+        )
+      }
     }
   }
 }
@@ -3646,10 +3770,73 @@ internal fun ArtistDetailSheet(
           )
         }
 
-        Button(onClick = onPlayArtist) {
-          Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null)
-          Spacer(modifier = Modifier.width(4.dp))
-          Text("Play All")
+        val detailBtnStyle = rememberSurfaceInterfaceStyle()
+        val detailBtnRetro = detailBtnStyle.retroPaletteOrNull()
+        val detailBtnSig = detailBtnStyle.signaturePaletteOrNull()
+        val detailBtnDashed = detailBtnSig?.takeIf { it.useDashedBorders }
+        val detailBtnBorderScale = rememberSurfaceBorderScale()
+        val detailBtnCorner = when {
+          detailBtnRetro != null -> 0.dp
+          detailBtnSig != null -> detailBtnSig.controlCornerRadius
+          else -> 999.dp
+        }
+        val detailBtnShape = when {
+          detailBtnRetro != null -> RoundedCornerShape(0.dp)
+          detailBtnSig != null -> RoundedCornerShape(detailBtnCorner)
+          else -> CircleShape
+        }
+        val detailHasShadow = detailBtnRetro != null || detailBtnSig?.hardShadowColor != null
+        Box(
+          modifier = Modifier
+            .then(if (detailHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+            .height(38.dp)
+            .then(
+              when {
+                detailBtnRetro != null -> Modifier.retroHardShadow(detailBtnStyle, offset = 2.dp)
+                detailBtnSig?.hardShadowColor != null ->
+                  Modifier.neoBrutalShadow(detailBtnStyle, offset = 2.dp, cornerRadius = detailBtnCorner)
+                else -> Modifier
+              },
+            )
+            .clip(detailBtnShape)
+            .background(detailBtnRetro?.primary ?: detailBtnSig?.primary ?: MaterialTheme.colorScheme.primary, detailBtnShape)
+            .then(Modifier.softClayHighlight(detailBtnStyle, cornerRadius = detailBtnSig?.controlCornerRadius ?: 0.dp))
+            .then(
+              when {
+                detailBtnRetro != null -> Modifier.border(2.dp, detailBtnRetro.border, detailBtnShape)
+                detailBtnDashed != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = Color.White.copy(alpha = 0.72f),
+                  cornerRadius = detailBtnCorner,
+                  strokeWidth = detailBtnDashed.borderWidth,
+                )
+                detailBtnSig != null ->
+                  detailBtnSig.toBorderStroke(detailBtnBorderScale)?.let { Modifier.border(it, detailBtnShape) } ?: Modifier
+                else -> Modifier
+              },
+            )
+            .clickable { onPlayArtist() }
+            .padding(horizontal = 15.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          val detailInk = detailBtnRetro?.onPrimary ?: detailBtnSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.PlayArrow,
+              contentDescription = null,
+              tint = detailInk,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "Play All",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = detailInk,
+            )
+          }
         }
       }
 
