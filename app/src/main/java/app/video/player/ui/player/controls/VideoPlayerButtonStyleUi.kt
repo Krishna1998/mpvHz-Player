@@ -344,9 +344,9 @@ internal fun Modifier.videoDockTopTitleSurface(style: VideoPlayerButtonStyle): M
     .then(if (hasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
     .applyDockShadow(palette)
     .clip(palette.topShape)
-    .background(palette.titleBg, palette.topShape)
+    .background(palette.topBg, palette.topShape)
     .then(Modifier.softClayHighlight(surfaceStyle, cornerRadius = palette.hardShadowCorner.coerceAtMost(20.dp)))
-    .dockBorderChrome(palette, palette.topShape, palette.hardShadowCorner, alphaScale = 0.9f)
+    .dockBorderChrome(palette, palette.topShape, palette.hardShadowCorner)
 }
 
 @Composable

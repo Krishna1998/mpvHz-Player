@@ -104,9 +104,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -2037,25 +2043,98 @@ fun PlayerControls(
             exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { it },
             modifier =
               statusBarTopPaddingModifier
-                .then(navigationHorizontalPaddingModifier)
+                .then(navigationEndPaddingModifier)
                 .constrainAs(unlockControlsButton) {
                   top.linkTo(parent.top, if (isPortrait) spacing.extraLarge else spacing.small)
-                  if (showUnlockOnLeft) {
-                    start.linkTo(parent.start, spacing.large)
-                  } else {
-                    end.linkTo(parent.end, spacing.large)
-                  }
+                  end.linkTo(parent.end, spacing.medium)
                 },
           ) {
-            PlayerButtonTheme {
-              ControlsButton(
-                icon = Icons.RoundedFilled.LockOpen,
-                onClick = viewModel::unlockControls,
-                title = stringResource(R.string.ui_unlock_controls),
-                tooltipDescription = "Show playback controls again",
-                color = playerButtonContentColor(),
-                modifier = Modifier.size(48.dp * playerButtonsScale.coerceIn(0.7f, 1.4f)),
-              )
+            val unlockScale = playerButtonsScale.coerceIn(0.7f, 1.4f)
+            if (usesClearCenterDock) {
+              val dockPalette = rememberVideoDockPalette(videoPlayerButtonStyle)
+              CompositionLocalProvider(
+                LocalBorderlessPlayerControls provides true,
+                LocalContentColor provides dockPalette.ink,
+                LocalIconShadow provides false,
+              ) {
+                ControlsButton(
+                  icon = Icons.RoundedFilled.LockOpen,
+                  onClick = viewModel::unlockControls,
+                  title = stringResource(R.string.ui_unlock_controls),
+                  tooltipDescription = "Show playback controls again",
+                  color = dockPalette.ink,
+                  modifier =
+                    Modifier
+                      .size(42.dp * unlockScale)
+                      .videoDockTopBackSurface(videoPlayerButtonStyle),
+                )
+              }
+            } else {
+              val lockStyle = rememberSurfaceInterfaceStyle()
+              val lockRetro = lockStyle.retroPaletteOrNull()
+              val lockSig = lockStyle.signaturePaletteOrNull()
+              val lockDashed = lockSig?.takeIf { it.useDashedBorders }
+              val lockBorderScale = rememberSurfaceBorderScale()
+              val lockCorner = when {
+                lockRetro != null -> 0.dp
+                lockSig != null -> lockSig.controlCornerRadius
+                else -> 999.dp
+              }
+              val lockShape = if (lockRetro == null && lockSig == null) CircleShape else RoundedCornerShape(lockCorner)
+              val lockHasShadow = lockRetro != null || lockSig?.hardShadowColor != null
+              PlayerButtonTheme {
+                Box(
+                  modifier = Modifier
+                    .then(if (lockHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+                    .size(44.dp * unlockScale)
+                    .then(
+                      when {
+                        lockRetro != null -> Modifier.retroHardShadow(lockStyle, offset = 2.dp)
+                        lockSig?.hardShadowColor != null ->
+                          Modifier.neoBrutalShadow(lockStyle, offset = 2.dp, cornerRadius = lockCorner)
+                        else -> Modifier
+                      },
+                    )
+                    .clip(lockShape)
+                    .then(
+                      if (lockRetro != null || lockSig != null) {
+                        Modifier.background(
+                          lockRetro?.surfaceAlt ?: lockSig?.surfaceAlt ?: Color.Transparent,
+                          lockShape,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .then(Modifier.softClayHighlight(lockStyle, cornerRadius = lockCorner.coerceAtMost(20.dp)))
+                    .then(
+                      when {
+                        lockRetro != null -> Modifier.border(2.dp, lockRetro.border, lockShape)
+                        lockDashed != null -> Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = lockDashed.border.copy(
+                            alpha = if (lockDashed.borderRespectsScale) (lockDashed.border.alpha * lockBorderScale).coerceIn(0f, 1f) else lockDashed.border.alpha,
+                          ),
+                          cornerRadius = lockCorner,
+                          strokeWidth = lockDashed.borderWidth,
+                        )
+                        lockSig != null ->
+                          lockSig.toBorderStroke(lockBorderScale)?.let { Modifier.border(it, lockShape) } ?: Modifier
+                        else -> Modifier
+                      },
+                    ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  ControlsButton(
+                    icon = Icons.RoundedFilled.LockOpen,
+                    onClick = viewModel::unlockControls,
+                    title = stringResource(R.string.ui_unlock_controls),
+                    tooltipDescription = "Show playback controls again",
+                    color = lockRetro?.ink ?: lockSig?.ink ?: playerButtonContentColor(),
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                }
+              }
             }
           }
 
@@ -2774,7 +2853,9 @@ fun PlayerControls(
                 Box(
                   modifier =
                     if (hasTopRight) {
-                      Modifier.videoDockTopRightSurface(videoPlayerButtonStyle)
+                      Modifier
+                        .height(42.dp * playerButtonsScale.coerceIn(0.7f, 1.4f))
+                        .videoDockTopRightSurface(videoPlayerButtonStyle)
                     } else {
                       Modifier
                     },

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,7 +115,7 @@ fun TopPlayerControlsPortrait(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier =
                     Modifier
-                      .heightIn(min = if (hasTitleBorder) 40.dp else titleHeight)
+                      .then(if (hasTitleBorder) Modifier.height(backSize) else Modifier.heightIn(min = titleHeight))
                       .videoDockTopTitleSurface(activeButtonStyle)
                       .clickable(
                         enabled = playlistModeEnabled,

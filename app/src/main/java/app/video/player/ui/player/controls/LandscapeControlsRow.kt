@@ -70,7 +70,7 @@ internal fun LandscapeActionGroup(
       if (dividerColor != null && index > 0 && playerTopGroup(button) != playerTopGroup(activeButtons[index - 1])) {
         Box(
           modifier = Modifier
-            .padding(horizontal = 2.dp)
+            .padding(horizontal = 4.dp)
             .width(1.dp)
             .height(16.dp)
             .background(dividerColor),

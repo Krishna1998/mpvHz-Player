@@ -160,14 +160,14 @@ internal fun Modifier.playerTitleMarquee(): Modifier =
         drawRect(
           brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
             0f to Color.Transparent,
-            0.03f to Color.Black,
-            0.95f to Color.Black,
+            0.06f to Color.Black,
+            0.94f to Color.Black,
             1f to Color.Transparent,
           ),
           blendMode = BlendMode.DstIn,
         )
       }
-      .basicMarquee(iterations = Int.MAX_VALUE)
+      .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800)
   }
 
 @Composable
@@ -705,7 +705,12 @@ fun RenderPlayerButton(
                 decoderInDock && decoderRetro != null -> BorderStroke(1.25.dp, decoderRetro.border)
                 decoderInDock && decoderSig != null ->
                   decoderSig.toBorderStroke(decoderBorderScale)?.let { BorderStroke(it.width.coerceAtMost(1.25.dp), it.brush) }
-                decoderInDock -> BorderStroke(0.9.dp, decoderDockPalette.borderColor.copy(alpha = 0.72f))
+                decoderInDock ->
+                  BorderStroke(
+                    0.8.dp,
+                    if (decoderDockPalette.isDark) Color.White.copy(alpha = 0.28f)
+                    else decoderDockPalette.borderColor.copy(alpha = 0.34f),
+                  )
                 borderless -> null
                 else -> BorderStroke(1.dp, playerButtonBorderColor())
               },
