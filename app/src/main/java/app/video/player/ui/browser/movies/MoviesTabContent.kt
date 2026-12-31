@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,6 +108,7 @@ import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.browser.states.EmptyState
 import app.video.player.ui.browser.videolist.VideoWithPlaybackInfo
 import app.video.player.ui.icons.Icon
@@ -284,13 +286,13 @@ fun MoviesTabContent(
           LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = moviePosterSize.dp),
             contentPadding = PaddingValues(
-              start = 14.dp,
-              end = 14.dp,
+              start = 10.dp,
+              end = 10.dp,
               top = topBarPadding + 8.dp,
               bottom = bottomContentPadding,
             ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
             gridItemsIndexed(
@@ -411,6 +413,7 @@ private fun MoviePosterCard(
   val movieRetro = movieStyle.retroPaletteOrNull()
   val movieSig = movieStyle.signaturePaletteOrNull()
   val movieIsDark = rememberSurfaceIsDark()
+  val useDashedCard = movieSig?.useDashedBorders == true
   val badgeCorner = when {
     movieRetro != null -> 0.dp
     movieSig != null -> (movieSig.controlCornerRadius * 0.5f).coerceIn(2.dp, 6.dp)
@@ -418,164 +421,193 @@ private fun MoviePosterCard(
   }
   val badgeShape = RoundedCornerShape(badgeCorner)
   val badgeBorder = when {
+    useDashedCard -> null
     movieRetro != null -> BorderStroke(1.5.dp, movieRetro.border)
     movieSig != null -> BorderStroke(movieSig.borderWidth.coerceAtMost(1.5.dp), movieSig.border)
     else -> null
   }
   val hasBadgeHardShadow = movieRetro != null || movieSig?.hardShadowColor != null
-  val cardShape = RoundedCornerShape(14.dp)
+  val cardRadius = when {
+    movieRetro != null -> 0.dp
+    movieSig != null -> movieSig.cardCornerRadius
+    else -> 14.dp
+  }
+  val cardShape = RoundedCornerShape(cardRadius)
   Surface(
     modifier = modifier
       .fillMaxWidth()
       .clip(cardShape)
+      .voidDashedBorder(
+        enabled = useDashedCard && !isSelected,
+        color = movieSig?.border ?: Color.White.copy(alpha = 0.48f),
+        cornerRadius = cardRadius,
+        strokeWidth = movieSig?.borderWidth ?: 1.dp,
+      )
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
       ),
     shape = cardShape,
     color = animatedSelectionColor(isSelected, unselectedColor = cardPalette.containerColor),
-    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else cardPalette.border,
+    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else if (useDashedCard) null else cardPalette.border,
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth(),
+    // Poster-only 2:3 cinema wall (theme-matched corners, dashed borders, compact badges, resume strip)
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(2f / 3f)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
-      // Poster Artwork Box with 2:3 Aspect Ratio (flush inside Unified Card)
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .aspectRatio(2f / 3f)
-          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-      ) {
-        val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
-        val thumb = fallbackThumbnail
-        if (!posterUrl.isNullOrBlank()) {
-          RemoteImage(
-            url = posterUrl,
+      val posterUrl = metadata?.posterUrl ?: metadata?.backdropUrl
+      val thumb = fallbackThumbnail
+      if (!posterUrl.isNullOrBlank()) {
+        RemoteImage(
+          url = posterUrl,
+          contentDescription = displayTitle,
+          contentScale = ContentScale.Crop,
+          maxDimensionPx = 2048,
+          modifier = Modifier.fillMaxSize(),
+        )
+      } else if (thumb != null) {
+        Image(
+          bitmap = thumb.asImageBitmap(),
+          contentDescription = displayTitle,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+      } else {
+        Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Movie,
             contentDescription = displayTitle,
-            contentScale = ContentScale.Crop,
-            maxDimensionPx = 2048,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.size(36.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
           )
-        } else if (thumb != null) {
-          Image(
-            bitmap = thumb.asImageBitmap(),
-            contentDescription = displayTitle,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-          )
-        } else {
-          Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Movie,
-              contentDescription = null,
-              modifier = Modifier.size(36.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            )
-          }
         }
-
-        // Episode / Series badge (top-start)
-        if (episodeBadge != null) {
-          Surface(
-            shape = badgeShape,
-            color = movieRetro?.surfaceAlt
-              ?: movieSig?.surfaceAlt
-              ?: MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
-            border = badgeBorder,
-            modifier = Modifier
-              .align(Alignment.TopStart)
-              .padding(6.dp)
-              .then(
-                when {
-                  movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.5.dp)
-                  movieSig?.hardShadowColor != null ->
-                    Modifier.neoBrutalShadow(movieStyle, offset = 1.5.dp, cornerRadius = badgeCorner)
-                  else -> Modifier
-                },
-              ),
-          ) {
-            Text(
-              text = episodeBadge,
-              style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-              ),
-              color = movieRetro?.ink ?: movieSig?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-            )
-          }
-        }
-
-        // Selection check indicator (top-end)
-        if (isSelected) {
-          SelectionIndicator(
-            selected = true,
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .padding(6.dp),
-          )
-        } else if (item.isWatched) {
-          val watchedShape = when {
-            movieRetro != null -> RoundedCornerShape(0.dp)
-            movieSig != null -> RoundedCornerShape((movieSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 6.dp))
-            else -> androidx.compose.foundation.shape.CircleShape
-          }
-          val watchedCorner = when {
-            movieRetro != null -> 0.dp
-            movieSig != null -> (movieSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 6.dp)
-            else -> 11.dp
-          }
-          Surface(
-            shape = watchedShape,
-            color = if (movieIsDark) Color(0xFF16A34A) else Color(0xFF2E7D32),
-            border = badgeBorder,
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .padding(6.dp)
-              .then(
-                when {
-                  movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.5.dp)
-                  movieSig?.hardShadowColor != null ->
-                    Modifier.neoBrutalShadow(movieStyle, offset = 1.5.dp, cornerRadius = watchedCorner)
-                  else -> Modifier
-                },
-              )
-              .size(if (hasBadgeHardShadow) 21.dp else 22.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Check,
-                contentDescription = "Watched",
-                tint = Color.White,
-                modifier = Modifier.size(14.dp),
-              )
-            }
-          }
-        }
-
-        // Watched indicator (top-end)
       }
 
-      // Unified attached readable caption
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 9.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text(
-          text = displayTitle,
-          style = MaterialTheme.typography.bodySmall.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-          ),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          color = cardPalette.titleColor,
+      // Episode / Series badge (top-start, compact)
+      if (episodeBadge != null) {
+        Surface(
+          shape = badgeShape,
+          color = movieRetro?.surfaceAlt
+            ?: movieSig?.surfaceAlt
+            ?: MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+          border = badgeBorder,
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(5.dp)
+            .then(
+              if (useDashedCard) {
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = movieSig.border,
+                  cornerRadius = badgeCorner,
+                  strokeWidth = 1.dp,
+                )
+              } else {
+                Modifier
+              },
+            )
+            .then(
+              when {
+                movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.5.dp)
+                movieSig?.hardShadowColor != null ->
+                  Modifier.neoBrutalShadow(movieStyle, offset = 1.5.dp, cornerRadius = badgeCorner)
+                else -> Modifier
+              },
+            ),
+        ) {
+          Text(
+            text = episodeBadge,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 8.5.sp,
+              fontWeight = FontWeight.Bold,
+            ),
+            color = movieRetro?.ink ?: movieSig?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+          )
+        }
+      }
+
+      // Selection indicator & compact Watched badge (top-end)
+      if (isSelected) {
+        SelectionIndicator(
+          selected = true,
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(5.dp),
         )
+      } else if (item.isWatched) {
+        val watchedCorner = when {
+          movieRetro != null -> 0.dp
+          movieSig != null -> (movieSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 5.dp)
+          else -> 5.dp
+        }
+        val watchedShape = RoundedCornerShape(watchedCorner)
+        val useDarkGreenChip = useDashedCard || (movieIsDark && movieRetro == null)
+        val greenAccent = Color(0xFF4ADE80)
+        Surface(
+          shape = watchedShape,
+          color = if (useDarkGreenChip) Color.Black.copy(alpha = 0.82f) else Color(0xFF2E7D32),
+          border = if (useDashedCard) null else if (useDarkGreenChip) BorderStroke(1.dp, greenAccent.copy(alpha = 0.85f)) else badgeBorder,
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(5.dp)
+            .then(
+              if (useDashedCard) {
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = greenAccent,
+                  cornerRadius = watchedCorner,
+                  strokeWidth = 1.dp,
+                )
+              } else {
+                Modifier
+              },
+            )
+            .then(
+              when {
+                movieRetro != null -> Modifier.retroHardShadow(movieStyle, offset = 1.dp)
+                movieSig?.hardShadowColor != null ->
+                  Modifier.neoBrutalShadow(movieStyle, offset = 1.dp, cornerRadius = watchedCorner)
+                else -> Modifier
+              },
+            )
+            .size(if (hasBadgeHardShadow) 15.dp else 16.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Check,
+              contentDescription = "Watched",
+              tint = if (useDarkGreenChip) greenAccent else Color.White,
+              modifier = Modifier.size(9.5.dp),
+            )
+          }
+        }
+      }
+
+      // Thin 2.5.dp resume progress strip along the bottom edge for partially watched titles
+      val rawProgress = item.progressPercentage
+      if (!item.isWatched && rawProgress != null && rawProgress > 0f) {
+        val clampedProgress = rawProgress.coerceIn(0f, 1f)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .align(Alignment.BottomCenter)
+            .background(Color.Black.copy(alpha = 0.55f)),
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(clampedProgress)
+              .fillMaxHeight()
+              .background(movieRetro?.primary ?: movieSig?.primary ?: MaterialTheme.colorScheme.primary),
+          )
+        }
       }
     }
   }
