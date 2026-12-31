@@ -23,9 +23,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.video.player.ui.components.AppSlider as Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +53,7 @@ import app.video.player.preferences.AudioPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.PlayerSheet
 import app.video.player.presentation.components.PlayerSheetAction
+import app.video.player.presentation.components.PlayerSheetCloseButton
 import app.video.player.presentation.components.RepeatingIconButton
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
@@ -50,6 +61,7 @@ import app.video.player.ui.preferences.components.SwitchPreference
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.spacing
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import org.koin.compose.koinInject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -77,23 +89,44 @@ fun PlaybackSpeedSheet(
       speedHaptics.move(speed, target)
     }
   }
+  val speedStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val speedRetro = speedStyle.retroPaletteOrNull()
+  val speedSig = speedStyle.signaturePaletteOrNull()
+  val speedChipShape = when {
+    speedRetro != null -> RoundedCornerShape(0.dp)
+    speedSig != null -> RoundedCornerShape(speedSig.controlCornerRadius)
+    else -> RoundedCornerShape(10.dp)
+  }
+  val speedBorderWidth = if (speedRetro != null) 1.5.dp else 1.dp
+
   PlayerSheet(
     onDismissRequest = onDismissRequest,
     title = stringResource(R.string.btn_label_speed),
+    actions = { PlayerSheetCloseButton(onClick = onDismissRequest) },
     bottomBar = {
-      val speedSheetRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-      val actionShape = if (speedSheetRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.material3.ButtonDefaults.shape
-      val actionBorder = speedSheetRetro?.let { BorderStroke(1.5.dp, it.border) }
+      val actionShape = when {
+        speedRetro != null -> RoundedCornerShape(0.dp)
+        speedSig != null -> RoundedCornerShape(speedSig.controlCornerRadius)
+        else -> ButtonDefaults.shape
+      }
+      val actionBorder = when {
+        speedRetro != null -> BorderStroke(1.5.dp, speedRetro.border)
+        speedSig != null -> BorderStroke(speedSig.borderWidth, speedSig.border)
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+      }
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Button(
+        OutlinedButton(
           modifier = Modifier.weight(1f),
           onClick = { onMakeDefault(speed) },
           enabled = speedControlEnabled,
           shape = actionShape,
           border = actionBorder,
+          colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = speedRetro?.ink ?: speedSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+          ),
         ) {
           Text(text = stringResource(id = R.string.player_sheets_speed_make_default))
         }
@@ -105,7 +138,11 @@ fun PlaybackSpeedSheet(
           },
           enabled = speedControlEnabled,
           shape = actionShape,
-          border = actionBorder,
+          border = speedRetro?.let { BorderStroke(1.5.dp, it.border) },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = speedRetro?.primary ?: speedSig?.primary ?: MaterialTheme.colorScheme.primary,
+            contentColor = speedRetro?.onPrimary ?: speedSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+          ),
         ) {
           Text(text = stringResource(id = R.string.generic_reset))
         }
@@ -183,14 +220,29 @@ fun PlaybackSpeedSheet(
           }
 
         LazyRow(
-          modifier = Modifier.weight(1f),
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          modifier =
+            Modifier
+              .weight(1f)
+              .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+              .drawWithContent {
+                drawContent()
+                drawRect(
+                  brush = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    0.88f to Color.Black,
+                    1f to Color.Transparent,
+                  ),
+                  blendMode = BlendMode.DstIn,
+                )
+              },
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           items(speedPresets, key = { it }) { presetSpeed ->
             val isDefault = defaultPresets.any { kotlin.math.abs(it - presetSpeed) < 0.001f }
+            val isSelected = kotlin.math.abs(presetSpeed - speed) < 0.01f
 
             FilterChip(
-              selected = kotlin.math.abs(presetSpeed - speed) < 0.01f,
+              selected = isSelected,
               onClick = {
                 if (kotlin.math.abs(presetSpeed - speed) > 0.001f) {
                   onSpeedChange(presetSpeed)
@@ -200,14 +252,31 @@ fun PlaybackSpeedSheet(
               label = { Text("${presetSpeed.toFixed(2)}") },
               leadingIcon = null,
               enabled = speedControlEnabled,
+              shape = speedChipShape,
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = speedControlEnabled,
+                selected = isSelected,
+                borderColor = speedRetro?.border ?: speedSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+                selectedBorderColor = speedRetro?.border ?: speedSig?.primary ?: MaterialTheme.colorScheme.primary,
+                borderWidth = speedBorderWidth,
+                selectedBorderWidth = speedBorderWidth,
+              ),
               colors =
-                androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                  containerColor = if (isDefault) playerSheetSelectionColor(false)
-                    else MaterialTheme.colorScheme.tertiaryContainer,
-                  labelColor = if (isDefault) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onTertiaryContainer,
-                  selectedContainerColor = playerSheetSelectionColor(true),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                FilterChipDefaults.filterChipColors(
+                  containerColor = when {
+                    !isDefault -> MaterialTheme.colorScheme.tertiaryContainer
+                    speedRetro != null -> speedRetro.surfaceAlt
+                    speedSig != null -> speedSig.surfaceAlt
+                    else -> playerSheetSelectionColor(false)
+                  },
+                  labelColor = when {
+                    !isDefault -> MaterialTheme.colorScheme.onTertiaryContainer
+                    speedRetro != null -> speedRetro.ink
+                    speedSig != null -> speedSig.ink
+                    else -> MaterialTheme.colorScheme.onSurface
+                  },
+                  selectedContainerColor = speedRetro?.primary ?: speedSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+                  selectedLabelColor = speedRetro?.onPrimary ?: speedSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
             )
           }

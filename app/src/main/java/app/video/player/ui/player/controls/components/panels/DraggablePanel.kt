@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.video.player.R
+import app.video.player.presentation.components.PlayerSheetCloseButton
 import app.video.player.presentation.components.PlayerSheetDragHandle
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
@@ -264,26 +265,9 @@ fun DraggablePanelHeader(
       modifier = Modifier.weight(1f),
       maxLines = 2,
     )
-    val closeRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-    AppTooltipFilledTonalIconButton(
-      tooltipTitle = stringResource(R.string.generic_cancel),
-      tooltipDescription = "Close this panel",
+    PlayerSheetCloseButton(
       onClick = onDismissRequest,
-      shapes = if (closeRetro != null) {
-        androidx.compose.material3.IconButtonDefaults.shapes(
-          shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-          pressedShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-        )
-      } else {
-        androidx.compose.material3.IconButtonDefaults.shapes()
-      },
-      modifier = if (closeRetro != null) {
-        Modifier.border(BorderStroke(1.5.dp, closeRetro.border), androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
-      } else {
-        Modifier
-      },
-    ) {
-      Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
-    }
+      contentDescription = stringResource(R.string.generic_cancel),
+    )
   }
 }

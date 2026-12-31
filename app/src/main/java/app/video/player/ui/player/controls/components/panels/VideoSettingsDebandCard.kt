@@ -13,20 +13,30 @@ import app.video.player.ui.components.AppTooltipIconToggleButton
 
 import app.video.player.ui.player.PlaybackSession
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -120,8 +130,25 @@ fun VideoSettingsDebandCard(
           Text(stringResource(deband.titleRes))
 
           Spacer(Modifier.weight(1f))
-          TextButton(
+          val resetStyle = rememberSurfaceInterfaceStyle()
+          val resetRetro = resetStyle.retroPaletteOrNull()
+          val resetSig = resetStyle.signaturePaletteOrNull()
+          val resetShape = when {
+            resetRetro != null -> RoundedCornerShape(0.dp)
+            resetSig != null -> RoundedCornerShape(resetSig.controlCornerRadius)
+            else -> CircleShape
+          }
+          OutlinedButton(
             enabled = debandOptions.none(configOwnedOptions::contains),
+            shape = resetShape,
+            border = BorderStroke(
+              if (resetRetro != null) 1.5.dp else 1.dp,
+              resetRetro?.border ?: resetSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+              contentColor = resetRetro?.ink ?: resetSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             onClick = {
               decoderPreferences.debanding.set(Debanding.None)
               PlaybackSession.applyDebanding(Debanding.None)
@@ -131,11 +158,11 @@ fun VideoSettingsDebandCard(
             },
           ) {
             Row(
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(Icons.RoundedFilled.ResetIso, null)
-              Text(stringResource(R.string.generic_reset))
+              Icon(Icons.RoundedFilled.Refresh, null, modifier = Modifier.size(16.dp))
+              Text(stringResource(R.string.generic_reset), style = MaterialTheme.typography.labelMedium)
             }
           }
         }

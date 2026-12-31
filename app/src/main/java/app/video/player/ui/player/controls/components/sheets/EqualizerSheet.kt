@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,9 +79,17 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.video.player.R
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import app.video.player.presentation.components.PlayerSheetCloseButton
 import app.video.player.ui.components.themedSegmentedButtonColors
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.video.player.ui.player.controls.components.tvFocusGroup
@@ -177,17 +186,26 @@ fun EqualizerSheet(
           .fillMaxWidth()
           .padding(start = 20.dp, end = 20.dp, top = 8.dp),
     ) {
+      val eqStyle = rememberSurfaceInterfaceStyle()
+      val eqRetro = eqStyle.retroPaletteOrNull()
+      val eqSig = eqStyle.signaturePaletteOrNull()
       Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = stringResource(R.string.btn_label_equalizer),
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = eqRetro?.ink ?: eqSig?.ink ?: MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f),
+        )
+        Text(
+          text = if (state.isEnabled) "ON" else "OFF",
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+          color = if (state.isEnabled) (eqRetro?.primary ?: eqSig?.primary ?: MaterialTheme.colorScheme.primary)
+          else (eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
         )
         IconSwitch(
           checked = state.isEnabled,
@@ -195,9 +213,9 @@ fun EqualizerSheet(
           modifier = Modifier.tvInitialFocus(initialFocusRequester)
             .tvFocusHighlight(RoundedCornerShape(12.dp), focusedScale = 1.04f),
         )
+        PlayerSheetCloseButton(onClick = onDismissRequest)
       }
 
-      val eqRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
       SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         listOf(R.string.equalizer_tab_tone, R.string.equalizer_tab_bands).forEachIndexed { index, title ->
           val isSelected = selectedTab == index
@@ -206,11 +224,15 @@ fun EqualizerSheet(
             onClick = {
               onModeChanged(EqualizerMode.entries[index])
             },
-            shape = if (eqRetro != null) RoundedCornerShape(0.dp) else SegmentedButtonDefaults.itemShape(index, 2),
-            border = if (eqRetro != null) {
-              BorderStroke(1.5.dp, if (isSelected) eqRetro.primary else eqRetro.border)
-            } else {
-              SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
+            shape = when {
+              eqRetro != null -> RoundedCornerShape(0.dp)
+              eqSig != null -> RoundedCornerShape(eqSig.controlCornerRadius)
+              else -> SegmentedButtonDefaults.itemShape(index, 2)
+            },
+            border = when {
+              eqRetro != null -> BorderStroke(1.5.dp, if (isSelected) eqRetro.primary else eqRetro.border)
+              eqSig != null -> BorderStroke(eqSig.borderWidth, if (isSelected) eqSig.primary else eqSig.border)
+              else -> SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
             },
             colors = themedSegmentedButtonColors(),
           ) {
@@ -222,11 +244,13 @@ fun EqualizerSheet(
       val reduceMotion = AppMotion.playerReducedMotion()
       Column(
         modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+          .padding(top = 8.dp)
+          .clipToBounds()
           .verticalScroll(scrollState)
           .animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring)
           .padding(bottom = 16.dp),
       ) {
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         AnimatedContent(
           targetState = state.mode,
@@ -272,12 +296,12 @@ fun EqualizerSheet(
             style = MaterialTheme.typography.labelMedium,
             color =
               if (state.isEnabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                eqRetro?.ink ?: eqSig?.ink ?: MaterialTheme.colorScheme.onSurface
               } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                (eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.62f)
               },
-            letterSpacing = 0.sp,
-            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp,
+            fontWeight = FontWeight.Bold,
           )
           Text(
             text = if (state.volumeBoostDb > 0) "+${state.volumeBoostDb} dB" else stringResource(R.string.player_sheets_off),
@@ -285,12 +309,12 @@ fun EqualizerSheet(
             color =
               if (state.isEnabled) {
                 if (state.volumeBoostDb > 0) {
-                  MaterialTheme.colorScheme.primary
+                  eqRetro?.primary ?: eqSig?.primary ?: MaterialTheme.colorScheme.primary
                 } else {
-                  MaterialTheme.colorScheme.onSurfaceVariant
+                  eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
                 }
               } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                (eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.62f)
               },
           )
         }
@@ -323,9 +347,9 @@ fun EqualizerSheet(
             style = MaterialTheme.typography.labelSmall,
             color =
               if (state.isEnabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
               } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                (eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.60f)
               },
           )
           Text(
@@ -333,9 +357,9 @@ fun EqualizerSheet(
             style = MaterialTheme.typography.labelSmall,
             color =
               if (state.isEnabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
               } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                (eqRetro?.muted ?: eqSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.60f)
               },
           )
         }
@@ -428,17 +452,43 @@ private fun DynamicEqualizerContent(
       enabled = state.isEnabled,
       onChange = onToneChanged,
     )
-    Text(
-      text =
-        "${stringResource(R.string.equalizer_tilt_format, signed(state.toneX))}  •  " +
-          stringResource(R.string.equalizer_contour_format, signed(state.toneY)),
-      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-      color = if (state.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.fillMaxWidth(),
-    )
-    Spacer(modifier = Modifier.height(16.dp))
-    val bwRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+    val bwStyle = rememberSurfaceInterfaceStyle()
+    val bwRetro = bwStyle.retroPaletteOrNull()
+    val bwSig = bwStyle.signaturePaletteOrNull()
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text =
+          "${stringResource(R.string.equalizer_tilt_format, signed(state.toneX))}  •  " +
+            stringResource(R.string.equalizer_contour_format, signed(state.toneY)),
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = if (state.isEnabled) (bwRetro?.primary ?: bwSig?.primary ?: MaterialTheme.colorScheme.primary)
+        else (bwRetro?.muted ?: bwSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
+      )
+      OutlinedButton(
+        enabled = state.isEnabled && (state.toneX != 0 || state.toneY != 0),
+        shape = when {
+          bwRetro != null -> RoundedCornerShape(0.dp)
+          bwSig != null -> RoundedCornerShape(bwSig.controlCornerRadius)
+          else -> CircleShape
+        },
+        border = BorderStroke(
+          if (bwRetro != null) 1.5.dp else 1.dp,
+          bwRetro?.border ?: bwSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+          contentColor = bwRetro?.ink ?: bwSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+        onClick = { onToneChanged(0, 0) },
+      ) {
+        Text(stringResource(R.string.generic_reset), style = MaterialTheme.typography.labelSmall)
+      }
+    }
+    Spacer(modifier = Modifier.height(12.dp))
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       listOf(false, true).forEachIndexed { index, focused ->
         val isSelected = state.toneFocused == focused
@@ -446,11 +496,15 @@ private fun DynamicEqualizerContent(
           selected = isSelected,
           onClick = { onToneFocusChanged(focused) },
           enabled = state.isEnabled,
-          shape = if (bwRetro != null) RoundedCornerShape(0.dp) else SegmentedButtonDefaults.itemShape(index, 2),
-          border = if (bwRetro != null) {
-            BorderStroke(1.5.dp, if (isSelected && state.isEnabled) bwRetro.primary else bwRetro.border)
-          } else {
-            SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
+          shape = when {
+            bwRetro != null -> RoundedCornerShape(0.dp)
+            bwSig != null -> RoundedCornerShape(bwSig.controlCornerRadius)
+            else -> SegmentedButtonDefaults.itemShape(index, 2)
+          },
+          border = when {
+            bwRetro != null -> BorderStroke(1.5.dp, if (isSelected && state.isEnabled) bwRetro.primary else bwRetro.border)
+            bwSig != null -> BorderStroke(bwSig.borderWidth, if (isSelected && state.isEnabled) bwSig.primary else bwSig.border)
+            else -> SegmentedButtonDefaults.borderStroke(MaterialTheme.colorScheme.outline)
           },
           colors = themedSegmentedButtonColors(),
         ) {
@@ -485,17 +539,44 @@ private fun TonePad(
   val puckMarkColor = MaterialTheme.colorScheme.onPrimary
   val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
-  val padRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val padShape = if (padRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
+  val padStyle = rememberSurfaceInterfaceStyle()
+  val padRetro = padStyle.retroPaletteOrNull()
+  val padSig = padStyle.signaturePaletteOrNull()
+  val padBorderScale = rememberSurfaceBorderScale()
+  val padCorner = when {
+    padRetro != null -> 0.dp
+    padSig != null -> padSig.controlCornerRadius
+    else -> 16.dp
+  }
+  val padShape = RoundedCornerShape(padCorner)
+  val padDashedSig = padSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || padBorderScale > 0f) }
   Canvas(
     modifier =
       Modifier
         .fillMaxWidth()
         .height(190.dp)
-        .padding(horizontal = 12.dp, vertical = 14.dp)
+        .padding(horizontal = 4.dp, vertical = 10.dp)
         .clip(padShape)
-        .background(if (padRetro != null) padRetro.surfaceAlt else surfaceColor.copy(alpha = if (enabled) 0.55f else 0.25f))
-        .then(if (padRetro != null) Modifier.border(BorderStroke(1.5.dp, padRetro.border), padShape) else Modifier)
+        .background(
+          padRetro?.surfaceAlt
+            ?: padSig?.surfaceAlt
+            ?: surfaceColor.copy(alpha = if (enabled) 0.55f else 0.25f),
+        )
+        .softClayHighlight(padStyle, cornerRadius = padCorner)
+        .then(
+          when {
+            padRetro != null -> Modifier.border(BorderStroke(1.5.dp, padRetro.border), padShape)
+            padDashedSig != null ->
+              Modifier.voidDashedBorder(
+                enabled = true,
+                color = padDashedSig.border.copy(alpha = (padDashedSig.border.alpha * if (padDashedSig.borderRespectsScale) padBorderScale else 1f).coerceIn(0f, 1f)),
+                cornerRadius = padCorner,
+                strokeWidth = padDashedSig.borderWidth,
+              )
+            padSig != null -> Modifier.border(BorderStroke(padSig.borderWidth, padSig.border), padShape)
+            else -> Modifier
+          },
+        )
         .pointerInput(enabled) {
           if (!enabled) return@pointerInput
           awaitEachGesture {
@@ -568,8 +649,14 @@ private fun PresetChip(
   isEnabled: Boolean,
   onClick: (() -> Unit)?,
 ) {
-  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val chipShape = if (chipRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(50)
+  val chipStyle = rememberSurfaceInterfaceStyle()
+  val chipRetro = chipStyle.retroPaletteOrNull()
+  val chipSig = chipStyle.signaturePaletteOrNull()
+  val chipShape = when {
+    chipRetro != null -> RoundedCornerShape(0.dp)
+    chipSig != null -> RoundedCornerShape(chipSig.controlCornerRadius)
+    else -> RoundedCornerShape(50)
+  }
   Box(
     contentAlignment = Alignment.Center,
     modifier =
@@ -579,8 +666,10 @@ private fun PresetChip(
         .clip(chipShape)
         .background(
           when {
-            chipRetro != null && isSelected -> chipRetro.primary.copy(alpha = 0.2f)
-            chipRetro != null -> chipRetro.surface
+            chipRetro != null && isSelected -> chipRetro.primary
+            chipRetro != null -> chipRetro.surfaceAlt
+            chipSig != null && isSelected -> chipSig.primary
+            chipSig != null -> chipSig.surfaceAlt
             isSelected -> MaterialTheme.colorScheme.primaryContainer
             else -> Color.Transparent
           },
@@ -588,8 +677,9 @@ private fun PresetChip(
           BorderStroke(
             if (chipRetro != null) 1.5.dp else 1.dp,
             when {
-              chipRetro != null && isSelected -> chipRetro.primary
               chipRetro != null -> chipRetro.border
+              chipSig != null && isSelected -> chipSig.primary
+              chipSig != null -> chipSig.border
               isSelected -> Color.Transparent
               else -> MaterialTheme.colorScheme.outlineVariant
             },
@@ -602,10 +692,13 @@ private fun PresetChip(
       text = stringResource(preset.titleRes),
       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
       color =
-        if (isSelected) {
-          MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-          MaterialTheme.colorScheme.onSurface
+        when {
+          chipRetro != null && isSelected -> chipRetro.onPrimary
+          chipRetro != null -> chipRetro.ink
+          chipSig != null && isSelected -> chipSig.onPrimary
+          chipSig != null -> chipSig.ink
+          isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+          else -> MaterialTheme.colorScheme.onSurface
         },
     )
   }

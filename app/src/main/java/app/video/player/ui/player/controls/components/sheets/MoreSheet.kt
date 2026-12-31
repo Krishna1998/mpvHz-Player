@@ -10,9 +10,23 @@
 package app.video.player.ui.player.controls.components.sheets
 
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.components.AppSlider as Slider
+import app.video.player.ui.components.IconSwitch
+import app.video.player.presentation.components.PlayerSheetCloseButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 import android.content.res.Configuration
@@ -111,11 +125,44 @@ fun MoreSheet(
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
-  val showActionLabels = LocalConfiguration.current.orientation != Configuration.ORIENTATION_PORTRAIT
+  val moreStyle = rememberSurfaceInterfaceStyle()
+  val moreRetro = moreStyle.retroPaletteOrNull()
+  val moreSig = moreStyle.signaturePaletteOrNull()
+  val moreBorderScale = rememberSurfaceBorderScale()
+  val moreCtrlShape = when {
+    moreRetro != null -> RoundedCornerShape(0.dp)
+    moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius)
+    else -> RoundedCornerShape(12.dp)
+  }
+  val moreChipShape = when {
+    moreRetro != null -> RoundedCornerShape(0.dp)
+    moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius)
+    else -> RoundedCornerShape(10.dp)
+  }
+  val moreBorderWidth = if (moreRetro != null) 1.5.dp else 1.dp
+  val moreDashedSig = moreSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || moreBorderScale > 0f) }
+  var isSleepTimerDialogShown by remember { mutableStateOf(false) }
+
+  if (isSleepTimerDialogShown) {
+    TimePickerDialog(
+      remainingTime = remainingTime,
+      onDismissRequest = { isSleepTimerDialogShown = false },
+      onTimeSelect = onStartTimer,
+      fadeOutEnabled = fadeOutEnabled,
+      onToggleFadeOut = onToggleFadeOut,
+      fadeOutDurationSeconds = fadeOutDurationSeconds,
+      onChangeFadeOutDuration = onChangeFadeOutDuration,
+      onCancelTimer = onCancelTimer,
+      onExtendTimer = onExtendTimer,
+      remainingTrackSeconds = remainingTrackSeconds,
+    )
+  }
 
   PlayerSheet(
     onDismissRequest,
     modifier,
+    title = stringResource(R.string.player_sheets_more_title),
+    actions = { PlayerSheetCloseButton(onClick = onDismissRequest) },
   ) {
     Column(
       modifier =
@@ -129,198 +176,271 @@ fun MoreSheet(
             },
           )
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+          .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      // Quick actions grid (2nd row below clean header — never clips or overlaps title!)
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text(
-          text = stringResource(R.string.player_sheets_more_title),
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.widthIn(max = 140.dp).padding(end = 8.dp),
-        )
-        Row(
-          modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.End,
+        @Composable
+        fun QuickActionTile(
+          icon: app.video.player.ui.icons.AppIcon,
+          label: String,
+          active: Boolean = false,
+          enabled: Boolean = true,
+          onClick: () -> Unit,
         ) {
-          var isSleepTimerDialogShown by remember { mutableStateOf(false) }
-          TextButton(onClick = { isSleepTimerDialogShown = true }) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+          val tint = when {
+            active -> moreRetro?.onPrimary ?: moreSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer
+            else -> moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary
+          }
+          Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = moreCtrlShape,
+            color = when {
+              active -> moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primaryContainer
+              else -> moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            contentColor = tint,
+            border = when {
+              moreRetro != null -> BorderStroke(1.5.dp, moreRetro.border)
+              moreSig?.useDashedBorders == true -> null
+              moreSig != null -> moreSig.toBorderStroke(moreBorderScale)
+              else -> null
+            },
+            modifier =
+              Modifier
+                .weight(1f)
+                .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
+                .then(
+                  if (moreDashedSig != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = if (active) moreDashedSig.primary else moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
+                      cornerRadius = moreDashedSig.controlCornerRadius,
+                      strokeWidth = moreDashedSig.borderWidth,
+                    )
+                  } else {
+                    Modifier
+                  },
+                ),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Timer,
-                contentDescription = stringResource(R.string.timer_title),
-                tint = if (remainingTime > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+              Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+              Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                color = if (active) tint else (moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
-              if (showActionLabels) {
-                Text(
-                  text =
-                    if (remainingTime == 0) {
-                      stringResource(R.string.timer_title)
-                    } else {
-                      stringResource(
-                        R.string.timer_remaining,
-                        DateUtils.formatElapsedTime(remainingTime.toLong()),
-                      )
-                    },
-                  color = if (remainingTime > 0) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                )
-              }
-              if (isSleepTimerDialogShown) {
-                TimePickerDialog(
-                  remainingTime = remainingTime,
-                  onDismissRequest = { isSleepTimerDialogShown = false },
-                  onTimeSelect = onStartTimer,
-                  fadeOutEnabled = fadeOutEnabled,
-                  onToggleFadeOut = onToggleFadeOut,
-                  fadeOutDurationSeconds = fadeOutDurationSeconds,
-                  onChangeFadeOutDuration = onChangeFadeOutDuration,
-                  onCancelTimer = onCancelTimer,
-                  onExtendTimer = onExtendTimer,
-                  remainingTrackSeconds = remainingTrackSeconds,
-                )
-              }
-            }
-          }
-          if (onEnterChaptersSheet != null) {
-            TextButton(onClick = onEnterChaptersSheet) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Bookmarks,
-                  contentDescription = stringResource(id = R.string.audiobook_chapters),
-                )
-                if (showActionLabels) {
-                  Text(text = stringResource(id = R.string.audiobook_chapters))
-                }
-              }
-            }
-          }
-          if (onEnterEqualizerSheet != null) {
-            TextButton(onClick = onEnterEqualizerSheet, enabled = equalizerEnabled) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Equalizer,
-                  contentDescription = stringResource(id = R.string.btn_label_equalizer),
-                )
-                if (showActionLabels) {
-                  Text(text = stringResource(id = R.string.btn_label_equalizer))
-                }
-              }
-            }
-          }
-          TextButton(onClick = onEnterFiltersPanel, enabled = filtersEnabled) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Tune,
-                contentDescription = stringResource(id = R.string.player_sheets_filters_title),
-              )
-              if (showActionLabels) {
-                Text(text = stringResource(id = R.string.player_sheets_filters_title))
-              }
-            }
-          }
-          if (onEnterSettingsPanel != null) {
-            TextButton(onClick = onEnterSettingsPanel) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Settings,
-                  contentDescription = stringResource(R.string.player_settings_open),
-                )
-                if (showActionLabels) Text(stringResource(R.string.ui_settings))
-              }
             }
           }
         }
+
+        QuickActionTile(
+          icon = Icons.RoundedFilled.Timer,
+          label = if (remainingTime > 0) DateUtils.formatElapsedTime(remainingTime.toLong()) else "Timer",
+          active = remainingTime > 0,
+          onClick = { isSleepTimerDialogShown = true },
+        )
+        if (onEnterChaptersSheet != null) {
+          QuickActionTile(
+            icon = Icons.RoundedFilled.Bookmarks,
+            label = stringResource(id = R.string.audiobook_chapters),
+            onClick = onEnterChaptersSheet,
+          )
+        }
+        if (onEnterEqualizerSheet != null) {
+          QuickActionTile(
+            icon = Icons.RoundedFilled.Equalizer,
+            label = "EQ",
+            enabled = equalizerEnabled,
+            onClick = onEnterEqualizerSheet,
+          )
+        }
+        QuickActionTile(
+          icon = Icons.RoundedFilled.Tune,
+          label = stringResource(id = R.string.player_sheets_filters_title),
+          enabled = filtersEnabled,
+          onClick = onEnterFiltersPanel,
+        )
+        if (onEnterSettingsPanel != null) {
+          QuickActionTile(
+            icon = Icons.RoundedFilled.Settings,
+            label = stringResource(R.string.ui_settings),
+            onClick = onEnterSettingsPanel,
+          )
+        }
       }
-      if (onToggleClearVoice != null) {
-        FilterChip(
-          selected = clearVoiceEnabled,
-          enabled = equalizerEnabled,
-          onClick = { onToggleClearVoice(!clearVoiceEnabled) },
-          label = {
-            Text(
-              if (clearVoiceEnabled) {
-                "Clear Voice (Dialogue Focus): ON"
-              } else {
-                "Clear Voice (Dialogue Focus)"
-              },
-            )
+
+      @Composable
+      fun MoreToggleRow(
+        icon: app.video.player.ui.icons.AppIcon,
+        label: String,
+        checked: Boolean,
+        enabled: Boolean = true,
+        onToggle: (Boolean) -> Unit,
+      ) {
+        val activeBorderColor = moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary
+        Surface(
+          onClick = { if (enabled) onToggle(!checked) },
+          enabled = enabled,
+          shape = moreCtrlShape,
+          color = when {
+            checked && moreRetro != null -> moreRetro.primary.copy(alpha = if (moreRetro.isDark) 0.22f else 0.14f)
+            checked && moreSig != null -> moreSig.primary.copy(alpha = if (moreSig.isDark) 0.20f else 0.14f)
+            checked -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            else -> moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh
           },
-          modifier = Modifier.fillMaxWidth(),
+          contentColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+          border = when {
+            moreRetro != null -> BorderStroke(1.5.dp, if (checked) moreRetro.primary else moreRetro.border)
+            moreSig?.useDashedBorders == true -> null
+            moreSig != null -> BorderStroke(moreSig.borderWidth, if (checked) moreSig.primary else moreSig.border)
+            else -> null
+          },
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
+              .then(
+                if (moreDashedSig != null) {
+                  Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = if (checked) activeBorderColor else moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
+                    cornerRadius = moreDashedSig.controlCornerRadius,
+                    strokeWidth = moreDashedSig.borderWidth,
+                  )
+                } else {
+                  Modifier
+                },
+              ),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = if (checked) activeBorderColor else (moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
+              modifier = Modifier.size(20.dp),
+            )
+            Text(
+              text = label,
+              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+              modifier = Modifier.weight(1f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            IconSwitch(
+              checked = checked,
+              onCheckedChange = null,
+              enabled = enabled,
+            )
+          }
+        }
+      }
+
+      if (onToggleClearVoice != null) {
+        MoreToggleRow(
+          icon = Icons.RoundedFilled.GraphicEq,
+          label = "Clear Voice (Dialogue Focus)",
+          checked = clearVoiceEnabled,
+          enabled = equalizerEnabled,
+          onToggle = onToggleClearVoice,
         )
       }
       if (onToggleNightWarmTint != null) {
-        FilterChip(
-          selected = nightWarmTintEnabled,
-          onClick = { onToggleNightWarmTint(!nightWarmTintEnabled) },
-          label = {
-            Text(
-              if (nightWarmTintEnabled) {
-                "Night Warm Tint (Eye Comfort): ON"
-              } else {
-                "Night Warm Tint (Eye Comfort)"
-              },
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
+        MoreToggleRow(
+          icon = Icons.RoundedFilled.BrightnessLow,
+          label = "Night Warm Tint (Eye Comfort)",
+          checked = nightWarmTintEnabled,
+          onToggle = onToggleNightWarmTint,
         )
       }
       if (onToggleDimOnLongPause != null) {
-        FilterChip(
-          selected = dimOnLongPauseEnabled,
-          onClick = { onToggleDimOnLongPause(!dimOnLongPauseEnabled) },
-          label = {
-            Text(
-              if (dimOnLongPauseEnabled) {
-                "Dim Screen on Long Pause: ON"
-              } else {
-                "Dim Screen on Long Pause"
-              },
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
+        MoreToggleRow(
+          icon = Icons.RoundedFilled.VisibilityOff,
+          label = "Dim Screen on Long Pause",
+          checked = dimOnLongPauseEnabled,
+          onToggle = onToggleDimOnLongPause,
         )
       }
       if (onOpenCastDialog != null) {
-        val moreRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-        androidx.compose.material3.OutlinedButton(
+        Surface(
           onClick = onOpenCastDialog,
-          shape = if (moreRetro != null) androidx.compose.foundation.shape.RoundedCornerShape(0.dp) else androidx.compose.material3.ButtonDefaults.outlinedShape,
-          border = moreRetro?.let { BorderStroke(1.5.dp, it.border) },
-          modifier = Modifier.fillMaxWidth(),
+          shape = moreCtrlShape,
+          color = moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+          contentColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+          border = when {
+            moreRetro != null -> BorderStroke(1.5.dp, moreRetro.border)
+            moreSig?.useDashedBorders == true -> null
+            moreSig != null -> moreSig.toBorderStroke(moreBorderScale)
+            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+          },
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
+              .then(
+                if (moreDashedSig != null) {
+                  Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
+                    cornerRadius = moreDashedSig.controlCornerRadius,
+                    strokeWidth = moreDashedSig.borderWidth,
+                  )
+                } else {
+                  Modifier
+                },
+              ),
         ) {
-          Text(if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA")
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Cast,
+              contentDescription = null,
+              tint = if (isCasting) (moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary)
+              else (moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
+              modifier = Modifier.size(20.dp),
+            )
+            Text(
+              text = if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA",
+              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+              modifier = Modifier.weight(1f),
+            )
+            Icon(
+              imageVector = Icons.RoundedFilled.ChevronRight,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+          }
         }
       }
       Text(
         text = stringResource(R.string.player_sheets_stats_page_title),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
       )
       LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         items(8, key = { it }) { page ->
+          val isPageSelected = statisticsPage == page
           FilterChip(
             label = {
               Text(
@@ -338,6 +458,15 @@ fun MoreSheet(
                 },
               )
             },
+            shape = moreChipShape,
+            border = FilterChipDefaults.filterChipBorder(
+              enabled = true,
+              selected = isPageSelected,
+              borderColor = moreRetro?.border ?: moreSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              selectedBorderColor = moreRetro?.border ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary,
+              borderWidth = moreBorderWidth,
+              selectedBorderWidth = moreBorderWidth,
+            ),
             onClick = {
               val isConsoleOpen = PlaybackSession.getPropertyBoolean("user-data/mpv/console/open") == true
 
@@ -369,18 +498,17 @@ fun MoreSheet(
               }
               advancedPreferences.enabledStatisticsPage.set(page)
             },
-            selected = statisticsPage == page,
+            selected = isPageSelected,
             leadingIcon = null,
-            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                  containerColor = playerSheetSelectionColor(false),
-                  selectedContainerColor = playerSheetSelectionColor(true),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
+            colors = FilterChipDefaults.filterChipColors(
+              containerColor = moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: playerSheetSelectionColor(false),
+              labelColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+              selectedContainerColor = moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+              selectedLabelColor = moreRetro?.onPrimary ?: moreSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
           )
         }
       }
-
-
     }
   }
 }
@@ -395,14 +523,42 @@ private fun HmsInputBox(
   imeAction: ImeAction,
   modifier: Modifier = Modifier,
 ) {
+  val hmsStyle = rememberSurfaceInterfaceStyle()
+  val hmsRetro = hmsStyle.retroPaletteOrNull()
+  val hmsSig = hmsStyle.signaturePaletteOrNull()
+  val hmsShape = when {
+    hmsRetro != null -> RoundedCornerShape(0.dp)
+    hmsSig != null -> RoundedCornerShape(hmsSig.controlCornerRadius)
+    else -> RoundedCornerShape(12.dp)
+  }
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = modifier,
   ) {
     Surface(
-      shape = RoundedCornerShape(12.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-      modifier = Modifier.size(width = 72.dp, height = 64.dp),
+      shape = hmsShape,
+      color = hmsRetro?.surfaceAlt ?: hmsSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+      border = when {
+        hmsRetro != null -> BorderStroke(1.5.dp, hmsRetro.border)
+        hmsSig != null && !hmsSig.useDashedBorders -> BorderStroke(hmsSig.borderWidth, hmsSig.border)
+        else -> null
+      },
+      modifier =
+        Modifier
+          .size(width = 68.dp, height = 56.dp)
+          .softClayHighlight(hmsStyle, cornerRadius = hmsSig?.controlCornerRadius ?: 12.dp)
+          .then(
+            if (hmsSig?.useDashedBorders == true) {
+              Modifier.voidDashedBorder(
+                enabled = true,
+                color = hmsSig.border,
+                cornerRadius = hmsSig.controlCornerRadius,
+                strokeWidth = hmsSig.borderWidth,
+              )
+            } else {
+              Modifier
+            },
+          ),
     ) {
       Box(
         contentAlignment = Alignment.Center,
@@ -469,34 +625,48 @@ fun TimePickerDialog(
     } else null
   }
 
+  val dlgStyle = rememberSurfaceInterfaceStyle()
+  val dlgRetro = dlgStyle.retroPaletteOrNull()
+  val dlgSig = dlgStyle.signaturePaletteOrNull()
+  val dlgChipShape = when {
+    dlgRetro != null -> RoundedCornerShape(0.dp)
+    dlgSig != null -> RoundedCornerShape(dlgSig.controlCornerRadius)
+    else -> RoundedCornerShape(10.dp)
+  }
+  val dlgBorderWidth = if (dlgRetro != null) 1.5.dp else 1.dp
+
   AppAlertDialog(
     onDismissRequest = onDismissRequest,
     modifier = modifier.widthIn(max = 380.dp),
     properties = DialogProperties(usePlatformDefaultWidth = false),
     title = {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.Timer,
           contentDescription = null,
-          tint = if (remainingTime > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(28.dp),
+          tint = if (remainingTime > 0) (dlgRetro?.primary ?: dlgSig?.primary ?: MaterialTheme.colorScheme.primary)
+          else (dlgRetro?.muted ?: dlgSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
+          modifier = Modifier.size(22.dp),
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-          text = stringResource(R.string.timer_title),
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (stopTimeString != null) {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = stringResource(R.string.sleep_timer_stops_at, stopTimeString),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
+            text = stringResource(R.string.timer_title),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = dlgRetro?.ink ?: dlgSig?.ink ?: MaterialTheme.colorScheme.onSurface,
           )
+          if (stopTimeString != null) {
+            Text(
+              text = stringResource(R.string.sleep_timer_stops_at, stopTimeString),
+              style = MaterialTheme.typography.bodySmall,
+              color = dlgRetro?.primary ?: dlgSig?.primary ?: MaterialTheme.colorScheme.primary,
+            )
+          }
         }
+        PlayerSheetCloseButton(onClick = onDismissRequest)
       }
     },
     text = {
@@ -557,56 +727,75 @@ fun TimePickerDialog(
           }
         }
 
-        // Quick Presets
+        // Quick Presets (even 4-column row + full-width centered End of track!)
         Column(
           horizontalAlignment = Alignment.Start,
           modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
             text = stringResource(R.string.ui_quick_presets),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = dlgRetro?.muted ?: dlgSig?.muted ?: MaterialTheme.colorScheme.primary,
           )
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            sleepTimerPresets.forEach { minutes ->
-              FilterChip(
-                selected = false,
+            sleepTimerPresets.forEach { presetMinutes ->
+              val isPresetActive = remainingTime > 0 && kotlin.math.abs(remainingTime - presetMinutes * 60) < 30
+              Surface(
                 onClick = {
-                  onTimeSelect(minutes * 60, false)
+                  onTimeSelect(presetMinutes * 60, false)
                   onDismissRequest()
                 },
-                label = { Text(stringResource(R.string.generic_minutes_short, minutes)) },
-                leadingIcon = null,
-                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                  containerColor = playerSheetSelectionColor(false),
-                  selectedContainerColor = playerSheetSelectionColor(true),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = dlgChipShape,
+                color = when {
+                  isPresetActive -> dlgRetro?.primary ?: dlgSig?.primary ?: MaterialTheme.colorScheme.primaryContainer
+                  else -> dlgRetro?.surfaceAlt ?: dlgSig?.surfaceAlt ?: playerSheetSelectionColor(false)
+                },
+                contentColor = when {
+                  isPresetActive -> dlgRetro?.onPrimary ?: dlgSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer
+                  else -> dlgRetro?.ink ?: dlgSig?.ink ?: MaterialTheme.colorScheme.onSurface
+                },
+                border = BorderStroke(
+                  dlgBorderWidth,
+                  if (isPresetActive) (dlgRetro?.border ?: dlgSig?.primary ?: MaterialTheme.colorScheme.primary)
+                  else (dlgRetro?.border ?: dlgSig?.border ?: MaterialTheme.colorScheme.outlineVariant),
                 ),
-              )
+                modifier = Modifier.weight(1f),
+              ) {
+                Text(
+                  text = stringResource(R.string.generic_minutes_short, presetMinutes),
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.padding(vertical = 8.dp),
+                )
+              }
             }
-            if (remainingTrackSeconds > 10) {
-              FilterChip(
-                selected = false,
-                onClick = {
-                  onTimeSelect(remainingTrackSeconds, true)
-                  onDismissRequest()
-                },
-                label = {
-                  Text(
-                    stringResource(
-                      R.string.sleep_timer_end_of_track
-                    ) + " (${DateUtils.formatElapsedTime(remainingTrackSeconds.toLong())})"
-                  )
-                },
-                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                  containerColor = playerSheetSelectionColor(false),
-                  selectedContainerColor = playerSheetSelectionColor(true),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
+          }
+          if (remainingTrackSeconds > 10) {
+            Surface(
+              onClick = {
+                onTimeSelect(remainingTrackSeconds, true)
+                onDismissRequest()
+              },
+              shape = dlgChipShape,
+              color = dlgRetro?.surfaceAlt ?: dlgSig?.surfaceAlt ?: playerSheetSelectionColor(false),
+              contentColor = dlgRetro?.ink ?: dlgSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+              border = BorderStroke(
+                dlgBorderWidth,
+                dlgRetro?.border ?: dlgSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              ),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text =
+                  stringResource(R.string.sleep_timer_end_of_track) +
+                    " (${DateUtils.formatElapsedTime(remainingTrackSeconds.toLong())})",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
               )
             }
           }
@@ -650,16 +839,36 @@ fun TimePickerDialog(
           )
         }
 
-        // Gentle Audio Fade-out Toggle & Duration Slider
+        // Gentle Audio Fade-out Toggle & Duration Slider (no clipping!)
         Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f),
-          modifier = Modifier.fillMaxWidth(),
+          shape = dlgChipShape,
+          color = dlgRetro?.surfaceAlt ?: dlgSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f),
+          border = when {
+            dlgRetro != null -> BorderStroke(1.5.dp, dlgRetro.border)
+            dlgSig != null && !dlgSig.useDashedBorders -> BorderStroke(dlgSig.borderWidth, dlgSig.border)
+            else -> null
+          },
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .softClayHighlight(dlgStyle, cornerRadius = dlgSig?.controlCornerRadius ?: 12.dp)
+              .then(
+                if (dlgSig?.useDashedBorders == true) {
+                  Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = dlgSig.border,
+                    cornerRadius = dlgSig.controlCornerRadius,
+                    strokeWidth = dlgSig.borderWidth,
+                  )
+                } else {
+                  Modifier
+                },
+              ),
         ) {
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 10.dp),
+              .padding(horizontal = 12.dp, vertical = 10.dp),
           ) {
             Row(
               modifier = Modifier

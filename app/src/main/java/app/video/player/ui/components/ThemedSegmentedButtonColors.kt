@@ -15,6 +15,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 
 /**
  * Theme-aware colors for [androidx.compose.material3.SegmentedButton], used across all
@@ -31,15 +33,50 @@ import androidx.compose.ui.graphics.luminance
  */
 @Composable
 fun themedSegmentedButtonColors(
-  activeContainerAlpha: Float = 0.18f,
-  borderAlpha: Float = 0.3f,
+  activeContainerAlpha: Float = 0.22f,
+  borderAlpha: Float = 0.35f,
 ): SegmentedButtonColors {
   val colorScheme = MaterialTheme.colorScheme
+  val style = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  if (retro != null) {
+    return SegmentedButtonDefaults.colors(
+      activeContainerColor = retro.primary,
+      activeContentColor = retro.onPrimary,
+      activeBorderColor = retro.border,
+      inactiveContainerColor = retro.surfaceAlt,
+      inactiveContentColor = retro.ink,
+      inactiveBorderColor = retro.border,
+      disabledActiveContainerColor = retro.primary.copy(alpha = 0.45f),
+      disabledActiveContentColor = retro.onPrimary.copy(alpha = 0.7f),
+      disabledActiveBorderColor = retro.border.copy(alpha = 0.45f),
+      disabledInactiveContainerColor = retro.surfaceAlt.copy(alpha = 0.5f),
+      disabledInactiveContentColor = retro.muted,
+      disabledInactiveBorderColor = retro.border.copy(alpha = 0.35f),
+    )
+  }
+  if (sig != null) {
+    return SegmentedButtonDefaults.colors(
+      activeContainerColor = sig.primary.copy(alpha = if (sig.isDark) 0.24f else 0.18f),
+      activeContentColor = if (sig.isDark) sig.primary else sig.ink,
+      activeBorderColor = sig.primary,
+      inactiveContainerColor = sig.surfaceAlt,
+      inactiveContentColor = sig.muted,
+      inactiveBorderColor = sig.border,
+      disabledActiveContainerColor = sig.primary.copy(alpha = 0.12f),
+      disabledActiveContentColor = sig.muted,
+      disabledActiveBorderColor = sig.border.copy(alpha = 0.4f),
+      disabledInactiveContainerColor = sig.surfaceAlt.copy(alpha = 0.5f),
+      disabledInactiveContentColor = sig.muted.copy(alpha = 0.5f),
+      disabledInactiveBorderColor = sig.border.copy(alpha = 0.3f),
+    )
+  }
   val activeContentColor = if (colorScheme.onSurface.luminance() > colorScheme.surface.luminance()) Color.White else Color.Black
   return SegmentedButtonDefaults.colors(
     activeContainerColor = colorScheme.primary.copy(alpha = activeContainerAlpha),
     activeContentColor = activeContentColor,
-    activeBorderColor = colorScheme.outline.copy(alpha = borderAlpha),
+    activeBorderColor = colorScheme.primary.copy(alpha = 0.55f),
     inactiveContainerColor = Color.Transparent,
     inactiveContentColor = colorScheme.onSurfaceVariant,
     inactiveBorderColor = colorScheme.outline.copy(alpha = borderAlpha),

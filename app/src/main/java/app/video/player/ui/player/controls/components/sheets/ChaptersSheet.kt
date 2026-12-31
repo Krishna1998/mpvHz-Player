@@ -16,16 +16,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -61,6 +66,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.video.player.R
 import app.video.player.data.youtube.YouTubeChapter
 import app.video.player.presentation.components.PlayerSheet
+import app.video.player.presentation.components.PlayerSheetCloseButton
+import app.video.player.ui.icons.Icon
+import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.player.PlayerViewModel
 import app.video.player.ui.theme.AppConnectedShapeTokens
 import app.video.player.ui.theme.AppMotion
@@ -68,6 +78,10 @@ import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.spacing
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.utils.rememberAppHaptics
 import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
@@ -112,9 +126,33 @@ fun ChaptersSheet(
   }
 
   val isAudiobook = app.video.player.ui.player.PlaybackSession.state.collectAsStateWithLifecycle().value.currentItem?.audiobook != null
+  val chStyle = rememberSurfaceInterfaceStyle()
+  val chRetro = chStyle.retroPaletteOrNull()
+  val chSig = chStyle.signaturePaletteOrNull()
   PlayerSheet(
     onDismissRequest,
     title = stringResource(if (isAudiobook || hasSourceChapters || isYouTubeMode) R.string.audiobook_chapters else R.string.btn_label_bookmarks),
+    actions = {
+      if (chapters.isNotEmpty()) {
+        Surface(
+          shape = when {
+            chRetro != null -> RoundedCornerShape(0.dp)
+            chSig != null -> RoundedCornerShape(chSig.controlCornerRadius)
+            else -> CircleShape
+          },
+          color = chRetro?.primary ?: chSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+          contentColor = chRetro?.onPrimary ?: chSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+          modifier = Modifier.padding(end = 8.dp),
+        ) {
+          Text(
+            text = "${chapters.size}",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          )
+        }
+      }
+      PlayerSheetCloseButton(onClick = onDismissRequest)
+    },
   ) {
     Box(modifier = modifier.fillMaxWidth()) {
       LazyColumn(
@@ -181,12 +219,15 @@ fun ChaptersSheet(
               trailingContent = { itemActions(chapter) },
             )
           } else {
+            val nextStart = chapters.getOrNull(index + 1)?.start
+            val durationSeconds = nextStart?.let { (it - chapter.start).toInt().takeIf { d -> d > 0 } }
             ChapterTrack(
               chapter = chapter,
               index = index,
               chapterCount = chapters.size,
               selected = currentChapter == chapter,
               onClick = { onClick(chapter) },
+              durationSeconds = durationSeconds,
               trailingContent = { itemActions(chapter) },
             )
           }
@@ -313,50 +354,104 @@ fun ChapterTrack(
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  durationSeconds: Int? = null,
   trailingContent: @Composable () -> Unit = {},
 ) {
-  val shape =
-    rememberConnectedShape(
+  val chStyle = rememberSurfaceInterfaceStyle()
+  val chRetro = chStyle.retroPaletteOrNull()
+  val chSig = chStyle.signaturePaletteOrNull()
+  val chBorderScale = rememberSurfaceBorderScale()
+  val shape = when {
+    chRetro != null -> RoundedCornerShape(0.dp)
+    chSig != null -> RoundedCornerShape(chSig.controlCornerRadius)
+    else -> rememberConnectedShape(
       index = index,
       itemCount = chapterCount,
       layout = ConnectedLayout.Vertical,
     )
+  }
+  val accentColor = chRetro?.primary ?: chSig?.primary ?: MaterialTheme.colorScheme.primary
   val containerColor by
     animateColorAsState(
-      targetValue =
-        playerSheetSelectionColor(selected),
+      targetValue = playerSheetSelectionColor(selected),
       animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
       label = "chapterSelection",
     )
+  val chDashedSig = chSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || chBorderScale > 0f) }
   Surface(
     modifier =
       modifier
-        .fillMaxWidth(),
+        .fillMaxWidth()
+        .softClayHighlight(chStyle, cornerRadius = chSig?.controlCornerRadius ?: 12.dp)
+        .then(
+          if (chDashedSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = if (selected) accentColor else chDashedSig.border.copy(alpha = (chDashedSig.border.alpha * if (chDashedSig.borderRespectsScale) chBorderScale else 1f).coerceIn(0f, 1f)),
+              cornerRadius = chDashedSig.controlCornerRadius,
+              strokeWidth = chDashedSig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        ),
     shape = shape,
     color = containerColor,
-    tonalElevation = if (selected) 1.dp else 0.dp,
+    contentColor = chRetro?.ink ?: chSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+    border = when {
+      chRetro != null -> BorderStroke(1.5.dp, if (selected) accentColor else chRetro.border)
+      chSig?.useDashedBorders == true -> null
+      chSig != null -> if (selected) BorderStroke(chSig.borderWidth, accentColor) else chSig.toBorderStroke(chBorderScale)
+      else -> null
+    },
+    tonalElevation = if (selected && chRetro == null && chSig == null) 1.dp else 0.dp,
   ) {
     Row(
       modifier =
         Modifier
           .fillMaxWidth()
-          .heightIn(min = 64.dp)
+          .heightIn(min = 60.dp)
           .clickable(onClick = onClick)
-          .padding(vertical = 10.dp, horizontal = 16.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+          .padding(vertical = 10.dp, horizontal = 14.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      if (selected) {
+        Box(
+          modifier =
+            Modifier
+              .width(3.dp)
+              .height(34.dp)
+              .background(accentColor),
+        )
+        Icon(
+          Icons.RoundedFilled.PlayArrow,
+          contentDescription = null,
+          tint = accentColor,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
           stringResource(R.string.player_sheets_track_title_wo_lang, index + 1, chapter.name),
           style = MaterialTheme.typography.bodyLarge,
-          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+          color = chRetro?.ink ?: chSig?.ink ?: MaterialTheme.colorScheme.onSurface,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
-        Text(Utils.prettyTime(chapter.start.toInt()), style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+          Utils.prettyTime(chapter.start.toInt()),
+          style = MaterialTheme.typography.labelMedium,
+          color = chRetro?.muted ?: chSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (durationSeconds != null) {
+        Text(
+          text = Utils.prettyTime(durationSeconds),
+          style = MaterialTheme.typography.labelSmall,
+          color = chRetro?.muted ?: chSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
       trailingContent()
     }

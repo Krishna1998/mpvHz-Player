@@ -11,18 +11,28 @@ package app.video.player.ui.player.controls.components.panels
 
 import app.video.player.ui.components.AppTooltipIconButton
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
 import app.video.player.presentation.components.AppAlertDialog as AlertDialog
 import app.video.player.presentation.components.AppDropdownMenu as DropdownMenu
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
@@ -222,18 +232,44 @@ fun VideoSettingsFilterPresetsCard(
       modifier = Modifier.padding(vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      val presetStyle = rememberSurfaceInterfaceStyle()
+      val presetRetro = presetStyle.retroPaletteOrNull()
+      val presetSig = presetStyle.signaturePaletteOrNull()
+      val chipShape = when {
+        presetRetro != null -> RoundedCornerShape(0.dp)
+        presetSig != null -> RoundedCornerShape(presetSig.controlCornerRadius)
+        else -> RoundedCornerShape(10.dp)
+      }
+      val chipBorderWidth = if (presetRetro != null) 1.5.dp else 1.dp
+      val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = presetRetro?.surfaceAlt ?: presetSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+        labelColor = presetRetro?.ink ?: presetSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+        selectedContainerColor = presetRetro?.primary ?: presetSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = presetRetro?.onPrimary ?: presetSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+      )
       FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         FilterPreset.entries.forEach { preset ->
+          val isSelected = activeBuiltInPreset == preset
           FilterChip(
-            selected = activeBuiltInPreset == preset,
+            selected = isSelected,
             enabled = presetsEnabled,
             onClick = { applyFilterValues(decoderPreferences, preset.filterValues) },
             label = { Text(stringResource(preset.displayNameRes)) },
             leadingIcon = null,
+            shape = chipShape,
+            colors = chipColors,
+            border = FilterChipDefaults.filterChipBorder(
+              enabled = presetsEnabled,
+              selected = isSelected,
+              borderColor = presetRetro?.border ?: presetSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              selectedBorderColor = presetRetro?.border ?: presetSig?.primary ?: MaterialTheme.colorScheme.primary,
+              borderWidth = chipBorderWidth,
+              selectedBorderWidth = chipBorderWidth,
+            ),
           )
         }
       }
@@ -245,22 +281,31 @@ fun VideoSettingsFilterPresetsCard(
             text = stringResource(preset.descriptionRes),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 2.dp),
           )
         }
       }
 
       Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = stringResource(R.string.filter_preset_custom_section),
           style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = presetRetro?.muted ?: presetSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(
+        OutlinedButton(
+          shape = if (presetRetro == null && presetSig == null) CircleShape else chipShape,
+          border = BorderStroke(
+            chipBorderWidth,
+            presetRetro?.border ?: presetSig?.primary?.copy(alpha = 0.65f) ?: MaterialTheme.colorScheme.outlineVariant,
+          ),
+          colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = presetRetro?.primary ?: presetSig?.primary ?: MaterialTheme.colorScheme.primary,
+          ),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
           onClick = {
             nameDraft = ""
             nameErrorRes = null
@@ -271,11 +316,12 @@ fun VideoSettingsFilterPresetsCard(
           Icon(
             imageVector = Icons.RoundedFilled.Add,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
           )
           Text(
             text = stringResource(R.string.filter_preset_save_current),
-            modifier = Modifier.padding(start = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = 4.dp),
           )
         }
       }
@@ -289,15 +335,31 @@ fun VideoSettingsFilterPresetsCard(
       } else {
         FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           customPresets.forEach { preset ->
             val menuExpanded = presetMenuOwner?.name == preset.name
+            val isSelected = activeCustomPreset?.name == preset.name
             InputChip(
-              selected = activeCustomPreset?.name == preset.name,
+              selected = isSelected,
               enabled = presetsEnabled,
               onClick = { applyFilterValues(decoderPreferences, preset.filterValues) },
+              shape = chipShape,
+              colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
+                containerColor = presetRetro?.surfaceAlt ?: presetSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                labelColor = presetRetro?.ink ?: presetSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+                selectedContainerColor = presetRetro?.primary ?: presetSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = presetRetro?.onPrimary ?: presetSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+              ),
+              border = androidx.compose.material3.InputChipDefaults.inputChipBorder(
+                enabled = presetsEnabled,
+                selected = isSelected,
+                borderColor = presetRetro?.border ?: presetSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+                selectedBorderColor = presetRetro?.border ?: presetSig?.primary ?: MaterialTheme.colorScheme.primary,
+                borderWidth = chipBorderWidth,
+                selectedBorderWidth = chipBorderWidth,
+              ),
               label = {
                 Text(
                   text = preset.name,

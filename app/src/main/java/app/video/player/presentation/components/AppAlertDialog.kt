@@ -47,6 +47,9 @@ import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
+import androidx.compose.material3.HorizontalDivider
 
 internal enum class DialogActionEmphasis { None, Primary, Secondary }
 internal val LocalDialogActionEmphasis = staticCompositionLocalOf { DialogActionEmphasis.None }
@@ -84,7 +87,7 @@ fun AppAlertDialog(
     else -> shape
   }
   val styledBg = retro?.surface ?: sig?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
-  val styledBorder = if (glassActive) null else {
+  val styledBorder = if (glassActive || sig?.useDashedBorders == true) null else {
     retro?.let { BorderStroke(2.dp, it.border) }
       ?: interfaceStyle.styledBorderStroke(isDark, borderScale)
       ?: if (interfaceStyle != app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive) {
@@ -97,6 +100,8 @@ fun AppAlertDialog(
   val hasHeader = title != null || icon != null
   val sections = (if (hasHeader) 1 else 0) + (if (text != null) 1 else 0) + 1
   val bodyIndex = if (hasHeader) 1 else 0
+  val flatSectionBg = glassActive || retro != null || sig != null
+  val sectionDividerColor = retro?.border?.copy(alpha = 0.30f) ?: sig?.border?.copy(alpha = 0.35f)
   BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier, properties = properties) {
     Surface(
       modifier = Modifier
@@ -109,6 +114,13 @@ fun AppAlertDialog(
             else -> Modifier
           },
         )
+        .softClayHighlight(interfaceStyle, cornerRadius = sig?.cardCornerRadius ?: 24.dp)
+        .voidDashedBorder(
+          enabled = sig?.useDashedBorders == true && (!sig.borderRespectsScale || borderScale > 0f),
+          color = sig?.border?.copy(alpha = (sig.border.alpha * if (sig.borderRespectsScale) borderScale else 1f).coerceIn(0f, 1f)) ?: Color.White,
+          cornerRadius = sig?.cardCornerRadius ?: 14.dp,
+          strokeWidth = sig?.borderWidth ?: 1.dp,
+        )
         .appGlassSurface(
           shape = resolvedShape,
           containerColor = containerColor,
@@ -116,22 +128,23 @@ fun AppAlertDialog(
         ),
       shape = resolvedShape,
       color = if (glassActive) Color.Transparent else styledBg,
+      contentColor = retro?.ink ?: sig?.ink ?: textContentColor,
       border = styledBorder,
-      tonalElevation = if (glassActive || retro != null || sig != null) 0.dp else tonalElevation,
+      tonalElevation = if (flatSectionBg) 0.dp else tonalElevation,
     ) {
       Column(
-        modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maximumHeight).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+        modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maximumHeight).padding(if (retro != null || sig != null) 4.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (retro != null || sig != null) 0.dp else AppConnectedShapeTokens.spacing),
       ) {
         if (hasHeader) {
           Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = rememberConnectedShape(0, sections, ConnectedLayout.Vertical),
-            color = if (glassActive) Color.Transparent else containerColor,
-            contentColor = titleContentColor,
+            color = if (flatSectionBg) Color.Transparent else containerColor,
+            contentColor = retro?.ink ?: sig?.ink ?: titleContentColor,
           ) {
             Row(
-              modifier = Modifier.padding(20.dp),
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = if (retro != null || sig != null) 14.dp else 20.dp),
               horizontalArrangement = Arrangement.spacedBy(16.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -147,23 +160,29 @@ fun AppAlertDialog(
               }
             }
           }
+          if (sectionDividerColor != null && text != null) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = sectionDividerColor)
+          }
         }
         if (text != null) {
           Surface(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             shape = rememberConnectedShape(bodyIndex, sections, ConnectedLayout.Vertical),
-            color = if (glassActive) Color.Transparent else containerColor,
-            contentColor = textContentColor,
+            color = if (flatSectionBg) Color.Transparent else containerColor,
+            contentColor = retro?.ink ?: sig?.ink ?: textContentColor,
           ) {
-            Box(Modifier.padding(20.dp)) {
+            Box(Modifier.padding(horizontal = 18.dp, vertical = if (retro != null || sig != null) 14.dp else 20.dp)) {
               ProvideTextStyle(MaterialTheme.typography.bodyLarge) { text() }
             }
+          }
+          if (sectionDividerColor != null) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = sectionDividerColor)
           }
         }
         Surface(
           modifier = Modifier.fillMaxWidth(),
           shape = rememberConnectedShape(sections - 1, sections, ConnectedLayout.Vertical),
-          color = if (glassActive) Color.Transparent else containerColor,
+          color = if (flatSectionBg) Color.Transparent else containerColor,
         ) {
           if (singleRowActions) {
             // Keep Cancel beside split confirmations while their status label changes width.

@@ -11,22 +11,40 @@ package app.video.player.ui.player.controls.components.panels
 
 import app.video.player.ui.player.PlaybackSession
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.R
 import app.video.player.preferences.DecoderPreferences
 import app.video.player.preferences.preference.collectAsState
@@ -72,15 +90,49 @@ fun VideoSettingsFiltersCard(
   ) {
     ProvidePreferenceLocals {
       Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
-        TextButton(
-          enabled = !hasOwnedFilter,
-          onClick = {
-            VideoFilters.entries.forEach {
-              PlaybackSession.setPropertyInt(it.mpvProperty, it.preference(decoderPreferences).deleteAndGet())
-            }
-          },
+        val fStyle = rememberSurfaceInterfaceStyle()
+        val fRetro = fStyle.retroPaletteOrNull()
+        val fSig = fStyle.signaturePaletteOrNull()
+        val resetShape = when {
+          fRetro != null -> RoundedCornerShape(0.dp)
+          fSig != null -> RoundedCornerShape(fSig.controlCornerRadius)
+          else -> CircleShape
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(text = stringResource(id = R.string.generic_reset))
+          Text(
+            text = "Adjustments",
+            style = MaterialTheme.typography.labelMedium,
+            color = fRetro?.muted ?: fSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          OutlinedButton(
+            enabled = !hasOwnedFilter,
+            shape = resetShape,
+            border = BorderStroke(
+              if (fRetro != null) 1.5.dp else 1.dp,
+              fRetro?.border ?: fSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+              contentColor = fRetro?.ink ?: fSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            onClick = {
+              VideoFilters.entries.forEach {
+                PlaybackSession.setPropertyInt(it.mpvProperty, it.preference(decoderPreferences).deleteAndGet())
+              }
+            },
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.RoundedFilled.Refresh, null, modifier = Modifier.size(16.dp))
+              Text(text = stringResource(id = R.string.generic_reset), style = MaterialTheme.typography.labelMedium)
+            }
+          }
         }
 
         VideoFilters.entries.forEachIndexed { index, filter ->
@@ -102,11 +154,42 @@ fun VideoSettingsFiltersCard(
         }
 
         if (!decoderPreferences.gpuNext.get()) {
-          FooterPreference(
-            summary = {
-              Text(text = stringResource(id = R.string.player_sheets_filters_warning))
-            },
-          )
+          val bannerShape = when {
+            fRetro != null -> RoundedCornerShape(0.dp)
+            fSig != null -> RoundedCornerShape(fSig.controlCornerRadius)
+            else -> RoundedCornerShape(10.dp)
+          }
+          val accent = fRetro?.primary ?: fSig?.primary ?: MaterialTheme.colorScheme.primary
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .clip(bannerShape)
+                .background(accent.copy(alpha = 0.08f))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .width(3.dp)
+                  .height(22.dp)
+                  .background(accent),
+            )
+            Icon(
+              Icons.RoundedFilled.Info,
+              contentDescription = null,
+              tint = accent,
+              modifier = Modifier.size(16.dp),
+            )
+            Text(
+              text = stringResource(id = R.string.player_sheets_filters_warning),
+              style = MaterialTheme.typography.bodySmall,
+              color = fRetro?.muted ?: fSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
     }

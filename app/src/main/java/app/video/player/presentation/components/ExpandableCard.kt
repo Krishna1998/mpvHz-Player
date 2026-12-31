@@ -53,8 +53,13 @@ import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.spacing
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
@@ -82,9 +87,27 @@ fun ExpandableCard(
   content: @Composable () -> Unit,
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
-  val cardRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-  val resolvedShape = if (cardRetro != null) RoundedCornerShape(0.dp) else shape
-  val resolvedBorder = if (cardRetro != null) BorderStroke(1.5.dp, cardRetro.border) else border
+  val cardStyle = rememberSurfaceInterfaceStyle()
+  val cardBorderScale = rememberSurfaceBorderScale()
+  val cardRetro = cardStyle.retroPaletteOrNull()
+  val cardSig = cardStyle.signaturePaletteOrNull()
+  val resolvedShape = when {
+    cardRetro != null -> RoundedCornerShape(0.dp)
+    cardSig != null -> RoundedCornerShape(cardSig.cardCornerRadius)
+    else -> shape
+  }
+  val resolvedBorder = when {
+    cardRetro != null -> BorderStroke(1.5.dp, cardRetro.border)
+    cardSig != null && cardSig.useDashedBorders -> null
+    cardSig != null -> cardSig.toBorderStroke(cardBorderScale)
+    else -> border
+  }
+  val resolvedColors = when {
+    cardRetro != null -> CardDefaults.cardColors(containerColor = cardRetro.surface, contentColor = cardRetro.ink)
+    cardSig != null -> CardDefaults.cardColors(containerColor = cardSig.surface, contentColor = cardSig.ink)
+    else -> colors
+  }
+  val dashedCardSig = cardSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || cardBorderScale > 0f) }
   val interactionSource = remember { MutableInteractionSource() }
   val actionLabel = stringResource(if (isExpanded) R.string.generic_collapse else R.string.generic_expand)
   val rotationState by animateFloatAsState(
@@ -93,8 +116,23 @@ fun ExpandableCard(
     label = "card_rotation",
   )
   Card(
-    modifier = modifier.animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring),
-    colors = colors,
+    modifier =
+      modifier
+        .animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring)
+        .softClayHighlight(cardStyle, cornerRadius = cardSig?.cardCornerRadius ?: 20.dp)
+        .then(
+          if (dashedCardSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = dashedCardSig.border.copy(alpha = (dashedCardSig.border.alpha * if (dashedCardSig.borderRespectsScale) cardBorderScale else 1f).coerceIn(0f, 1f)),
+              cornerRadius = dashedCardSig.cardCornerRadius,
+              strokeWidth = dashedCardSig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        ),
+    colors = resolvedColors,
     shape = resolvedShape,
     border = resolvedBorder,
     elevation = elevation,

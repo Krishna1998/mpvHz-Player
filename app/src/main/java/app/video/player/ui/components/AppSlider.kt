@@ -1,8 +1,25 @@
 package app.video.player.ui.components
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import app.video.player.ui.liquidglass.liquidGlassActive
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.progressSemantics
@@ -58,6 +75,9 @@ fun AppSlider(
   onInteractionChange: (Boolean) -> Unit = {},
 ) {
   val glassEnabled = liquidGlassActive()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
   if (!glassEnabled ||
     !valueRange.start.isFinite() ||
     !valueRange.endInclusive.isFinite() ||
@@ -68,6 +88,112 @@ fun AppSlider(
     LaunchedEffect(pressed, dragged) { onInteractionChange(pressed || dragged) }
     val materialState = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
     materialState.value = value
+    if (retroPalette != null || sigPalette != null) {
+      val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
+      val trackHeight = when {
+        retroPalette != null -> 10.dp
+        sigPalette?.hardShadowColor != null -> 10.dp
+        sigPalette?.useDashedBorders == true -> 6.dp
+        else -> 8.dp
+      }
+      val trackCorner = when {
+        retroPalette != null -> 0.dp
+        else -> ((sigPalette?.controlCornerRadius ?: 4.dp) / 2f).coerceIn(1.dp, 6.dp)
+      }
+      val trackShape = RoundedCornerShape(trackCorner)
+      val thumbWidth = when {
+        retroPalette != null -> 12.dp
+        sigPalette?.hardShadowColor != null -> 14.dp
+        else -> 12.dp
+      }
+      val thumbHeight = 22.dp
+      val thumbCorner = when {
+        retroPalette != null -> 0.dp
+        sigPalette?.useDashedBorders == true -> 2.dp
+        else -> ((sigPalette?.controlCornerRadius ?: 4.dp) / 2f).coerceIn(1.dp, 6.dp)
+      }
+      val thumbShape = RoundedCornerShape(thumbCorner)
+      val activeColor = retroPalette?.primary ?: sigPalette?.primary ?: MaterialTheme.colorScheme.primary
+      val onActiveColor = retroPalette?.onPrimary ?: sigPalette?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+      val borderColor = retroPalette?.border ?: sigPalette?.border ?: MaterialTheme.colorScheme.outline
+      val surfaceBg = retroPalette?.surface ?: sigPalette?.surface ?: MaterialTheme.colorScheme.surface
+      val inactiveTrackBg = (retroPalette?.ink ?: sigPalette?.ink ?: MaterialTheme.colorScheme.onSurface)
+        .copy(alpha = if (retroPalette != null || sigPalette?.isDark == false) 0.14f else 0.18f)
+      val dashedTrack = sigPalette?.useDashedBorders == true
+      androidx.compose.material3.Slider(
+        state = materialState,
+        onValueChange = onValueChange,
+        modifier = modifier.alpha(if (enabled) 1f else 0.48f),
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = colors,
+        interactionSource = interactionSource,
+        thumb = {
+          Box(
+            modifier =
+              Modifier
+                .size(width = thumbWidth, height = thumbHeight)
+                .clip(thumbShape)
+                .background(activeColor, thumbShape)
+                .softClayHighlight(interfaceStyle, cornerRadius = thumbCorner)
+                .border(if (retroPalette != null || sigPalette?.hardShadowColor != null) 1.5.dp else 1.dp, borderColor, thumbShape),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(width = 2.dp, height = 8.dp)
+                  .background(onActiveColor.copy(alpha = 0.85f), RoundedCornerShape(0.dp)),
+            )
+          }
+        },
+        track = { state ->
+          val fraction = ((state.value - valueRange.start) / span).coerceIn(0f, 1f)
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(24.dp),
+            contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .height(trackHeight)
+                  .clip(trackShape)
+                  .background(inactiveTrackBg, trackShape)
+                  .then(
+                    when {
+                      dashedTrack ->
+                        Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = borderColor.copy(alpha = 0.55f),
+                          cornerRadius = trackCorner,
+                          strokeWidth = 1.dp,
+                        )
+                      retroPalette != null || sigPalette?.hardShadowColor != null ->
+                        Modifier.border(1.5.dp, borderColor, trackShape)
+                      else ->
+                        Modifier.border(1.dp, borderColor.copy(alpha = 0.35f), trackShape)
+                    },
+                  ),
+            ) {
+              if (fraction > 0f) {
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth(fraction)
+                      .height(trackHeight)
+                      .background(activeColor, trackShape),
+                )
+              }
+            }
+          }
+        },
+      )
+      return
+    }
     androidx.compose.material3.Slider(
       state = materialState,
       onValueChange = onValueChange,

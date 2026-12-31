@@ -9,8 +9,14 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
+import app.video.player.presentation.components.PlayerSheetCloseButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -187,21 +193,32 @@ internal fun PlayerSettingsPanel(
       onClick = close,
     ))
     savedContent.SaveableStateProvider("player-settings-panel") {
-      val panelRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val panelStyle = rememberSurfaceInterfaceStyle()
+      val panelRetroPalette = panelStyle.retroPaletteOrNull()
+      val panelSigPalette = panelStyle.signaturePaletteOrNull()
+      val panelBorderScale = rememberSurfaceBorderScale()
       DraggablePanel(
         modifier = Modifier.semantics { paneTitle = resources.getString(R.string.player_settings_title) },
         scrollContent = false,
         portraitHeightFraction = 0.94f,
         maxPanelWidth = 520.dp,
-        shape = if (panelRetroPalette != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.extraLargeIncreased,
-        containerColor = panelRetroPalette?.surface ?: MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-        tonalElevation = if (panelRetroPalette != null) 0.dp else 2.dp,
-        shadowElevation = if (panelRetroPalette != null) 0.dp else 10.dp,
+        shape = when {
+          panelRetroPalette != null -> RoundedCornerShape(0.dp)
+          panelSigPalette != null -> RoundedCornerShape(panelSigPalette.cardCornerRadius)
+          else -> MaterialTheme.shapes.extraLargeIncreased
+        },
+        containerColor =
+          panelRetroPalette?.surface
+            ?: panelSigPalette?.surface
+            ?: MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+        tonalElevation = if (panelRetroPalette != null || panelSigPalette != null) 0.dp else 2.dp,
+        shadowElevation = if (panelRetroPalette != null || panelSigPalette != null) 0.dp else 10.dp,
         border =
-          if (panelRetroPalette != null) {
-            BorderStroke(2.5.dp, panelRetroPalette.border)
-          } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+          when {
+            panelRetroPalette != null -> BorderStroke(2.5.dp, panelRetroPalette.border)
+            panelSigPalette?.useDashedBorders == true -> null
+            panelSigPalette != null -> panelSigPalette.toBorderStroke(panelBorderScale)
+            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
           },
         header = {
           val current = backStack.lastOrNull()
@@ -215,6 +232,7 @@ internal fun PlayerSettingsPanel(
           SettingsPanelHeader(
             title = title,
             canGoBack = searchMode || query.isNotBlank() || backStack.size > 1,
+            showSearchButton = current != PlayerSettingsHome && !searchMode,
             onBack = back,
             onSearch = { searchMode = true },
             onClose = close,
@@ -275,11 +293,16 @@ internal fun PlayerSettingsPanel(
 private fun SettingsPanelHeader(
   title: String,
   canGoBack: Boolean,
+  showSearchButton: Boolean,
   onBack: () -> Unit,
   onSearch: () -> Unit,
   onClose: () -> Unit,
 ) {
-  Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(
+    Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
     if (canGoBack) {
       AppTooltipIconButton(
         tooltipTitle = stringResource(R.string.back),
@@ -294,18 +317,18 @@ private fun SettingsPanelHeader(
       title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
       maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    AppTooltipIconButton(
-      tooltipTitle = stringResource(R.string.settings_search_title),
-      tooltipDescription = "Search player settings",
-      onClick = onSearch,
-      anchorPosition = TooltipAnchorPosition.Below,
-    ) { Icon(Icons.RoundedFilled.Search, stringResource(R.string.settings_search_title)) }
-    AppTooltipIconButton(
-      tooltipTitle = stringResource(R.string.player_settings_close),
-      tooltipDescription = "Close quick settings drawer",
+    if (showSearchButton) {
+      AppTooltipIconButton(
+        tooltipTitle = stringResource(R.string.settings_search_title),
+        tooltipDescription = "Search player settings",
+        onClick = onSearch,
+        anchorPosition = TooltipAnchorPosition.Below,
+      ) { Icon(Icons.RoundedFilled.Search, stringResource(R.string.settings_search_title)) }
+    }
+    PlayerSheetCloseButton(
       onClick = onClose,
-      anchorPosition = TooltipAnchorPosition.Below,
-    ) { Icon(Icons.RoundedFilled.Close, stringResource(R.string.player_settings_close)) }
+      contentDescription = stringResource(R.string.player_settings_close),
+    )
   }
 }
 
@@ -376,7 +399,16 @@ private fun SettingsPanelHome(
     showScreen(entry.screen)
     onNavigate()
   }
-  val homeRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val homeStyle = rememberSurfaceInterfaceStyle()
+  val homeRetroPalette = homeStyle.retroPaletteOrNull()
+  val homeSigPalette = homeStyle.signaturePaletteOrNull()
+  val homeBorderScale = rememberSurfaceBorderScale()
+  val searchShape = when {
+    homeRetroPalette != null -> RoundedCornerShape(0.dp)
+    homeSigPalette != null -> RoundedCornerShape(homeSigPalette.controlCornerRadius)
+    else -> androidx.compose.material3.SearchBarDefaults.inputFieldShape
+  }
+  val searchDashedSig = homeSigPalette?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || homeBorderScale > 0f) }
   Column(Modifier.fillMaxSize()) {
     InlineSearchBar(
       query = query,
@@ -396,25 +428,33 @@ private fun SettingsPanelHome(
           }
         }
       },
-      shape = if (homeRetroPalette != null) RoundedCornerShape(0.dp) else androidx.compose.material3.SearchBarDefaults.inputFieldShape,
-      tonalElevation = if (homeRetroPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.TonalElevation,
-      shadowElevation = if (homeRetroPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.ShadowElevation,
+      shape = searchShape,
+      tonalElevation = if (homeRetroPalette != null || homeSigPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.TonalElevation,
+      shadowElevation = if (homeRetroPalette != null || homeSigPalette != null) 0.dp else androidx.compose.material3.SearchBarDefaults.ShadowElevation,
       windowInsets = WindowInsets(0),
       modifier =
         Modifier
           .padding(horizontal = 12.dp, vertical = 4.dp)
           .then(
-            if (homeRetroPalette != null) {
-              Modifier.border(2.dp, homeRetroPalette.border, RoundedCornerShape(0.dp))
-            } else {
-              Modifier
+            when {
+              homeRetroPalette != null -> Modifier.border(2.dp, homeRetroPalette.border, searchShape)
+              searchDashedSig != null ->
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = searchDashedSig.border.copy(alpha = (searchDashedSig.border.alpha * if (searchDashedSig.borderRespectsScale) homeBorderScale else 1f).coerceIn(0f, 1f)),
+                  cornerRadius = searchDashedSig.controlCornerRadius,
+                  strokeWidth = searchDashedSig.borderWidth,
+                )
+              homeSigPalette != null ->
+                homeSigPalette.toBorderStroke(homeBorderScale)?.let { Modifier.border(it, searchShape) } ?: Modifier
+              else -> Modifier
             },
           ),
     )
     LazyColumn(
       modifier = Modifier.weight(1f),
       contentPadding = PaddingValues(12.dp),
-      verticalArrangement = Arrangement.spacedBy(if (homeRetroPalette != null) 8.dp else 4.dp),
+      verticalArrangement = Arrangement.spacedBy(if (homeRetroPalette != null || homeSigPalette != null) 8.dp else 4.dp),
     ) {
       if (query.isNotBlank()) {
         if (results.isEmpty()) item {
@@ -447,18 +487,46 @@ private fun SettingsPanelHome(
             style = MaterialTheme.typography.labelLarge)
         }
         itemsIndexed(categories) { index, category ->
-          val rowRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+          val rowStyle = rememberSurfaceInterfaceStyle()
+          val rowRetroPalette = rowStyle.retroPaletteOrNull()
+          val rowSigPalette = rowStyle.signaturePaletteOrNull()
+          val rowBorderScale = rememberSurfaceBorderScale()
+          val rowShape = when {
+            rowRetroPalette != null -> RoundedCornerShape(0.dp)
+            rowSigPalette != null -> RoundedCornerShape(rowSigPalette.controlCornerRadius)
+            else -> rememberConnectedShape(index, categories.size, ConnectedLayout.Vertical)
+          }
+          val rowDashedSig = rowSigPalette?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || rowBorderScale > 0f) }
           Surface(
             onClick = {
               showScreen(category.screen)
               onNavigate()
             },
-            shape =
-              if (rowRetroPalette != null) RoundedCornerShape(0.dp)
-              else rememberConnectedShape(index, categories.size, ConnectedLayout.Vertical),
-            color = rowRetroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = rowRetroPalette?.let { BorderStroke(2.dp, it.border) },
+            shape = rowShape,
+            color = rowRetroPalette?.surfaceAlt ?: rowSigPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = rowRetroPalette?.ink ?: rowSigPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
+            border = when {
+              rowRetroPalette != null -> BorderStroke(2.dp, rowRetroPalette.border)
+              rowSigPalette?.useDashedBorders == true -> null
+              rowSigPalette != null -> rowSigPalette.toBorderStroke(rowBorderScale)
+              else -> null
+            },
             shadowElevation = 0.dp,
+            modifier =
+              Modifier
+                .softClayHighlight(rowStyle, cornerRadius = rowSigPalette?.controlCornerRadius ?: 12.dp)
+                .then(
+                  if (rowDashedSig != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = rowDashedSig.border.copy(alpha = (rowDashedSig.border.alpha * if (rowDashedSig.borderRespectsScale) rowBorderScale else 1f).coerceIn(0f, 1f)),
+                      cornerRadius = rowDashedSig.controlCornerRadius,
+                      strokeWidth = rowDashedSig.borderWidth,
+                    )
+                  } else {
+                    Modifier
+                  },
+                ),
           ) {
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp),
               verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -498,15 +566,43 @@ private fun SettingsResultRow(
 ) {
   val resources = LocalResources.current
   val pinLabel = stringResource(if (favorite) R.string.player_settings_unpin else R.string.player_settings_pin)
-  val rowRetroPalette = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val rowStyle = rememberSurfaceInterfaceStyle()
+  val rowRetroPalette = rowStyle.retroPaletteOrNull()
+  val rowSigPalette = rowStyle.signaturePaletteOrNull()
+  val rowBorderScale = rememberSurfaceBorderScale()
+  val rowShape = when {
+    rowRetroPalette != null -> RoundedCornerShape(0.dp)
+    rowSigPalette != null -> RoundedCornerShape(rowSigPalette.controlCornerRadius)
+    else -> rememberConnectedShape(index, count, ConnectedLayout.Vertical)
+  }
+  val rowDashedSig = rowSigPalette?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || rowBorderScale > 0f) }
   Surface(
     onClick = onOpen,
-    shape =
-      if (rowRetroPalette != null) RoundedCornerShape(0.dp)
-      else rememberConnectedShape(index, count, ConnectedLayout.Vertical),
-    color = rowRetroPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-    border = rowRetroPalette?.let { BorderStroke(2.dp, it.border) },
+    shape = rowShape,
+    color = rowRetroPalette?.surfaceAlt ?: rowSigPalette?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = rowRetroPalette?.ink ?: rowSigPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
+    border = when {
+      rowRetroPalette != null -> BorderStroke(2.dp, rowRetroPalette.border)
+      rowSigPalette?.useDashedBorders == true -> null
+      rowSigPalette != null -> rowSigPalette.toBorderStroke(rowBorderScale)
+      else -> null
+    },
     shadowElevation = 0.dp,
+    modifier =
+      Modifier
+        .softClayHighlight(rowStyle, cornerRadius = rowSigPalette?.controlCornerRadius ?: 12.dp)
+        .then(
+          if (rowDashedSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = rowDashedSig.border.copy(alpha = (rowDashedSig.border.alpha * if (rowDashedSig.borderRespectsScale) rowBorderScale else 1f).coerceIn(0f, 1f)),
+              cornerRadius = rowDashedSig.controlCornerRadius,
+              strokeWidth = rowDashedSig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        ),
   ) {
     Row(
       Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),

@@ -47,6 +47,8 @@ import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.spacing
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.liquidglass.LocalPlayerGlassSurfaceActive
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 
 /**
  * Shared Material 3 Expressive state colors for player selection sheets.
@@ -59,9 +61,16 @@ internal fun playerSheetSelectionColor(
   frosted: Boolean = LocalPlayerGlassSurfaceActive.current,
 ): Color {
   val colors = MaterialTheme.colorScheme
+  val style = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
   return when {
-    selected && frosted -> colors.secondaryContainer.copy(alpha = 0.65f)
-    selected -> colors.secondaryContainer
+    retro != null && selected -> retro.primary.copy(alpha = if (retro.isDark) 0.28f else 0.18f)
+    retro != null -> retro.surfaceAlt
+    sig != null && selected -> sig.primary.copy(alpha = if (sig.isDark) 0.24f else 0.18f)
+    sig != null -> sig.surfaceAlt
+    selected && frosted -> colors.primaryContainer.copy(alpha = 0.68f)
+    selected -> colors.primaryContainer
     frosted -> colors.surfaceContainerLow.copy(alpha = 0.35f)
     else -> colors.surfaceContainerHigh
   }

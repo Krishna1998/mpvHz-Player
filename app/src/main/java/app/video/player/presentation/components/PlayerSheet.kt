@@ -105,9 +105,16 @@ import app.video.player.ui.theme.LocalMotionPolicy
 import app.video.player.ui.theme.MotionPolicy
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import app.video.player.ui.icons.Icons
+import app.video.player.R
+import androidx.compose.ui.res.stringResource
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.tv.TvSafeArea
 import kotlinx.coroutines.flow.collectLatest
@@ -306,6 +313,7 @@ fun PlayerSheet(
               .only(WindowInsetsSides.Horizontal),
           )
           .then(glassModifier)
+          .softClayHighlight(sheetStyle, cornerRadius = sheetSig?.cardCornerRadius ?: 20.dp)
           .voidDashedBorder(
             enabled = sheetSig?.useDashedBorders == true,
             color = sheetSig?.border ?: Color.White.copy(alpha = 0.48f),
@@ -421,14 +429,76 @@ fun PlayerSheet(
 
 @Composable
 fun PlayerSheetDragHandle() {
-  val handleRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val handleStyle = rememberSurfaceInterfaceStyle()
+  val handleRetro = handleStyle.retroPaletteOrNull()
+  val handleSig = handleStyle.signaturePaletteOrNull()
+  val handleShape = when {
+    handleRetro != null -> RoundedCornerShape(0.dp)
+    handleSig != null -> RoundedCornerShape((handleSig.controlCornerRadius / 2f).coerceIn(1.dp, 4.dp))
+    else -> RoundedCornerShape(2.dp)
+  }
   Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
     Box(
       Modifier.size(width = 36.dp, height = 4.dp)
         .background(
-          handleRetro?.border ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-          if (handleRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(2.dp),
+          handleRetro?.border ?: handleSig?.muted?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+          handleShape,
         ),
+    )
+  }
+}
+
+@Composable
+fun PlayerSheetCloseButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  contentDescription: String = stringResource(R.string.generic_cancel),
+) {
+  val closeStyle = rememberSurfaceInterfaceStyle()
+  val closeRetro = closeStyle.retroPaletteOrNull()
+  val closeSig = closeStyle.signaturePaletteOrNull()
+  val closeBorderScale = rememberSurfaceBorderScale()
+  val closeShape = when {
+    closeRetro != null -> RoundedCornerShape(0.dp)
+    closeSig != null -> RoundedCornerShape(closeSig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val closeBorder = when {
+    closeRetro != null -> BorderStroke(1.5.dp, closeRetro.border)
+    closeSig != null && !closeSig.useDashedBorders -> closeSig.toBorderStroke(closeBorderScale)
+    else -> null
+  }
+  val dashedClose = closeSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || closeBorderScale > 0f) }
+  AppTooltipIconButton(
+    tooltipTitle = contentDescription,
+    onClick = onClick,
+    modifier =
+      modifier
+        .size(36.dp)
+        .background(
+          closeRetro?.surfaceAlt ?: closeSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+          closeShape,
+        )
+        .softClayHighlight(closeStyle, cornerRadius = closeSig?.controlCornerRadius ?: 18.dp)
+        .then(
+          if (dashedClose != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = dashedClose.border.copy(alpha = (dashedClose.border.alpha * if (dashedClose.borderRespectsScale) closeBorderScale else 1f).coerceIn(0f, 1f)),
+              cornerRadius = dashedClose.controlCornerRadius,
+              strokeWidth = dashedClose.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        )
+        .then(if (closeBorder != null) Modifier.border(closeBorder, closeShape) else Modifier),
+  ) {
+    Icon(
+      Icons.RoundedFilled.Close,
+      contentDescription = contentDescription,
+      tint = closeRetro?.ink ?: closeSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.size(18.dp),
     )
   }
 }
@@ -468,6 +538,9 @@ fun PlayerSheetSectionHeader(
   title: String,
   modifier: Modifier = Modifier,
 ) {
+  val hdrStyle = rememberSurfaceInterfaceStyle()
+  val hdrRetro = hdrStyle.retroPaletteOrNull()
+  val hdrSig = hdrStyle.signaturePaletteOrNull()
   Row(
     modifier =
       modifier
@@ -478,15 +551,19 @@ fun PlayerSheetSectionHeader(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Surface(
-      modifier = Modifier.size(width = 4.dp, height = 24.dp),
-      shape = MaterialTheme.shapes.extraSmall,
-      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(width = 4.dp, height = 20.dp),
+      shape = when {
+        hdrRetro != null -> RoundedCornerShape(0.dp)
+        hdrSig != null -> RoundedCornerShape((hdrSig.controlCornerRadius / 2f).coerceIn(0.dp, 2.dp))
+        else -> MaterialTheme.shapes.extraSmall
+      },
+      color = hdrRetro?.primary ?: hdrSig?.primary ?: MaterialTheme.colorScheme.primary,
       content = {},
     )
     Text(
       text = title,
       style = MaterialTheme.typography.labelLargeEmphasized,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      color = hdrRetro?.muted ?: hdrSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }

@@ -40,7 +40,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.video.player.presentation.components.PlayerSheet
+import app.video.player.presentation.components.PlayerSheetCloseButton
 import app.video.player.presentation.components.PlayerSheetSectionHeader
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.InputChipDefaults
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.preferences.components.SwitchPreference
 import app.video.player.ui.player.AutoCropState
 import app.video.player.ui.icons.Icon
@@ -81,13 +89,26 @@ fun AspectRatioSheet(
       AspectRatio("2.39:1", 2.39),
     )
 
-  PlayerSheet(onDismissRequest, title = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_aspect_ratio)) {
+  PlayerSheet(
+    onDismissRequest,
+    title = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_aspect_ratio),
+    actions = { PlayerSheetCloseButton(onClick = onDismissRequest) },
+  ) {
+    val arStyle = rememberSurfaceInterfaceStyle()
+    val arRetro = arStyle.retroPaletteOrNull()
+    val arSig = arStyle.signaturePaletteOrNull()
+    val arChipShape = when {
+      arRetro != null -> RoundedCornerShape(0.dp)
+      arSig != null -> RoundedCornerShape(arSig.controlCornerRadius)
+      else -> RoundedCornerShape(10.dp)
+    }
+    val arBorderWidth = if (arRetro != null) 1.5.dp else 1.dp
     Column(
       modifier =
         modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(bottom = 8.dp),
+          .padding(bottom = 16.dp),
     ) {
       val autoCropSummary =
         when {
@@ -116,18 +137,30 @@ fun AspectRatioSheet(
 
       androidx.compose.foundation.layout.FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         presetRatios.forEach { ratio ->
+          val isSelected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: (ratio.ratio == -1.0)
           InputChip(
-            selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: (ratio.ratio == -1.0),
+            selected = isSelected,
             onClick = { onSelectRatio(ratio.ratio) },
             label = { Text(ratio.label) },
             leadingIcon = null,
-            colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
-              containerColor = playerSheetSelectionColor(false),
-              selectedContainerColor = playerSheetSelectionColor(true),
-              selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = arChipShape,
+            colors = InputChipDefaults.inputChipColors(
+              containerColor = arRetro?.surfaceAlt ?: arSig?.surfaceAlt ?: playerSheetSelectionColor(false),
+              labelColor = arRetro?.ink ?: arSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+              selectedContainerColor = arRetro?.primary ?: arSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+              selectedLabelColor = arRetro?.onPrimary ?: arSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            border = InputChipDefaults.inputChipBorder(
+              enabled = true,
+              selected = isSelected,
+              borderColor = arRetro?.border ?: arSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              selectedBorderColor = arRetro?.border ?: arSig?.primary ?: MaterialTheme.colorScheme.primary,
+              borderWidth = arBorderWidth,
+              selectedBorderWidth = arBorderWidth,
             ),
           )
         }
@@ -139,19 +172,31 @@ fun AspectRatioSheet(
 
         androidx.compose.foundation.layout.FlowRow(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           customRatios.forEach { ratio ->
+            val isSelected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false
             InputChip(
-              selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false,
+              selected = isSelected,
               onClick = { onSelectRatio(ratio.ratio) },
               label = { Text(ratio.label) },
               leadingIcon = null,
-            colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
-              containerColor = playerSheetSelectionColor(false),
-              selectedContainerColor = playerSheetSelectionColor(true),
-              selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
+              shape = arChipShape,
+              colors = InputChipDefaults.inputChipColors(
+                containerColor = arRetro?.surfaceAlt ?: arSig?.surfaceAlt ?: playerSheetSelectionColor(false),
+                labelColor = arRetro?.ink ?: arSig?.ink ?: MaterialTheme.colorScheme.onSurface,
+                selectedContainerColor = arRetro?.primary ?: arSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = arRetro?.onPrimary ?: arSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+              ),
+              border = InputChipDefaults.inputChipBorder(
+                enabled = true,
+                selected = isSelected,
+                borderColor = arRetro?.border ?: arSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+                selectedBorderColor = arRetro?.border ?: arSig?.primary ?: MaterialTheme.colorScheme.primary,
+                borderWidth = arBorderWidth,
+                selectedBorderWidth = arBorderWidth,
+              ),
               trailingIcon = {
                 Icon(
                   Icons.RoundedFilled.Close,
@@ -271,9 +316,20 @@ private fun AddCustomRatioRow(
       )
 
       // Add button
+      val addRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      val addSig = rememberSurfaceInterfaceStyle().signaturePaletteOrNull()
+      val addShape = when {
+        addRetro != null -> RoundedCornerShape(0.dp)
+        addSig != null -> RoundedCornerShape(addSig.controlCornerRadius)
+        else -> RoundedCornerShape(12.dp)
+      }
       AppTooltipFilledTonalIconButton(
         tooltipTitle = androidx.compose.ui.res.stringResource(app.video.player.R.string.ui_add),
         tooltipDescription = "Save custom aspect ratio preset",
+        shapes = androidx.compose.material3.IconButtonDefaults.shapes(shape = addShape, pressedShape = addShape),
+        modifier = if (addRetro != null) Modifier.border(BorderStroke(1.5.dp, addRetro.border), addShape)
+        else if (addSig != null) Modifier.border(BorderStroke(addSig.borderWidth, addSig.border), addShape)
+        else Modifier,
         onClick = {
           val result = calculateRatio(widthText, heightText)
           if (result != null) {

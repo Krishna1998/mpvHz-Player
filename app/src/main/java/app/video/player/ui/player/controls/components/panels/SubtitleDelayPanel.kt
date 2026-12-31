@@ -12,7 +12,15 @@ package app.video.player.ui.player.controls.components.panels
 import app.video.player.ui.components.AppActionTooltipBox
 
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedButton
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -166,9 +174,27 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
   extraSettings: @Composable ColumnScope.() -> Unit = {},
 ) {
   // Note: verticalScroll is now handled by DraggablePanel
+  val delayStyle = rememberSurfaceInterfaceStyle()
+  val delayRetro = delayStyle.retroPaletteOrNull()
+  val delaySig = delayStyle.signaturePaletteOrNull()
+  val delayActionBorder = when {
+    delayRetro != null -> BorderStroke(1.5.dp, delayRetro.border)
+    delaySig != null -> BorderStroke(delaySig.borderWidth, delaySig.border)
+    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+  }
+  val delayLeftShape = when {
+    delayRetro != null -> RoundedCornerShape(0.dp)
+    delaySig != null -> RoundedCornerShape(delaySig.controlCornerRadius)
+    else -> rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens)
+  }
+  val delayRightShape = when {
+    delayRetro != null -> RoundedCornerShape(0.dp)
+    delaySig != null -> RoundedCornerShape(delaySig.controlCornerRadius)
+    else -> rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens)
+  }
   Column(
     Modifier.padding(MaterialTheme.spacing.medium),
-    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     OutlinedNumericChooser(
       label = { Text(stringResource(R.string.player_sheets_sub_delay_card_delay)) },
@@ -216,15 +242,21 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
           delay(20)
         }
       }
-      val delayRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-      val delayBorder = delayRetro?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) }
-      Button(
+      OutlinedButton(
         onClick = {
           isDirectionPositive = if (isDirectionPositive == null) delayType == DelayType.Audio else null
         },
-        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
-        shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
-        border = delayBorder,
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        shape = delayLeftShape,
+        border = delayActionBorder,
+        colors = ButtonDefaults.outlinedButtonColors(
+          containerColor = if (isDirectionPositive == (delayType == DelayType.Audio)) {
+            (delayRetro?.primary ?: delaySig?.primary ?: MaterialTheme.colorScheme.primaryContainer).copy(alpha = 0.22f)
+          } else {
+            delayRetro?.surfaceAlt ?: delaySig?.surfaceAlt ?: androidx.compose.ui.graphics.Color.Transparent
+          },
+          contentColor = delayRetro?.ink ?: delaySig?.ink ?: MaterialTheme.colorScheme.onSurface,
+        ),
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Audio),
       ) {
         Text(
@@ -237,13 +269,21 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
           ),
         )
       }
-      Button(
+      OutlinedButton(
         onClick = {
           isDirectionPositive = if (isDirectionPositive == null) delayType != DelayType.Audio else null
         },
-        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
-        shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
-        border = delayBorder,
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        shape = delayRightShape,
+        border = delayActionBorder,
+        colors = ButtonDefaults.outlinedButtonColors(
+          containerColor = if (isDirectionPositive == (delayType != DelayType.Audio)) {
+            (delayRetro?.primary ?: delaySig?.primary ?: MaterialTheme.colorScheme.primaryContainer).copy(alpha = 0.22f)
+          } else {
+            delayRetro?.surfaceAlt ?: delaySig?.surfaceAlt ?: androidx.compose.ui.graphics.Color.Transparent
+          },
+          contentColor = delayRetro?.ink ?: delaySig?.ink ?: MaterialTheme.colorScheme.onSurface,
+        ),
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Subtitle),
       ) {
         Text(
@@ -257,18 +297,20 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         )
       }
     }
-    val delayRetroBottom = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-    val delayBorderBottom = delayRetroBottom?.let { androidx.compose.foundation.BorderStroke(1.5.dp, it.border) }
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Button(
         onClick = onApply,
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
-        border = delayBorderBottom,
+        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+        shape = delayLeftShape,
+        border = delayRetro?.let { BorderStroke(1.5.dp, it.border) },
+        colors = ButtonDefaults.buttonColors(
+          containerColor = delayRetro?.primary ?: delaySig?.primary ?: MaterialTheme.colorScheme.primary,
+          contentColor = delayRetro?.onPrimary ?: delaySig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+        ),
         enabled = actionsEnabled && isDirectionPositive == null,
       ) {
         Text(stringResource(R.string.player_sheets_delay_set_as_default))
@@ -279,8 +321,19 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
       ) {
         FilledIconButton(
           onClick = onReset,
-          modifier = Modifier.size(48.dp),
-          shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+          modifier =
+            Modifier
+              .size(46.dp)
+              .then(
+                if (delayRetro != null) Modifier.border(BorderStroke(1.5.dp, delayRetro.border), delayRightShape)
+                else if (delaySig != null) Modifier.border(BorderStroke(delaySig.borderWidth, delaySig.border), delayRightShape)
+                else Modifier,
+              ),
+          shape = delayRightShape,
+          colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = delayRetro?.surfaceAlt ?: delaySig?.surfaceAlt ?: MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = delayRetro?.ink ?: delaySig?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
           enabled = actionsEnabled && isDirectionPositive == null,
         ) {
           Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.generic_reset))

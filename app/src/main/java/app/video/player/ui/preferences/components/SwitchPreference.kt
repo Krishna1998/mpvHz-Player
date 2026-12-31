@@ -50,7 +50,12 @@ import app.video.player.ui.theme.appPressFeedback
 import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.rememberConnectedShape
 import app.video.player.ui.theme.rememberLowEndDevice
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.utils.rememberAppHaptics
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,11 +102,17 @@ fun SwitchPreference(
     )
   val insideConnectedCard = LocalInsidePreferenceCard.current
   val isAndroid17 = isAndroid17SettingsStyle()
-  val glassEnabled = isAndroid17 && !insideConnectedCard && liquidGlassActive()
+  val switchStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val switchRetro = switchStyle.retroPaletteOrNull()
+  val switchSig = switchStyle.signaturePaletteOrNull()
+  val switchBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+  val glassEnabled = isAndroid17 && !insideConnectedCard && liquidGlassActive() && switchRetro == null && switchSig == null
   val shape = when {
+    switchRetro != null -> RoundedCornerShape(0.dp)
+    switchSig != null -> RoundedCornerShape(switchSig.controlCornerRadius)
     insideConnectedCard -> MaterialTheme.shapes.small
     groupIndex != null && groupSize != null -> connectedShape
-    isAndroid17 -> androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+    isAndroid17 -> RoundedCornerShape(22.dp)
     else -> MaterialTheme.shapes.large
   }
   // Inside a connected PreferenceCard the parent owns all tile fills, including selection.
@@ -109,6 +120,10 @@ fun SwitchPreference(
   val containerColor by animateColorAsState(
     targetValue = when {
       insideConnectedCard -> androidx.compose.ui.graphics.Color.Transparent
+      switchRetro != null && value -> switchRetro.primary.copy(alpha = if (switchRetro.isDark) 0.22f else 0.14f)
+      switchRetro != null -> switchRetro.surfaceAlt
+      switchSig != null && value -> switchSig.primary.copy(alpha = if (switchSig.isDark) 0.20f else 0.14f)
+      switchSig != null -> switchSig.surfaceAlt
       isAndroid17 -> settingsFrostedCardColor(selected = value, isAndroid17 = true)
       // Connected rows in draggable panels need visible fills even when switched off.
       groupIndex != null && groupSize != null ->
@@ -120,9 +135,19 @@ fun SwitchPreference(
     animationSpec = if (lowEnd) snap() else AppMotion.spatial(AppMotion.Effect.Color, snap()),
     label = "settingsOptionSelectionColor",
   )
-  val switchStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val dashedSwitchSig =
+    switchSig?.takeIf {
+      !insideConnectedCard &&
+        it.useDashedBorders &&
+        (value || !it.borderRespectsScale || switchBorderScale > 0f)
+    }
   val switchBorder = when {
     insideConnectedCard -> null
+    switchRetro != null ->
+      androidx.compose.foundation.BorderStroke(1.5.dp, if (value) switchRetro.primary else switchRetro.border)
+    switchSig != null && switchSig.useDashedBorders -> null
+    switchSig != null && value ->
+      androidx.compose.foundation.BorderStroke(switchSig.borderWidth, switchSig.primary.copy(alpha = if (switchSig.isDark) 0.65f else 0.80f))
     value && switchStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline ->
       androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
     else -> settingsFrostedCardBorder(isAndroid17 = isAndroid17)
@@ -133,6 +158,19 @@ fun SwitchPreference(
         .fillMaxWidth()
         .then(if (insideConnectedCard && value) Modifier.layoutId(SelectedPreferenceTile) else Modifier)
         .tvFocusHighlight(shape, enabled = canChange, focusedScale = 1.01f)
+        .softClayHighlight(switchStyle, cornerRadius = switchSig?.controlCornerRadius ?: 20.dp)
+        .then(
+          if (dashedSwitchSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = if (value) dashedSwitchSig.primary else dashedSwitchSig.border.copy(alpha = (dashedSwitchSig.border.alpha * if (dashedSwitchSig.borderRespectsScale) switchBorderScale else 1f).coerceIn(0f, 1f)),
+              cornerRadius = dashedSwitchSig.controlCornerRadius,
+              strokeWidth = dashedSwitchSig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        )
         .appGlassSurface(shape = shape, containerColor = containerColor, enabled = glassEnabled),
     shape = shape,
     color = if (glassEnabled) Color.Transparent else containerColor,
