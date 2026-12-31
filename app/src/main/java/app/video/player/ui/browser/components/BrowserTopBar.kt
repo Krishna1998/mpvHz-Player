@@ -104,6 +104,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -776,6 +777,7 @@ internal fun Modifier.subCategoryGlassSurface(
       }
       val effectiveBg = retroPal?.surfaceAlt ?: sigPal?.surfaceAlt ?: frostedTint
       val effectiveBorder = if (retroPal != null) BorderStroke(2.dp, retroPal.border) else styledSolidBorder
+      val useDashed = sigPal?.useDashedBorders == true
       this
         .then(
           when {
@@ -788,7 +790,19 @@ internal fun Modifier.subCategoryGlassSurface(
         .clip(effectiveShape)
         .background(effectiveBg, effectiveShape)
         .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigPal?.controlCornerRadius ?: 0.dp))
-        .then(if (effectiveBorder != null) Modifier.border(effectiveBorder, effectiveShape) else Modifier)
+        .then(
+          when {
+            useDashed ->
+              Modifier.voidDashedBorder(
+                enabled = true,
+                color = sigPal.border,
+                cornerRadius = sigPal.controlCornerRadius,
+                strokeWidth = sigPal.borderWidth,
+              )
+            effectiveBorder != null -> Modifier.border(effectiveBorder, effectiveShape)
+            else -> Modifier
+          },
+        )
     }
     (glassActive || isSatin) && sceneBackdrop != null -> {
       this.drawBackdrop(
@@ -845,6 +859,50 @@ internal fun Modifier.subCategoryGlassSurface(
         .clip(shape)
         .background(frostedTint, shape)
         .border(0.8.dp, hairlineColor, shape)
+    }
+  }
+}
+
+/**
+ * Option A soft vertical fade painted directly behind [BrowserTopBar] islands so scrolled feeds
+ * dissolve smoothly from the status bar through the top bar without tinting the islands themselves.
+ */
+@Composable
+private fun Modifier.topBarSoftFadeScrim(tailExtension: Dp = 24.dp): Modifier {
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val baseColor =
+    when {
+      wallpaperActive && isDark -> Color.Black
+      wallpaperActive -> Color.White
+      else -> MaterialTheme.colorScheme.background
+    }
+  val peakAlpha = if (wallpaperActive) 0.78f else 0.96f
+  val midAlpha = if (wallpaperActive) 0.58f else 0.86f
+  val lowAlpha = if (wallpaperActive) 0.26f else 0.42f
+  return drawWithCache {
+    val totalHeight = size.height + tailExtension.toPx()
+    val brush =
+      if (totalHeight > 0f) {
+        Brush.verticalGradient(
+          0.0f to baseColor.copy(alpha = peakAlpha),
+          0.36f to baseColor.copy(alpha = midAlpha),
+          0.72f to baseColor.copy(alpha = lowAlpha),
+          1.0f to Color.Transparent,
+          startY = 0f,
+          endY = totalHeight,
+        )
+      } else {
+        null
+      }
+    onDrawBehind {
+      if (brush != null) {
+        drawRect(
+          brush = brush,
+          topLeft = Offset.Zero,
+          size = androidx.compose.ui.geometry.Size(size.width, totalHeight),
+        )
+      }
     }
   }
 }
@@ -963,6 +1021,7 @@ private fun NormalTopBar(
     Row(
       modifier = rowModifier
         .fillMaxWidth()
+        .topBarSoftFadeScrim(tailExtension = 24.dp)
         .windowInsetsPadding(barInsets)
         .padding(horizontal = 12.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1574,38 +1633,48 @@ private fun SelectionTopBar(
   additionalActions: @Composable RowScope.() -> Unit = { },
 ) {
   var showDropdown by remember { mutableStateOf(false) }
-  val wallpaperActive = LocalAppWallpaperActive.current
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retro = interfaceStyle.retroPaletteOrNull()
+  val sig = interfaceStyle.signaturePaletteOrNull()
   val haptics = rememberAppHaptics()
   val reducedMotion = AppMotion.shouldReduceMotion()
-  val selectionDropdownShape = RoundedCornerShape(16.dp)
+  val selectionShape: Shape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val countInk = when {
+    retro != null -> retro.ink
+    sig != null && !sig.isDark -> sig.ink
+    sig != null -> sig.primary
+    else -> MaterialTheme.colorScheme.primary.onWallpaper()
+  }
+  val playInk = retro?.primary ?: sig?.primary ?: MaterialTheme.colorScheme.primary.onWallpaper()
+  val actionInk = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper()
+  val disabledInk = (retro?.muted ?: sig?.muted ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 0.38f)
+  val errorInk = MaterialTheme.colorScheme.error
+  val hardShadowPad = if (retro != null || sig?.hardShadowColor != null) 2.dp else 0.dp
   val selectionActionCount = listOfNotNull(onSelectAll, onInvertSelection).size + 1
-
-  val glassActive = liquidGlassActive()
 
   TopAppBar(
     colors =
       colors ?: TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
-        titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
+        titleContentColor = actionInk,
+        navigationIconContentColor = actionInk,
+        actionIconContentColor = actionInk,
       ),
     title = {
-      Box {
+      Box(modifier = Modifier.padding(end = hardShadowPad, bottom = hardShadowPad)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier =
             Modifier
-              .clip(selectionDropdownShape)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.78f else 1f))
-              .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (wallpaperActive) 0.5f else 0.35f),
-                selectionDropdownShape,
-              )
-              .tvFocusHighlight(selectionDropdownShape, focusedScale = 1.02f)
+              .subCategoryGlassSurface(selectionShape)
+              .clip(selectionShape)
+              .tvFocusHighlight(selectionShape, focusedScale = 1.02f)
               .clickable { showDropdown = true }
-              .padding(horizontal = 10.dp, vertical = 8.dp),
+              .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
           Box(Modifier.weight(1f, fill = false)) {
             Text(
@@ -1631,7 +1700,7 @@ private fun SelectionTopBar(
               Text(
                 stringResource(R.string.selected_items, count, totalCount),
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary.onWallpaper(),
+                color = countInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -1640,8 +1709,8 @@ private fun SelectionTopBar(
           Icon(
             Icons.RoundedFilled.ArrowDropDown,
             contentDescription = stringResource(R.string.selection_options),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary.onWallpaper(),
+            modifier = Modifier.size(22.dp),
+            tint = countInk,
           )
         }
         DropdownMenu(
@@ -1693,162 +1762,154 @@ private fun SelectionTopBar(
       }
     },
     actions = {
-      additionalActions()
-      if (onRestore != null) {
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.secure_folder_restore),
-          tooltipDescription = "Restore selected items from secure folder",
-          onClick = onRestore,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Restore,
-            contentDescription = stringResource(R.string.secure_folder_restore),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-      // Play icon
-      if (onPlay != null) {
-        val playLabel = stringResource(R.string.ui_play)
-        AppTooltipIconButton(
-          tooltipTitle = playLabel,
-          tooltipDescription = "Play selected items",
-          onClick = onPlay,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.PlayArrow,
-            contentDescription = playLabel,
-            modifier = Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.primary.onWallpaper(),
-          )
-        }
-      }
-
-      // Rename icon
-      if (onRename != null) {
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.rename),
-          tooltipDescription = "Rename selected item",
-          onClick = onRename,
-          enabled = isSingleSelection,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = isSingleSelection),
-        ) {
-          Icon(
-            Icons.RoundedFilled.DriveFileRenameOutline,
-            contentDescription = stringResource(R.string.rename),
-            modifier = Modifier.size(24.dp),
-            tint =
-              if (isSingleSelection) {
-                MaterialTheme.colorScheme.secondary
-              } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-              },
-          )
-        }
-      }
-
-      if (onInfo != null) {
-        val infoEnabled = selectedCount > 0
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.info),
-          tooltipDescription = "View details and media info",
-          onClick = onInfo,
-          enabled = infoEnabled,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = infoEnabled),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Info,
-            contentDescription = stringResource(R.string.info),
-            modifier = Modifier.size(24.dp),
-            tint =
-              if (infoEnabled) {
-                MaterialTheme.colorScheme.secondary.onWallpaper()
-              } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-              },
-          )
-        }
-      }
-
-      // Share icon
-      if (onShare != null) {
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.generic_share),
-          tooltipDescription = "Share selected items",
-          onClick = onShare,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Share,
-            contentDescription = stringResource(R.string.generic_share),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-
-      // Move to Secure Folder icon
-      if (onMoveToSecure != null) {
-        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.secure_folder_move_to),
-          tooltipDescription = "Move selected items to protected Secure Folder",
-          onClick = onMoveToSecure,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).retroTopBarButtonChrome().browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Lock,
-            contentDescription = stringResource(R.string.secure_folder_move_to),
-            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
-            tint = selRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-
-      // Blacklist icon
-      if (onBlacklist != null) {
-        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.pref_folders_blacklist),
-          tooltipDescription = "Hide selected folders from library scans",
-          onClick = onBlacklist,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 1.dp).retroTopBarButtonChrome().browserTopBarFocus(),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Block,
-            contentDescription = stringResource(R.string.pref_folders_blacklist),
-            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
-            tint = selRetro?.ink ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-          )
-        }
-      }
-
-      // Delete/Remove icon
-      if (onDelete != null) {
-        val selRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-        AppTooltipIconButton(
-          tooltipTitle = stringResource(R.string.delete),
-          tooltipDescription = if (useRemoveIcon) "Remove selected items from list" else "Delete selected items",
-          onClick = onDelete,
-          anchorPosition = TooltipAnchorPosition.Below,
-          modifier = Modifier.padding(horizontal = 2.dp).retroTopBarButtonChrome().browserTopBarFocus(),
-        ) {
-          Icon(
-            imageVector = if (useRemoveIcon) Icons.RoundedFilled.RemoveCircle else Icons.RoundedFilled.Delete,
-            contentDescription = stringResource(R.string.delete),
-            modifier = Modifier.size(if (selRetro != null) 20.dp else 24.dp),
-            tint = if (selRetro != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.error,
-          )
+      Box(
+        modifier =
+          Modifier
+            .padding(end = 6.dp + hardShadowPad, bottom = hardShadowPad)
+            .height(42.dp)
+            .subCategoryGlassSurface(selectionShape)
+            .clip(selectionShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        CompositionLocalProvider(LocalInsideSplitIsland provides true) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp),
+          ) {
+            additionalActions()
+            if (onRestore != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.secure_folder_restore),
+                tooltipDescription = "Restore selected items from secure folder",
+                onClick = onRestore,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Restore,
+                  contentDescription = stringResource(R.string.secure_folder_restore),
+                  modifier = Modifier.size(20.dp),
+                  tint = actionInk,
+                )
+              }
+            }
+            if (onPlay != null) {
+              val playLabel = stringResource(R.string.ui_play)
+              AppTooltipIconButton(
+                tooltipTitle = playLabel,
+                tooltipDescription = "Play selected items",
+                onClick = onPlay,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.PlayArrow,
+                  contentDescription = playLabel,
+                  modifier = Modifier.size(22.dp),
+                  tint = playInk,
+                )
+              }
+            }
+            if (onRename != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.rename),
+                tooltipDescription = "Rename selected item",
+                onClick = onRename,
+                enabled = isSingleSelection,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(enabled = isSingleSelection),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.DriveFileRenameOutline,
+                  contentDescription = stringResource(R.string.rename),
+                  modifier = Modifier.size(20.dp),
+                  tint = if (isSingleSelection) actionInk else disabledInk,
+                )
+              }
+            }
+            if (onInfo != null) {
+              val infoEnabled = selectedCount > 0
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.info),
+                tooltipDescription = "View details and media info",
+                onClick = onInfo,
+                enabled = infoEnabled,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(enabled = infoEnabled),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Info,
+                  contentDescription = stringResource(R.string.info),
+                  modifier = Modifier.size(20.dp),
+                  tint = if (infoEnabled) actionInk else disabledInk,
+                )
+              }
+            }
+            if (onShare != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.generic_share),
+                tooltipDescription = "Share selected items",
+                onClick = onShare,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Share,
+                  contentDescription = stringResource(R.string.generic_share),
+                  modifier = Modifier.size(20.dp),
+                  tint = actionInk,
+                )
+              }
+            }
+            if (onMoveToSecure != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.secure_folder_move_to),
+                tooltipDescription = "Move selected items to protected Secure Folder",
+                onClick = onMoveToSecure,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Lock,
+                  contentDescription = stringResource(R.string.secure_folder_move_to),
+                  modifier = Modifier.size(20.dp),
+                  tint = actionInk,
+                )
+              }
+            }
+            if (onBlacklist != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.pref_folders_blacklist),
+                tooltipDescription = "Hide selected folders from library scans",
+                onClick = onBlacklist,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  Icons.RoundedFilled.Block,
+                  contentDescription = stringResource(R.string.pref_folders_blacklist),
+                  modifier = Modifier.size(20.dp),
+                  tint = actionInk,
+                )
+              }
+            }
+            if (onDelete != null) {
+              AppTooltipIconButton(
+                tooltipTitle = stringResource(R.string.delete),
+                tooltipDescription = if (useRemoveIcon) "Remove selected items from list" else "Delete selected items",
+                onClick = onDelete,
+                anchorPosition = TooltipAnchorPosition.Below,
+                modifier = Modifier.size(36.dp).browserTopBarFocus(),
+              ) {
+                Icon(
+                  imageVector = if (useRemoveIcon) Icons.RoundedFilled.RemoveCircle else Icons.RoundedFilled.Delete,
+                  contentDescription = stringResource(R.string.delete),
+                  modifier = Modifier.size(20.dp),
+                  tint = errorInk,
+                )
+              }
+            }
+          }
         }
       }
     },

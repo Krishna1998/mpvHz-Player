@@ -33,6 +33,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Shape
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroKeycapPress
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -279,6 +286,18 @@ fun BrowserBottomBar(
           }
         }
 
+      val interfaceStyle = rememberSurfaceInterfaceStyle()
+      val retro = interfaceStyle.retroPaletteOrNull()
+      val sig = interfaceStyle.signaturePaletteOrNull()
+      val hardShadowPad = if (retro != null || sig?.hardShadowColor != null) 3.dp else 0.dp
+      val buttonShape: Shape = when {
+        retro != null -> RoundedCornerShape(0.dp)
+        sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+        else -> CircleShape
+      }
+      val actionTint = retro?.primary ?: sig?.primary ?: MaterialTheme.colorScheme.primary
+      val isRetro = retro != null
+
       Box(
         modifier =
           Modifier
@@ -287,32 +306,22 @@ fun BrowserBottomBar(
             .padding(
               start = layoutParams.surfacePaddingHorizontal,
               top = layoutParams.surfacePaddingVertical,
-              end = layoutParams.surfacePaddingHorizontal,
-              bottom = NavigationBarState.floatingBarSpacing,
+              end = layoutParams.surfacePaddingHorizontal + hardShadowPad,
+              bottom = NavigationBarState.floatingBarSpacing + hardShadowPad,
             ),
       ) {
         LiquidGlassEditingBarSurface(
           backdrop = backdrop,
+          modifier =
+            Modifier.onSizeChanged { size ->
+              if (isSelectionMode) {
+                NavigationBarState.selectionBarHeight = with(density) { size.height.toDp() } + hardShadowPad
+              }
+            },
         ) {
           Row(
             modifier =
               Modifier
-                .shadow(
-                  elevation = 12.dp,
-                  shape = androidx.compose.foundation.shape.CircleShape,
-                  ambientColor = MaterialTheme.colorScheme.primary,
-                  spotColor = MaterialTheme.colorScheme.primary,
-                )
-                .border(
-                  1.dp,
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                  androidx.compose.foundation.shape.CircleShape,
-                )
-                .onSizeChanged { size ->
-                  if (isSelectionMode) {
-                    NavigationBarState.selectionBarHeight = with(density) { size.height.toDp() }
-                  }
-                }
                 .horizontalScroll(rememberScrollState())
                 .padding(
                   horizontal = layoutParams.rowPaddingHorizontal,
@@ -328,6 +337,9 @@ fun BrowserBottomBar(
               stringResource(R.string.ui_copy),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowMove,
@@ -336,6 +348,9 @@ fun BrowserBottomBar(
               stringResource(R.string.snapshot_move),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowRename,
@@ -344,6 +359,9 @@ fun BrowserBottomBar(
               stringResource(R.string.rename),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowPlayNext,
@@ -352,6 +370,9 @@ fun BrowserBottomBar(
               stringResource(R.string.video_swipe_play_next),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowAddToQueue,
@@ -360,6 +381,9 @@ fun BrowserBottomBar(
               stringResource(R.string.video_swipe_add_queue),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowAddToPlaylist,
@@ -368,6 +392,9 @@ fun BrowserBottomBar(
               stringResource(R.string.ui_add_to_playlist),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             BrowserBottomBarButton(
               effectiveShowPin,
@@ -385,6 +412,9 @@ fun BrowserBottomBar(
               ),
               layoutParams.buttonSize,
               layoutParams.iconSize,
+              tint = actionTint,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
             effectiveExtraActions.forEach { action ->
               BrowserBottomBarButton(
@@ -394,7 +424,9 @@ fun BrowserBottomBar(
                 action.label,
                 layoutParams.buttonSize,
                 layoutParams.iconSize,
-                tint = action.tint ?: MaterialTheme.colorScheme.primary,
+                tint = action.tint ?: actionTint,
+                shape = buttonShape,
+                isRetro = isRetro,
               )
             }
             BrowserBottomBarButton(
@@ -405,6 +437,8 @@ fun BrowserBottomBar(
               layoutParams.buttonSize,
               layoutParams.iconSize,
               tint = MaterialTheme.colorScheme.error,
+              shape = buttonShape,
+              isRetro = isRetro,
             )
           }
         }
@@ -422,14 +456,19 @@ private fun BrowserBottomBarButton(
   buttonSize: androidx.compose.ui.unit.Dp,
   iconSize: androidx.compose.ui.unit.Dp,
   tint: Color = MaterialTheme.colorScheme.primary,
+  shape: Shape = CircleShape,
+  isRetro: Boolean = false,
 ) {
   if (show) {
+    val interactionSource = remember { MutableInteractionSource() }
     AppTooltipIconButton(
       tooltipTitle = contentDescription,
       onClick = onClick,
+      interactionSource = interactionSource,
       modifier =
         Modifier
-          .tvFocusHighlight(CircleShape, focusedScale = 1.06f)
+          .retroKeycapPress(interactionSource, enabled = isRetro)
+          .tvFocusHighlight(shape, focusedScale = 1.06f)
           .size(buttonSize),
     ) {
       Icon(

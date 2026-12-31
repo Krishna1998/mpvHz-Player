@@ -754,7 +754,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .height(statusTopDp + 18.dp)
+                  .height(statusTopDp + 2.dp)
                   .align(Alignment.TopCenter)
                   .background(scrimBrush),
             )
@@ -781,6 +781,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         val curtainSig = curtainStyle.signaturePaletteOrNull()
         val showMiniPlayerCurtain =
           NavigationBarState.isMiniPlayerVisible &&
+            !NavigationBarState.isInSelectionMode &&
             isTopMainScreen &&
             !isTelevision &&
             !isYouTubeFocusMode &&
@@ -788,7 +789,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             curtainSig?.hardShadowColor == null
         val curtainAlpha by animateFloatAsState(
           targetValue = if (showMiniPlayerCurtain) 1f else 0f,
-          animationSpec = if (reduceMotion) snap() else tween(240, easing = FastOutSlowInEasing),
+          animationSpec =
+            if (reduceMotion || NavigationBarState.isInSelectionMode) snap()
+            else tween(240, easing = FastOutSlowInEasing),
           label = "mini_player_bottom_curtain",
         )
         if (curtainAlpha > 0.01f) {
