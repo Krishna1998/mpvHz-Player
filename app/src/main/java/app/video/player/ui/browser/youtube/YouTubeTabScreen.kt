@@ -85,8 +85,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -595,12 +600,19 @@ fun YouTubeTabScreen(
                     uiState.activeSearchLabel.isBlank()
                 val isMoodFiltered = !uiState.selectedMusicChipParams.isNullOrBlank()
                 val isChannelFiltered = !uiState.selectedSubscriptionChannelId.isNullOrBlank()
+                val topActionStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+                val topActionRetro = topActionStyle.retroPaletteOrNull()
+                val topActionSig = topActionStyle.signaturePaletteOrNull()
+                val defaultTopActionTint =
+                  topActionRetro?.ink
+                    ?: topActionSig?.ink
+                    ?: MaterialTheme.colorScheme.onSurface
                 val subsTint by animateColorAsState(
                   targetValue =
                     if (isChannelFiltered) {
                       MaterialTheme.colorScheme.primary
                     } else {
-                      MaterialTheme.colorScheme.secondary
+                      defaultTopActionTint
                     },
                   animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
                   label = "yt_subs_btn_tint",
@@ -610,7 +622,7 @@ fun YouTubeTabScreen(
                     if (isMoodFiltered) {
                       MaterialTheme.colorScheme.primary
                     } else {
-                      MaterialTheme.colorScheme.onSurfaceVariant
+                      defaultTopActionTint
                     },
                   animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
                   label = "yt_mood_btn_tint",
@@ -1361,7 +1373,7 @@ fun YouTubeTabScreen(
                 savedVideos.mapTo(HashSet(savedVideos.size.coerceAtLeast(1))) { it.videoId }
               }
             val displayedVideos = uiState.videos
-            val renderFeedHeader: @Composable () -> Unit = {
+            val renderFeedHeader: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { headerHorizontalPad ->
               FeedHeaderPreamble(
                 banner = uiState.statusBanner,
                 isSubscriptionsTab = isSubscriptionsTab,
@@ -1377,6 +1389,7 @@ fun YouTubeTabScreen(
                 onRemoveChannel = viewModel::removeSubscription,
                 onSelectChannelContentMode = viewModel::setChannelContentMode,
                 onOpenSettings = viewModel::openSettingsSheet,
+                horizontalPadding = headerHorizontalPad,
               )
             }
 
@@ -1402,7 +1415,7 @@ fun YouTubeTabScreen(
                   verticalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 10.dp),
                 ) {
                   item(span = { GridItemSpan(maxLineSpan) }, key = "feed_header") {
-                    renderFeedHeader()
+                    renderFeedHeader(0.dp)
                   }
                   gridItems(displayedVideos, key = { it.videoId }, contentType = { "yt_grid_card" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
@@ -1450,7 +1463,7 @@ fun YouTubeTabScreen(
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                   item(key = "feed_header") {
-                    renderFeedHeader()
+                    renderFeedHeader(0.dp)
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
@@ -1488,15 +1501,15 @@ fun YouTubeTabScreen(
                   modifier = Modifier.fillMaxSize(),
                   contentPadding =
                     PaddingValues(
-                      start = 0.dp,
-                      end = 0.dp,
+                      start = 10.dp,
+                      end = 10.dp,
                       top = contentTopClearance + 6.dp,
                       bottom = bottomClearance,
                     ),
-                  verticalArrangement = Arrangement.spacedBy(20.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                   item(key = "feed_header") {
-                    renderFeedHeader()
+                    renderFeedHeader(0.dp)
                   }
                   items(displayedVideos, key = { it.videoId }, contentType = { "yt_list_row" }) { video ->
                     val isSaved = video.videoId in savedVideoIds
@@ -2767,10 +2780,11 @@ private fun FeedHeaderPreamble(
   onRemoveChannel: (String) -> Unit = {},
   onSelectChannelContentMode: (YouTubeChannelContentMode) -> Unit = {},
   onOpenSettings: () -> Unit,
+  horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
   Column(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     AnimatedVisibility(
@@ -2840,24 +2854,172 @@ internal fun YouTubeStatusBanner(
   banner: String,
   onDismiss: () -> Unit,
 ) {
-  Surface(
-    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-    shape = MaterialTheme.shapes.medium,
-    modifier = Modifier.fillMaxWidth(),
+  val style = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val dashedSig = sig?.takeIf { it.useDashedBorders }
+  val borderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+  val hasShadow = retro != null || sig?.hardShadowColor != null
+  val bannerCorner = when {
+    retro != null -> 0.dp
+    sig != null -> sig.controlCornerRadius
+    else -> 14.dp
+  }
+  val bannerShape = RoundedCornerShape(bannerCorner)
+  val iconCorner = when {
+    retro != null -> 0.dp
+    sig != null -> (sig.controlCornerRadius * 0.55f).coerceAtLeast(3.dp)
+    else -> 999.dp
+  }
+  val iconShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(iconCorner)
+    else -> CircleShape
+  }
+  val dismissCorner = iconCorner
+  val dismissShape = iconShape
+  val shadowMod = when {
+    retro != null -> Modifier.retroHardShadow(style, offset = 2.dp)
+    sig?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(style, offset = 2.dp, cornerRadius = bannerCorner)
+    else -> Modifier
+  }
+  val bannerBorder = when {
+    retro != null -> BorderStroke(2.dp, retro.border)
+    dashedSig != null -> null
+    sig != null -> sig.toBorderStroke(borderScale)
+    borderScale > 0f -> BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale))
+    else -> null
+  }
+  val dismissBorder = when {
+    retro != null -> BorderStroke(1.5.dp, retro.border)
+    dashedSig != null -> null
+    sig != null && (!sig.borderRespectsScale || borderScale > 0f) ->
+      BorderStroke(
+        if (!sig.borderRespectsScale) 1.25.dp else 1.dp,
+        sig.border.copy(alpha = if (sig.borderRespectsScale) (sig.border.alpha * borderScale).coerceIn(0f, 1f) else sig.border.alpha),
+      )
+    sig == null && borderScale > 0f ->
+      BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f * borderScale))
+    else -> null
+  }
+  val isErrorBanner = remember(banner) {
+    val lower = banner.lowercase()
+    lower.contains("fail") || lower.contains("unable") || lower.contains("error") || lower.contains("required") || lower.contains("invalid")
+  }
+  val badgeColor = when {
+    isErrorBanner -> MaterialTheme.colorScheme.error
+    retro != null -> retro.primary
+    sig != null -> sig.primary
+    else -> MaterialTheme.colorScheme.primary
+  }
+  val badgeInk = when {
+    isErrorBanner -> MaterialTheme.colorScheme.onError
+    retro != null -> retro.onPrimary
+    sig != null -> sig.onPrimary
+    else -> MaterialTheme.colorScheme.onPrimary
+  }
+  val inkColor = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSecondaryContainer
+
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .then(if (hasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+      .then(shadowMod)
+      .clip(bannerShape)
+      .background(
+        retro?.surfaceAlt ?: sig?.surfaceAlt ?: MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.90f),
+        bannerShape,
+      )
+      .then(Modifier.softClayHighlight(style, cornerRadius = bannerCorner))
+      .then(
+        when {
+          dashedSig != null -> Modifier.voidDashedBorder(
+            enabled = true,
+            color = if (isErrorBanner) MaterialTheme.colorScheme.error else dashedSig.border.copy(
+              alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+            ),
+            cornerRadius = bannerCorner,
+            strokeWidth = dashedSig.borderWidth,
+          )
+          bannerBorder != null -> Modifier.border(bannerBorder, bannerShape)
+          else -> Modifier
+        },
+      )
+      .padding(horizontal = 10.dp, vertical = 8.dp),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+      modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
+      Box(
+        modifier = Modifier
+          .size(22.dp)
+          .clip(iconShape)
+          .background(badgeColor, iconShape)
+          .then(
+            if (retro != null) Modifier.border(1.5.dp, retro.border, iconShape)
+            else Modifier,
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = if (isErrorBanner) Icons.RoundedFilled.Warning else Icons.RoundedFilled.Check,
+          contentDescription = null,
+          tint = badgeInk,
+          modifier = Modifier.size(13.dp),
+        )
+      }
       Text(
         text = banner,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        fontWeight = FontWeight.SemiBold,
+        color = inkColor,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      TextButton(onClick = onDismiss) {
-        Text(stringResource(R.string.youtube_dismiss))
+      Box(
+        modifier = Modifier
+          .then(if (hasShadow) Modifier.padding(end = 1.dp, bottom = 1.dp) else Modifier)
+          .then(
+            when {
+              retro != null -> Modifier.retroHardShadow(style, offset = 1.dp)
+              sig?.hardShadowColor != null ->
+                Modifier.neoBrutalShadow(style, offset = 1.dp, cornerRadius = dismissCorner)
+              else -> Modifier
+            },
+          )
+          .clip(dismissShape)
+          .background(retro?.surface ?: sig?.surface ?: MaterialTheme.colorScheme.surface, dismissShape)
+          .then(
+            when {
+              dashedSig != null -> Modifier.voidDashedBorder(
+                enabled = true,
+                color = dashedSig.border.copy(
+                  alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+                ),
+                cornerRadius = dismissCorner,
+                strokeWidth = 0.9.dp,
+                dashLength = 3.dp,
+                gapLength = 2.dp,
+              )
+              dismissBorder != null -> Modifier.border(dismissBorder, dismissShape)
+              else -> Modifier
+            },
+          )
+          .clickable(onClick = onDismiss)
+          .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = stringResource(R.string.youtube_dismiss),
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.Bold,
+          color = inkColor,
+          maxLines = 1,
+        )
       }
     }
   }

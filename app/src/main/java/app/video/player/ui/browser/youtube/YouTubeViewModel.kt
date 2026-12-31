@@ -72,7 +72,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -221,6 +223,7 @@ class YouTubeViewModel(
 
   private companion object {
     const val SUBS_AUTO_REFRESH_COOLDOWN_MS = 2 * 60_000L
+    const val STATUS_BANNER_AUTO_DISMISS_MS = 5_000L
   }
 
   init {
@@ -236,6 +239,19 @@ class YouTubeViewModel(
         hasYouTubeSession = YouTubeAuthHelper.hasAuthenticatedSession(),
         channelAvatars = persistedAvatars,
       )
+    }
+    viewModelScope.launch {
+      _uiState
+        .map { it.statusBanner }
+        .distinctUntilChanged()
+        .collectLatest { banner ->
+          if (banner != null) {
+            delay(STATUS_BANNER_AUTO_DISMISS_MS)
+            _uiState.update { current ->
+              if (current.statusBanner == banner) current.copy(statusBanner = null) else current
+            }
+          }
+        }
     }
     viewModelScope.launch {
       var lastShowShorts = store.config.value.showShorts

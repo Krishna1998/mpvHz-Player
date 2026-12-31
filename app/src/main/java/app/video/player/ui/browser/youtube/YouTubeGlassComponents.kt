@@ -31,8 +31,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -173,11 +177,28 @@ internal fun Modifier.youtubeCardSurface(
   val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isDark = rememberSurfaceIsDark()
+  val retroPal = style.retroPaletteOrNull()
+  val sigPal = style.signaturePaletteOrNull()
+  val dashedSig = sigPal?.takeIf { it.useDashedBorders }
+  val hasHardShadow = retroPal != null || sigPal?.hardShadowColor != null
+  val effectiveCorner = when {
+    retroPal != null -> 0.dp
+    sigPal != null -> sigPal.cardCornerRadius
+    else -> 14.dp
+  }
+  val effectiveShape = when {
+    retroPal != null -> RoundedCornerShape(0.dp)
+    sigPal != null -> RoundedCornerShape(sigPal.cardCornerRadius)
+    else -> shape
+  }
   val fallback = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
-  val bg = style.styledSolidBackground(isDark, fallback)
+  val bg = retroPal?.surface ?: sigPal?.surface ?: style.styledSolidBackground(isDark, fallback)
   val border = when {
+    dashedSig != null -> null
+    retroPal != null -> BorderStroke(2.dp, retroPal.border)
+    sigPal != null -> sigPal.toBorderStroke(borderScale)
     style == SurfaceInterfaceStyle.MinimalOutline ->
-      BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f))
+      if (borderScale > 0f) BorderStroke(1.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.28f * borderScale)) else null
     style == SurfaceInterfaceStyle.MaterialExpressive -> null
     accentBorder != null && style == SurfaceInterfaceStyle.LiquidGlass ->
       if (borderScale > 0f) BorderStroke(0.75.dp, accentBorder.copy(alpha = 0.26f * borderScale)) else null
@@ -185,24 +206,33 @@ internal fun Modifier.youtubeCardSurface(
       if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f * borderScale)) else null
     else -> style.styledBorderStroke(isDark, borderScale)
   }
-  val retroPal = style.retroPaletteOrNull()
-  val sigPal = style.signaturePaletteOrNull()
-  val effectiveShape = when {
-    retroPal != null -> RoundedCornerShape(0.dp)
-    sigPal != null -> RoundedCornerShape(sigPal.cardCornerRadius)
-    else -> shape
-  }
   return this
+    .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
     .then(
-      if (sigPal?.hardShadowColor != null) {
-        Modifier.neoBrutalShadow(style, offset = 3.dp, cornerRadius = sigPal.cardCornerRadius)
-      } else {
-        Modifier
+      when {
+        retroPal != null -> Modifier.retroHardShadow(style, offset = 2.dp)
+        sigPal?.hardShadowColor != null ->
+          Modifier.neoBrutalShadow(style, offset = 2.dp, cornerRadius = sigPal.cardCornerRadius)
+        else -> Modifier
       },
     )
     .clip(effectiveShape)
     .background(bg, effectiveShape)
-    .then(if (border != null) Modifier.border(border, effectiveShape) else Modifier)
+    .then(Modifier.softClayHighlight(style, cornerRadius = effectiveCorner))
+    .then(
+      when {
+        dashedSig != null -> Modifier.voidDashedBorder(
+          enabled = true,
+          color = dashedSig.border.copy(
+            alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+          ),
+          cornerRadius = dashedSig.cardCornerRadius,
+          strokeWidth = dashedSig.borderWidth,
+        )
+        border != null -> Modifier.border(border, effectiveShape)
+        else -> Modifier
+      },
+    )
 }
 
 @Composable
@@ -399,40 +429,78 @@ internal fun YouTubeChannelAvatar(
     }
   val gradientBrush = remember(palette) { Brush.linearGradient(palette) }
   val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
-  val avatarRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val avatarStyle = rememberSurfaceInterfaceStyle()
+  val avatarRetro = avatarStyle.retroPaletteOrNull()
+  val avatarSig = avatarStyle.signaturePaletteOrNull()
+  val avatarDashed = avatarSig?.takeIf { it.useDashedBorders }
+  val avatarBorderScale = rememberSurfaceBorderScale()
+  val hasAvatarShadow = avatarRetro != null || avatarSig?.hardShadowColor != null
   val avatarShape = if (avatarRetro != null) RoundedCornerShape(0.dp) else CircleShape
-  Box(
-    modifier =
-      Modifier
-        .size(size)
-        .clip(avatarShape)
-        .background(gradientBrush)
-        .then(
-          when {
-            avatarRetro != null ->
-              Modifier.border(2.dp, if (highlighted) MaterialTheme.colorScheme.primary else avatarRetro.border, avatarShape)
-            highlighted ->
-              Modifier.border(2.dp, MaterialTheme.colorScheme.primary, avatarShape)
-            else ->
-              Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), avatarShape)
-          },
+  val shadowMod = when {
+    avatarRetro != null -> Modifier.retroHardShadow(avatarStyle, offset = 1.5.dp)
+    avatarSig?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(avatarStyle, offset = 1.5.dp, cornerRadius = 999.dp)
+    else -> Modifier
+  }
+  val borderMod = when {
+    avatarRetro != null ->
+      Modifier.border(2.dp, if (highlighted) avatarRetro.primary else avatarRetro.border, avatarShape)
+    avatarDashed != null ->
+      Modifier.voidDashedBorder(
+        enabled = true,
+        color = if (highlighted) avatarDashed.primary else avatarDashed.border.copy(
+          alpha = if (avatarDashed.borderRespectsScale) (avatarDashed.border.alpha * avatarBorderScale).coerceIn(0f, 1f) else avatarDashed.border.alpha,
         ),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text = initial,
-      color = Color.White,
-      fontWeight = FontWeight.Bold,
-      fontSize = (size.value * 0.42f).sp,
-    )
-    if (!avatarUrl.isNullOrBlank()) {
-      RemoteImage(
-        url = avatarUrl,
-        contentDescription = name,
-        contentScale = ContentScale.Crop,
-        maxDimensionPx = 256,
-        modifier = Modifier.fillMaxSize().clip(CircleShape),
+        cornerRadius = 999.dp,
+        strokeWidth = if (highlighted) 1.5.dp else avatarDashed.borderWidth,
+        dashLength = 3.5.dp,
+        gapLength = 2.5.dp,
       )
+    highlighted ->
+      Modifier.border(2.dp, avatarSig?.primary ?: MaterialTheme.colorScheme.primary, avatarShape)
+    avatarSig != null ->
+      avatarSig.toBorderStroke(avatarBorderScale)?.let { Modifier.border(it, avatarShape) } ?: Modifier
+    avatarBorderScale > 0f -> {
+      val color = when (avatarStyle) {
+        SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.outline.copy(alpha = 0.55f * avatarBorderScale)
+        SurfaceInterfaceStyle.AmoledMatte -> Color.White.copy(alpha = 0.16f * avatarBorderScale)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f * avatarBorderScale)
+      }
+      Modifier.border(1.dp, color, avatarShape)
+    }
+    else -> Modifier
+  }
+  Box(
+    modifier = Modifier
+      .size(size)
+      .then(if (hasAvatarShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier),
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .then(shadowMod)
+          .clip(avatarShape)
+          .background(gradientBrush)
+          .then(Modifier.softClayHighlight(avatarStyle, cornerRadius = 999.dp))
+          .then(borderMod),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = initial,
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        fontSize = (size.value * 0.42f).sp,
+      )
+      if (!avatarUrl.isNullOrBlank()) {
+        RemoteImage(
+          url = avatarUrl,
+          contentDescription = name,
+          contentScale = ContentScale.Crop,
+          maxDimensionPx = 256,
+          modifier = Modifier.fillMaxSize().clip(avatarShape),
+        )
+      }
     }
   }
 }
@@ -440,6 +508,22 @@ internal fun YouTubeChannelAvatar(
 private val CompactVideoCardShape = RoundedCornerShape(16.dp)
 private val RegularVideoCardShape = RoundedCornerShape(18.dp)
 
+private val RecentUploadTextRegex = Regex(
+  """^(?:just now|\d+\s*(?:s|sec|second|m|min|minute)s?\s*ago)$""",
+  RegexOption.IGNORE_CASE,
+)
+
+private fun YouTubeVideoItem.isRecentlyUploaded(): Boolean {
+  if (isLive || isUpcoming) return false
+  if (publishedEpochMs > 0L) {
+    val ageMs = System.currentTimeMillis() - publishedEpochMs
+    if (ageMs in 0L..3_600_000L) return true
+  }
+  val trimmed = uploadedText.trim()
+  return trimmed.isNotEmpty() && RecentUploadTextRegex.matches(trimmed)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun YouTubeVideoCard(
   video: YouTubeVideoItem,
@@ -453,20 +537,103 @@ internal fun YouTubeVideoCard(
   onDownloadClick: (() -> Unit)? = null,
   onAudioClick: (() -> Unit)? = null,
 ) {
-  // Official YouTube-style borderless video card: edge-to-edge 16:9 poster in feed mode,
-  // clean rounded borderless poster in compact 2-col grid, no boxy container or 4-button row.
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val dashedSig = sig?.takeIf { it.useDashedBorders }
+  val isDark = rememberSurfaceIsDark()
+  val borderScale = rememberSurfaceBorderScale()
+  val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
+  val hasCardShadow = retro != null || sig?.hardShadowColor != null
+  val cardCorner = when {
+    retro != null -> 0.dp
+    sig != null -> if (compact) (sig.cardCornerRadius * 0.85f).coerceAtLeast(2.dp) else sig.cardCornerRadius
+    compact -> 14.dp
+    else -> 16.dp
+  }
+  val cardShape = RoundedCornerShape(cardCorner)
+  val cardBg = when {
+    retro != null -> retro.surface
+    sig != null -> sig.surface
+    wallpaperActive -> style.styledSolidBackground(isDark, Color.Black.copy(alpha = 0.56f), wallpaperActive = true)
+    style == SurfaceInterfaceStyle.AmoledMatte -> Color(0xFF0E0E12)
+    style == SurfaceInterfaceStyle.LiquidGlass || style == SurfaceInterfaceStyle.FrostedSatin ->
+      MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.88f)
+    else -> MaterialTheme.colorScheme.surfaceContainerLow
+  }
+  val cardShadowMod = when {
+    retro != null -> Modifier.retroHardShadow(style, offset = if (compact) 2.dp else 2.5.dp)
+    sig?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(style, offset = if (compact) 2.dp else 2.5.dp, cornerRadius = cardCorner)
+    else -> Modifier
+  }
+  val cardBorderMod = when {
+    retro != null -> Modifier.border(if (compact) 1.5.dp else 2.dp, retro.border, cardShape)
+    dashedSig != null -> Modifier.voidDashedBorder(
+      enabled = true,
+      color = dashedSig.border.copy(
+        alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+      ),
+      cornerRadius = cardCorner,
+      strokeWidth = dashedSig.borderWidth,
+    )
+    sig != null -> sig.toBorderStroke(borderScale)?.let { Modifier.border(it, cardShape) } ?: Modifier
+    borderScale > 0f -> {
+      val color = when (style) {
+        SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f * borderScale)
+        SurfaceInterfaceStyle.AmoledMatte -> Color.White.copy(alpha = 0.14f * borderScale)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * borderScale)
+      }
+      Modifier.border(1.dp, color, cardShape)
+    }
+    else -> Modifier
+  }
+  val inkColor = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val mutedColor = retro?.muted ?: sig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+  val isNewVideo = remember(video.videoId, video.publishedEpochMs, video.uploadedText, video.isLive, video.isUpcoming) {
+    video.isRecentlyUploaded()
+  }
+  val badgeCorner = when {
+    retro != null -> 0.dp
+    sig != null -> (sig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+    else -> 6.dp
+  }
+  val badgeShape = RoundedCornerShape(badgeCorner)
+  val moreShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    sig != null -> RoundedCornerShape(sig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val dividerColor = when {
+    retro != null -> retro.border
+    dashedSig != null -> dashedSig.border.copy(alpha = 0.35f)
+    sig != null -> sig.border.copy(alpha = if (sig.borderRespectsScale) (sig.border.alpha * borderScale).coerceIn(0f, 1f) else 1f)
+    else -> Color.Transparent
+  }
+
   Column(
     modifier =
       Modifier
         .fillMaxWidth()
+        .then(
+          if (hasCardShadow) {
+            Modifier.padding(end = if (compact) 2.dp else 2.5.dp, bottom = if (compact) 2.dp else 2.5.dp)
+          } else {
+            Modifier
+          },
+        )
+        .then(cardShadowMod)
+        .clip(cardShape)
+        .background(cardBg, cardShape)
+        .then(Modifier.softClayHighlight(style, cornerRadius = cardCorner))
+        .then(cardBorderMod)
         .clickable(onClick = onClick),
   ) {
     Box(
       modifier =
         Modifier
           .fillMaxWidth()
-          .aspectRatio(16f / 9f)
-          .then(if (compact) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier),
+          .aspectRatio(16f / 9f),
     ) {
       RemoteImage(
         url = video.thumbnailUrl,
@@ -476,10 +643,47 @@ internal fun YouTubeVideoCard(
         modifier = Modifier.fillMaxSize(),
       )
 
-      if (video.isMembersOnly) {
-        YouTubeMembersOnlyBadge(
+      if (video.isMembersOnly || isNewVideo) {
+        Row(
           modifier = Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 8.dp),
-        )
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (isNewVideo) {
+            Box(
+              modifier = Modifier
+                .clip(badgeShape)
+                .background(retro?.primary ?: sig?.primary ?: MaterialTheme.colorScheme.primary, badgeShape)
+                .then(
+                  when {
+                    retro != null -> Modifier.border(1.25.dp, retro.border, badgeShape)
+                    dashedSig != null -> Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = Color.White.copy(alpha = 0.78f),
+                      cornerRadius = badgeCorner,
+                      strokeWidth = 0.8.dp,
+                      dashLength = 2.5.dp,
+                      gapLength = 2.dp,
+                    )
+                    sig != null && !sig.borderRespectsScale -> Modifier.border(1.dp, sig.border, badgeShape)
+                    else -> Modifier
+                  },
+                )
+                .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp),
+            ) {
+              Text(
+                text = "NEW",
+                color = retro?.onPrimary ?: sig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 8.5.sp else 9.5.sp, letterSpacing = 0.35.sp),
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+              )
+            }
+          }
+          if (video.isMembersOnly) {
+            YouTubeMembersOnlyBadge()
+          }
+        }
       }
 
       if (video.badgeLabel().isNotBlank()) {
@@ -497,49 +701,25 @@ internal fun YouTubeVideoCard(
       )
     }
 
-    val wallpaperActive = app.video.player.ui.theme.LocalAppWallpaperActive.current
-    val metaModifier = if (wallpaperActive) {
-      val style = rememberSurfaceInterfaceStyle()
-      val isDark = rememberSurfaceIsDark()
-      val borderScale = rememberSurfaceBorderScale()
-      val metaBg = style.styledSolidBackground(
-        isDark = isDark,
-        fallbackColor = Color.Black.copy(alpha = 0.56f),
-        wallpaperActive = true,
+    if ((retro != null || sig != null) && dividerColor != Color.Transparent) {
+      androidx.compose.material3.HorizontalDivider(
+        thickness = if (retro != null || sig?.hardShadowColor != null) 1.5.dp else 0.75.dp,
+        color = dividerColor,
       )
-      val metaShape = if (compact) RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp) else androidx.compose.ui.graphics.RectangleShape
-      val metaBorder = when {
-        compact && style == SurfaceInterfaceStyle.MinimalOutline ->
-          BorderStroke(0.8.dp, (if (isDark) Color.White else Color.Black).copy(alpha = 0.22f))
-        style == SurfaceInterfaceStyle.MinimalOutline && borderScale > 0f ->
-          null
-        else -> null
-      }
-      Modifier
-        .fillMaxWidth()
-        .clip(metaShape)
-        .background(metaBg)
-        .then(if (metaBorder != null) Modifier.border(metaBorder, metaShape) else Modifier)
-        .padding(
-          start = if (compact) 6.dp else 12.dp,
-          end = if (compact) 2.dp else 4.dp,
-          top = if (compact) 7.dp else 10.dp,
-          bottom = if (compact) 7.dp else 10.dp,
-        )
-    } else {
-      Modifier
-        .fillMaxWidth()
-        .padding(
-          start = if (compact) 2.dp else 12.dp,
-          end = if (compact) 0.dp else 4.dp,
-          top = if (compact) 8.dp else 10.dp,
-          bottom = if (compact) 4.dp else 2.dp,
-        )
     }
+
     Row(
-      modifier = metaModifier,
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(
+            start = if (compact) 8.dp else 11.dp,
+            end = if (compact) 4.dp else 6.dp,
+            top = if (compact) 7.dp else 9.dp,
+            bottom = if (compact) 8.dp else 10.dp,
+          ),
       verticalAlignment = Alignment.Top,
-      horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
     ) {
       YouTubeChannelAvatar(
         name = video.channelName,
@@ -554,39 +734,115 @@ internal fun YouTubeVideoCard(
         Text(
           text = video.title,
           style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
+          fontWeight = FontWeight.Bold,
+          color = inkColor,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
         val timeOrStatus = if (video.isUpcoming && video.upcomingText.isNotBlank()) video.upcomingText else video.uploadedText
-        val meta =
-          listOf(video.channelName, video.viewCountText, timeOrStatus)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" • ")
-        if (meta.isNotBlank()) {
-          Text(
-            text = meta,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (compact) 1 else 2,
-            overflow = TextOverflow.Ellipsis,
-          )
+        if (compact) {
+          val meta =
+            listOf(video.channelName, video.viewCountText, timeOrStatus)
+              .filter { it.isNotBlank() }
+              .distinct()
+              .joinToString(" • ")
+          if (meta.isNotBlank()) {
+            Text(
+              text = meta,
+              style = MaterialTheme.typography.labelSmall,
+              color = mutedColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        } else {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            if (video.channelName.isNotBlank()) {
+              Text(
+                text = video.channelName,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = inkColor.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterVertically),
+              )
+            }
+            if (video.viewCountText.isNotBlank()) {
+              Text(
+                text = if (video.channelName.isNotBlank()) "• ${video.viewCountText}" else video.viewCountText,
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterVertically),
+              )
+            }
+            if (timeOrStatus.isNotBlank()) {
+              val chipBorderColor = when {
+                retro != null -> retro.border
+                sig != null -> sig.border.copy(
+                  alpha = if (sig.borderRespectsScale) (sig.border.alpha * borderScale).coerceIn(0f, 1f) else sig.border.alpha,
+                )
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)
+              }
+              Box(
+                modifier = Modifier
+                  .align(Alignment.CenterVertically)
+                  .clip(badgeShape)
+                  .background(
+                    retro?.surfaceAlt ?: sig?.surfaceAlt ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    badgeShape,
+                  )
+                  .then(
+                    when {
+                      retro != null -> Modifier.border(1.dp, chipBorderColor, badgeShape)
+                      dashedSig != null -> Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = chipBorderColor,
+                        cornerRadius = badgeCorner,
+                        strokeWidth = 0.8.dp,
+                        dashLength = 2.5.dp,
+                        gapLength = 2.dp,
+                      )
+                      sig != null && (!sig.borderRespectsScale || borderScale > 0f) ->
+                        Modifier.border(0.9.dp, chipBorderColor, badgeShape)
+                      sig == null && borderScale > 0f ->
+                        Modifier.border(0.75.dp, chipBorderColor, badgeShape)
+                      else -> Modifier
+                    },
+                  )
+                  .padding(horizontal = 5.dp, vertical = 1.dp),
+              ) {
+                Text(
+                  text = timeOrStatus,
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                  fontWeight = FontWeight.Bold,
+                  color = retro?.ink ?: sig?.ink?.copy(alpha = 0.9f) ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
         }
       }
       Box(
         modifier =
           Modifier
-            .size(if (compact) 28.dp else 36.dp)
-            .clip(CircleShape)
+            .padding(top = if (compact) 0.dp else 1.dp)
+            .size(if (compact) 26.dp else 32.dp)
+            .clip(moreShape)
             .clickable(onClick = onMoreClick),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.MoreVert,
           contentDescription = "Watch details & quality",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(if (compact) 16.dp else 20.dp),
+          tint = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+          modifier = Modifier.size(if (compact) 16.dp else 19.dp),
         )
       }
     }
@@ -1081,26 +1337,49 @@ private fun YouTubeVideoItem.badgeLabel(): String =
 internal fun YouTubeMembersOnlyBadge(
   modifier: Modifier = Modifier,
 ) {
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val dashedSig = sig?.takeIf { it.useDashedBorders }
+  val badgeCorner = when {
+    retro != null -> 0.dp
+    sig != null -> (sig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+    else -> 6.dp
+  }
+  val badgeShape = RoundedCornerShape(badgeCorner)
   Row(
     modifier =
       modifier
-        .clip(RoundedCornerShape(8.dp))
-        .background(Color(0xFF0F9D58).copy(alpha = 0.92f))
-        .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
-        .padding(horizontal = 7.dp, vertical = 3.dp),
+        .clip(badgeShape)
+        .background(Color(0xFF0F9D58).copy(alpha = 0.94f), badgeShape)
+        .then(
+          when {
+            retro != null -> Modifier.border(1.25.dp, retro.border, badgeShape)
+            dashedSig != null -> Modifier.voidDashedBorder(
+              enabled = true,
+              color = Color.White.copy(alpha = 0.72f),
+              cornerRadius = badgeCorner,
+              strokeWidth = 0.8.dp,
+              dashLength = 2.5.dp,
+              gapLength = 2.dp,
+            )
+            else -> Modifier.border(0.75.dp, Color.White.copy(alpha = 0.25f), badgeShape)
+          },
+        )
+        .padding(horizontal = 6.dp, vertical = 2.5.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(3.dp),
   ) {
     Icon(
       imageVector = Icons.RoundedFilled.Star,
       contentDescription = null,
       tint = Color.White,
-      modifier = Modifier.size(11.dp),
+      modifier = Modifier.size(10.dp),
     )
     Text(
       text = "Members only",
       color = Color.White,
-      style = MaterialTheme.typography.labelSmall,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
       fontWeight = FontWeight.Bold,
     )
   }
@@ -1113,39 +1392,62 @@ internal fun YouTubeDurationBadge(
   modifier: Modifier = Modifier,
   isUpcoming: Boolean = false,
 ) {
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val dashedSig = sig?.takeIf { it.useDashedBorders }
+  val badgeCorner = when {
+    retro != null -> 0.dp
+    sig != null -> (sig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+    else -> 6.dp
+  }
+  val badgeShape = RoundedCornerShape(badgeCorner)
   val backgroundColor =
     when {
       isLive -> MaterialTheme.colorScheme.error
       isUpcoming -> Color(0xFF6D28D9)
-      else -> Color.Black.copy(alpha = 0.72f)
+      else -> Color.Black.copy(alpha = 0.82f)
     }
   Row(
     modifier =
       modifier
-        .clip(RoundedCornerShape(8.dp))
-        .background(backgroundColor)
-        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
-        .padding(horizontal = 7.dp, vertical = 3.dp),
+        .clip(badgeShape)
+        .background(backgroundColor, badgeShape)
+        .then(
+          when {
+            retro != null -> Modifier.border(1.25.dp, retro.border, badgeShape)
+            dashedSig != null -> Modifier.voidDashedBorder(
+              enabled = true,
+              color = if (isLive) Color.White.copy(alpha = 0.8f) else dashedSig.border,
+              cornerRadius = badgeCorner,
+              strokeWidth = 0.8.dp,
+              dashLength = 2.5.dp,
+              gapLength = 2.dp,
+            )
+            else -> Modifier.border(0.75.dp, Color.White.copy(alpha = 0.22f), badgeShape)
+          },
+        )
+        .padding(horizontal = 6.dp, vertical = 2.5.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(3.dp),
   ) {
     if (isLive) {
       Box(
-        modifier = Modifier.size(6.dp).clip(CircleShape).background(Color.White),
+        modifier = Modifier.size(6.dp).clip(if (retro != null) RoundedCornerShape(0.dp) else CircleShape).background(Color.White),
       )
     } else if (isUpcoming) {
       Icon(
         imageVector = Icons.RoundedFilled.AccessTime,
         contentDescription = null,
         tint = Color.White,
-        modifier = Modifier.size(11.dp),
+        modifier = Modifier.size(10.dp),
       )
     }
     Text(
       text = durationText,
       color = Color.White,
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.SemiBold,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+      fontWeight = FontWeight.Bold,
     )
   }
 }
@@ -1159,65 +1461,110 @@ internal fun YouTubeGlassPillButton(
   enabled: Boolean = true,
   highlighted: Boolean = false,
   accentColor: Color? = null,
+  compact: Boolean = false,
 ) {
   val style = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
   val isDark = rememberSurfaceIsDark()
+  val retroPal = style.retroPaletteOrNull()
+  val sigPal = style.signaturePaletteOrNull()
+  val dashedSig = sigPal?.takeIf { it.useDashedBorders }
+  val hasHardShadow = retroPal != null || sigPal?.hardShadowColor != null
   val bg =
     when {
       highlighted && accentColor != null -> accentColor
-      highlighted -> MaterialTheme.colorScheme.primaryContainer
+      highlighted -> retroPal?.primary ?: sigPal?.primary ?: MaterialTheme.colorScheme.primaryContainer
+      retroPal != null -> retroPal.surface
+      sigPal != null -> sigPal.surface
       else -> style.styledSolidBackground(isDark, MaterialTheme.colorScheme.surfaceContainerHigh)
     }
   val fg =
     when {
-      highlighted && accentColor != null -> MaterialTheme.colorScheme.onPrimary
-      highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
-      !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-      else -> MaterialTheme.colorScheme.onSurface
+      highlighted && accentColor != null -> retroPal?.onPrimary ?: sigPal?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+      highlighted -> retroPal?.onPrimary ?: sigPal?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer
+      !enabled -> (retroPal?.muted ?: sigPal?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.5f)
+      else -> retroPal?.ink ?: sigPal?.ink ?: MaterialTheme.colorScheme.onSurface
     }
-  val retroPal = style.retroPaletteOrNull()
-  val sigPal = style.signaturePaletteOrNull()
+  val pillCorner = when {
+    retroPal != null -> 0.dp
+    sigPal != null -> sigPal.controlCornerRadius
+    else -> 999.dp
+  }
   val pillShape = when {
     retroPal != null -> RoundedCornerShape(0.dp)
-    sigPal != null -> RoundedCornerShape(sigPal.controlCornerRadius)
+    sigPal != null -> RoundedCornerShape(pillCorner)
     else -> Capsule()
   }
   val border = when {
+    dashedSig != null -> null
     retroPal != null -> BorderStroke(2.dp, retroPal.border)
-    highlighted -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+    sigPal != null -> sigPal.toBorderStroke(borderScale)
+    highlighted && borderScale > 0f ->
+      BorderStroke(1.dp, (accentColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.55f * borderScale))
     style == SurfaceInterfaceStyle.LiquidGlass ->
       if (borderScale > 0f) BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * borderScale)) else null
     else -> style.styledBorderStroke(isDark, borderScale)
   }
-  Row(
-    modifier =
-      modifier
-        .height(38.dp)
-        .clip(pillShape)
-        .background(bg)
-        .then(if (border != null) Modifier.border(border, pillShape) else Modifier)
-        .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-        .padding(horizontal = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.Center,
+  val shadowOffset = if (compact) 1.5.dp else 2.dp
+  val shadowMod = when {
+    retroPal != null -> Modifier.retroHardShadow(style, offset = shadowOffset)
+    sigPal?.hardShadowColor != null ->
+      Modifier.neoBrutalShadow(style, offset = shadowOffset, cornerRadius = pillCorner)
+    else -> Modifier
+  }
+  Box(
+    modifier = modifier.then(if (hasHardShadow) Modifier.padding(end = shadowOffset, bottom = shadowOffset) else Modifier),
   ) {
-    if (icon != null) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = fg,
-        modifier = Modifier.size(16.dp),
+    Row(
+      modifier =
+        Modifier
+          .height(if (compact) 32.dp else 36.dp)
+          .then(shadowMod)
+          .clip(pillShape)
+          .background(bg, pillShape)
+          .then(Modifier.softClayHighlight(style, cornerRadius = pillCorner))
+          .then(
+            when {
+              dashedSig != null -> Modifier.voidDashedBorder(
+                enabled = true,
+                color = if (highlighted) {
+                  Color.White.copy(alpha = 0.85f)
+                } else {
+                  dashedSig.border.copy(
+                    alpha = if (dashedSig.borderRespectsScale) (dashedSig.border.alpha * borderScale).coerceIn(0f, 1f) else dashedSig.border.alpha,
+                  )
+                },
+                cornerRadius = pillCorner,
+                strokeWidth = dashedSig.borderWidth,
+                dashLength = 3.dp,
+                gapLength = 2.dp,
+              )
+              border != null -> Modifier.border(border, pillShape)
+              else -> Modifier
+            },
+          )
+          .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+          .padding(horizontal = if (compact) 10.dp else 13.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      if (icon != null) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = fg,
+          modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+        )
+        Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
+      }
+      Text(
+        text = text,
+        style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        maxLines = 1,
       )
-      Spacer(Modifier.width(6.dp))
     }
-    Text(
-      text = text,
-      style = MaterialTheme.typography.labelLarge,
-      fontWeight = FontWeight.SemiBold,
-      color = fg,
-      maxLines = 1,
-    )
   }
 }
 
@@ -1262,6 +1609,33 @@ internal fun YouTubeWatchSheet(
   val context = LocalContext.current
 
   val isCompactPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+  val sheetStyle = rememberSurfaceInterfaceStyle()
+  val sheetRetro = sheetStyle.retroPaletteOrNull()
+  val sheetSig = sheetStyle.signaturePaletteOrNull()
+  val sheetDashed = sheetSig?.takeIf { it.useDashedBorders }
+  val sheetBorderScale = rememberSurfaceBorderScale()
+  val sheetHasShadow = sheetRetro != null || sheetSig?.hardShadowColor != null
+  val sheetCardCorner = when {
+    sheetRetro != null -> 0.dp
+    sheetSig != null -> sheetSig.cardCornerRadius
+    else -> 16.dp
+  }
+  val sheetCtrlCorner = when {
+    sheetRetro != null -> 0.dp
+    sheetSig != null -> sheetSig.controlCornerRadius
+    else -> 999.dp
+  }
+  val sheetBadgeCorner = when {
+    sheetRetro != null -> 0.dp
+    sheetSig != null -> (sheetSig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+    else -> 6.dp
+  }
+  val sheetHeroShape = RoundedCornerShape(sheetCardCorner)
+  val sheetCtrlShape = if (sheetRetro == null && sheetSig == null) Capsule() else RoundedCornerShape(sheetCtrlCorner)
+  val sheetBadgeShape = RoundedCornerShape(sheetBadgeCorner)
+  val sheetInk = sheetRetro?.ink ?: sheetSig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val sheetMuted = sheetRetro?.muted ?: sheetSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState =
@@ -1277,18 +1651,50 @@ internal fun YouTubeWatchSheet(
           .fillMaxWidth()
           .padding(horizontal = if (isCompactPhone) 14.dp else 18.dp),
       contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
       item(key = "watch_hero", contentType = "watch_hero") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          // Video Header Preview (YouTube watch card look)
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+          // Video Header Preview (theme-adapted framing across all 13 interface styles)
           Box(
             modifier =
               Modifier
                 .fillMaxWidth()
+                .then(if (sheetHasShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(16.dp))
-                .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                .then(
+                  when {
+                    sheetRetro != null -> Modifier.retroHardShadow(sheetStyle, offset = 2.5.dp)
+                    sheetSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(sheetStyle, offset = 2.5.dp, cornerRadius = sheetCardCorner)
+                    else -> Modifier
+                  },
+                )
+                .clip(sheetHeroShape)
+                .then(
+                  when {
+                    sheetRetro != null -> Modifier.border(2.dp, sheetRetro.border, sheetHeroShape)
+                    sheetDashed != null -> Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = sheetDashed.border.copy(
+                        alpha = if (sheetDashed.borderRespectsScale) (sheetDashed.border.alpha * sheetBorderScale).coerceIn(0f, 1f) else sheetDashed.border.alpha,
+                      ),
+                      cornerRadius = sheetCardCorner,
+                      strokeWidth = sheetDashed.borderWidth,
+                    )
+                    sheetSig != null ->
+                      sheetSig.toBorderStroke(sheetBorderScale)?.let { Modifier.border(it, sheetHeroShape) } ?: Modifier
+                    sheetBorderScale > 0f ->
+                      Modifier.border(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(
+                          alpha = (if (sheetStyle == SurfaceInterfaceStyle.MinimalOutline) 0.34f else 0.14f) * sheetBorderScale,
+                        ),
+                        sheetHeroShape,
+                      )
+                    else -> Modifier
+                  },
+                ),
           ) {
             Crossfade(
               targetState = selected.thumbnailUrl,
@@ -1333,26 +1739,76 @@ internal fun YouTubeWatchSheet(
             text = selected.title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
+            color = sheetInk,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
 
           val selectedTimeOrStatus =
             if (selected.isUpcoming && selected.upcomingText.isNotBlank()) selected.upcomingText else selected.uploadedText
-          val statsText =
-            listOf(selected.viewCountText, selectedTimeOrStatus).filter { it.isNotBlank() }.distinct().joinToString(" • ")
-          if (statsText.isNotBlank()) {
-            Text(
-              text = statsText,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+          if (selected.viewCountText.isNotBlank() || selectedTimeOrStatus.isNotBlank()) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+              if (selected.viewCountText.isNotBlank()) {
+                Text(
+                  text = selected.viewCountText,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.Medium,
+                  color = sheetMuted,
+                )
+              }
+              if (selectedTimeOrStatus.isNotBlank()) {
+                val chipBorderColor = when {
+                  sheetRetro != null -> sheetRetro.border
+                  sheetSig != null -> sheetSig.border.copy(
+                    alpha = if (sheetSig.borderRespectsScale) (sheetSig.border.alpha * sheetBorderScale).coerceIn(0f, 1f) else sheetSig.border.alpha,
+                  )
+                  else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * sheetBorderScale)
+                }
+                Box(
+                  modifier = Modifier
+                    .clip(sheetBadgeShape)
+                    .background(
+                      sheetRetro?.surfaceAlt ?: sheetSig?.surfaceAlt ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                      sheetBadgeShape,
+                    )
+                    .then(
+                      when {
+                        sheetRetro != null -> Modifier.border(1.dp, chipBorderColor, sheetBadgeShape)
+                        sheetDashed != null -> Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = chipBorderColor,
+                          cornerRadius = sheetBadgeCorner,
+                          strokeWidth = 0.8.dp,
+                          dashLength = 2.5.dp,
+                          gapLength = 2.dp,
+                        )
+                        sheetSig != null && (!sheetSig.borderRespectsScale || sheetBorderScale > 0f) ->
+                          Modifier.border(0.9.dp, chipBorderColor, sheetBadgeShape)
+                        sheetSig == null && sheetBorderScale > 0f ->
+                          Modifier.border(0.75.dp, chipBorderColor, sheetBadgeShape)
+                        else -> Modifier
+                      },
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                ) {
+                  Text(
+                    text = selectedTimeOrStatus,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = sheetInk,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
           }
         }
       }
 
       item(key = "watch_channel_row", contentType = "watch_channel_row") {
-        // Channel & High-Contrast Subscribe Pill Row (YouTube watch.jpg)
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -1367,7 +1823,8 @@ internal fun YouTubeWatchSheet(
           Text(
             text = selected.channelName,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
+            color = sheetInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -1378,6 +1835,7 @@ internal fun YouTubeWatchSheet(
               icon = if (isSubscribed) Icons.RoundedFilled.Check else null,
               highlighted = !isSubscribed,
               onClick = onToggleSubscribe,
+              compact = true,
             )
           }
         }
@@ -1405,31 +1863,35 @@ internal fun YouTubeWatchSheet(
                 "${opt.label}$sizeSuffix" to opt
               }
           }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
           ) {
             YouTubeGlassPillButton(
               text = if (isSaved) "Saved" else "Save",
               icon = Icons.RoundedFilled.Bookmark,
               highlighted = isSaved,
               onClick = onToggleSave,
+              compact = true,
             )
             if (onStartEndlessRadio != null) {
               YouTubeGlassPillButton(
-                text = "Radio Mix",
+                text = "Radio",
                 icon = Icons.RoundedFilled.QueueMusic,
                 highlighted = false,
                 onClick = onStartEndlessRadio,
+                compact = true,
               )
             }
             if (onPlayNext != null) {
               YouTubeGlassPillButton(
-                text = "Play Next",
+                text = "Next",
                 icon = Icons.RoundedFilled.SkipNext,
                 highlighted = false,
                 onClick = onPlayNext,
+                compact = true,
               )
             }
             if (onAddToQueue != null) {
@@ -1438,6 +1900,7 @@ internal fun YouTubeWatchSheet(
                 icon = Icons.RoundedFilled.AddToQueue,
                 highlighted = false,
                 onClick = onAddToQueue,
+                compact = true,
               )
             }
             if (onAddToPlaylist != null) {
@@ -1446,6 +1909,7 @@ internal fun YouTubeWatchSheet(
                 icon = Icons.RoundedFilled.PlaylistAdd,
                 highlighted = false,
                 onClick = onAddToPlaylist,
+                compact = true,
               )
             }
             AnimatedVisibility(
@@ -1458,6 +1922,7 @@ internal fun YouTubeWatchSheet(
                 icon = Icons.RoundedFilled.Download,
                 highlighted = showDownloadPicker,
                 onClick = { showDownloadPicker = !showDownloadPicker },
+                compact = true,
               )
             }
             YouTubeGlassPillButton(
@@ -1472,6 +1937,7 @@ internal fun YouTubeWatchSheet(
                   fallbackTitle = selected.title,
                 )
               },
+              compact = true,
             )
           }
 
@@ -1486,21 +1952,20 @@ internal fun YouTubeWatchSheet(
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                    .border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                    .youtubeCardSurface(shape = RoundedCornerShape(14.dp), alpha = 0.6f)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Text(
                   text = "Save offline to Downloads",
                   style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
+                  fontWeight = FontWeight.Bold,
+                  color = sheetInk,
                 )
                 FlowRow(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                  horizontalArrangement = Arrangement.spacedBy(7.dp),
+                  verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                   downloadableQualities.forEach { (presetLabel, option) ->
                     YouTubeGlassPillButton(
@@ -1510,6 +1975,7 @@ internal fun YouTubeWatchSheet(
                         onDownloadQuality(activeResolved.video, option)
                         showDownloadPicker = false
                       },
+                      compact = true,
                     )
                   }
                 }
@@ -1519,17 +1985,7 @@ internal fun YouTubeWatchSheet(
         }
       }
 
-      val cleanDesc = description.trim()
-      if (config.showDescription && (cleanDesc.isNotEmpty() || isLoadingDescription)) {
-        item(key = "watch_description", contentType = "watch_description") {
-          YouTubeDescriptionCard(
-            videoId = selected.videoId,
-            description = cleanDesc,
-            isLoading = isLoadingDescription,
-          )
-        }
-      }
-
+      // Primary Play CTA & Quality Selector placed above Description for instant thumb reach
       item(key = "watch_stream_stage", contentType = "watch_stream_stage") {
         AnimatedContent(
           targetState = Triple(isResolvingStream, resolveError, resolvedStream),
@@ -1552,16 +2008,16 @@ internal fun YouTubeWatchSheet(
           },
           label = "watchSheetStreamStage",
         ) { (stageLoading, stageError, stageResolved) ->
-          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
               stageLoading -> {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                   horizontalArrangement = Arrangement.spacedBy(12.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                  Text(stringResource(R.string.youtube_resolving_stream))
+                  CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                  Text(stringResource(R.string.youtube_resolving_stream), color = sheetInk)
                 }
               }
               stageError != null -> {
@@ -1570,42 +2026,84 @@ internal fun YouTubeWatchSheet(
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.error,
                 )
-                val sheetRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-                val sheetBtnShape = if (sheetRetro != null) RoundedCornerShape(0.dp) else Capsule()
+                val retryBg = sheetRetro?.primary ?: sheetSig?.primary ?: MaterialTheme.colorScheme.primary
+                val retryFg = sheetRetro?.onPrimary ?: sheetSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+                val ctaShadowMod = when {
+                  sheetRetro != null -> Modifier.retroHardShadow(sheetStyle, offset = 2.dp)
+                  sheetSig?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(sheetStyle, offset = 2.dp, cornerRadius = sheetCtrlCorner)
+                  else -> Modifier
+                }
                 if (requiresBotVerification) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                   ) {
-                    Button(
-                      onClick = onVerifyClick,
-                      shape = sheetBtnShape,
-                      colors =
-                        ButtonDefaults.buttonColors(
-                          containerColor = MaterialTheme.colorScheme.primary,
-                          contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                      modifier = Modifier.weight(1f).height(44.dp),
+                    Box(
+                      modifier = Modifier
+                        .weight(1f)
+                        .then(if (sheetHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+                        .height(44.dp)
+                        .then(ctaShadowMod)
+                        .clip(sheetCtrlShape)
+                        .background(retryBg, sheetCtrlShape)
+                        .then(Modifier.softClayHighlight(sheetStyle, cornerRadius = sheetCtrlCorner))
+                        .then(
+                          when {
+                            sheetRetro != null -> Modifier.border(2.dp, sheetRetro.border, sheetCtrlShape)
+                            sheetDashed != null -> Modifier.voidDashedBorder(
+                              enabled = true,
+                              color = Color.White.copy(alpha = 0.8f),
+                              cornerRadius = sheetCtrlCorner,
+                              strokeWidth = sheetDashed.borderWidth,
+                            )
+                            sheetSig != null ->
+                              sheetSig.toBorderStroke(sheetBorderScale)?.let { Modifier.border(it, sheetCtrlShape) } ?: Modifier
+                            else -> Modifier
+                          },
+                        )
+                        .clickable(onClick = onVerifyClick),
+                      contentAlignment = Alignment.Center,
                     ) {
-                      Icon(imageVector = Icons.RoundedFilled.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
-                      Spacer(Modifier.width(6.dp))
-                      Text("Verify / Sign in", fontWeight = FontWeight.Bold)
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(imageVector = Icons.RoundedFilled.Verified, contentDescription = null, tint = retryFg, modifier = Modifier.size(18.dp))
+                        Text("Verify / Sign in", color = retryFg, fontWeight = FontWeight.Bold)
+                      }
                     }
-                    OutlinedButton(
+                    YouTubeGlassPillButton(
+                      text = stringResource(R.string.youtube_retry),
                       onClick = onRetry,
-                      shape = sheetBtnShape,
                       modifier = Modifier.height(44.dp),
-                    ) {
-                      Text(stringResource(R.string.youtube_retry))
-                    }
+                    )
                   }
                 } else {
-                  Button(
-                    onClick = onRetry,
-                    shape = sheetBtnShape,
-                    modifier = Modifier.fillMaxWidth(),
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .then(if (sheetHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+                      .height(44.dp)
+                      .then(ctaShadowMod)
+                      .clip(sheetCtrlShape)
+                      .background(retryBg, sheetCtrlShape)
+                      .then(Modifier.softClayHighlight(sheetStyle, cornerRadius = sheetCtrlCorner))
+                      .then(
+                        when {
+                          sheetRetro != null -> Modifier.border(2.dp, sheetRetro.border, sheetCtrlShape)
+                          sheetDashed != null -> Modifier.voidDashedBorder(
+                            enabled = true,
+                            color = Color.White.copy(alpha = 0.8f),
+                            cornerRadius = sheetCtrlCorner,
+                            strokeWidth = sheetDashed.borderWidth,
+                          )
+                          sheetSig != null ->
+                            sheetSig.toBorderStroke(sheetBorderScale)?.let { Modifier.border(it, sheetCtrlShape) } ?: Modifier
+                          else -> Modifier
+                        },
+                      )
+                      .clickable(onClick = onRetry),
+                    contentAlignment = Alignment.Center,
                   ) {
-                    Text(stringResource(R.string.youtube_retry))
+                    Text(stringResource(R.string.youtube_retry), color = retryFg, fontWeight = FontWeight.Bold)
                   }
                 }
               }
@@ -1616,52 +2114,88 @@ internal fun YouTubeWatchSheet(
                     resolveAutoQualityOption(activeStream.qualities)
                   }
                 if (autoOption != null) {
-                  val playRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-                  Button(
-                    onClick = { onPlayQuality(activeStream.video, autoOption) },
-                    shape = if (playRetro != null) RoundedCornerShape(0.dp) else Capsule(),
-                    border = playRetro?.let { BorderStroke(2.dp, it.border) },
-                    colors =
-                      ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                      ),
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                  val playBg = sheetRetro?.primary ?: sheetSig?.primary ?: MaterialTheme.colorScheme.primary
+                  val playFg = sheetRetro?.onPrimary ?: sheetSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+                  val playShadowMod = when {
+                    sheetRetro != null -> Modifier.retroHardShadow(sheetStyle, offset = 2.5.dp)
+                    sheetSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(sheetStyle, offset = 2.5.dp, cornerRadius = sheetCtrlCorner)
+                    else -> Modifier
+                  }
+                  val primaryPlayText =
+                    if (watchProgress != null && !watchProgress.isWatched && watchProgress.positionSeconds > 5) {
+                      "Resume ${formatWatchTimestamp(watchProgress.positionSeconds)} (${autoOption.label})"
+                    } else if (config.qualityLabel().equals(autoOption.label, ignoreCase = true)) {
+                      "Play ${autoOption.label}"
+                    } else {
+                      "Play ${config.qualityLabel()} (${autoOption.label})"
+                    }
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .then(if (sheetHasShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
+                      .height(46.dp)
+                      .then(playShadowMod)
+                      .clip(sheetCtrlShape)
+                      .background(playBg, sheetCtrlShape)
+                      .then(Modifier.softClayHighlight(sheetStyle, cornerRadius = sheetCtrlCorner))
+                      .then(
+                        when {
+                          sheetRetro != null -> Modifier.border(2.dp, sheetRetro.border, sheetCtrlShape)
+                          sheetDashed != null -> Modifier.voidDashedBorder(
+                            enabled = true,
+                            color = Color.White.copy(alpha = 0.85f),
+                            cornerRadius = sheetCtrlCorner,
+                            strokeWidth = sheetDashed.borderWidth,
+                          )
+                          sheetSig != null ->
+                            sheetSig.toBorderStroke(sheetBorderScale)?.let { Modifier.border(it, sheetCtrlShape) } ?: Modifier
+                          sheetBorderScale > 0f ->
+                            Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f * sheetBorderScale), sheetCtrlShape)
+                          else -> Modifier
+                        },
+                      )
+                      .clickable { onPlayQuality(activeStream.video, autoOption) },
+                    contentAlignment = Alignment.Center,
                   ) {
-                    Icon(imageVector = Icons.RoundedFilled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    val primaryPlayText =
-                      if (watchProgress != null && !watchProgress.isWatched && watchProgress.positionSeconds > 5) {
-                        "Resume ${formatWatchTimestamp(watchProgress.positionSeconds)} (${autoOption.label})"
-                      } else if (config.qualityLabel().equals(autoOption.label, ignoreCase = true)) {
-                        "Play ${autoOption.label}"
-                      } else {
-                        "Play ${config.qualityLabel()} (${autoOption.label})"
-                      }
-                    Text(
-                      text = primaryPlayText,
-                      fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.PlayArrow,
+                        contentDescription = null,
+                        tint = playFg,
+                        modifier = Modifier.size(20.dp),
+                      )
+                      Text(
+                        text = primaryPlayText,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = playFg,
+                      )
+                    }
                   }
                 }
 
                 Text(
                   text = stringResource(R.string.youtube_choose_quality),
                   style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  fontWeight = FontWeight.Bold,
+                  color = sheetInk,
                 )
                 FlowRow(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                  horizontalArrangement = Arrangement.spacedBy(7.dp),
+                  verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                   activeStream.qualities.forEach { option ->
                     YouTubeGlassPillButton(
                       text = option.label,
                       highlighted = option == autoOption,
-                      accentColor = MaterialTheme.colorScheme.primary,
+                      accentColor = sheetRetro?.primary ?: sheetSig?.primary ?: MaterialTheme.colorScheme.primary,
                       onClick = { onPlayQuality(activeStream.video, option) },
+                      compact = true,
                     )
                   }
                 }
@@ -1671,34 +2205,126 @@ internal fun YouTubeWatchSheet(
         }
       }
 
-      if (!isResolvingStream && resolveError == null && activeStreamForList != null && activeStreamForList.relatedVideos.isNotEmpty()) {
-        item(key = "watch_up_next_header", contentType = "watch_up_next_header") {
-          Text(
-            text = "Up next",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 4.dp),
+      val cleanDesc = description.trim()
+      if (config.showDescription && (cleanDesc.isNotEmpty() || isLoadingDescription)) {
+        item(key = "watch_description", contentType = "watch_description") {
+          YouTubeDescriptionCard(
+            videoId = selected.videoId,
+            description = cleanDesc,
+            isLoading = isLoadingDescription,
           )
         }
+      }
+
+      if (!isResolvingStream && resolveError == null && activeStreamForList != null && activeStreamForList.relatedVideos.isNotEmpty()) {
+        val relatedSlice = activeStreamForList.relatedVideos.take(10)
+        item(key = "watch_up_next_header", contentType = "watch_up_next_header") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = "Up next",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.ExtraBold,
+              color = sheetInk,
+            )
+            Box(
+              modifier = Modifier
+                .then(if (sheetHasShadow) Modifier.padding(end = 1.5.dp, bottom = 1.5.dp) else Modifier)
+                .then(
+                  when {
+                    sheetRetro != null -> Modifier.retroHardShadow(sheetStyle, offset = 1.5.dp)
+                    sheetSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(sheetStyle, offset = 1.5.dp, cornerRadius = sheetBadgeCorner)
+                    else -> Modifier
+                  },
+                )
+                .clip(sheetBadgeShape)
+                .background(
+                  sheetRetro?.surfaceAlt ?: sheetSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                  sheetBadgeShape,
+                )
+                .then(
+                  when {
+                    sheetRetro != null -> Modifier.border(1.5.dp, sheetRetro.border, sheetBadgeShape)
+                    sheetDashed != null -> Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = sheetDashed.border.copy(
+                        alpha = if (sheetDashed.borderRespectsScale) (sheetDashed.border.alpha * sheetBorderScale).coerceIn(0f, 1f) else sheetDashed.border.alpha,
+                      ),
+                      cornerRadius = sheetBadgeCorner,
+                      strokeWidth = 0.85.dp,
+                      dashLength = 2.5.dp,
+                      gapLength = 2.dp,
+                    )
+                    sheetSig != null ->
+                      sheetSig.toBorderStroke(sheetBorderScale)?.let { Modifier.border(it, sheetBadgeShape) } ?: Modifier
+                    sheetBorderScale > 0f ->
+                      Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * sheetBorderScale), sheetBadgeShape)
+                    else -> Modifier
+                  },
+                )
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            ) {
+              Text(
+                text = "${relatedSlice.size}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = sheetInk,
+              )
+            }
+          }
+        }
         items(
-          items = activeStreamForList.relatedVideos.take(10),
+          items = relatedSlice,
           key = { "rel_${it.videoId}" },
           contentType = { "watch_related_video" },
         ) { nextVideo ->
+          val relThumbCorner = when {
+            sheetRetro != null -> 0.dp
+            sheetSig != null -> (sheetSig.controlCornerRadius * 0.85f).coerceAtLeast(2.dp)
+            else -> 8.dp
+          }
+          val relThumbShape = RoundedCornerShape(relThumbCorner)
           Row(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
-                .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                .youtubeCardSurface(shape = RoundedCornerShape(12.dp), alpha = 0.58f)
                 .clickable { onOpenRelated(nextVideo) }
-                .padding(6.dp),
+                .padding(7.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Box(
-              modifier = Modifier.width(124.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+              modifier = Modifier
+                .width(118.dp)
+                .aspectRatio(16f / 9f)
+                .clip(relThumbShape)
+                .then(
+                  when {
+                    sheetRetro != null -> Modifier.border(1.5.dp, sheetRetro.border, relThumbShape)
+                    sheetDashed != null -> Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = sheetDashed.border.copy(alpha = 0.78f),
+                      cornerRadius = relThumbCorner,
+                      strokeWidth = 0.9.dp,
+                      dashLength = 3.dp,
+                      gapLength = 2.dp,
+                    )
+                    sheetSig != null && (!sheetSig.borderRespectsScale || sheetBorderScale > 0f) ->
+                      Modifier.border(
+                        if (!sheetSig.borderRespectsScale) 1.25.dp else 1.dp,
+                        sheetSig.border.copy(alpha = if (sheetSig.borderRespectsScale) (sheetSig.border.alpha * sheetBorderScale).coerceIn(0f, 1f) else sheetSig.border.alpha),
+                        relThumbShape,
+                      )
+                    sheetSig == null && sheetBorderScale > 0f ->
+                      Modifier.border(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * sheetBorderScale), relThumbShape)
+                    else -> Modifier
+                  },
+                ),
             ) {
               RemoteImage(
                 url = nextVideo.thumbnailUrl,
@@ -1720,14 +2346,15 @@ internal fun YouTubeWatchSheet(
               Text(
                 text = nextVideo.title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
+                color = sheetInk,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
                 text = listOf(nextVideo.channelName, nextVideo.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = sheetMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -1839,6 +2466,19 @@ private fun YouTubeDescriptionCard(
   isLoading: Boolean,
 ) {
   var expanded by remember(videoId) { mutableStateOf(false) }
+  val descStyle = rememberSurfaceInterfaceStyle()
+  val descRetro = descStyle.retroPaletteOrNull()
+  val descSig = descStyle.signaturePaletteOrNull()
+  val descDashed = descSig?.takeIf { it.useDashedBorders }
+  val descBorderScale = rememberSurfaceBorderScale()
+  val chipCorner = when {
+    descRetro != null -> 0.dp
+    descSig != null -> (descSig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+    else -> 6.dp
+  }
+  val chipShape = RoundedCornerShape(chipCorner)
+  val descInk = descRetro?.ink ?: descSig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val descMuted = descRetro?.muted ?: descSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
   val shape = RoundedCornerShape(14.dp)
   Column(
     modifier =
@@ -1858,16 +2498,51 @@ private fun YouTubeDescriptionCard(
       Text(
         text = "Description",
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+        color = descInk,
       )
       if (description.isNotEmpty()) {
-        Text(
-          text = if (expanded) "Show less" else "Show more",
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.primary,
-        )
+        val chipBorderColor = when {
+          descRetro != null -> descRetro.border
+          descSig != null -> descSig.border.copy(
+            alpha = if (descSig.borderRespectsScale) (descSig.border.alpha * descBorderScale).coerceIn(0f, 1f) else descSig.border.alpha,
+          )
+          else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f * descBorderScale)
+        }
+        Box(
+          modifier = Modifier
+            .clip(chipShape)
+            .background(
+              descRetro?.surfaceAlt ?: descSig?.surfaceAlt ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+              chipShape,
+            )
+            .then(
+              when {
+                descRetro != null -> Modifier.border(1.dp, chipBorderColor, chipShape)
+                descDashed != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = chipBorderColor,
+                  cornerRadius = chipCorner,
+                  strokeWidth = 0.8.dp,
+                  dashLength = 2.5.dp,
+                  gapLength = 2.dp,
+                )
+                descSig != null && (!descSig.borderRespectsScale || descBorderScale > 0f) ->
+                  Modifier.border(0.9.dp, chipBorderColor, chipShape)
+                descSig == null && descBorderScale > 0f ->
+                  Modifier.border(0.75.dp, chipBorderColor, chipShape)
+                else -> Modifier
+              },
+            )
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        ) {
+          Text(
+            text = if (expanded) "Show less" else "Show more",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = FontWeight.Bold,
+            color = descInk,
+          )
+        }
       }
     }
 
@@ -1875,21 +2550,21 @@ private fun YouTubeDescriptionCard(
       Text(
         text = "Loading description...",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = descMuted,
       )
     } else if (expanded) {
       SelectionContainer {
         Text(
           text = description,
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = descMuted,
         )
       }
     } else if (description.isNotEmpty()) {
       Text(
         text = description,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = descMuted,
         maxLines = 4,
         overflow = TextOverflow.Ellipsis,
       )

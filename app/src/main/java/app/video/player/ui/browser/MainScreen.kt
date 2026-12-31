@@ -1248,7 +1248,7 @@ internal fun ExpressivePillNavigationBar(
                       softWrap = false,
                       overflow = TextOverflow.Ellipsis,
                       textAlign = TextAlign.Center,
-                      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
                   }
                 }
@@ -1683,7 +1683,7 @@ internal fun ExpressivePillNavigationBar(
         } else {
           val basePillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
           val maxPillH = (size.height - insetPx * 1.4f).coerceAtLeast(0f)
-          val pillW = (slotW * f.pillScaleX).coerceIn(slotW * 0.80f, usableW)
+          val pillW = (slotW * f.pillScaleX * 1.06f).coerceIn(slotW * 0.84f, usableW)
           val pillH = (basePillH * f.pillScaleY).coerceIn(basePillH * 0.78f, maxPillH)
           val centerX = insetPx + slotW * (currentPos + 0.5f)
           val pillLeft = (centerX - pillW / 2f).coerceIn(insetPx, (size.width - insetPx - pillW).coerceAtLeast(insetPx))
@@ -1723,7 +1723,17 @@ internal fun ExpressivePillNavigationBar(
                 topLeft = pillOffset,
                 size = pillSize,
                 cornerRadius = cornerR,
-                style = Stroke(width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f)),
+                style = Stroke(
+                  width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f),
+                  pathEffect = if (navSigPreview.useDashedBorders) {
+                    androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                      floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                      0f,
+                    )
+                  } else {
+                    null
+                  },
+                ),
               )
             !isFullDockedClean ->
               drawRoundRect(

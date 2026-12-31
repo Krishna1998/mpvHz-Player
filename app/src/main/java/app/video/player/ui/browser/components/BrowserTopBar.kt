@@ -257,10 +257,19 @@ fun BrowserTopBarActionButton(
   contentDescription: String?,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  tint: Color = MaterialTheme.colorScheme.secondary.onWallpaper(),
+  tint: Color = Color.Unspecified,
   tooltipDescription: String? = null,
 ) {
-  val retro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val effectiveTint =
+    when {
+      retro != null -> retro.ink
+      tint != Color.Unspecified -> tint
+      sig != null -> sig.ink
+      else -> MaterialTheme.colorScheme.secondary.onWallpaper()
+    }
   val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   val insideIsland = LocalInsideSplitIsland.current
   AppTooltipIconButton(
@@ -279,7 +288,7 @@ fun BrowserTopBarActionButton(
       icon,
       contentDescription = contentDescription,
       modifier = Modifier.size(if (insideIsland) 21.dp else if (retro != null) 20.dp else 24.dp),
-      tint = retro?.ink ?: tint,
+      tint = effectiveTint,
     )
   }
 }
