@@ -1767,18 +1767,48 @@ private fun BentoHorizonVideoCard(
               maxLines = 1,
             )
           }
-        }
-
-        if (progress != null && progress > 0f && item.isWatched) {
-          Text(
-            text = "Completed",
-            style = MaterialTheme.typography.bodySmall.copy(
-              fontSize = 10.5.sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          if (progress != null && progress > 0f && item.isWatched) {
+            val checkCorner = when {
+              cardRetro != null -> 0.dp
+              cardSig != null -> (cardSig.controlCornerRadius * 0.45f).coerceIn(2.dp, 6.dp)
+              else -> 6.dp
+            }
+            val checkShape = RoundedCornerShape(checkCorner)
+            val hasHardShadow = cardRetro != null || cardSig?.hardShadowColor != null
+            val checkBg = if (cardIsDark) Color(0xFF16A34A) else Color(0xFF2E7D32)
+            val checkBorder = when {
+              cardRetro != null -> BorderStroke(1.5.dp, cardRetro.border)
+              cardSig != null -> BorderStroke(cardSig.borderWidth.coerceAtMost(1.5.dp), cardSig.border)
+              else -> null
+            }
+            Box(
+              modifier = Modifier
+                .padding(
+                  end = if (hasHardShadow) 1.5.dp else 0.dp,
+                  bottom = if (hasHardShadow) 1.5.dp else 0.dp,
+                )
+                .then(
+                  when {
+                    cardRetro != null -> Modifier.retroHardShadow(cardSurfaceStyle, offset = 1.5.dp)
+                    cardSig?.hardShadowColor != null ->
+                      Modifier.neoBrutalShadow(cardSurfaceStyle, offset = 1.5.dp, cornerRadius = checkCorner)
+                    else -> Modifier
+                  },
+                )
+                .size(if (hasHardShadow) 17.dp else 18.dp)
+                .clip(checkShape)
+                .background(checkBg, checkShape)
+                .then(if (checkBorder != null) Modifier.border(checkBorder, checkShape) else Modifier),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Check,
+                contentDescription = "Completed",
+                tint = Color.White,
+                modifier = Modifier.size(12.dp),
+              )
+            }
+          }
         }
       }
     }
