@@ -36,8 +36,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import app.video.player.ui.liquidglass.outsideShadow
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
@@ -120,6 +124,25 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import app.video.player.ui.icons.Icon as AppSymbolIcon
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import app.video.player.ui.theme.voidDashedBorder
+
+private val VideoReleaseTagRegex = Regex(
+  """\s+\b(?:2160p|1080p|720p|480p|360p|4k|uhd|hdr10\+?|hdr|dv|dolby|10bit|8bit|ds4k|web-?dl|webrip|bluray|bdrip|brrip|hdrip|remux|x264|x265|hevc|h\.?264|h\.?265|aac|ddp?5\.1|atmos|eac3)\b.*$""",
+  RegexOption.IGNORE_CASE,
+)
+
+/** Strips noisy scene release tags for display only without modifying playback paths or metadata. */
+internal fun cleanDisplayVideoTitle(raw: String): String {
+  val trimmed = raw.trim()
+  if (trimmed.isEmpty()) return raw
+  val stripped = trimmed.replace(VideoReleaseTagRegex, "").trim().trimEnd('-', '_', '|', '.', '•')
+  return if (stripped.length >= 3) stripped else trimmed
+}
+
 @Composable
 internal fun playerTitleHeight(minHeight: Dp, lineHeight: TextUnit): Dp =
   with(LocalDensity.current) { maxOf(minHeight, lineHeight.toDp() + 8.dp) }
@@ -127,7 +150,25 @@ internal fun playerTitleHeight(minHeight: Dp, lineHeight: TextUnit): Dp =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.playerTitleMarquee(): Modifier =
-  if (AppMotion.playerReducedMotion()) this else basicMarquee(iterations = Int.MAX_VALUE)
+  if (AppMotion.playerReducedMotion()) {
+    this
+  } else {
+    this
+      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+      .drawWithContent {
+        drawContent()
+        drawRect(
+          brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.03f to Color.Black,
+            0.95f to Color.Black,
+            1f to Color.Transparent,
+          ),
+          blendMode = BlendMode.DstIn,
+        )
+      }
+      .basicMarquee(iterations = Int.MAX_VALUE)
+  }
 
 @Composable
 fun RenderPlayerButton(
@@ -627,37 +668,65 @@ fun RenderPlayerButton(
             description = "Select hardware or software video decoder",
             enabled = !configOwned,
           ) {
+          val decoderInDock = borderless && inClearCenterDock
+          val decoderDockStyle = LocalVideoPlayerButtonStyle.current
+          val decoderDockPalette = rememberVideoDockPalette(decoderDockStyle)
+          val decoderSurfaceStyle = rememberSurfaceInterfaceStyle()
+          val decoderRetro = decoderSurfaceStyle.retroPaletteOrNull()
+          val decoderSig = decoderSurfaceStyle.signaturePaletteOrNull()
+          val decoderDashed = decoderSig?.takeIf { it.useDashedBorders }
+          val decoderBorderScale = rememberSurfaceBorderScale()
+          val decoderCorner = when {
+            decoderRetro != null -> 0.dp
+            decoderSig != null -> (decoderSig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+            else -> 6.dp
+          }
+          val decoderShape = if (decoderInDock) RoundedCornerShape(decoderCorner) else CircleShape
           Surface(
-            shape = CircleShape,
+            shape = decoderShape,
             color =
-              if (borderless) {
-                Color.Transparent
-              } else {
-                playerButtonContainerColor()
+              when {
+                decoderInDock -> decoderDockPalette.sideBg
+                borderless -> Color.Transparent
+                else -> playerButtonContainerColor()
               },
             contentColor =
-              if (configOwned) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-              } else if (borderless) {
-                controlColor
-              } else {
-                MaterialTheme.colorScheme.onSurface
+              when {
+                configOwned -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                decoderInDock -> decoderDockPalette.ink
+                borderless -> controlColor
+                else -> MaterialTheme.colorScheme.onSurface
               },
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             border =
-              if (borderless) {
-                null
-              } else {
-                BorderStroke(
-                  1.dp,
-                  playerButtonBorderColor(),
-                )
+              when {
+                decoderInDock && decoderDashed != null -> null
+                decoderInDock && decoderRetro != null -> BorderStroke(1.25.dp, decoderRetro.border)
+                decoderInDock && decoderSig != null ->
+                  decoderSig.toBorderStroke(decoderBorderScale)?.let { BorderStroke(it.width.coerceAtMost(1.25.dp), it.brush) }
+                decoderInDock -> BorderStroke(0.9.dp, decoderDockPalette.borderColor.copy(alpha = 0.72f))
+                borderless -> null
+                else -> BorderStroke(1.dp, playerButtonBorderColor())
               },
             modifier =
               Modifier
-                .height(buttonSize)
-                .clip(CircleShape)
+                .height(if (decoderInDock) (buttonSize * 0.64f).coerceIn(24.dp, 28.dp) else buttonSize)
+                .clip(decoderShape)
+                .then(
+                  if (decoderInDock && decoderDashed != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = decoderDashed.border,
+                      cornerRadius = decoderCorner,
+                      strokeWidth = 0.85.dp,
+                      dashLength = 2.5.dp,
+                      gapLength = 2.dp,
+                    )
+                  } else {
+                    Modifier
+                  },
+                )
                 .clickable(
                   enabled = !configOwned,
                   interactionSource = remember { MutableInteractionSource() },
@@ -673,15 +742,15 @@ fun RenderPlayerButton(
               modifier =
                 Modifier
                   .padding(
-                    horizontal = MaterialTheme.spacing.medium,
-                    vertical = MaterialTheme.spacing.small,
+                    horizontal = if (decoderInDock) 7.dp else MaterialTheme.spacing.medium,
+                    vertical = if (decoderInDock) 0.dp else MaterialTheme.spacing.small,
                   ),
             ) {
               Text(
                 text = decoder.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (decoderInDock) MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold) else MaterialTheme.typography.bodyMedium,
               )
             }
           }

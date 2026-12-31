@@ -2784,6 +2784,7 @@ fun PlayerControls(
                     buttons = topRightButtonsList,
                     endAligned = true,
                     fillWidth = false,
+                    dividerColor = dockPalette.borderColor.copy(alpha = if (dockPalette.isDark) 0.28f else 0.30f),
                     renderButton = renderLandscapeButton,
                   )
                 }

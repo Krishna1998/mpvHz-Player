@@ -20,6 +20,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -30,6 +32,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.layout.RowScope
 import app.video.player.ui.liquidglass.liquidGlassActive
 import androidx.compose.foundation.clickable
@@ -280,14 +283,20 @@ internal fun RowScope.AnimatedVideoTitleRow(
   val titleStyle = rememberSurfaceInterfaceStyle()
   val titleRetro = titleStyle.retroPaletteOrNull()
   val titleSig = titleStyle.signaturePaletteOrNull()
+  val titleDashed = titleSig?.takeIf { it.useDashedBorders }
+  val titleBorderScale = rememberSurfaceBorderScale()
   val titleFontFamily = when {
     titleRetro != null -> androidx.compose.ui.text.font.FontFamily.Monospace
     titleSig?.typographyStyle == SignatureTypographyStyle.Mono -> androidx.compose.ui.text.font.FontFamily.Monospace
     titleSig?.typographyStyle == SignatureTypographyStyle.Serif -> androidx.compose.ui.text.font.FontFamily.Serif
     else -> null
   }
+  val displayTitle = remember(mediaTitle) { cleanDisplayVideoTitle(mediaTitle.orEmpty()) }
+  val visiblePlaylistInfo = remember(playlistInfo) {
+    playlistInfo?.trim()?.takeIf { it.isNotEmpty() && it != "1/1" }
+  }
   AnimatedContent(
-    targetState = (mediaTitle ?: "") to playlistInfo,
+    targetState = displayTitle to visiblePlaylistInfo,
     contentKey = { it.first },
     transitionSpec = {
       if (reduceMotion) {
@@ -304,7 +313,10 @@ internal fun RowScope.AnimatedVideoTitleRow(
     label = "videoTitleTransition",
     modifier = Modifier.weight(1f, fill = false),
   ) { (titleText, infoText) ->
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
       Text(
         titleText,
         maxLines = 1,
@@ -313,13 +325,56 @@ internal fun RowScope.AnimatedVideoTitleRow(
         modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
       )
       infoText?.let { info ->
-        Text(
-          " • $info",
-          maxLines = 1,
-          overflow = TextOverflow.Visible,
-          style = MaterialTheme.typography.bodySmall.let { if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily) else it },
-          color = playlistColor,
-        )
+        val chipCorner = when {
+          titleRetro != null -> 0.dp
+          titleSig != null -> (titleSig.controlCornerRadius * 0.55f).coerceAtLeast(2.dp)
+          else -> 6.dp
+        }
+        val chipShape = RoundedCornerShape(chipCorner)
+        val chipBg =
+          titleRetro?.surfaceHighest
+            ?: titleSig?.surfaceAlt
+            ?: playlistColor.copy(alpha = 0.16f)
+        val chipBorderColor = when {
+          titleRetro != null -> titleRetro.border
+          titleSig != null -> titleSig.border.copy(
+            alpha = if (titleSig.borderRespectsScale) (titleSig.border.alpha * titleBorderScale).coerceIn(0f, 1f) else titleSig.border.alpha,
+          )
+          else -> playlistColor.copy(alpha = 0.32f)
+        }
+        Box(
+          modifier = Modifier
+            .clip(chipShape)
+            .background(chipBg, chipShape)
+            .then(
+              when {
+                titleRetro != null -> Modifier.border(1.dp, chipBorderColor, chipShape)
+                titleDashed != null -> Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = chipBorderColor,
+                  cornerRadius = chipCorner,
+                  strokeWidth = 0.8.dp,
+                  dashLength = 2.5.dp,
+                  gapLength = 2.dp,
+                )
+                titleSig != null && (!titleSig.borderRespectsScale || titleBorderScale > 0f) ->
+                  Modifier.border(0.9.dp, chipBorderColor, chipShape)
+                else -> Modifier.border(0.75.dp, chipBorderColor, chipShape)
+              },
+            )
+            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+        ) {
+          Text(
+            info,
+            maxLines = 1,
+            overflow = TextOverflow.Visible,
+            style = MaterialTheme.typography.labelSmall.let {
+              if (titleFontFamily != null) it.copy(fontFamily = titleFontFamily, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+              else it.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            },
+            color = titleRetro?.ink ?: titleSig?.ink ?: playlistColor,
+          )
+        }
       }
     }
   }

@@ -1030,17 +1030,17 @@ private fun SignatureSeekbar(
   val thumbCornerDp = (sig.controlCornerRadius * 0.5f).coerceIn(0.dp, 5.dp)
   val hardShadow = sig.hardShadowColor
   val borderColor = if (hardShadow != null) sig.border else sig.border.copy(alpha = sig.border.alpha.coerceAtLeast(0.55f))
-  // Keep unplayed track dark enough to read cleanly over bright video scenes and light canvases alike.
-  val trackBgColor = if (sig.isDark) sig.surfaceAlt.copy(alpha = 0.90f) else sig.ink.copy(alpha = 0.42f)
+  // Keep unplayed track legible without turning buffered coral/accent tints muddy on light themes.
+  val trackBgColor = if (sig.isDark) sig.surfaceAlt.copy(alpha = 0.90f) else sig.ink.copy(alpha = 0.14f)
   val playedColor = sig.primary
-  val bufferedColor = sig.primary.copy(alpha = 0.34f)
+  val bufferedColor = sig.primary.copy(alpha = if (sig.isDark) 0.34f else 0.38f)
   val trackHeightDp by animateDpAsState(
-    targetValue = if (isScrubbing) 12.dp else if (isPaused) 10.dp else 8.dp,
+    targetValue = if (isScrubbing) 11.dp else if (isPaused) 8.dp else 7.dp,
     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
     label = "sig_seekbar_height",
   )
   val thumbHeightDp by animateDpAsState(
-    targetValue = if (isScrubbing) 22.dp else 16.dp,
+    targetValue = if (isScrubbing) 20.dp else 15.dp,
     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = AppMotion.Spatial.Standard.stiffness),
     label = "sig_seekbar_thumb_h",
   )
