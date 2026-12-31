@@ -443,7 +443,6 @@ enum class PlaybackControlsPlacement(@StringRes val titleRes: Int) {
 enum class VideoPlayerButtonStyle(@StringRes val titleRes: Int, @StringRes val summaryRes: Int) {
   Default(R.string.pref_video_button_style_default, R.string.pref_video_button_style_default_summary),
   FullIslandDock(R.string.pref_video_button_style_island_dock, R.string.pref_video_button_style_island_dock_summary),
-  TrioGlassPills(R.string.pref_video_button_style_trio_pills, R.string.pref_video_button_style_trio_pills_summary),
   GhostPill(R.string.pref_video_button_style_ghost_pill, R.string.pref_video_button_style_ghost_pill_summary),
   SoftSquircle(R.string.pref_video_button_style_soft_squircle, R.string.pref_video_button_style_soft_squircle_summary),
 }

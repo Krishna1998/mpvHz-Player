@@ -3088,13 +3088,11 @@
   <string name="pref_video_button_style_default">Default (Follow app theme)</string>
   <string name="pref_video_button_style_default_summary">Uses the active interface style for player buttons and layout</string>
   <string name="pref_video_button_style_island_dock">Full Island Dock</string>
-  <string name="pref_video_button_style_island_dock_summary">Clear center frame with seekbar, tools, and Pill Core inside one floating glass island</string>
-  <string name="pref_video_button_style_trio_pills">Trio Glass Pills</string>
-  <string name="pref_video_button_style_trio_pills_summary">Clear center frame with three matching frosted pills (tools, accent Pill Core, tools)</string>
+  <string name="pref_video_button_style_island_dock_summary">Clear center frame with seekbar, tools, and Pill Core inside one theme-adaptive floating island</string>
   <string name="pref_video_button_style_ghost_pill">Ghost Pill</string>
-  <string name="pref_video_button_style_ghost_pill_summary">Ultra-light rounded ghost capsules with hairline borders and clean white play/pause</string>
+  <string name="pref_video_button_style_ghost_pill_summary">Ultra-light rounded ghost capsules following your active theme with hairline borders</string>
   <string name="pref_video_button_style_soft_squircle">Soft Squircle</string>
-  <string name="pref_video_button_style_soft_squircle_summary">Airy rounded-square translucent capsules with hairline borders across top and bottom</string>
+  <string name="pref_video_button_style_soft_squircle_summary">Airy rounded-square capsules following your active theme across top and bottom</string>
   <string name="pref_action_open_page">Open page</string>
   <string name="pref_action_open_dialog">Open dialog</string>
   <string name="pref_persistent_status_progress_line">Thin playback progress line</string>

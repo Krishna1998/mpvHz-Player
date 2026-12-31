@@ -69,6 +69,7 @@ import app.video.player.ui.player.controls.DockSidePillWrapper
 import app.video.player.ui.player.controls.LocalVideoPlayerButtonStyle
 import app.video.player.ui.player.controls.PillCoreTransport
 import app.video.player.ui.player.controls.usesClearCenterDock
+import app.video.player.ui.player.controls.rememberVideoDockPalette
 import app.video.player.ui.player.controls.videoDockTopBackSurface
 import app.video.player.ui.player.controls.videoDockTopRightSurface
 import app.video.player.ui.player.controls.videoDockTopTitleHasBorder
@@ -255,7 +256,8 @@ private fun PreviewScene(
           horizontalArrangement = Arrangement.spacedBy(spacing.small),
         ) {
           if (usesClearDock) {
-            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
+            val dockPalette = rememberVideoDockPalette(buttonStyle)
+            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides dockPalette.ink) {
               Box(
                 modifier = Modifier.videoDockTopBackSurface(buttonStyle),
                 contentAlignment = Alignment.Center,
@@ -268,9 +270,10 @@ private fun PreviewScene(
           }
           if (!hideTitle) {
             val hasTitleBorder = usesClearDock && videoDockTopTitleHasBorder(buttonStyle)
+            val titleColor = if (hasTitleBorder) rememberVideoDockPalette(buttonStyle).ink else Color.White
             Text(
               stringResource(R.string.ui_video_title),
-              color = Color.White,
+              color = titleColor,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier
@@ -290,7 +293,8 @@ private fun PreviewScene(
         if (!region.isPortrait) {
           if (usesClearDock) {
             val hasTopRight = topRightButtons.any { it != PlayerButton.NONE }
-            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides Color.White) {
+            val dockPalette = rememberVideoDockPalette(buttonStyle)
+            CompositionLocalProvider(LocalBorderlessPlayerControls provides true, androidx.compose.material3.LocalContentColor provides dockPalette.ink) {
               Box(
                 modifier =
                   Modifier

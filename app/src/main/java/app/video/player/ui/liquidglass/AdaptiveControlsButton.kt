@@ -173,11 +173,14 @@ fun AdaptiveControlsContainer(
   val reduceMotion = AppMotion.playerReducedMotion()
   val rawTint =
     color.takeUnless { it == Color.Unspecified }
-      ?: if (retroPalette != null) retroPalette.ink
+      ?: if (borderless) LocalContentColor.current
+      else if (retroPalette != null) retroPalette.ink
       else if (sigPalette != null) sigPalette.ink
-      else if (borderless) LocalContentColor.current
       else if (liquidGlassEnabled) PlayerLiquidTokens.contentColor else playerButtonContentColor()
   val resolvedTint = when {
+    // Borderless controls sit inside a dock/capsule that explicitly sets LocalContentColor to
+    // match its own surface; never clobber that ink with the outer app theme polarity.
+    borderless -> rawTint
     retroPalette != null && color == Color.Unspecified -> retroPalette.ink
     // Guard against LocalForceDarkPlayerButtonsBackground passing white ink onto light Signature buttons.
     sigPalette != null && !sigPalette.isDark && rawTint.luminance() > 0.72f ->

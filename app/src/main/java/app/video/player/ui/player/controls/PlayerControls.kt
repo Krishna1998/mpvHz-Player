@@ -2509,7 +2509,12 @@ fun PlayerControls(
               paused = paused ?: false,
               seekbarStyle = seekbarStyle,
               useWavySeekbar = useWavySeekbar,
-              timerTextColor = Color.White,
+              timerTextColor =
+                if (videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock) {
+                  rememberVideoDockPalette(videoPlayerButtonStyle).ink
+                } else {
+                  Color.White
+                },
               loopStart = abLoopA?.toFloat(),
               loopEnd = abLoopB?.toFloat(),
               bufferDuration = stableDemuxerCacheTime.takeIf { showBufferedRange && it > 0f },
@@ -2561,9 +2566,10 @@ fun PlayerControls(
                 .padding(vertical = playbackShadowRoom),
           ) { isPlaybackActive ->
             if (usesClearCenterDock) {
+              val dockPalette = rememberVideoDockPalette(videoPlayerButtonStyle)
               val dockControls: @Composable () -> Unit = {
                 CompositionLocalProvider(
-                  LocalContentColor provides Color.White,
+                  LocalContentColor provides dockPalette.ink,
                   LocalBorderlessPlayerControls provides true,
                   LocalIconShadow provides false,
                 ) {
@@ -2727,10 +2733,11 @@ fun PlayerControls(
               }
             }
             if (usesClearCenterDock) {
+              val dockPalette = rememberVideoDockPalette(videoPlayerButtonStyle)
               CompositionLocalProvider(
                 LocalBorderlessPlayerControls provides true,
-                LocalContentColor provides Color.White,
-                LocalIconShadow provides true,
+                LocalContentColor provides dockPalette.ink,
+                LocalIconShadow provides (dockPalette.isDark && !videoDockTopTitleHasBorder(videoPlayerButtonStyle)),
               ) {
                 topDockContent()
               }
@@ -2758,10 +2765,11 @@ fun PlayerControls(
             val topRightButtonsList = topRightButtons + automaticRightButtons
             if (usesClearCenterDock) {
               val hasTopRight = topRightButtonsList.any { it != PlayerButton.NONE }
+              val dockPalette = rememberVideoDockPalette(videoPlayerButtonStyle)
               CompositionLocalProvider(
                 LocalBorderlessPlayerControls provides true,
-                LocalContentColor provides Color.White,
-                LocalIconShadow provides (videoPlayerButtonStyle == app.video.player.preferences.VideoPlayerButtonStyle.FullIslandDock),
+                LocalContentColor provides dockPalette.ink,
+                LocalIconShadow provides false,
               ) {
                 Box(
                   modifier =

@@ -25,20 +25,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import app.video.player.ui.icons.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,150 +47,274 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.video.player.R
 import app.video.player.preferences.VideoPlayerButtonStyle
-import app.video.player.ui.player.controls.components.AnimatedPlayPauseIcon
+import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.player.controls.components.AnimatedPlayPauseIcon
 import app.video.player.ui.player.controls.components.LocalBorderlessPlayerControls
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.appPressFeedback
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
 
 @Suppress("CompositionLocalAllowlist")
 internal val LocalVideoPlayerButtonStyle = staticCompositionLocalOf { VideoPlayerButtonStyle.Default }
 
 internal fun VideoPlayerButtonStyle.usesClearCenterDock(): Boolean =
   this == VideoPlayerButtonStyle.FullIslandDock ||
-    this == VideoPlayerButtonStyle.TrioGlassPills ||
     this == VideoPlayerButtonStyle.GhostPill ||
     this == VideoPlayerButtonStyle.SoftSquircle
 
-private val IslandDarkBg = Color(0xFF0E0F14).copy(alpha = 0.68f)
-private val IslandTopBg = Color(0xFF0E0F14).copy(alpha = 0.56f)
-private val IslandInnerPillBg = Color.White.copy(alpha = 0.08f)
-private val IslandBorderBrush = Brush.verticalGradient(
-  listOf(
-    Color.White.copy(alpha = 0.24f),
-    Color.White.copy(alpha = 0.08f),
-  ),
+/**
+ * Single theme-derived palette shared by every dock surface, top chip, timestamp, and button
+ * icon so foreground ink always matches its container surface across light, dark, Retro, and
+ * Signature interface styles (preventing invisible dark-on-dark controls).
+ */
+@Immutable
+internal data class VideoDockPalette(
+  val isDark: Boolean,
+  val dockBg: Color,
+  val topBg: Color,
+  val titleBg: Color,
+  val sideBg: Color,
+  val coreBg: Color,
+  val ink: Color,
+  val mutedInk: Color,
+  val borderColor: Color,
+  val borderWidth: Dp,
+  val useVerticalRim: Boolean,
+  val accent: Color,
+  val onAccent: Color,
+  val playBg: Color,
+  val playFg: Color,
+  val dockShape: Shape,
+  val topShape: Shape,
+  val sideShape: Shape,
+  val coreShape: Shape,
+  val isRetro: Boolean,
+  val isSignatureHardShadow: Boolean,
+  val hardShadowCorner: Dp,
 )
-private val TrioPillBg = Color(0xFF101117).copy(alpha = 0.56f)
-private val TrioPillBorder = Color.White.copy(alpha = 0.14f)
-private val TrioCoreBg = Color(0xFF14151C).copy(alpha = 0.66f)
-private val TrioCoreBorder = Color.White.copy(alpha = 0.18f)
-
-// Ghost Pill (ultra-light round capsules, hairline rims)
-private val GhostTopBg = Color.Black.copy(alpha = 0.22f)
-private val GhostTopBorder = Color.White.copy(alpha = 0.30f)
-private val GhostSideBg = Color.Black.copy(alpha = 0.18f)
-private val GhostSideBorder = Color.White.copy(alpha = 0.20f)
-private val GhostCoreBg = Color.Black.copy(alpha = 0.24f)
-private val GhostCoreBorder = Color.White.copy(alpha = 0.28f)
-
-// Soft Squircle (ultra-light rounded-square capsules, hairline rims)
-private val SquircleTopShape = RoundedCornerShape(10.dp)
-private val SquircleSideShape = RoundedCornerShape(11.dp)
-private val SquircleCoreShape = RoundedCornerShape(12.dp)
-private val SquircleTitleBg = Color.Black.copy(alpha = 0.16f)
-private val SquircleTitleBorder = Color.White.copy(alpha = 0.20f)
-private val SquircleTopBg = Color.Black.copy(alpha = 0.20f)
-private val SquircleTopBorder = Color.White.copy(alpha = 0.26f)
-private val SquircleSideBg = Color.Black.copy(alpha = 0.18f)
-private val SquircleSideBorder = Color.White.copy(alpha = 0.20f)
-private val SquircleCoreBg = Color.Black.copy(alpha = 0.22f)
-private val SquircleCoreBorder = Color.White.copy(alpha = 0.26f)
-
-private val IslandTopShape = RoundedCornerShape(12.dp)
 
 @Composable
-internal fun Modifier.videoIslandDockSurface(): Modifier {
-  val shape = RoundedCornerShape(22.dp)
-  return this
-    .clip(shape)
-    .background(IslandDarkBg, shape)
-    .border(BorderStroke(0.75.dp, IslandBorderBrush), shape)
+internal fun rememberVideoDockPalette(style: VideoPlayerButtonStyle): VideoDockPalette {
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  val retro = surfaceStyle.retroPaletteOrNull()
+  val sig = surfaceStyle.signaturePaletteOrNull()
+  val borderScale = rememberSurfaceBorderScale()
+  val scheme = MaterialTheme.colorScheme
+  val isIsland = style == VideoPlayerButtonStyle.FullIslandDock
+  val isGhost = style == VideoPlayerButtonStyle.GhostPill
+
+  return when {
+    retro != null -> {
+      val playColor = retro.primary
+      val playText = retro.onPrimary
+      VideoDockPalette(
+        isDark = retro.isDark,
+        dockBg = retro.surface.copy(alpha = 0.90f),
+        topBg = retro.surfaceAlt.copy(alpha = 0.90f),
+        titleBg = retro.surface.copy(alpha = 0.88f),
+        sideBg = retro.surfaceAlt.copy(alpha = if (isIsland) 0.85f else 0.78f),
+        coreBg = retro.surfaceHighest.copy(alpha = 0.92f),
+        ink = retro.ink,
+        mutedInk = retro.muted,
+        borderColor = retro.border,
+        borderWidth = 2.dp,
+        useVerticalRim = false,
+        accent = retro.primary,
+        onAccent = retro.onPrimary,
+        playBg = playColor,
+        playFg = playText,
+        dockShape = RoundedCornerShape(0.dp),
+        topShape = RoundedCornerShape(0.dp),
+        sideShape = RoundedCornerShape(0.dp),
+        coreShape = RoundedCornerShape(0.dp),
+        isRetro = true,
+        isSignatureHardShadow = false,
+        hardShadowCorner = 0.dp,
+      )
+    }
+
+    sig != null -> {
+      val lightSig = !sig.isDark
+      val baseDockAlpha = when {
+        isIsland && lightSig -> 0.92f
+        isIsland -> 0.80f
+        lightSig -> 0.84f
+        else -> 0.44f
+      }
+      val baseTopAlpha = when {
+        isIsland && lightSig -> 0.92f
+        isIsland -> 0.74f
+        lightSig -> 0.82f
+        else -> 0.40f
+      }
+      val scaledBorder = sig.toBorderStroke(borderScale)
+      val bw = scaledBorder?.width ?: sig.borderWidth
+      val radius = sig.controlCornerRadius
+      val topShape = if (isGhost) CircleShape else RoundedCornerShape(radius)
+      val sideShape = if (isGhost) CircleShape else RoundedCornerShape((radius + 1.dp).coerceAtMost(14.dp))
+      val coreShape = if (isGhost) CircleShape else RoundedCornerShape((radius + 2.dp).coerceAtMost(16.dp))
+      val dockShape = RoundedCornerShape(sig.cardCornerRadius.coerceAtLeast(14.dp))
+      VideoDockPalette(
+        isDark = sig.isDark,
+        dockBg = sig.surface.copy(alpha = baseDockAlpha),
+        topBg = sig.surface.copy(alpha = baseTopAlpha),
+        titleBg = sig.surface.copy(alpha = if (lightSig) 0.86f else 0.56f),
+        sideBg = sig.surfaceAlt.copy(alpha = if (lightSig) 0.86f else 0.44f),
+        coreBg = sig.surfaceHighest.copy(alpha = if (lightSig) 0.92f else 0.62f),
+        ink = sig.ink,
+        mutedInk = sig.muted,
+        borderColor = sig.border.copy(alpha = if (lightSig) 1f else 0.72f),
+        borderWidth = if (isGhost && !lightSig) bw.coerceAtMost(0.9.dp) else bw,
+        useVerticalRim = false,
+        accent = sig.primary,
+        onAccent = sig.onPrimary,
+        playBg = sig.primary,
+        playFg = sig.onPrimary,
+        dockShape = dockShape,
+        topShape = topShape,
+        sideShape = sideShape,
+        coreShape = coreShape,
+        isRetro = false,
+        isSignatureHardShadow = sig.hardShadowColor != null,
+        hardShadowCorner = radius,
+      )
+    }
+
+    else -> {
+      val darkTheme = scheme.surface.luminance() < 0.45f
+      val ink = scheme.onSurface
+      val muted = scheme.onSurfaceVariant
+      val rimBase = if (darkTheme) Color.White else scheme.outline
+      val dockFill = when {
+        darkTheme -> scheme.surfaceContainerLow.copy(alpha = 0.74f)
+        else -> scheme.surface.copy(alpha = 0.88f)
+      }
+      val topFill = when {
+        isIsland && darkTheme -> scheme.surfaceContainer.copy(alpha = 0.62f)
+        isIsland -> scheme.surface.copy(alpha = 0.86f)
+        darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.34f)
+        else -> scheme.surface.copy(alpha = 0.76f)
+      }
+      val sideFill = when {
+        darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.30f)
+        else -> scheme.surfaceContainerHigh.copy(alpha = 0.72f)
+      }
+      val coreFill = when {
+        isIsland && darkTheme -> Color.White.copy(alpha = 0.10f)
+        isIsland -> scheme.surfaceContainerHighest.copy(alpha = 0.86f)
+        darkTheme -> scheme.surfaceContainerLowest.copy(alpha = 0.42f)
+        else -> scheme.surfaceContainerHighest.copy(alpha = 0.82f)
+      }
+      val borderAlpha = when {
+        isIsland -> if (darkTheme) 0.24f else 0.35f
+        isGhost -> if (darkTheme) 0.28f else 0.40f
+        else -> if (darkTheme) 0.24f else 0.38f
+      }
+      VideoDockPalette(
+        isDark = darkTheme,
+        dockBg = dockFill,
+        topBg = topFill,
+        titleBg = topFill.copy(alpha = (topFill.alpha * 0.86f).coerceIn(0f, 1f)),
+        sideBg = sideFill,
+        coreBg = coreFill,
+        ink = ink,
+        mutedInk = muted,
+        borderColor = rimBase.copy(alpha = borderAlpha),
+        borderWidth = if (isIsland) 0.75.dp else 0.7.dp,
+        useVerticalRim = darkTheme,
+        accent = scheme.primary,
+        onAccent = scheme.onPrimary,
+        playBg = scheme.primary,
+        playFg = scheme.onPrimary,
+        dockShape = RoundedCornerShape(22.dp),
+        topShape = when {
+          isIsland -> RoundedCornerShape(12.dp)
+          isGhost -> CircleShape
+          else -> RoundedCornerShape(10.dp)
+        },
+        sideShape = if (isGhost) CircleShape else RoundedCornerShape(11.dp),
+        coreShape = if (isGhost) CircleShape else RoundedCornerShape(12.dp),
+        isRetro = false,
+        isSignatureHardShadow = false,
+        hardShadowCorner = 10.dp,
+      )
+    }
+  }
+}
+
+private fun dockBorderBrush(palette: VideoDockPalette, alphaScale: Float = 1f): Brush {
+  val topAlpha = (palette.borderColor.alpha * alphaScale).coerceIn(0f, 1f)
+  val botAlpha = if (palette.useVerticalRim) (topAlpha * 0.38f).coerceIn(0f, 1f) else topAlpha
+  return Brush.verticalGradient(
+    listOf(
+      palette.borderColor.copy(alpha = topAlpha),
+      palette.borderColor.copy(alpha = botAlpha),
+    ),
+  )
 }
 
 @Composable
-internal fun Modifier.videoTrioSidePillSurface(): Modifier =
-  this
-    .clip(CircleShape)
-    .background(TrioPillBg, CircleShape)
-    .border(0.6.dp, TrioPillBorder, CircleShape)
-
-@Composable
-internal fun Modifier.videoTrioTopCircleSurface(): Modifier =
-  this
-    .clip(CircleShape)
-    .background(TrioPillBg.copy(alpha = 0.52f), CircleShape)
-    .border(0.6.dp, TrioPillBorder, CircleShape)
-
-@Composable
-internal fun Modifier.videoDockTopBackSurface(style: VideoPlayerButtonStyle): Modifier =
-  when (style) {
-    VideoPlayerButtonStyle.FullIslandDock ->
-      this
-        .clip(IslandTopShape)
-        .background(IslandTopBg, IslandTopShape)
-        .border(BorderStroke(0.75.dp, IslandBorderBrush), IslandTopShape)
-    VideoPlayerButtonStyle.TrioGlassPills ->
-      this.videoTrioTopCircleSurface()
-    VideoPlayerButtonStyle.GhostPill ->
-      this
-        .clip(CircleShape)
-        .background(GhostTopBg, CircleShape)
-        .border(0.75.dp, GhostTopBorder, CircleShape)
-    VideoPlayerButtonStyle.SoftSquircle ->
-      this
-        .clip(SquircleTopShape)
-        .background(SquircleTopBg, SquircleTopShape)
-        .border(0.7.dp, SquircleTopBorder, SquircleTopShape)
-    VideoPlayerButtonStyle.Default -> this
-  }
-
-@Composable
-internal fun Modifier.videoDockTopTitleSurface(style: VideoPlayerButtonStyle): Modifier =
-  when (style) {
-    VideoPlayerButtonStyle.FullIslandDock ->
-      this
-        .clip(IslandTopShape)
-        .background(IslandTopBg.copy(alpha = 0.48f), IslandTopShape)
-        .border(BorderStroke(0.75.dp, IslandBorderBrush), IslandTopShape)
-    VideoPlayerButtonStyle.SoftSquircle ->
-      this
-        .clip(SquircleTopShape)
-        .background(SquircleTitleBg, SquircleTopShape)
-        .border(0.7.dp, SquircleTitleBorder, SquircleTopShape)
+private fun Modifier.applyDockShadow(palette: VideoDockPalette, shapeCorner: Dp = palette.hardShadowCorner): Modifier {
+  val surfaceStyle = rememberSurfaceInterfaceStyle()
+  return when {
+    palette.isRetro -> this.retroHardShadow(surfaceStyle, offset = 2.dp)
+    palette.isSignatureHardShadow -> this.neoBrutalShadow(surfaceStyle, offset = 2.dp, cornerRadius = shapeCorner)
     else -> this
   }
+}
 
 @Composable
-internal fun Modifier.videoDockTopRightSurface(style: VideoPlayerButtonStyle): Modifier =
-  when (style) {
-    VideoPlayerButtonStyle.FullIslandDock ->
-      this
-        .clip(IslandTopShape)
-        .background(IslandTopBg, IslandTopShape)
-        .border(BorderStroke(0.75.dp, IslandBorderBrush), IslandTopShape)
-        .padding(horizontal = 6.dp, vertical = 2.dp)
-    VideoPlayerButtonStyle.TrioGlassPills ->
-      this
-        .videoTrioSidePillSurface()
-        .padding(horizontal = 6.dp, vertical = 2.dp)
-    VideoPlayerButtonStyle.GhostPill ->
-      this
-        .clip(CircleShape)
-        .background(GhostTopBg, CircleShape)
-        .border(0.75.dp, GhostTopBorder, CircleShape)
-        .padding(horizontal = 6.dp, vertical = 2.dp)
-    VideoPlayerButtonStyle.SoftSquircle ->
-      this
-        .clip(SquircleTopShape)
-        .background(SquircleTopBg, SquircleTopShape)
-        .border(0.7.dp, SquircleTopBorder, SquircleTopShape)
-        .padding(horizontal = 6.dp, vertical = 2.dp)
-    VideoPlayerButtonStyle.Default -> this
-  }
+internal fun Modifier.videoIslandDockSurface(): Modifier {
+  val palette = rememberVideoDockPalette(VideoPlayerButtonStyle.FullIslandDock)
+  return this
+    .applyDockShadow(palette, shapeCorner = 14.dp)
+    .clip(palette.dockShape)
+    .background(palette.dockBg, palette.dockShape)
+    .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette)), palette.dockShape)
+}
 
 @Composable
+internal fun Modifier.videoDockTopBackSurface(style: VideoPlayerButtonStyle): Modifier {
+  if (style == VideoPlayerButtonStyle.Default) return this
+  val palette = rememberVideoDockPalette(style)
+  return this
+    .applyDockShadow(palette)
+    .clip(palette.topShape)
+    .background(palette.topBg, palette.topShape)
+    .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette)), palette.topShape)
+}
+
+@Composable
+internal fun Modifier.videoDockTopTitleSurface(style: VideoPlayerButtonStyle): Modifier {
+  if (!videoDockTopTitleHasBorder(style)) return this
+  val palette = rememberVideoDockPalette(style)
+  return this
+    .applyDockShadow(palette)
+    .clip(palette.topShape)
+    .background(palette.titleBg, palette.topShape)
+    .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette, alphaScale = 0.9f)), palette.topShape)
+}
+
+@Composable
+internal fun Modifier.videoDockTopRightSurface(style: VideoPlayerButtonStyle): Modifier {
+  if (style == VideoPlayerButtonStyle.Default) return this
+  val palette = rememberVideoDockPalette(style)
+  return this
+    .applyDockShadow(palette)
+    .clip(palette.topShape)
+    .background(palette.topBg, palette.topShape)
+    .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette)), palette.topShape)
+    .padding(horizontal = 6.dp, vertical = 2.dp)
+}
+
 internal fun videoDockTopTitleHasBorder(style: VideoPlayerButtonStyle): Boolean =
   style == VideoPlayerButtonStyle.FullIslandDock || style == VideoPlayerButtonStyle.SoftSquircle
 
@@ -209,24 +334,11 @@ internal fun PillCoreTransport(
   enabled: Boolean = true,
 ) {
   val reduceMotion = AppMotion.playerReducedMotion()
+  val palette = rememberVideoDockPalette(style)
   val isIsland = style == VideoPlayerButtonStyle.FullIslandDock
   val isGhost = style == VideoPlayerButtonStyle.GhostPill
   val isSoftSquircle = style == VideoPlayerButtonStyle.SoftSquircle
   val scale = scaleFactor.coerceIn(0.75f, 1.3f)
-  val pillShape = if (isSoftSquircle) SquircleCoreShape else CircleShape
-  val pillBg = when {
-    isIsland -> IslandInnerPillBg
-    isGhost -> GhostCoreBg
-    isSoftSquircle -> SquircleCoreBg
-    else -> TrioCoreBg
-  }
-  val pillBorder = when {
-    isIsland -> Color.White.copy(alpha = 0.12f)
-    isGhost -> GhostCoreBorder
-    isSoftSquircle -> SquircleCoreBorder
-    else -> TrioCoreBorder
-  }
-  val pillBorderBrush = Brush.verticalGradient(listOf(pillBorder.copy(alpha = (pillBorder.alpha * 1.25f).coerceAtMost(1f)), pillBorder.copy(alpha = pillBorder.alpha * 0.7f)))
   val navSize = (36.dp * scale).coerceIn(30.dp, 46.dp)
   val playHeight = (38.dp * scale).coerceIn(32.dp, 48.dp)
   val playWidth by animateDpAsState(
@@ -240,6 +352,7 @@ internal fun PillCoreTransport(
   )
   val playCorner by animateDpAsState(
     targetValue = when {
+      palette.isRetro -> 0.dp
       isSoftSquircle -> (9.dp * scale).coerceIn(7.dp, 12.dp)
       isGhost -> playHeight / 2f
       isPlaying -> (13.dp * scale).coerceIn(10.dp, 16.dp)
@@ -249,29 +362,22 @@ internal fun PillCoreTransport(
     label = "pillCorePlayCorner",
   )
   val playShape = RoundedCornerShape(playCorner)
-  val accentColor = MaterialTheme.colorScheme.primary
-  val targetPlayBg =
-    when {
-      isIsland || isGhost || isSoftSquircle -> Color.White.copy(alpha = 0.94f)
-      isPlaying -> accentColor
-      else -> Color.White
-    }
   val playBg by animateColorAsState(
-    targetValue = targetPlayBg,
+    targetValue = palette.playBg,
     animationSpec = if (reduceMotion) snap() else tween(180),
     label = "pillCorePlayBg",
   )
-  val playFg = if (playBg.luminance() > 0.45f) Color(0xFF09090D) else Color.White
+  val playFg = if (playBg.luminance() > 0.55f) Color(0xFF0E0E12) else palette.playFg
   val hPad = if (isIsland) 5.dp else 6.dp
   val vPad = if (isIsland) 3.dp else 4.dp
-  val borderWidth = if (isGhost || isSoftSquircle) 0.75.dp else 0.6.dp
 
   Row(
     modifier =
       modifier
-        .clip(pillShape)
-        .background(pillBg, pillShape)
-        .border(BorderStroke(borderWidth, pillBorderBrush), pillShape)
+        .applyDockShadow(palette)
+        .clip(palette.coreShape)
+        .background(palette.coreBg, palette.coreShape)
+        .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette)), palette.coreShape)
         .padding(horizontal = hPad, vertical = vPad),
     horizontalArrangement = Arrangement.spacedBy(4.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -283,8 +389,8 @@ internal fun PillCoreTransport(
         modifier =
           Modifier
             .size(navSize)
-            .clip(CircleShape)
-            .tvFocusHighlight(CircleShape, enabled = prevEnabled)
+            .clip(if (palette.isRetro) RoundedCornerShape(0.dp) else CircleShape)
+            .tvFocusHighlight(if (palette.isRetro) RoundedCornerShape(0.dp) else CircleShape, enabled = prevEnabled)
             .appPressFeedback(prevInteraction, enabled = prevEnabled, pressedScale = 0.86f, reduceMotion = reduceMotion)
             .clickable(
               enabled = prevEnabled,
@@ -298,7 +404,7 @@ internal fun PillCoreTransport(
         Icon(
           imageVector = Icons.RoundedFilled.SkipPrevious,
           contentDescription = stringResource(R.string.pref_gesture_media_previous),
-          tint = Color.White.copy(alpha = if (prevEnabled) 0.92f else 0.36f),
+          tint = palette.ink.copy(alpha = if (prevEnabled) 0.94f else 0.36f),
           modifier = Modifier.size((20.dp * scale).coerceIn(16.dp, 26.dp)),
         )
       }
@@ -312,6 +418,13 @@ internal fun PillCoreTransport(
           .height(playHeight)
           .clip(playShape)
           .background(playBg, playShape)
+          .then(
+            if (palette.isRetro || palette.isSignatureHardShadow) {
+              Modifier.border(1.5.dp, palette.borderColor, playShape)
+            } else {
+              Modifier
+            },
+          )
           .tvFocusHighlight(playShape, enabled = enabled)
           .appPressFeedback(playInteraction, enabled = enabled, pressedScale = 0.90f, reduceMotion = reduceMotion)
           .clickable(
@@ -337,8 +450,8 @@ internal fun PillCoreTransport(
         modifier =
           Modifier
             .size(navSize)
-            .clip(CircleShape)
-            .tvFocusHighlight(CircleShape, enabled = nextEnabled)
+            .clip(if (palette.isRetro) RoundedCornerShape(0.dp) else CircleShape)
+            .tvFocusHighlight(if (palette.isRetro) RoundedCornerShape(0.dp) else CircleShape, enabled = nextEnabled)
             .appPressFeedback(nextInteraction, enabled = nextEnabled, pressedScale = 0.86f, reduceMotion = reduceMotion)
             .clickable(
               enabled = nextEnabled,
@@ -352,7 +465,7 @@ internal fun PillCoreTransport(
         Icon(
           imageVector = Icons.RoundedFilled.SkipNext,
           contentDescription = stringResource(R.string.pref_gesture_media_next),
-          tint = Color.White.copy(alpha = if (nextEnabled) 0.92f else 0.36f),
+          tint = palette.ink.copy(alpha = if (nextEnabled) 0.94f else 0.36f),
           modifier = Modifier.size((20.dp * scale).coerceIn(16.dp, 26.dp)),
         )
       }
@@ -366,6 +479,7 @@ internal fun BottomIslandDockShell(
   seekbarContent: (@Composable () -> Unit)?,
   controlsContent: @Composable () -> Unit,
 ) {
+  val palette = rememberVideoDockPalette(VideoPlayerButtonStyle.FullIslandDock)
   Column(
     modifier =
       modifier
@@ -374,10 +488,13 @@ internal fun BottomIslandDockShell(
         .padding(horizontal = 14.dp, vertical = 8.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    if (seekbarContent != null) {
-      seekbarContent()
-    }
-    CompositionLocalProvider(LocalBorderlessPlayerControls provides true) {
+    CompositionLocalProvider(
+      LocalContentColor provides palette.ink,
+      LocalBorderlessPlayerControls provides true,
+    ) {
+      if (seekbarContent != null) {
+        seekbarContent()
+      }
       controlsContent()
     }
   }
@@ -391,26 +508,24 @@ internal fun DockSidePillWrapper(
   content: @Composable () -> Unit,
 ) {
   if (!hasContent) return
-  CompositionLocalProvider(LocalBorderlessPlayerControls provides true) {
+  val palette = rememberVideoDockPalette(style)
+  val wrapSide = style == VideoPlayerButtonStyle.GhostPill || style == VideoPlayerButtonStyle.SoftSquircle
+  CompositionLocalProvider(
+    LocalBorderlessPlayerControls provides true,
+    LocalContentColor provides palette.ink,
+  ) {
     Box(
       modifier =
         modifier.then(
-          when (style) {
-            VideoPlayerButtonStyle.TrioGlassPills ->
-              Modifier.videoTrioSidePillSurface().padding(horizontal = 6.dp, vertical = 2.dp)
-            VideoPlayerButtonStyle.GhostPill ->
-              Modifier
-                .clip(CircleShape)
-                .background(GhostSideBg, CircleShape)
-                .border(0.75.dp, GhostSideBorder, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-            VideoPlayerButtonStyle.SoftSquircle ->
-              Modifier
-                .clip(SquircleSideShape)
-                .background(SquircleSideBg, SquircleSideShape)
-                .border(0.7.dp, SquircleSideBorder, SquircleSideShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-            else -> Modifier
+          if (wrapSide) {
+            Modifier
+              .applyDockShadow(palette)
+              .clip(palette.sideShape)
+              .background(palette.sideBg, palette.sideShape)
+              .border(BorderStroke(palette.borderWidth, dockBorderBrush(palette, alphaScale = 0.88f)), palette.sideShape)
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+          } else {
+            Modifier
           },
         ),
       contentAlignment = Alignment.Center,

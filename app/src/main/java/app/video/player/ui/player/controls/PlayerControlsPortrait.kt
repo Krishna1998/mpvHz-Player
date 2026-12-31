@@ -84,6 +84,7 @@ fun TopPlayerControlsPortrait(
     ) {
       val activeButtonStyle = LocalVideoPlayerButtonStyle.current
       val isDockActive = activeButtonStyle.usesClearCenterDock()
+      val dockPalette = rememberVideoDockPalette(activeButtonStyle)
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (isDockActive) 8.dp else 0.dp),
@@ -93,7 +94,7 @@ fun TopPlayerControlsPortrait(
           ControlsButton(
             icon = Icons.RoundedFilled.ArrowBack,
             onClick = onBackPress,
-            color = if (isDockActive) Color.White else playerButtonContentColor(),
+            color = if (isDockActive) dockPalette.ink else playerButtonContentColor(),
             modifier =
               Modifier
                 .size(backSize)
@@ -125,12 +126,15 @@ fun TopPlayerControlsPortrait(
                       .padding(horizontal = if (hasTitleBorder) 12.dp else 4.dp, vertical = 4.dp),
                 ) {
                   androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides Color.White,
+                    androidx.compose.material3.LocalContentColor provides
+                      if (hasTitleBorder) dockPalette.ink else Color.White,
                   ) {
                     AnimatedVideoTitleRow(
                       mediaTitle = mediaTitle,
                       playlistInfo = viewModel.getPlaylistInfo(),
-                      playlistColor = Color.White.copy(alpha = 0.72f),
+                      playlistColor =
+                        if (hasTitleBorder) dockPalette.mutedInk
+                        else Color.White.copy(alpha = 0.72f),
                     )
                   }
                 }
