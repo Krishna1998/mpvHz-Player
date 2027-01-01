@@ -1134,6 +1134,37 @@ object AdvancedPreferencesScreen : Screen {
                 )
 
                 PreferenceDivider()
+                val enableLuaScripts by preferences.enableLuaScripts.collectAsState()
+                val selectedLuaScripts by preferences.selectedLuaScripts.collectAsState()
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_manage_lua_scripts_title),
+                    title = { Text(stringResource(R.string.pref_section_scripts)) },
+                    summary = {
+                      Text(
+                        text = if (enableLuaScripts) {
+                          val count = selectedLuaScripts.size
+                          if (count == 1) "Enabled · 1 script selected" else "Enabled · $count scripts selected"
+                        } else {
+                          "Tap to enable, add & manage .lua / .js scripts"
+                        },
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Code,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      backStack.navigateTo(LuaScriptsScreen)
+                    },
+                  )
+                }
+
+                PreferenceDivider()
                 ExpressivePreferenceItem {
                   Preference(
                     modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_input_conf),
