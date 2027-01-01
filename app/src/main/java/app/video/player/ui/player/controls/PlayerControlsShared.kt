@@ -153,21 +153,7 @@ internal fun Modifier.playerTitleMarquee(): Modifier =
   if (AppMotion.playerReducedMotion()) {
     this
   } else {
-    this
-      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-      .drawWithContent {
-        drawContent()
-        drawRect(
-          brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-            0f to Color.Transparent,
-            0.05f to Color.Black,
-            0.88f to Color.Black,
-            1f to Color.Transparent,
-          ),
-          blendMode = BlendMode.DstIn,
-        )
-      }
-      .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800)
+    this.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800)
   }
 
 @Composable
