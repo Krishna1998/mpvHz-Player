@@ -2690,14 +2690,10 @@
   <string name="pref_nav_bar_style_slim_multi_glow_summary">Ultra-minimal icon capsule with glowing bottom hairline beam and soft halo</string>
   <string name="pref_nav_bar_style_hairline_labeled_title">Hairline Labeled Aurora</string>
   <string name="pref_nav_bar_style_hairline_labeled_summary">Compact hairline pill with tab labels and upward glowing aurora wash</string>
-  <string name="pref_nav_bar_style_chromatic_dots_title">Chromatic Hairline Dots</string>
-  <string name="pref_nav_bar_style_chromatic_dots_summary">Resting tinted dots per tab with a gliding hairline frame</string>
   <string name="pref_nav_bar_style_prism_expand_title">Prism Expand Pill</string>
   <string name="pref_nav_bar_style_prism_expand_summary">Active tab expands into a colored hairline capsule with its label</string>
   <string name="pref_nav_bar_style_beam_dock_title">Horizon Color Beam Dock</string>
   <string name="pref_nav_bar_style_beam_dock_summary">Full-width zero-lag bottom dock with a glowing top edge beam</string>
-  <string name="pref_nav_bar_style_glow_orb_title">Floating Glow Orb</string>
-  <string name="pref_nav_bar_style_glow_orb_summary">Minimal hairline bar with a color-matched glowing frame around the active tab</string>
   <string name="pref_border_style_title">Card &amp; button borders</string>
   <string name="pref_border_style_crisp_title">Crisp (Default)</string>
   <string name="pref_border_style_crisp_summary">Clear specular glass outlines around buttons, cards, and bars</string>

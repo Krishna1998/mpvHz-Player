@@ -201,22 +201,6 @@ object PreferencesScreen : Screen {
                 Box(Modifier.fillMaxWidth(0.55f).height(7.dp).background(accent.copy(alpha = 0.25f), CircleShape))
                 Box(Modifier.padding(bottom = 1.dp).size(width = 16.dp, height = 2.dp).background(accent, CircleShape))
               }
-            BottomNavigationBarStyle.ChromaticHairlineDots ->
-              Box(
-                Modifier
-                  .size(width = 38.dp, height = 12.dp)
-                  .background(bg, CircleShape)
-                  .border(1.dp, outline, CircleShape)
-                  .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                  Box(Modifier.size(4.dp).background(Color(0xFFFF9F43), CircleShape))
-                  Box(Modifier.size(5.dp).background(Color(0xFF38BDF8), CircleShape))
-                  Box(Modifier.size(4.dp).background(Color(0xFFFF4D8D), CircleShape))
-                  Box(Modifier.size(4.dp).background(Color(0xFF2DD4BF), CircleShape))
-                }
-              }
             BottomNavigationBarStyle.PrismExpandPill ->
               Box(
                 Modifier
@@ -242,21 +226,6 @@ object PreferencesScreen : Screen {
                 contentAlignment = Alignment.TopCenter,
               ) {
                 Box(Modifier.size(width = 18.dp, height = 2.5.dp).background(accent, RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp)))
-              }
-            BottomNavigationBarStyle.FloatingGlowOrb ->
-              Box(
-                Modifier
-                  .size(width = 38.dp, height = 13.dp)
-                  .background(bg, CircleShape)
-                  .border(1.dp, outline.copy(alpha = 0.7f), CircleShape),
-                contentAlignment = Alignment.Center,
-              ) {
-                Box(
-                  Modifier
-                    .size(width = 11.dp, height = 9.dp)
-                    .background(accent.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
-                    .border(1.dp, accent, RoundedCornerShape(4.dp)),
-                )
               }
           }
         },
@@ -559,10 +528,8 @@ object PreferencesScreen : Screen {
       when (bottomNavStyle) {
         BottomNavigationBarStyle.SlimHairlineMultiGlow -> "Slim Hairline Multi-Glow"
         BottomNavigationBarStyle.HairlineLabeledAurora -> "Hairline Labeled Aurora"
-        BottomNavigationBarStyle.ChromaticHairlineDots -> "Chromatic Hairline Dots"
         BottomNavigationBarStyle.PrismExpandPill -> "Prism Expand Pill"
         BottomNavigationBarStyle.HorizonColorBeamDock -> "Horizon Color Beam Dock"
-        BottomNavigationBarStyle.FloatingGlowOrb -> "Floating Glow Orb"
       }
 
     return listOf(

@@ -97,6 +97,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
@@ -1088,30 +1089,28 @@ internal fun ExpressivePillNavigationBar(
     if (usePerTabColors) mainTabGlowColor(tab, isLight = !isDarkTheme) else themeAccent
 
   val targetActiveAccent = tabColor(selectedTab)
+  val smoothEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
   val activeAccent by animateColorAsState(
     targetValue = targetActiveAccent,
-    animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
+    animationSpec = if (reducedMotion) snap() else tween(280, easing = smoothEase),
     label = "nav_active_accent",
   )
   val glowStrength by animateFloatAsState(
     targetValue = if (glowEnabled) 1f else 0f,
-    animationSpec = if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
+    animationSpec = if (reducedMotion) snap() else tween(280, easing = smoothEase),
     label = "navigation_glow",
   )
 
   val isFullDocked = navBarStyle.isFullDockedBar
   val isPrismExpand = navBarStyle == BottomNavigationBarStyle.PrismExpandPill
-  val isDotsStyle = navBarStyle == BottomNavigationBarStyle.ChromaticHairlineDots
-  val isOrbStyle = navBarStyle == BottomNavigationBarStyle.FloatingGlowOrb
   val isSlimIconsOnly = navBarStyle == BottomNavigationBarStyle.SlimHairlineMultiGlow
   val isLabeledAurora = navBarStyle == BottomNavigationBarStyle.HairlineLabeledAurora
-  val showLabelsStyle = isLabeledAurora || isPrismExpand || isFullDocked || isOrbStyle
+  val showLabelsStyle = isLabeledAurora || isPrismExpand || isFullDocked
 
   val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
   val iconSize = when {
     isSlimIconsOnly -> 22.dp
     isPrismExpand -> 20.dp
-    isOrbStyle -> 20.dp
     compactIconsOrTablet(isTablet) -> 22.dp
     else -> 21.dp
   }
@@ -1120,11 +1119,11 @@ internal fun ExpressivePillNavigationBar(
   val effectiveNavLabelVisibility = if (shrinkNavBarOnScroll) NavigationBarState.navLabelVisibility else 1f
   val animatedLabelFraction by animateFloatAsState(
     targetValue = if (!showLabelsStyle || hideNavBarLabels) 0f else effectiveNavLabelVisibility,
-    animationSpec = if (reducedMotion) snap() else tween(240, easing = FastOutSlowInEasing),
+    animationSpec = if (reducedMotion) snap() else tween(240, easing = smoothEase),
     label = "navigation_labels",
   )
   val effectiveLabelFraction = when {
-    isSlimIconsOnly || isDotsStyle -> 0f
+    isSlimIconsOnly -> 0f
     isPrismExpand -> if (hideNavBarLabels) 0f else 1f
     else -> (labelFraction ?: animatedLabelFraction)
   }
@@ -1132,8 +1131,6 @@ internal fun ExpressivePillNavigationBar(
   val baseTrackHeight = when (navBarStyle) {
     BottomNavigationBarStyle.SlimHairlineMultiGlow -> 50.dp
     BottomNavigationBarStyle.PrismExpandPill -> 52.dp
-    BottomNavigationBarStyle.ChromaticHairlineDots -> 56.dp
-    BottomNavigationBarStyle.FloatingGlowOrb -> 46.dp + labelHeight * effectiveLabelFraction
     BottomNavigationBarStyle.HairlineLabeledAurora -> 46.dp + labelHeight * effectiveLabelFraction
     BottomNavigationBarStyle.HorizonColorBeamDock -> 48.dp + labelHeight * effectiveLabelFraction
   }
@@ -1351,7 +1348,27 @@ internal fun ExpressivePillNavigationBar(
         },
     ) {
       if (isPrismExpand) {
-        // Style 4: Prism Expand Pill — active tab smoothly expands into its colored hairline capsule
+        // Style 3: Prism Expand Pill — silky draw-phase expansion with zero modifier churn
+        val expandSpec = if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.92f, stiffness = 320f)
+        val colorSpec = if (reducedMotion) snap<Color>() else tween(260, easing = smoothEase)
+        val dashEffect = remember(useDashed, density) {
+          if (useDashed) {
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+              floatArrayOf(with(density) { 4.dp.toPx() }, with(density) { 3.dp.toPx() }),
+              0f,
+            )
+          } else {
+            null
+          }
+        }
+        val pillStrokeWidthPx = with(density) { (if (retroPalette != null) 1.5.dp else 1.dp).toPx() }
+        val pillCornerPx = with(density) {
+          when {
+            retroPalette != null -> 0f
+            sigPalette != null -> sigPalette.controlCornerRadius.toPx()
+            else -> 24.dp.toPx()
+          }
+        }
         Row(
           modifier = Modifier
             .fillMaxSize()
@@ -1364,51 +1381,40 @@ internal fun ExpressivePillNavigationBar(
             key(tab) {
               val isSelected = index == selectedIndex
               val accent = tabColor(tab)
-              val itemWeight by animateFloatAsState(
-                targetValue = if (isSelected) 2.05f else 1f,
-                animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
-                label = "prism_weight_$index",
+              val expandProgress by animateFloatAsState(
+                targetValue = if (isSelected) 1f else 0f,
+                animationSpec = expandSpec,
+                label = "prism_expand_$index",
               )
               val contentColor by animateColorAsState(
                 targetValue = if (isSelected) accent else inactiveBaseTint,
-                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                animationSpec = colorSpec,
                 label = "prism_color_$index",
               )
-              val pillBgAlpha by animateFloatAsState(
-                targetValue = if (isSelected) (if (isDarkTheme) 0.18f else 0.14f) else 0f,
-                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
-                label = "prism_bg_$index",
-              )
-              val pillBorderAlpha by animateFloatAsState(
-                targetValue = if (isSelected) 0.85f else 0f,
-                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
-                label = "prism_border_$index",
-              )
+              val bgMaxAlpha = if (isDarkTheme) 0.18f else 0.14f
               Box(
                 modifier = Modifier
-                  .weight(itemWeight)
+                  .weight(1f + 1.05f * expandProgress)
                   .fillMaxHeight()
                   .then(if (isSelected) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
-                  .tvFocusHighlight(innerPillClipShape, focusedScale = 1.03f)
+                  .tvFocusHighlight(innerPillClipShape, focusedScale = 1.02f)
                   .clip(innerPillClipShape)
-                  .background(accent.copy(alpha = pillBgAlpha), innerPillClipShape)
-                  .voidDashedBorder(
-                    enabled = useDashed && pillBorderAlpha > 0.05f,
-                    color = accent.copy(alpha = pillBorderAlpha),
-                    cornerRadius = ctrlCornerDp,
-                    strokeWidth = 1.dp,
-                  )
-                  .then(
-                    if (!useDashed && pillBorderAlpha > 0.05f) {
-                      Modifier.border(
-                        width = if (retroPalette != null) 1.5.dp else 1.dp,
-                        color = accent.copy(alpha = pillBorderAlpha),
-                        shape = innerPillClipShape,
+                  .drawBehind {
+                    val p = expandProgress.coerceIn(0f, 1f)
+                    if (p > 0.005f) {
+                      val cr = if (retroPalette != null || sigPalette != null) pillCornerPx else size.height / 2f
+                      val cornerR = androidx.compose.ui.geometry.CornerRadius(cr, cr)
+                      drawRoundRect(
+                        color = accent.copy(alpha = bgMaxAlpha * p),
+                        cornerRadius = cornerR,
                       )
-                    } else {
-                      Modifier
-                    },
-                  )
+                      drawRoundRect(
+                        color = accent.copy(alpha = 0.85f * p),
+                        cornerRadius = cornerR,
+                        style = Stroke(width = pillStrokeWidthPx, pathEffect = dashEffect),
+                      )
+                    }
+                  }
                   .selectable(
                     selected = isSelected,
                     role = Role.Tab,
@@ -1423,11 +1429,25 @@ internal fun ExpressivePillNavigationBar(
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  horizontalArrangement = Arrangement.Center,
                   modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                   MainTabIcon(tab, contentColor, null, iconSize)
-                  if (isSelected && effectiveLabelFraction > 0f) {
+                  androidx.compose.animation.AnimatedVisibility(
+                    visible = isSelected && effectiveLabelFraction > 0f,
+                    enter = androidx.compose.animation.fadeIn(
+                      if (reducedMotion) snap() else tween(200, delayMillis = 45, easing = smoothEase),
+                    ) + androidx.compose.animation.expandHorizontally(
+                      animationSpec = if (reducedMotion) snap() else tween(240, easing = smoothEase),
+                      expandFrom = Alignment.Start,
+                    ),
+                    exit = androidx.compose.animation.fadeOut(
+                      if (reducedMotion) snap() else tween(110, easing = FastOutSlowInEasing),
+                    ) + androidx.compose.animation.shrinkHorizontally(
+                      animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                      shrinkTowards = Alignment.Start,
+                    ),
+                  ) {
                     Text(
                       text = labels[index],
                       style = labelStyle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
@@ -1435,6 +1455,7 @@ internal fun ExpressivePillNavigationBar(
                       maxLines = 1,
                       softWrap = false,
                       overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.padding(start = 5.dp),
                     )
                   }
                 }
@@ -1443,7 +1464,15 @@ internal fun ExpressivePillNavigationBar(
           }
         }
       } else {
-        // Shared silky GPU-cheap sliding glow indicator for styles 1, 2, 3, 5, 6
+        // Silky cached GPU-cheap sliding glow indicator for SlimHairlineMultiGlow, HairlineLabeledAurora, HorizonColorBeamDock
+        val haloBrush = remember(activeAccent, glowStrength) {
+          Brush.radialGradient(
+            colors = listOf(activeAccent.copy(alpha = 0.25f * glowStrength), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset.Zero,
+            radius = 120f,
+          )
+        }
+        val beamCornerZero = retroPalette != null
         Box(
           Modifier
             .matchParentSize()
@@ -1455,31 +1484,15 @@ internal fun ExpressivePillNavigationBar(
               val slotW = usableW / count
               val centerX = insetPx + slotW * (motion.frame.position + 0.5f)
               val slotLeft = insetPx + slotW * motion.frame.position
-              val cornerR =
-                when {
-                  retroPalette != null -> androidx.compose.ui.geometry.CornerRadius.Zero
-                  sigPalette != null -> androidx.compose.ui.geometry.CornerRadius(sigPalette.controlCornerRadius.toPx())
-                  else -> androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
-                }
-              val dashEffect =
-                if (useDashed) {
-                  androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                } else {
-                  null
-                }
               when (navBarStyle) {
                 BottomNavigationBarStyle.SlimHairlineMultiGlow -> {
-                  // Soft radial GPU halo + glowing bottom hairline beam
                   if (glowStrength > 0.01f) {
-                    drawCircle(
-                      brush = Brush.radialGradient(
-                        colors = listOf(activeAccent.copy(alpha = 0.24f * glowStrength), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.54f),
-                        radius = maxOf(slotW * 0.58f, size.height * 0.55f),
-                      ),
-                      radius = maxOf(slotW * 0.58f, size.height * 0.55f),
-                      center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.54f),
-                    )
+                    val scaleR = maxOf(slotW * 0.58f, size.height * 0.58f) / 120f
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(centerX, size.height * 0.54f)
+                    drawContext.canvas.scale(scaleR, scaleR)
+                    drawCircle(brush = haloBrush, radius = 120f, center = androidx.compose.ui.geometry.Offset.Zero)
+                    drawContext.canvas.restore()
                   }
                   val beamW = 26.dp.toPx().coerceAtMost(slotW * 0.65f)
                   val beamH = 2.5.dp.toPx()
@@ -1489,28 +1502,25 @@ internal fun ExpressivePillNavigationBar(
                       color = activeAccent.copy(alpha = 0.30f * glowStrength),
                       topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.65f, beamTop - 2.dp.toPx()),
                       size = androidx.compose.ui.geometry.Size(beamW * 1.3f, beamH + 4.dp.toPx()),
-                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                      cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
                     )
                   }
                   drawRoundRect(
                     color = activeAccent,
                     topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, beamTop),
                     size = androidx.compose.ui.geometry.Size(beamW, beamH),
-                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
+                    cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
                   )
                 }
                 BottomNavigationBarStyle.HairlineLabeledAurora -> {
-                  // Upward radial aurora wash + crisp bottom hairline beam
                   if (glowStrength > 0.01f) {
-                    drawRect(
-                      brush = Brush.radialGradient(
-                        colors = listOf(activeAccent.copy(alpha = 0.28f * glowStrength), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.98f),
-                        radius = maxOf(slotW * 0.72f, size.height * 0.95f),
-                      ),
-                      topLeft = androidx.compose.ui.geometry.Offset(slotLeft, 0f),
-                      size = androidx.compose.ui.geometry.Size(slotW, size.height),
-                    )
+                    val scaleX = maxOf(slotW * 0.78f, size.height * 0.90f) / 120f
+                    val scaleY = (size.height * 1.05f) / 120f
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(centerX, size.height * 0.98f)
+                    drawContext.canvas.scale(scaleX, scaleY)
+                    drawCircle(brush = haloBrush, radius = 120f, center = androidx.compose.ui.geometry.Offset.Zero)
+                    drawContext.canvas.restore()
                   }
                   val beamW = 30.dp.toPx().coerceAtMost(slotW * 0.70f)
                   val beamH = 2.5.dp.toPx()
@@ -1520,38 +1530,17 @@ internal fun ExpressivePillNavigationBar(
                       color = activeAccent.copy(alpha = 0.28f * glowStrength),
                       topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.62f, beamTop - 1.5.dp.toPx()),
                       size = androidx.compose.ui.geometry.Size(beamW * 1.24f, beamH + 3.dp.toPx()),
-                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                      cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
                     )
                   }
                   drawRoundRect(
                     color = activeAccent,
                     topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, beamTop),
                     size = androidx.compose.ui.geometry.Size(beamW, beamH),
-                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
-                  )
-                }
-                BottomNavigationBarStyle.ChromaticHairlineDots -> {
-                  // Gliding hairline frame around the active tab
-                  val padY = 5.dp.toPx()
-                  val frameW = (slotW - 4.dp.toPx()).coerceAtLeast(32.dp.toPx())
-                  val frameH = (size.height - padY * 2f).coerceAtLeast(28.dp.toPx())
-                  val frameLeft = (centerX - frameW / 2f).coerceIn(insetPx, (size.width - insetPx - frameW).coerceAtLeast(insetPx))
-                  drawRoundRect(
-                    color = activeAccent.copy(alpha = if (isDarkTheme) 0.14f else 0.12f),
-                    topLeft = androidx.compose.ui.geometry.Offset(frameLeft, padY),
-                    size = androidx.compose.ui.geometry.Size(frameW, frameH),
-                    cornerRadius = cornerR,
-                  )
-                  drawRoundRect(
-                    color = activeAccent.copy(alpha = 0.78f),
-                    topLeft = androidx.compose.ui.geometry.Offset(frameLeft, padY),
-                    size = androidx.compose.ui.geometry.Size(frameW, frameH),
-                    cornerRadius = cornerR,
-                    style = Stroke(width = if (retroPalette != null) 1.5.dp.toPx() else 1.dp.toPx(), pathEffect = dashEffect),
+                    cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
                   )
                 }
                 BottomNavigationBarStyle.HorizonColorBeamDock -> {
-                  // Top neon edge laser beam + soft downward wash
                   if (glowStrength > 0.01f) {
                     drawRect(
                       brush = Brush.verticalGradient(
@@ -1570,45 +1559,14 @@ internal fun ExpressivePillNavigationBar(
                       color = activeAccent.copy(alpha = 0.30f * glowStrength),
                       topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.62f, 0f),
                       size = androidx.compose.ui.geometry.Size(beamW * 1.24f, beamH + 3.dp.toPx()),
-                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                      cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
                     )
                   }
                   drawRoundRect(
                     color = activeAccent,
                     topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, 0f),
                     size = androidx.compose.ui.geometry.Size(beamW, beamH),
-                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
-                  )
-                }
-                BottomNavigationBarStyle.FloatingGlowOrb -> {
-                  // Crisp color-matched glowing rounded orb frame behind active tab
-                  val orbW = minOf(52.dp.toPx(), slotW - 6.dp.toPx()).coerceAtLeast(34.dp.toPx())
-                  val orbH = (size.height - 12.dp.toPx()).coerceAtLeast(30.dp.toPx())
-                  val orbLeft = centerX - orbW / 2f
-                  val orbTop = (size.height - orbH) / 2f
-                  val orbR =
-                    when {
-                      retroPalette != null -> androidx.compose.ui.geometry.CornerRadius.Zero
-                      sigPalette != null -> androidx.compose.ui.geometry.CornerRadius(sigPalette.controlCornerRadius.toPx())
-                      else -> androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
-                    }
-                  if (glowStrength > 0.01f) {
-                    drawCircle(
-                      brush = Brush.radialGradient(
-                        colors = listOf(activeAccent.copy(alpha = 0.24f * glowStrength), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(centerX, size.height / 2f),
-                        radius = orbW * 0.85f,
-                      ),
-                      radius = orbW * 0.85f,
-                      center = androidx.compose.ui.geometry.Offset(centerX, size.height / 2f),
-                    )
-                  }
-                  drawRoundRect(
-                    color = activeAccent.copy(alpha = 0.82f),
-                    topLeft = androidx.compose.ui.geometry.Offset(orbLeft, orbTop),
-                    size = androidx.compose.ui.geometry.Size(orbW, orbH),
-                    cornerRadius = orbR,
-                    style = Stroke(width = if (retroPalette != null) 1.5.dp.toPx() else 1.25.dp.toPx(), pathEffect = dashEffect),
+                    cornerRadius = if (beamCornerZero) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
                   )
                 }
                 BottomNavigationBarStyle.PrismExpandPill -> Unit
@@ -1627,27 +1585,31 @@ internal fun ExpressivePillNavigationBar(
               key(tab) {
                 val isSelected = index == selectedIndex
                 val perColor = tabColor(tab)
-                val targetContentColor =
-                  when {
-                    isSelected -> perColor
-                    isDotsStyle -> androidx.compose.ui.graphics.lerp(inactiveBaseTint, perColor, 0.45f)
-                    else -> inactiveBaseTint
-                  }
+                val targetContentColor = if (isSelected) perColor else inactiveBaseTint
                 val contentColor by animateColorAsState(
                   targetValue = targetContentColor,
-                  animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                  animationSpec = if (reducedMotion) snap() else tween(260, easing = smoothEase),
                   label = "nav_tab_content_color",
                 )
+                val iconScale by animateFloatAsState(
+                  targetValue = if (isSelected) 1.06f else 1f,
+                  animationSpec = if (reducedMotion) snap() else tween(240, easing = smoothEase),
+                  label = "nav_tab_scale",
+                )
                 val iconOffsetY by animateFloatAsState(
-                  targetValue = if (isSelected && isSlimIconsOnly) -1.5f else 0f,
-                  animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                  targetValue = if (isSelected && isSlimIconsOnly) -1.5f else if (isSelected && isLabeledAurora) -1f else 0f,
+                  animationSpec = if (reducedMotion) snap() else tween(240, easing = smoothEase),
                   label = "nav_tab_lift",
                 )
                 Box(
                   modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .graphicsLayer { translationY = iconOffsetY * density.density },
+                    .graphicsLayer {
+                      translationY = iconOffsetY * density.density
+                      scaleX = iconScale
+                      scaleY = iconScale
+                    },
                   contentAlignment = Alignment.Center,
                 ) {
                   Column(
@@ -1656,17 +1618,7 @@ internal fun ExpressivePillNavigationBar(
                     modifier = Modifier.fillMaxHeight(),
                   ) {
                     MainTabIcon(tab, contentColor, null, iconSize)
-                    if (isDotsStyle) {
-                      Spacer(Modifier.height(4.dp))
-                      Box(
-                        modifier = Modifier
-                          .size(if (isSelected) 5.dp else 4.dp)
-                          .background(
-                            color = perColor.copy(alpha = if (isSelected) 1f else 0.55f),
-                            shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape,
-                          ),
-                      )
-                    } else if (effectiveLabelFraction > 0f && !isSlimIconsOnly) {
+                    if (effectiveLabelFraction > 0f && !isSlimIconsOnly) {
                       Spacer(Modifier.height(2.dp * effectiveLabelFraction))
                       Box(
                         modifier = Modifier
@@ -1680,7 +1632,7 @@ internal fun ExpressivePillNavigationBar(
                           text = labels[index],
                           style = labelStyle.copy(
                             fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
-                            fontSize = if (isOrbStyle) 9.sp else 10.sp,
+                            fontSize = 10.sp,
                           ),
                           color = contentColor,
                           maxLines = 1,

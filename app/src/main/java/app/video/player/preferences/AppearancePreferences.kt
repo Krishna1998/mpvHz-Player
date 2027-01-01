@@ -315,10 +315,6 @@ enum class BottomNavigationBarStyle(
     R.string.pref_nav_bar_style_hairline_labeled_title,
     R.string.pref_nav_bar_style_hairline_labeled_summary,
   ),
-  ChromaticHairlineDots(
-    R.string.pref_nav_bar_style_chromatic_dots_title,
-    R.string.pref_nav_bar_style_chromatic_dots_summary,
-  ),
   PrismExpandPill(
     R.string.pref_nav_bar_style_prism_expand_title,
     R.string.pref_nav_bar_style_prism_expand_summary,
@@ -326,10 +322,6 @@ enum class BottomNavigationBarStyle(
   HorizonColorBeamDock(
     R.string.pref_nav_bar_style_beam_dock_title,
     R.string.pref_nav_bar_style_beam_dock_summary,
-  ),
-  FloatingGlowOrb(
-    R.string.pref_nav_bar_style_glow_orb_title,
-    R.string.pref_nav_bar_style_glow_orb_summary,
   );
 
   val isFullDockedBar: Boolean

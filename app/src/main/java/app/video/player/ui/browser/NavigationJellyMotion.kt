@@ -45,7 +45,7 @@ internal data class NavigationJellyFrame(
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
   var calmMode: Boolean = false
   private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 760.0, 0.80)
-  private val calmPosition = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 520.0, 0.98)
+  private val calmPosition = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 340.0, 0.98)
   private val velocity = NavigationJellySpring(0.0, 420.0, 0.72)
   private val press = NavigationJellySpring(0.0, 820.0, 0.78)
   private val scaleX = NavigationJellySpring(1.0, 480.0, 0.60)
