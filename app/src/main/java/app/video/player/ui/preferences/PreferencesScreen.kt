@@ -96,9 +96,17 @@ import app.video.player.ui.theme.ConnectedLayout
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.LocalEmphasizedTypography
 import app.video.player.ui.theme.rememberConnectedShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.PathEffect
+import app.video.player.BuildConfig
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.RetroColorPalette
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -125,6 +133,8 @@ private data class SettingsDestination(
   val gradient: List<Color> = listOf(Color(0xFF00E5FF), Color(0xFF0091EA)),
   val pastelColor: Color = Color(0xFFD9C2FF),
   val experimental: Boolean = false,
+  val naTag: Boolean = false,
+  val dimmed: Boolean = false,
   val toggleChecked: Boolean? = null,
   val onToggleChange: ((Boolean) -> Unit)? = null,
   val onCustomClick: (() -> Unit)? = null,
@@ -316,16 +326,69 @@ object PreferencesScreen : Screen {
               )
             },
             navigationIcon = {
+              val navStyle = rememberSurfaceInterfaceStyle()
+              val navRetro = navStyle.retroPaletteOrNull()
+              val navSig = navStyle.signaturePaletteOrNull()
+              val navBorderScale = rememberSurfaceBorderScale()
+              val navMinimal = navStyle == SurfaceInterfaceStyle.MinimalOutline
+              val backShape = when {
+                navRetro != null -> RoundedCornerShape(0.dp)
+                navSig != null -> RoundedCornerShape(navSig.controlCornerRadius)
+                else -> CircleShape
+              }
+              val backBorder = when {
+                navRetro != null -> BorderStroke(1.5.dp, navRetro.border)
+                navSig != null && !navSig.useDashedBorders -> navSig.toBorderStroke(navBorderScale)
+                navMinimal -> BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f))
+                else -> null
+              }
+              val backDashedSig = navSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || navBorderScale > 0f) }
+              val hasBackShadow = navRetro != null || navSig?.hardShadowColor != null
               AppTooltipIconButton(
                 tooltipTitle = stringResource(R.string.back),
                 tooltipDescription = "Close Settings",
                 onClick = { backstack.popSafely() },
                 anchorPosition = TooltipAnchorPosition.Below,
+                modifier =
+                  Modifier
+                    .padding(start = 8.dp, end = 4.dp)
+                    .then(if (hasBackShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+                    .size(36.dp)
+                    .then(
+                      when {
+                        navRetro != null -> Modifier.retroHardShadow(navStyle, offset = 2.dp)
+                        navSig?.hardShadowColor != null ->
+                          Modifier.neoBrutalShadow(navStyle, offset = 2.dp, cornerRadius = navSig.controlCornerRadius)
+                        else -> Modifier
+                      },
+                    )
+                    .clip(backShape)
+                    .background(
+                      navRetro?.surfaceAlt
+                        ?: navSig?.surfaceAlt
+                        ?: if (navMinimal) Color.Transparent else colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                      backShape,
+                    )
+                    .softClayHighlight(navStyle, cornerRadius = navSig?.controlCornerRadius ?: 18.dp)
+                    .then(
+                      if (backDashedSig != null) {
+                        Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = backDashedSig.border.copy(alpha = (backDashedSig.border.alpha * if (backDashedSig.borderRespectsScale) navBorderScale else 1f).coerceIn(0f, 1f)),
+                          cornerRadius = backDashedSig.controlCornerRadius,
+                          strokeWidth = backDashedSig.borderWidth,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .then(if (backBorder != null) Modifier.border(backBorder, backShape) else Modifier),
               ) {
                 Icon(
                   Icons.RoundedFilled.ArrowBack,
                   contentDescription = stringResource(R.string.back),
-                  tint = colorScheme.onSurface,
+                  tint = navRetro?.ink ?: navSig?.ink ?: colorScheme.onSurface,
+                  modifier = Modifier.size(19.dp),
                 )
               }
             },
@@ -352,11 +415,11 @@ object PreferencesScreen : Screen {
             )
           }
 
-          // 2. Profile summary row (Android 17 Frosted Depth)
+          // 2. Profile summary row
           item(key = "clean_profile_summary") {
             ExpressiveProfileSummaryCard(
               profileName = profileName,
-              subtitle = stringResource(R.string.profile_edit),
+              subtitle = "Local profile",
               onClick = { onScreenSelected(ProfileScreen) },
             )
           }
@@ -372,6 +435,17 @@ object PreferencesScreen : Screen {
                 },
               )
             }
+          }
+
+          // 4. Subtle version footer
+          item(key = "preferences_version_footer") {
+            Text(
+              text = "Horizon Player · v${BuildConfig.VERSION_NAME}",
+              style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+              color = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+            )
           }
         }
       }
@@ -411,7 +485,7 @@ object PreferencesScreen : Screen {
         items = listOfNotNull(
           SettingsDestination(
             title = stringResource(R.string.pref_appearance_title),
-            summary = "Theme, AMOLED black, fonts",
+            summary = "Theme, colors & fonts",
             icon = Icons.RoundedFilled.Palette,
             screen = AppearancePreferencesScreen,
             gradient = listOf(Color(0xFFB388FF), Color(0xFF7C4DFF)),
@@ -428,7 +502,7 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_surface_style_title),
-            summary = "${stringResource(surfaceInterfaceStyle.titleRes)} • ${stringResource(surfaceInterfaceStyle.summaryRes)}",
+            summary = stringResource(surfaceInterfaceStyle.titleRes),
             icon = Icons.RoundedFilled.AutoAwesome,
             screen = PreferencesScreen,
             gradient = listOf(Color(0xFF40C4FF), Color(0xFF536DFE)),
@@ -469,27 +543,36 @@ object PreferencesScreen : Screen {
           } else {
             null
           },
-          SettingsDestination(
-            title = stringResource(R.string.pref_appearance_category_liquid_glass),
-            summary = listOf(
-              stringResource(R.string.pref_liquid_glass_optics),
-              stringResource(R.string.pref_liquid_glass_colors),
-              stringResource(R.string.pref_liquid_glass_highlights),
-            ).joinToString(", "),
-            icon = Icons.RoundedFilled.BlurOn,
-            screen = LiquidGlassPreferencesScreen,
-            gradient = listOf(Color(0xFF7C4DFF), Color(0xFF651FFF)),
-            pastelColor = Color(0xFFC9A7D8),
-            toggleChecked = liquidGlassEnabled,
-            onToggleChange = { enabled ->
-              appearancePreferences.liquidGlassEnabled.set(enabled)
-              if (enabled && !appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
-                appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.LiquidGlass)
-              } else if (!enabled && appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
-                appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.FrostedSatin)
-              }
-            },
-          ),
+          run {
+            val glassSupported = surfaceInterfaceStyle.usesBlurBackdrop
+            SettingsDestination(
+              title = stringResource(R.string.pref_appearance_category_liquid_glass),
+              summary = if (glassSupported) {
+                listOf(
+                  stringResource(R.string.pref_liquid_glass_optics),
+                  stringResource(R.string.pref_liquid_glass_colors),
+                  stringResource(R.string.pref_liquid_glass_highlights),
+                ).joinToString(", ")
+              } else {
+                "Requires Liquid Glass or Satin"
+              },
+              icon = Icons.RoundedFilled.BlurOn,
+              screen = LiquidGlassPreferencesScreen,
+              gradient = listOf(Color(0xFF7C4DFF), Color(0xFF651FFF)),
+              pastelColor = Color(0xFFC9A7D8),
+              naTag = !glassSupported,
+              dimmed = !glassSupported,
+              toggleChecked = liquidGlassEnabled,
+              onToggleChange = { enabled ->
+                appearancePreferences.liquidGlassEnabled.set(enabled)
+                if (enabled && !appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
+                  appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.LiquidGlass)
+                } else if (!enabled && appearancePreferences.surfaceInterfaceStyle.get().usesLiquidGlass) {
+                  appearancePreferences.surfaceInterfaceStyle.set(SurfaceInterfaceStyle.FrostedSatin)
+                }
+              },
+            )
+          },
         ),
       ),
       SettingsSection(
@@ -510,7 +593,7 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_layout_title),
-            summary = stringResource(R.string.pref_gesture),
+            summary = "Buttons, bars & controls",
             icon = Icons.RoundedFilled.Tune,
             screen = PlayerControlsPreferencesScreen,
             gradient = listOf(Color(0xFFFF4081), Color(0xFFC51162)),
@@ -548,7 +631,7 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_audio),
-            summary = stringResource(R.string.pref_audio_summary),
+            summary = "Channels, pitch, spatial & DRC",
             icon = Icons.RoundedFilled.Audiotrack,
             screen = AudioPreferencesScreen,
             gradient = listOf(Color(0xFF00B0FF), Color(0xFF2979FF)),
@@ -556,7 +639,7 @@ object PreferencesScreen : Screen {
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_codecs_title),
-            summary = stringResource(R.string.pref_codecs_summary),
+            summary = "Hardware & software codecs",
             icon = Icons.RoundedFilled.Memory,
             screen = CodecCapabilitiesScreen,
             gradient = listOf(Color(0xFFFFAB00), Color(0xFFFF6D00)),
@@ -580,7 +663,7 @@ object PreferencesScreen : Screen {
           } else null,
           SettingsDestination(
             title = stringResource(R.string.pref_folders_title),
-            summary = stringResource(R.string.pref_folders_summary),
+            summary = "Blacklist & hidden folders",
             icon = Icons.RoundedFilled.Folder,
             screen = FoldersPreferencesScreen,
             gradient = listOf(Color(0xFF2979FF), Color(0xFF1565C0)),
@@ -640,31 +723,57 @@ private fun SettingsSearchPillBar(
     isAndroid17 = true,
   )
 
-  val searchStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val searchStyle = rememberSurfaceInterfaceStyle()
   val searchRetro = searchStyle.retroPaletteOrNull()
-  val searchDashed = searchStyle.signaturePaletteOrNull()?.useDashedBorders == true
+  val searchSig = searchStyle.signaturePaletteOrNull()
+  val searchBorderScale = rememberSurfaceBorderScale()
+  val searchDashedSig = searchSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || searchBorderScale > 0f) }
+  val searchHasShadow = searchRetro != null || searchSig?.hardShadowColor != null
+  val searchCorner = when {
+    searchRetro != null -> 0.dp
+    searchSig != null -> searchSig.controlCornerRadius
+    else -> 24.dp
+  }
   val searchShape = when {
-    searchRetro != null -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
-    searchDashed -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    searchRetro != null -> RoundedCornerShape(0.dp)
+    searchSig != null -> RoundedCornerShape(searchCorner)
     else -> CircleShape
   }
   Surface(
     modifier = modifier
       .fillMaxWidth()
+      .then(if (searchHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+      .then(
+        when {
+          searchRetro != null -> Modifier.retroHardShadow(searchStyle, offset = 2.dp)
+          searchSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(searchStyle, offset = 2.dp, cornerRadius = searchCorner)
+          else -> Modifier
+        },
+      )
       .tvFocusHighlight(searchShape, focusedScale = 1.01f)
-      .appGlassSurface(shape = searchShape, containerColor = bg, enabled = glassEnabled && searchRetro == null)
+      .appGlassSurface(shape = searchShape, containerColor = bg, enabled = glassEnabled && searchRetro == null && searchSig == null)
       .clip(searchShape)
-      .voidDashedBorder(
-        enabled = searchDashed,
-        color = Color.White.copy(alpha = 0.46f),
-        cornerRadius = 10.dp,
+      .softClayHighlight(searchStyle, cornerRadius = searchCorner)
+      .then(
+        if (searchDashedSig != null) {
+          Modifier.voidDashedBorder(
+            enabled = true,
+            color = searchDashedSig.border.copy(alpha = (searchDashedSig.border.alpha * if (searchDashedSig.borderRespectsScale) searchBorderScale else 1f).coerceIn(0f, 1f)),
+            cornerRadius = searchCorner,
+            strokeWidth = searchDashedSig.borderWidth,
+          )
+        } else {
+          Modifier
+        },
       )
       .clickable(onClick = onClick),
     shape = searchShape,
-    color = if (glassEnabled && searchRetro == null) Color.Transparent else (searchRetro?.surface ?: bg),
+    color = if (glassEnabled && searchRetro == null && searchSig == null) Color.Transparent else (searchRetro?.surface ?: searchSig?.surface ?: bg),
     border = when {
-      searchRetro != null -> androidx.compose.foundation.BorderStroke(1.5.dp, searchRetro.border)
-      searchDashed -> null
+      searchRetro != null -> BorderStroke(1.5.dp, searchRetro.border)
+      searchSig?.useDashedBorders == true -> null
+      searchSig != null -> searchSig.toBorderStroke(searchBorderScale)
       else -> border
     },
   ) {
@@ -702,32 +811,77 @@ private fun ExpressiveProfileSummaryCard(
   val colorScheme = MaterialTheme.colorScheme
   val profileStyle = rememberSurfaceInterfaceStyle()
   val retro = profileStyle.retroPaletteOrNull()
-  val profileDashed = profileStyle.signaturePaletteOrNull()?.useDashedBorders == true
-  val glassEnabled = retro == null && liquidGlassActive()
-  val shape = when {
-    retro != null -> RoundedCornerShape(0.dp)
-    profileDashed -> RoundedCornerShape(14.dp)
-    else -> RoundedCornerShape(24.dp)
+  val profileSig = profileStyle.signaturePaletteOrNull()
+  val profileBorderScale = rememberSurfaceBorderScale()
+  val profileMinimal = profileStyle == SurfaceInterfaceStyle.MinimalOutline
+  val profileDashedSig = profileSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || profileBorderScale > 0f) }
+  val profileHasShadow = retro != null || profileSig?.hardShadowColor != null
+  val glassEnabled = retro == null && profileSig == null && liquidGlassActive()
+  val cardCorner = when {
+    retro != null -> 0.dp
+    profileSig != null -> profileSig.cardCornerRadius
+    else -> 24.dp
   }
-  val bg = retro?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
+  val shape = RoundedCornerShape(cardCorner)
+  val bg = retro?.surface ?: profileSig?.surface ?: settingsFrostedCardColor(isAndroid17 = true)
   val cardBorder = when {
     retro != null -> BorderStroke(1.5.dp, retro.border)
-    profileDashed -> null
+    profileSig?.useDashedBorders == true -> null
+    profileSig != null -> profileSig.toBorderStroke(profileBorderScale)
     else -> settingsFrostedCardBorder(isAndroid17 = true)
   }
   val displayName = profileName.ifBlank { stringResource(R.string.ui_profile) }
+  val avatarShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    profileSig != null -> RoundedCornerShape(profileSig.controlCornerRadius)
+    else -> CircleShape
+  }
+  val avatarBg = when {
+    retro != null -> retro.primary.copy(alpha = if (retro.isDark) 0.24f else 0.16f)
+    profileSig != null -> profileSig.primary.copy(alpha = if (profileSig.isDark) 0.22f else 0.16f)
+    profileMinimal -> colorScheme.surfaceContainerHighest
+    else -> colorScheme.primaryContainer
+  }
+  val avatarTint = when {
+    retro != null -> retro.primary
+    profileSig != null -> profileSig.primary
+    profileMinimal -> colorScheme.onSurface
+    else -> colorScheme.onPrimaryContainer
+  }
+  val editPillShape = when {
+    retro != null -> RoundedCornerShape(0.dp)
+    profileSig != null -> RoundedCornerShape(profileSig.controlCornerRadius)
+    else -> CircleShape
+  }
 
   Surface(
     modifier = Modifier
       .fillMaxWidth()
+      .then(if (profileHasShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+      .then(
+        when {
+          retro != null -> Modifier.retroHardShadow(profileStyle, offset = 2.dp)
+          profileSig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(profileStyle, offset = 2.dp, cornerRadius = cardCorner)
+          else -> Modifier
+        },
+      )
       .tvFocusMemory(ProfileScreen)
       .tvFocusHighlight(shape, focusedScale = 1.01f)
       .appGlassSurface(shape = shape, containerColor = bg, enabled = glassEnabled)
       .clip(shape)
-      .voidDashedBorder(
-        enabled = profileDashed,
-        color = Color.White.copy(alpha = 0.46f),
-        cornerRadius = 14.dp,
+      .softClayHighlight(profileStyle, cornerRadius = cardCorner)
+      .then(
+        if (profileDashedSig != null) {
+          Modifier.voidDashedBorder(
+            enabled = true,
+            color = profileDashedSig.border.copy(alpha = (profileDashedSig.border.alpha * if (profileDashedSig.borderRespectsScale) profileBorderScale else 1f).coerceIn(0f, 1f)),
+            cornerRadius = cardCorner,
+            strokeWidth = profileDashedSig.borderWidth,
+          )
+        } else {
+          Modifier
+        },
       )
       .clickable(onClick = onClick),
     shape = shape,
@@ -742,14 +896,28 @@ private fun ExpressiveProfileSummaryCard(
       Box(
         modifier = Modifier
           .size(42.dp)
-          .clip(CircleShape)
-          .background(Color(0xFFD9C2FF)),
+          .clip(avatarShape)
+          .background(avatarBg, avatarShape)
+          .then(
+            when {
+              retro != null -> Modifier.border(1.5.dp, retro.border, avatarShape)
+              profileDashedSig != null -> Modifier.voidDashedBorder(
+                enabled = true,
+                color = profileDashedSig.border,
+                cornerRadius = profileDashedSig.controlCornerRadius,
+                strokeWidth = 1.dp,
+              )
+              profileSig != null -> Modifier.border(profileSig.borderWidth.coerceAtMost(1.5.dp), profileSig.border, avatarShape)
+              profileMinimal -> Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), avatarShape)
+              else -> Modifier
+            },
+          ),
         contentAlignment = Alignment.Center,
       ) {
         Text(
           text = displayName.first().uppercaseChar().toString(),
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = Color(0xFF1A1625),
+          color = avatarTint,
         )
       }
 
@@ -757,25 +925,58 @@ private fun ExpressiveProfileSummaryCard(
         Text(
           text = displayName,
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
-          color = colorScheme.onSurface,
+          color = retro?.ink ?: profileSig?.ink ?: colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-          color = colorScheme.primary,
+          color = retro?.muted ?: profileSig?.muted ?: colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
       }
 
-      Icon(
-        imageVector = Icons.RoundedFilled.ChevronRight,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-        tint = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-      )
+      Surface(
+        shape = editPillShape,
+        color = retro?.surfaceAlt ?: profileSig?.surfaceAlt ?: colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+        border = when {
+          retro != null -> BorderStroke(1.2.dp, retro.border)
+          profileSig != null && !profileSig.useDashedBorders -> BorderStroke(1.dp, profileSig.border)
+          profileMinimal -> BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f))
+          else -> null
+        },
+        modifier =
+          if (profileDashedSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = profileDashedSig.border,
+              cornerRadius = profileDashedSig.controlCornerRadius,
+              strokeWidth = 1.dp,
+            )
+          } else {
+            Modifier
+          },
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+          Text(
+            text = "Edit",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = retro?.primary ?: profileSig?.primary ?: colorScheme.primary,
+          )
+          Icon(
+            imageVector = Icons.RoundedFilled.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = retro?.primary ?: profileSig?.primary ?: colorScheme.primary,
+          )
+        }
+      }
     }
   }
 }
@@ -791,72 +992,148 @@ private fun SettingsSectionBlock(
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
+  val itemStyleNow = rememberSurfaceInterfaceStyle()
+  val itemRetro = itemStyleNow.retroPaletteOrNull()
+  val itemSig = itemStyleNow.signaturePaletteOrNull()
+  val itemBorderScale = rememberSurfaceBorderScale()
+  val itemDashedSig = itemSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || itemBorderScale > 0f) }
 
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Text(
-      text = section.title,
-      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
-      color = colorScheme.primary,
+      text = section.title.uppercase(),
+      style = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 11.sp,
+        letterSpacing = 0.9.sp,
+      ),
+      color = itemRetro?.primary ?: itemSig?.primary ?: colorScheme.primary,
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
     )
 
-    val glassEnabled = liquidGlassActive()
+    val glassEnabled = itemRetro == null && itemSig == null && liquidGlassActive()
     val baseCardColor = settingsFrostedCardColor(selected = false, isAndroid17 = true)
     val selectedCardColor = settingsFrostedCardColor(selected = true, isAndroid17 = true)
     val cardBorder = settingsFrostedCardBorder(isAndroid17 = true)
-    Column(
-      modifier = Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-      section.items.forEachIndexed { index, destination ->
-        val itemShape = rememberConnectedShape(
-          index = index,
-          itemCount = section.items.size,
-          layout = ConnectedLayout.Vertical,
-        )
-        val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
-        val cardColor = if (isSelected) selectedCardColor else baseCardColor
 
-        val itemStyleNow = rememberSurfaceInterfaceStyle()
-        val itemDashed = itemStyleNow.signaturePaletteOrNull()?.useDashedBorders == true
-        val effectiveCardBorder = when {
-          itemDashed && isSelected -> BorderStroke(1.25.dp, colorScheme.primary)
-          itemDashed -> null
-          else -> cardBorder
-        }
-        val topCornerDp = if (index == 0) 14.dp else 4.dp
-        val bottomCornerDp = if (index == section.items.lastIndex) 14.dp else 4.dp
-        Surface(
-          modifier = Modifier
+    if (itemDashedSig != null) {
+      // Single outer dashed group container with crisp slim 1.dp dashed internal dividers
+      // (eliminates ugly double-dashed railroad seams between adjacent rows).
+      val groupCorner = itemDashedSig.cardCornerRadius
+      val groupShape = RoundedCornerShape(groupCorner)
+      val dashedLineColor = itemDashedSig.border.copy(
+        alpha = (itemDashedSig.border.alpha * if (itemDashedSig.borderRespectsScale) itemBorderScale else 1f).coerceIn(0f, 1f),
+      )
+      Surface(
+        modifier =
+          Modifier
             .fillMaxWidth()
-            .tvFocusMemory(destination.screen)
-            .tvFocusHighlight(itemShape, focusedScale = 1.01f)
-            .appGlassSurface(shape = itemShape, containerColor = cardColor, enabled = glassEnabled)
-            .clip(itemShape)
+            .clip(groupShape)
             .voidDashedBorder(
-              enabled = itemDashed && !isSelected,
-              color = Color.White.copy(alpha = 0.44f),
-              topCornerRadius = topCornerDp,
-              bottomCornerRadius = bottomCornerDp,
+              enabled = true,
+              color = dashedLineColor,
+              cornerRadius = groupCorner,
+              strokeWidth = itemDashedSig.borderWidth,
+            ),
+        shape = groupShape,
+        color = itemDashedSig.surface,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          section.items.forEachIndexed { index, destination ->
+            val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
+            if (index > 0) {
+              Canvas(modifier = Modifier.fillMaxWidth().height(1.dp).padding(horizontal = 12.dp)) {
+                drawLine(
+                  color = dashedLineColor.copy(alpha = 0.55f),
+                  start = Offset(0f, 0.5f),
+                  end = Offset(size.width, 0.5f),
+                  strokeWidth = 1.dp.toPx(),
+                  pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f),
+                )
+              }
+            }
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .background(if (isSelected) itemDashedSig.primary.copy(alpha = 0.16f) else Color.Transparent)
+                  .tvFocusMemory(destination.screen)
+                  .clickable { onItemClick(destination) },
+            ) {
+              Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsDestinationRowContent(
+                  destination = destination,
+                  isSelected = isSelected,
+                )
+                destination.footerContent?.invoke()
+              }
+            }
+          }
+        }
+      }
+    } else {
+      val rowGap = if (itemRetro != null || itemSig != null) 6.dp else 2.dp
+      val hasHardShadow = itemRetro != null || itemSig?.hardShadowColor != null
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(rowGap),
+      ) {
+        section.items.forEachIndexed { index, destination ->
+          val itemShape = when {
+            itemRetro != null -> RoundedCornerShape(0.dp)
+            itemSig != null -> RoundedCornerShape(itemSig.controlCornerRadius)
+            else -> rememberConnectedShape(
+              index = index,
+              itemCount = section.items.size,
+              layout = ConnectedLayout.Vertical,
             )
-            .clickable { onItemClick(destination) },
-          shape = itemShape,
-          color = if (glassEnabled) Color.Transparent else cardColor,
-          border = effectiveCardBorder,
-        ) {
-          Column(
+          }
+          val isSelected = selectedScreen == destination.screen && destination.toggleChecked == null
+          val cardColor = when {
+            isSelected -> selectedCardColor
+            itemRetro != null -> itemRetro.surface
+            itemSig != null -> itemSig.surface
+            else -> baseCardColor
+          }
+          val effectiveCardBorder = when {
+            itemRetro != null -> BorderStroke(1.5.dp, if (isSelected) itemRetro.primary else itemRetro.border)
+            itemSig != null -> if (isSelected) BorderStroke(itemSig.borderWidth, itemSig.primary) else itemSig.toBorderStroke(itemBorderScale)
+            else -> cardBorder
+          }
+          Surface(
             modifier = Modifier
               .fillMaxWidth()
-              .softClayHighlight(itemStyleNow, cornerRadius = itemStyleNow.signaturePaletteOrNull()?.cardCornerRadius ?: 22.dp),
+              .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+              .then(
+                when {
+                  itemRetro != null -> Modifier.retroHardShadow(itemStyleNow, offset = 2.dp)
+                  itemSig?.hardShadowColor != null ->
+                    Modifier.neoBrutalShadow(itemStyleNow, offset = 2.dp, cornerRadius = itemSig.controlCornerRadius)
+                  else -> Modifier
+                },
+              )
+              .tvFocusMemory(destination.screen)
+              .tvFocusHighlight(itemShape, focusedScale = 1.01f)
+              .appGlassSurface(shape = itemShape, containerColor = cardColor, enabled = glassEnabled)
+              .clip(itemShape)
+              .clickable { onItemClick(destination) },
+            shape = itemShape,
+            color = if (glassEnabled) Color.Transparent else cardColor,
+            border = effectiveCardBorder,
           ) {
-            SettingsDestinationRowContent(
-              destination = destination,
-              isSelected = isSelected,
-            )
-            destination.footerContent?.invoke()
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .softClayHighlight(itemStyleNow, cornerRadius = itemSig?.controlCornerRadius ?: 22.dp),
+            ) {
+              SettingsDestinationRowContent(
+                destination = destination,
+                isSelected = isSelected,
+              )
+              destination.footerContent?.invoke()
+            }
           }
         }
       }
@@ -870,49 +1147,73 @@ private fun SettingsDestinationRowContent(
   isSelected: Boolean,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val rowVoidRed = rememberSurfaceInterfaceStyle() == SurfaceInterfaceStyle.VoidDotRed
+  val rowStyle = rememberSurfaceInterfaceStyle()
+  val rowRetro = rowStyle.retroPaletteOrNull()
+  val rowSig = rowStyle.signaturePaletteOrNull()
+  val rowMinimal = rowStyle == SurfaceInterfaceStyle.MinimalOutline
+  val rowBorderScale = rememberSurfaceBorderScale()
+  val iconShape = when {
+    rowRetro != null -> RoundedCornerShape(0.dp)
+    rowSig != null -> RoundedCornerShape((rowSig.controlCornerRadius * 0.85f).coerceAtLeast(3.dp))
+    else -> CircleShape
+  }
+  val iconBg = when {
+    rowRetro != null && isSelected -> rowRetro.primary
+    rowRetro != null -> rowRetro.surfaceAlt
+    rowSig != null && isSelected -> rowSig.primary
+    rowSig != null -> rowSig.surfaceAlt
+    rowMinimal && isSelected -> colorScheme.primaryContainer
+    rowMinimal -> colorScheme.surfaceContainerHighest
+    else -> destination.pastelColor
+  }
+  val iconTint = when {
+    rowRetro != null && isSelected -> rowRetro.onPrimary
+    rowRetro != null -> rowRetro.ink
+    rowSig != null && isSelected -> rowSig.onPrimary
+    rowSig != null -> rowSig.ink
+    rowMinimal && isSelected -> colorScheme.onPrimaryContainer
+    rowMinimal -> colorScheme.onSurface
+    else -> Color(0xFF1A1822)
+  }
+  val iconDashedSig = rowSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || rowBorderScale > 0f) }
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = 14.dp, vertical = 12.dp),
+      .alpha(if (destination.dimmed) 0.58f else 1f)
+      .padding(horizontal = 14.dp, vertical = 11.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    if (rowVoidRed) {
-      Box(
-        modifier = Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(if (isSelected) colorScheme.primary else Color.Black)
-          .border(
-            1.dp,
-            if (isSelected) colorScheme.primary else Color.White.copy(alpha = 0.28f),
-            CircleShape,
-          ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = destination.icon,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-          tint = Color.White,
-        )
-      }
-    } else {
-      Box(
-        modifier = Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(destination.pastelColor),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = destination.icon,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-          tint = Color(0xFF1A1822),
-        )
-      }
+    Box(
+      modifier = Modifier
+        .size(36.dp)
+        .clip(iconShape)
+        .background(iconBg, iconShape)
+        .then(
+          when {
+            rowRetro != null -> Modifier.border(1.5.dp, rowRetro.border, iconShape)
+            iconDashedSig != null ->
+              Modifier.voidDashedBorder(
+                enabled = true,
+                color = if (isSelected) iconDashedSig.primary else iconDashedSig.border.copy(alpha = 0.65f),
+                cornerRadius = (iconDashedSig.controlCornerRadius * 0.85f).coerceAtLeast(3.dp),
+                strokeWidth = 1.dp,
+              )
+            rowSig != null ->
+              Modifier.border(rowSig.borderWidth.coerceAtMost(1.5.dp), if (isSelected) rowSig.primary else rowSig.border, iconShape)
+            rowMinimal ->
+              Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), iconShape)
+            else -> Modifier
+          },
+        ),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = destination.icon,
+        contentDescription = null,
+        modifier = Modifier.size(19.dp),
+        tint = iconTint,
+      )
     }
 
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -926,16 +1227,23 @@ private fun SettingsDestinationRowContent(
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.5.sp,
           ),
-          color = if (isSelected) colorScheme.primary else colorScheme.onSurface,
+          color = if (isSelected) (rowRetro?.primary ?: rowSig?.primary ?: colorScheme.primary)
+          else (rowRetro?.ink ?: rowSig?.ink ?: colorScheme.onSurface),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
+        if (destination.naTag) {
+          Text(
+            text = "(N/A)",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            color = rowRetro?.muted ?: rowSig?.muted ?: colorScheme.onSurfaceVariant,
+          )
+        }
         if (destination.experimental) {
-          val expRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
           Surface(
             color = colorScheme.tertiaryContainer,
-            shape = if (expRetro != null) RoundedCornerShape(0.dp) else CircleShape,
-            border = expRetro?.let { BorderStroke(1.dp, it.border) },
+            shape = if (rowRetro != null) RoundedCornerShape(0.dp) else CircleShape,
+            border = rowRetro?.let { BorderStroke(1.dp, it.border) },
           ) {
             Text(
               text = stringResource(R.string.pref_experimental_badge),
@@ -950,7 +1258,7 @@ private fun SettingsDestinationRowContent(
       Text(
         text = destination.summary,
         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-        color = colorScheme.onSurfaceVariant,
+        color = rowRetro?.muted ?: rowSig?.muted ?: colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -965,7 +1273,7 @@ private fun SettingsDestinationRowContent(
         imageVector = Icons.RoundedFilled.ChevronRight,
         contentDescription = null,
         modifier = Modifier.size(18.dp),
-        tint = colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+        tint = (rowRetro?.muted ?: rowSig?.muted ?: colorScheme.onSurfaceVariant).copy(alpha = 0.80f),
       )
     }
   }

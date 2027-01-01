@@ -176,6 +176,14 @@ internal fun Modifier.settingsScreenBackdrop(): Modifier {
   if (!effectiveAndroid17 || wallpaperActive) return this
   val colorScheme = MaterialTheme.colorScheme
   val containerBg = wallpaperAwareBackgroundColor()
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val suppressGlow =
+    interfaceStyle.isRetro ||
+      interfaceStyle.signaturePaletteOrNull() != null ||
+      interfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline
+  if (suppressGlow) {
+    return this.background(containerBg)
+  }
   return this.background(
     Brush.radialGradient(
       colors = listOf(
