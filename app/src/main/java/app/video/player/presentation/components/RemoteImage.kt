@@ -68,6 +68,8 @@ fun RemoteImage(
   /** Decode small avatars/covers at their display tier; full-size artwork keeps the default. */
   maxDimensionPx: Int = 1024,
   colorFilter: ColorFilter? = null,
+  /** Fade in even fast disk-cache loads; memory-cache hits still appear immediately. */
+  fadeInOnAsyncLoad: Boolean = false,
 ) {
   val context = LocalContext.current
   val client = remember { app.video.player.network.SharedHttpClient.noCookies }
@@ -80,7 +82,7 @@ fun RemoteImage(
     if (bitmap == null) {
       val startedAt = SystemClock.elapsedRealtime()
       val loaded = RemoteImageLoader.load(context, client, url, cacheTtlMs, maxDimensionPx)
-      skipFadeAnimation = SystemClock.elapsedRealtime() - startedAt <= 60L
+      skipFadeAnimation = !fadeInOnAsyncLoad && SystemClock.elapsedRealtime() - startedAt <= 60L
       bitmap = loaded
     }
   }

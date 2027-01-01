@@ -592,7 +592,18 @@ private fun MoviePosterCard(
 
       // Thin 2.5.dp resume progress strip along the bottom edge for partially watched titles
       val rawProgress = item.progressPercentage
-      if (!item.isWatched && rawProgress != null && rawProgress > 0f) {
+      val hasResumeProgress = !item.isWatched && rawProgress != null && rawProgress > 0f
+      // Rating pill (bottom-start, shifted above resume bar; keeps Watched & Selection ticks untouched at top-end)
+      MovieRatingBadge(
+        imdbRating = metadata?.imdbRating,
+        tmdbRating = metadata?.voteAverage,
+        compact = true,
+        onPoster = true,
+        modifier = Modifier
+          .align(Alignment.BottomStart)
+          .padding(start = 5.dp, bottom = if (hasResumeProgress) 7.5.dp else 5.dp),
+      )
+      if (hasResumeProgress && rawProgress != null) {
         val clampedProgress = rawProgress.coerceIn(0f, 1f)
         Box(
           modifier = Modifier
@@ -645,7 +656,6 @@ private fun MovieListItemCard(
   val displayYear = metadata?.releaseYear ?: ""
   val displayDuration = metadata?.durationFormatted?.takeIf { it.isNotBlank() } ?: video.durationFormatted
   val synopsis = metadata?.synopsis
-  val rating = metadata?.voteAverage
   val selectionColor = animatedSelectionColor(isSelected)
 
   val thumbnailRepository = koinInject<ThumbnailRepository>()
@@ -793,26 +803,12 @@ private fun MovieListItemCard(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          if (rating != null && rating > 0.0) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Star,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = Color(0xFFFFB800),
-              )
-              Text(
-                text = String.format(java.util.Locale.US, "%.1f", rating),
-                style = MaterialTheme.typography.labelSmall.copy(
-                  fontWeight = FontWeight.Bold,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
+          MovieRatingBadge(
+            imdbRating = metadata?.imdbRating,
+            tmdbRating = metadata?.voteAverage,
+            compact = true,
+            onPoster = false,
+          )
         }
 
         if (!synopsis.isNullOrBlank()) {

@@ -15,6 +15,7 @@ import app.video.player.ui.components.AppTooltipIconButton
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -484,31 +485,43 @@ data class MovieDetailsScreen(
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
               val backdropUrl = currentMeta?.backdropUrl ?: currentMeta?.posterUrl
-              if (!backdropUrl.isNullOrBlank()) {
-                RemoteImage(
-                  url = backdropUrl,
-                  contentDescription = currentMeta?.title ?: currentVideo.displayName,
-                  contentScale = if (isLandscape && currentMeta?.backdropUrl.isNullOrBlank()) {
-                    ContentScale.Fit
-                  } else {
-                    ContentScale.Crop
-                  },
-                  maxDimensionPx = 2048,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              } else {
-                Box(
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Movie,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+              Crossfade(
+                targetState = backdropUrl,
+                animationSpec = tween(durationMillis = 220),
+                label = "movie_backdrop_crossfade",
+                modifier = Modifier.fillMaxSize(),
+              ) { targetUrl ->
+                if (!targetUrl.isNullOrBlank()) {
+                  RemoteImage(
+                    url = targetUrl,
+                    contentDescription = currentMeta?.title ?: currentVideo.displayName,
+                    contentScale = if (
+                      isLandscape &&
+                      currentMeta?.backdropUrl.isNullOrBlank() &&
+                      targetUrl == currentMeta?.posterUrl
+                    ) {
+                      ContentScale.Fit
+                    } else {
+                      ContentScale.Crop
+                    },
+                    maxDimensionPx = 2048,
+                    fadeInOnAsyncLoad = true,
+                    modifier = Modifier.fillMaxSize(),
                   )
+                } else {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxSize()
+                      .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Movie,
+                      contentDescription = null,
+                      modifier = Modifier.size(64.dp),
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                  }
                 }
               }
 
@@ -547,6 +560,13 @@ data class MovieDetailsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                MovieRatingBadge(
+                  imdbRating = currentMeta?.imdbRating,
+                  tmdbRating = currentMeta?.voteAverage,
+                  compact = false,
+                  onPoster = false,
+                )
+
                 if (seriesEpisodes.isNotEmpty()) {
                   val seasonCount = episodesBySeason.size
                   val episodeCount = seriesEpisodes.size
@@ -635,24 +655,38 @@ data class MovieDetailsScreen(
                 mutableStateOf(videoToFormatBadges(currentVideo))
               }
               LaunchedEffect(currentVideo.path, currentVideo.uri) {
-                withContext(Dispatchers.IO) {
+                val overview = withContext(Dispatchers.IO) {
                   MediaInfoOps
                     .getMediaInfoReport(context, currentVideo.uri, currentVideo.displayName)
-                    .onSuccess { report ->
-                      val overview = report.data.overviewBadges(currentVideo.displayName)
-                      if (overview.isNotEmpty()) {
-                        mediaInfoBadges = overview
-                      }
-                    }
+                    .getOrNull()
+                    ?.data
+                    ?.overviewBadges(currentVideo.displayName)
+                }
+                if (!overview.isNullOrEmpty()) {
+                  mediaInfoBadges = overview
                 }
               }
-              if (mediaInfoBadges.isNotEmpty()) {
-                MediaFormatBadges(
-                  badges = mediaInfoBadges,
-                  logoHeight = 24.dp,
-                  foreground = Color.White,
-                  background = MaterialTheme.colorScheme.surfaceContainerHigh,
-                )
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 28.dp)
+                  .animateContentSize(animationSpec = tween(durationMillis = 180)),
+                contentAlignment = Alignment.CenterStart,
+              ) {
+                Crossfade(
+                  targetState = mediaInfoBadges,
+                  animationSpec = tween(durationMillis = 180),
+                  label = "movie_badges_crossfade",
+                ) { badges ->
+                  if (badges.isNotEmpty()) {
+                    MediaFormatBadges(
+                      badges = badges,
+                      logoHeight = 24.dp,
+                      foreground = Color.White,
+                      background = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                  }
+                }
               }
 
               // Title

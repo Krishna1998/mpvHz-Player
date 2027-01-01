@@ -50,6 +50,8 @@ data class MovieMetadata(
   val posterUrl: String? = null,
   val backdropUrl: String? = null,
   val voteAverage: Double? = null,
+  val imdbRating: Double? = null,
+  val imdbRatingFetched: Boolean = false,
   val tmdbId: Int? = null,
   val sourcePath: String? = null,
   val isMovieOverride: Boolean? = null,
@@ -169,17 +171,32 @@ class MovieMetadataRepository(
         existing.mediaType != "tv"
 
       if (!forceRefresh && existing != null && !needsSeriesUpgrade) {
+        var updated = existing
+        var changed = false
         if (isSeries) {
           val targetSeasons = (seasonsToEnrich + listOfNotNull(seriesInfo?.season ?: parsed.season)).distinct()
           val hasMissingEpisodeData = targetSeasons.any { s ->
-            existing.episodeTitles.keys.none { it.startsWith("S${s.toString().padStart(2, '0')}E") } &&
-              existing.episodeOverviews.keys.none { it.startsWith("S${s.toString().padStart(2, '0')}E") }
+            updated.episodeTitles.keys.none { it.startsWith("S${s.toString().padStart(2, '0')}E") } &&
+              updated.episodeOverviews.keys.none { it.startsWith("S${s.toString().padStart(2, '0')}E") }
           }
-          if (hasMissingEpisodeData && existing.tmdbId != null) {
-            return@withContext enrichSeriesEpisodes(video, existing, targetSeasons, forceRefresh = false)
+          if (hasMissingEpisodeData && updated.tmdbId != null) {
+            updated = fetchEpisodeDetailsInto(updated, targetSeasons)
+            changed = true
           }
         }
-        return@withContext existing
+        val canBackfillImdb = !updated.imdbRatingFetched && updated.imdbRating == null &&
+          (updated.tmdbId != null || !updated.imdbId.isNullOrBlank())
+        if (canBackfillImdb) {
+          val withRating = enrichImdbRating(updated, forceRefresh = false)
+          if (withRating != updated) {
+            updated = withRating
+            changed = true
+          }
+        }
+        if (changed) {
+          persistMetadata(pathKey, updated)
+        }
+        return@withContext updated
       }
 
       val cleanTitle = parsed.title.trim().ifBlank {
@@ -243,6 +260,8 @@ class MovieMetadataRepository(
             posterUrl = posterUrl,
             backdropUrl = backdropUrl,
             voteAverage = tmdb.voteAverage?.toDouble(),
+            imdbRating = tmdb.imdbRating,
+            imdbRatingFetched = tmdb.imdbRating != null,
             tmdbId = tmdb.id,
             mediaType = tmdb.mediaType,
             imdbId = tmdb.imdbId,
@@ -259,9 +278,34 @@ class MovieMetadataRepository(
         movieMeta = fetchEpisodeDetailsInto(movieMeta, targetSeasons)
       }
 
+      if (movieMeta.imdbRating == null && (movieMeta.tmdbId != null || !movieMeta.imdbId.isNullOrBlank())) {
+        movieMeta = enrichImdbRating(movieMeta, forceRefresh = forceRefresh)
+      }
+
       persistMetadata(pathKey, movieMeta)
       movieMeta
     }
+
+  private suspend fun enrichImdbRating(
+    base: MovieMetadata,
+    forceRefresh: Boolean,
+  ): MovieMetadata {
+    val lookup = wyzieSearchRepository.fetchImdbRating(
+      imdbId = base.imdbId,
+      mediaType = base.mediaType,
+      title = base.title,
+      year = base.releaseYear,
+      forceRefresh = forceRefresh,
+    )
+    if (!lookup.resolved && lookup.rating == null) {
+      return base
+    }
+    return base.copy(
+      imdbId = lookup.imdbId ?: base.imdbId,
+      imdbRating = lookup.rating ?: base.imdbRating,
+      imdbRatingFetched = lookup.resolved || lookup.rating != null,
+    )
+  }
 
   suspend fun enrichSeriesEpisodes(
     video: Video,
@@ -368,6 +412,8 @@ class MovieMetadataRepository(
       posterUrl = formatImageUrl(tmdb.poster, isBackdrop = false),
       backdropUrl = formatImageUrl(tmdb.backdrop, isBackdrop = true),
       voteAverage = tmdb.voteAverage?.toDouble(),
+      imdbRating = tmdb.imdbRating,
+      imdbRatingFetched = tmdb.imdbRating != null,
       tmdbId = tmdb.id,
       sourcePath = pathKey,
       isMovieOverride = base?.isMovieOverride,
@@ -381,6 +427,9 @@ class MovieMetadataRepository(
     )
     if (tmdb.mediaType.equals("tv", ignoreCase = true) && seasonsToEnrich.isNotEmpty()) {
       updated = fetchEpisodeDetailsInto(updated, seasonsToEnrich.distinct())
+    }
+    if (updated.imdbRating == null) {
+      updated = enrichImdbRating(updated, forceRefresh = true)
     }
     persistMetadata(pathKey, updated)
     updated

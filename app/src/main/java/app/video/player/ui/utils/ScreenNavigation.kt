@@ -218,6 +218,7 @@ private fun screenNavTransition(
     if (reduceMotion && style != NavigationAnimStyle.None) NavigationAnimStyle.Minimal else style
   val duration = navigationDurationMillis(speed)
   val alphaDuration = (duration * 0.72f).roundToInt().coerceAtLeast(1)
+  val exitFadeDuration = (duration * 0.55f).roundToInt().coerceAtLeast(1)
 
   if (seeThrough && effectiveStyle != NavigationAnimStyle.None) {
     // Tight sequential fade-through over wallpapers: minimal tail overlap avoids both ghosting and dead gaps.
@@ -298,31 +299,43 @@ private fun screenNavTransition(
     NavigationAnimStyle.Depth ->
       if (forward) {
         (
-          slideInHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-          ) { fullWidth -> fullWidth * direction / 10 } +
+          fadeIn(
+            tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
+          ) +
+            slideInHorizontally(
+              animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
+            ) { fullWidth -> fullWidth * direction / 16 } +
             scaleIn(
               animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
               initialScale = 0.985f,
             )
           ) togetherWith
           (
-            scaleOut(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-              targetScale = 0.96f,
-            )
+            fadeOut(
+              tween(durationMillis = exitFadeDuration, easing = NavigationExitEasing),
+            ) +
+              scaleOut(
+                animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
+                targetScale = 0.96f,
+              )
             )
       } else {
         (
-          scaleIn(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-            initialScale = 0.96f,
-          )
+          fadeIn(
+            tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
+          ) +
+            scaleIn(
+              animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
+              initialScale = 0.96f,
+            )
           ) togetherWith
           (
-            slideOutHorizontally(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-            ) { fullWidth -> fullWidth * direction / 10 } +
+            fadeOut(
+              tween(durationMillis = exitFadeDuration, easing = NavigationExitEasing),
+            ) +
+              slideOutHorizontally(
+                animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
+              ) { fullWidth -> fullWidth * direction / 12 } +
               scaleOut(
                 animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
                 targetScale = 1.012f,
@@ -332,19 +345,39 @@ private fun screenNavTransition(
 
     NavigationAnimStyle.Default ->
       if (forward) {
-        slideInHorizontally(
-          animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-        ) { fullWidth -> fullWidth * direction / 10 } togetherWith
-          slideOutHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-          ) { fullWidth -> -fullWidth * direction / 16 }
+        (
+          fadeIn(
+            tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
+          ) +
+            slideInHorizontally(
+              animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
+            ) { fullWidth -> fullWidth * direction / 16 }
+          ) togetherWith
+          (
+            fadeOut(
+              tween(durationMillis = exitFadeDuration, easing = NavigationExitEasing),
+            ) +
+              slideOutHorizontally(
+                animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
+              ) { fullWidth -> -fullWidth * direction / 20 }
+            )
       } else {
-        slideInHorizontally(
-          animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-        ) { fullWidth -> -fullWidth * direction / 16 } togetherWith
-          slideOutHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-          ) { fullWidth -> fullWidth * direction / 4 }
+        (
+          fadeIn(
+            tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
+          ) +
+            slideInHorizontally(
+              animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
+            ) { fullWidth -> -fullWidth * direction / 20 }
+          ) togetherWith
+          (
+            fadeOut(
+              tween(durationMillis = exitFadeDuration, easing = NavigationExitEasing),
+            ) +
+              slideOutHorizontally(
+                animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
+              ) { fullWidth -> fullWidth * direction / 8 }
+            )
       }
   }
 }

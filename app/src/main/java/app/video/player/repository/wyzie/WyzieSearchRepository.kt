@@ -76,9 +76,16 @@ data class WyzieTmdbResult(
   val overview: String? = null,
   val imdbId: String? = null,
   val voteAverage: Float? = null,
+  val imdbRating: Double? = null,
   val popularity: Double? = null,
   val originalLanguage: String? = null,
   val originCountry: List<String> = emptyList(),
+)
+
+data class ImdbRatingLookup(
+  val imdbId: String?,
+  val rating: Double?,
+  val resolved: Boolean,
 )
 
 @Serializable
@@ -97,6 +104,7 @@ private data class CinemetaMetaPreview(
   val releaseInfo: String? = null,
   val description: String? = null,
   val overview: String? = null,
+  val imdbRating: String? = null,
 )
 
 @Serializable
@@ -110,6 +118,7 @@ private data class CinemetaMeta(
   val imdb_id: String? = null,
   val type: String = "",
   val name: String = "",
+  val imdbRating: String? = null,
   val videos: List<CinemetaVideo> = emptyList(),
 )
 
@@ -376,6 +385,80 @@ class WyzieSearchRepository(
   private val baseUrl = "https://sub.wyzie.io"
   private val cinemetaBase = "https://v3-cinemeta.strem.io"
   private val idToTtCache = ConcurrentHashMap<Int, String>()
+  private val imdbRatingCache = ConcurrentHashMap<String, Double>()
+  private val imdbRatingNoValueUntil = ConcurrentHashMap<String, Long>()
+  private val imdbMissCooldownMs = 6L * 60L * 60L * 1000L
+
+  private fun parseImdbRating(raw: String?): Double? =
+    raw?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.1..10.0 }
+
+  suspend fun fetchImdbRating(
+    imdbId: String?,
+    mediaType: String?,
+    title: String? = null,
+    year: String? = null,
+    forceRefresh: Boolean = false,
+  ): ImdbRatingLookup = withContext(Dispatchers.IO) {
+    val isSeries = mediaType.equals("tv", ignoreCase = true) || mediaType.equals("series", ignoreCase = true)
+    var ttId = imdbId?.trim()?.takeIf { it.startsWith("tt", ignoreCase = true) }?.lowercase()
+
+    if (ttId == null) {
+      val cleanTitle = title?.trim()?.takeIf { it.isNotBlank() }
+        ?: return@withContext ImdbRatingLookup(imdbId = null, rating = null, resolved = false)
+      val candidates = runCatching { cinemetaSearchMedia(cleanTitle) }.getOrNull()
+        ?: return@withContext ImdbRatingLookup(imdbId = null, rating = null, resolved = false)
+      val expected = if (isSeries) "tv" else "movie"
+      val best = WyzieMediaMatcher.pickBest(candidates, expected, cleanTitle, year)
+        ?: candidates.firstOrNull { it.mediaType.equals(expected, ignoreCase = true) }
+      if (best?.imdbId == null) {
+        return@withContext ImdbRatingLookup(imdbId = null, rating = null, resolved = candidates.isNotEmpty())
+      }
+      ttId = best.imdbId.lowercase()
+      if (!forceRefresh && best.imdbRating != null) {
+        imdbRatingCache[ttId] = best.imdbRating
+        return@withContext ImdbRatingLookup(imdbId = ttId, rating = best.imdbRating, resolved = true)
+      }
+    }
+
+    if (!forceRefresh) {
+      imdbRatingCache[ttId]?.let { cached ->
+        return@withContext ImdbRatingLookup(imdbId = ttId, rating = cached, resolved = true)
+      }
+      val missUntil = imdbRatingNoValueUntil[ttId]
+      if (missUntil != null && System.currentTimeMillis() < missUntil) {
+        return@withContext ImdbRatingLookup(imdbId = ttId, rating = null, resolved = true)
+      }
+    }
+
+    val cinemetaType = if (isSeries) "series" else "movie"
+    val url = "$cinemetaBase/meta/$cinemetaType/$ttId.json"
+    try {
+      val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 14)").build()
+      client.newCall(req).awaitResponse().use { resp ->
+        if (resp.code == 404) {
+          imdbRatingNoValueUntil[ttId] = System.currentTimeMillis() + imdbMissCooldownMs
+          return@withContext ImdbRatingLookup(imdbId = ttId, rating = null, resolved = true)
+        }
+        if (!resp.isSuccessful) {
+          return@withContext ImdbRatingLookup(imdbId = ttId, rating = null, resolved = false)
+        }
+        val body = resp.body.string()
+        val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
+        val rating = parseImdbRating(parsed.meta?.imdbRating)
+        if (rating != null) {
+          imdbRatingCache[ttId] = rating
+          imdbRatingNoValueUntil.remove(ttId)
+        } else {
+          imdbRatingNoValueUntil[ttId] = System.currentTimeMillis() + imdbMissCooldownMs
+        }
+        ImdbRatingLookup(imdbId = ttId, rating = rating, resolved = true)
+      }
+    } catch (cancellation: CancellationException) {
+      throw cancellation
+    } catch (_: Exception) {
+      ImdbRatingLookup(imdbId = ttId, rating = null, resolved = false)
+    }
+  }
 
   @Volatile
   private var cachedSourcesResponse: WyzieSourcesResponse? = null
@@ -976,8 +1059,12 @@ class WyzieSearchRepository(
             parsed.metas.take(10).forEach { meta ->
               val ttId = meta.id.takeIf { it.startsWith("tt") } ?: meta.imdbId
               val numericId = meta.id.removePrefix("tt").toIntOrNull() ?: meta.id.hashCode()
+              val parsedRating = parseImdbRating(meta.imdbRating)
               if (ttId != null) {
                 idToTtCache[numericId] = ttId
+                if (parsedRating != null) {
+                  imdbRatingCache[ttId.lowercase()] = parsedRating
+                }
               }
               found.add(
                 WyzieTmdbResult(
@@ -989,6 +1076,7 @@ class WyzieSearchRepository(
                   backdrop = meta.background,
                   overview = meta.description ?: meta.overview,
                   imdbId = ttId,
+                  imdbRating = parsedRating,
                 ),
               )
             }
@@ -1011,6 +1099,7 @@ class WyzieSearchRepository(
       val body = resp.body.string()
       val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
       val meta = parsed.meta ?: throw IOException("No meta for $ttId")
+      parseImdbRating(meta.imdbRating)?.let { imdbRatingCache[ttId.lowercase()] = it }
       val seasonMap = mutableMapOf<Int, MutableList<CinemetaVideo>>()
       meta.videos.forEach { v ->
         val s = v.season ?: return@forEach
@@ -1041,6 +1130,7 @@ class WyzieSearchRepository(
       val body = resp.body.string()
       val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
       val meta = parsed.meta ?: return emptyList()
+      parseImdbRating(meta.imdbRating)?.let { imdbRatingCache[ttId.lowercase()] = it }
       return meta.videos.filter { it.season == season }
         .sortedBy { it.episode ?: it.number ?: 0 }
         .map { v ->
