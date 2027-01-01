@@ -2766,20 +2766,23 @@ class YouTubeViewModel(
       repository
         .resolveStream(video.videoId, includeMetadata = false, requireDirectStreams = true)
         .onSuccess { resolved ->
-          val nonHls = resolved.qualities.filterNot { it.isHls }
+          val paired = pairMissingAudio(resolved.qualities)
+          val nonHls = paired.filterNot { it.isHls }
+          val withAudio = nonHls.filter { it.isAudioOnly || !it.audioUrl.isNullOrBlank() || isProgressiveItag(it.videoUrl) }
+          val pool = withAudio.ifEmpty { nonHls }
           val targetHeight = store.config.value.preferredQualityHeight
           val picked =
             if (targetHeight == 0) {
-              nonHls.firstOrNull { it.isAudioOnly } ?: nonHls.firstOrNull()
+              pool.firstOrNull { it.isAudioOnly } ?: pool.firstOrNull()
             } else if (targetHeight > 0) {
-              nonHls.firstOrNull { !it.isAudioOnly && it.height == targetHeight }
-                ?: nonHls.filter { !it.isAudioOnly && it.height <= targetHeight }.maxByOrNull { it.height }
-                ?: nonHls.firstOrNull { !it.isAudioOnly }
-                ?: nonHls.firstOrNull()
+              pool.firstOrNull { !it.isAudioOnly && it.height == targetHeight }
+                ?: pool.filter { !it.isAudioOnly && it.height <= targetHeight }.maxByOrNull { it.height }
+                ?: pool.firstOrNull { !it.isAudioOnly }
+                ?: pool.firstOrNull()
             } else {
-              nonHls.filter { !it.isAudioOnly && it.height <= 720 }.maxByOrNull { it.height }
-                ?: nonHls.firstOrNull { !it.isAudioOnly }
-                ?: nonHls.firstOrNull()
+              pool.filter { !it.isAudioOnly && it.height <= 720 }.maxByOrNull { it.height }
+                ?: pool.firstOrNull { !it.isAudioOnly }
+                ?: pool.firstOrNull()
             }
           if (picked == null) {
             openVideoSheet(video)
@@ -2902,6 +2905,33 @@ class YouTubeViewModel(
     }
   }
 
+  private fun isProgressiveItag(url: String): Boolean {
+    val itag = Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1) ?: return false
+    return itag in setOf("18", "22", "37", "38", "43", "44", "45", "46")
+  }
+
+  private fun pairMissingAudio(qualities: List<YouTubeQualityOption>): List<YouTubeQualityOption> {
+    val audioPool = qualities.filter { it.isAudioOnly && !it.isHls && it.videoUrl.isNotBlank() }
+    if (audioPool.isEmpty()) return qualities
+    val m4aBest = audioPool.filter { it.mimeType?.contains("mp4", true) == true }.maxByOrNull { it.videoContentLength }
+    val webmBest = audioPool.filter { it.mimeType?.contains("webm", true) == true }.maxByOrNull { it.videoContentLength }
+    val anyBest = m4aBest ?: webmBest ?: audioPool.first()
+    return qualities.map { q ->
+      if (q.isAudioOnly || q.isHls || !q.audioUrl.isNullOrBlank() || isProgressiveItag(q.videoUrl)) {
+        q
+      } else {
+        val chosenAudio =
+          if (q.mimeType?.contains("webm", true) == true) webmBest ?: anyBest
+          else m4aBest ?: anyBest
+        q.copy(
+          audioUrl = chosenAudio.videoUrl,
+          audioMimeType = chosenAudio.mimeType,
+          audioContentLength = chosenAudio.videoContentLength,
+        )
+      }
+    }
+  }
+
   fun openDownloadPicker(video: YouTubeVideoItem) {
     if (video.videoId.isBlank()) return
     downloadPickerJob?.cancel()
@@ -2933,8 +2963,9 @@ class YouTubeViewModel(
         }
         result
           .onSuccess { stream ->
-            val direct = stream.qualities.filterNot { it.isHls }
-            val downloadable = direct.ifEmpty { stream.qualities }
+            val paired = pairMissingAudio(stream.qualities)
+            val direct = paired.filterNot { it.isHls }
+            val downloadable = direct.ifEmpty { paired }
             _uiState.update { state ->
               if (state.downloadPickerVideo?.videoId != video.videoId) return@update state
               state.copy(

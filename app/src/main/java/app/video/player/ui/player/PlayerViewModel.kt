@@ -2076,6 +2076,8 @@ fun restartFromBeginning() {
 
   private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
+  private val _boostSdrToHdr = MutableStateFlow(decoderPreferences.boostSdrToHdr.get())
+  val boostSdrToHdr: StateFlow<Boolean> = _boostSdrToHdr.asStateFlow()
 
   private val _isGpuNextEnabled = MutableStateFlow(decoderPreferences.gpuNext.get())
   private val _isVulkanEnabled = MutableStateFlow(decoderPreferences.useVulkan.get())
@@ -7026,6 +7028,12 @@ fun restartFromBeginning() {
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
+    applyHdrScreenOutput(_hdrScreenMode.value)
+  }
+
+  fun setBoostSdrToHdr(enabled: Boolean) {
+    decoderPreferences.boostSdrToHdr.set(enabled)
+    _boostSdrToHdr.value = enabled
     applyHdrScreenOutput(_hdrScreenMode.value)
   }
 

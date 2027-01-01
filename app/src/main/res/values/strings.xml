@@ -1156,6 +1156,8 @@
   <string name="compressor_device">Device: %1$s %2$s</string>
   <string name="compressor_android_version">Android: %1$s</string>
   <string name="hdr_screen_output_update">HDR Screen Output: %1$s</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Boost SDR to HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Expand standard SDR video brightness &amp; colors when HDR Screen Output (Linear) is active. Turn off for natural SDR colors.</string>
   <string name="ambient_style_update">Ambient Style: %1$s</string>
   <string name="online_subtitle_episode">Episode %1$d</string>
   <string name="update_progress_percent">%1$d%%</string>

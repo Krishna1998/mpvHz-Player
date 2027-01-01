@@ -990,6 +990,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_decoder_boost_sdr_to_hdr_title,
+          summaryRes = R.string.pref_decoder_boost_sdr_to_hdr_summary,
+          keywords = listOf("sdr", "hdr", "saturation", "color", "oversaturated", "boost", "inverse", "tone", "mapping", "linear"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_decoder_debanding_title,
           keywords = listOf("deband", "banding", "gradient", "visual", "quality"),
           category = "Decoder",

@@ -263,8 +263,29 @@ internal class YouTubePlayerDownloadController(
     preferAudioFirst: Boolean,
   ): List<YouTubeQualityOption> {
     val downloadable = raw.filter { !it.isHls }
-    val audio = downloadable.filter { it.isAudioOnly }
-    val video = downloadable.filter { !it.isAudioOnly }
+    val audioPool = downloadable.filter { it.isAudioOnly && it.videoUrl.isNotBlank() }
+    val m4aBest = audioPool.filter { it.mimeType?.contains("mp4", true) == true }.maxByOrNull { it.videoContentLength }
+    val webmBest = audioPool.filter { it.mimeType?.contains("webm", true) == true }.maxByOrNull { it.videoContentLength }
+    val anyBest = m4aBest ?: webmBest ?: audioPool.firstOrNull()
+    val progressiveItags = setOf("18", "22", "37", "38", "43", "44", "45", "46")
+    val paired =
+      downloadable.map { q ->
+        val itag = Regex("""[?&]itag=(\d+)""").find(q.videoUrl)?.groupValues?.getOrNull(1)
+        if (q.isAudioOnly || !q.audioUrl.isNullOrBlank() || itag in progressiveItags || anyBest == null) {
+          q
+        } else {
+          val chosenAudio =
+            if (q.mimeType?.contains("webm", true) == true) webmBest ?: anyBest
+            else m4aBest ?: anyBest
+          q.copy(
+            audioUrl = chosenAudio.videoUrl,
+            audioMimeType = chosenAudio.mimeType,
+            audioContentLength = chosenAudio.videoContentLength,
+          )
+        }
+      }
+    val audio = paired.filter { it.isAudioOnly }
+    val video = paired.filter { !it.isAudioOnly }
     return if (preferAudioFirst) audio + video else video + audio
   }
 }

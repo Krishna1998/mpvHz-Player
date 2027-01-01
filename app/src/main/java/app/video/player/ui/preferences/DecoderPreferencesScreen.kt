@@ -355,6 +355,33 @@ object DecoderPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val boostSdrToHdr by preferences.boostSdrToHdr.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_boost_sdr_to_hdr_title),
+                value = boostSdrToHdr,
+                onValueChange = { enabled ->
+                  preferences.boostSdrToHdr.set(enabled)
+                  android.widget.Toast.makeText(
+                    context,
+                    if (enabled) {
+                      "Boost SDR to HDR ON"
+                    } else {
+                      "Boost SDR to HDR OFF: natural SDR colors"
+                    },
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+                },
+                title = { Text(stringResource(R.string.pref_decoder_boost_sdr_to_hdr_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_decoder_boost_sdr_to_hdr_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               val debanding by preferences.debanding.collectAsState()
               ExpressivePreferenceItem {
               ListPreference(

@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,6 +56,7 @@ fun HdrScreenOutputPanel(
   modifier: Modifier = Modifier,
 ) {
   val mode by viewModel.hdrScreenMode.collectAsState()
+  val boostSdrToHdr by viewModel.boostSdrToHdr.collectAsState()
   val pipelineReady by viewModel.isHdrScreenOutputPipelineReady.collectAsState()
   val isLinearHdrAvailable by viewModel.isLinearHdrAvailable.collectAsState()
 
@@ -84,6 +86,44 @@ fun HdrScreenOutputPanel(
             enabled = pipelineReady && (option != HdrScreenMode.LINEAR || isLinearHdrAvailable),
             onClick = { viewModel.setHdrScreenMode(option) },
             shape = rememberConnectedShape(index, HdrScreenMode.selectableModes.size, ConnectedLayout.Vertical),
+          )
+        }
+      }
+      val boostEnabled = pipelineReady && mode == HdrScreenMode.LINEAR
+      val hdrRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(if (hdrRetro != null) RoundedCornerShape(0.dp) else AppShapeScale.largeIncreased)
+          .clickable(enabled = boostEnabled) { viewModel.setBoostSdrToHdr(!boostSdrToHdr) },
+        shape = if (hdrRetro != null) RoundedCornerShape(0.dp) else AppShapeScale.largeIncreased,
+        color = hdrRetro?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+        border = hdrRetro?.let { BorderStroke(1.5.dp, it.border) },
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = stringResource(app.video.player.R.string.pref_decoder_boost_sdr_to_hdr_title),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (boostEnabled) 1f else 0.45f),
+            )
+            Text(
+              text = stringResource(app.video.player.R.string.pref_decoder_boost_sdr_to_hdr_summary),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (boostEnabled) 1f else 0.45f),
+            )
+          }
+          Switch(
+            checked = boostSdrToHdr,
+            onCheckedChange = { viewModel.setBoostSdrToHdr(it) },
+            enabled = boostEnabled,
           )
         }
       }

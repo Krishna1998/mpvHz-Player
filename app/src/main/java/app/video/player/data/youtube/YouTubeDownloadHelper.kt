@@ -31,6 +31,7 @@ import app.video.player.domain.download.AppDownloadManager
 import app.video.player.domain.download.AppDownloadStatus
 import app.video.player.domain.download.DownloadLocations
 import app.video.player.domain.download.DownloadSources
+import app.video.player.domain.download.SimpleMkvMuxer
 import app.video.player.network.awaitResponse
 import app.video.player.ui.components.AppToast as Toast
 import kotlinx.coroutines.CancellationException
@@ -177,6 +178,10 @@ class YouTubeDownloadHelper(
     val safeQuality = sanitizeFileName(quality.label).take(20).ifBlank { if (quality.isAudioOnly) "Audio" else "Video" }
     val safeBaseName = "${safeTitle}_$safeQuality"
     val isSingleStream = quality.audioUrl.isNullOrBlank()
+    if (!quality.isAudioOnly && !quality.isHls && isSingleStream && !isLikelyProgressiveMuxed(quality.videoUrl)) {
+      showToast("Selected video has no audio track — try Retry or another quality")
+      return
+    }
     val isWebmPair =
       !quality.isHls &&
         !isSingleStream &&
@@ -389,7 +394,23 @@ class YouTubeDownloadHelper(
 
           val outputFormat =
             if (isWebmPair) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-          muxVideoAndAudio(tmpVideo, tmpAudio, tmpMuxed, outputFormat)
+          val muxRes = runCatching { muxVideoAndAudio(tmpVideo, tmpAudio, tmpMuxed, outputFormat) }
+          if (muxRes.isFailure) {
+            Log.w(TAG, "MediaMuxer failed (${muxRes.exceptionOrNull()?.message}); falling back to SimpleMkvMuxer")
+            tmpMuxed.delete()
+            val mkvTmp = File(context.cacheDir, "yt_dl_m_${video.videoId}_$stamp.mkv")
+            try {
+              SimpleMkvMuxer.mux(tmpVideo, tmpAudio, mkvTmp)
+              mkvTmp.copyTo(tmpMuxed, overwrite = true)
+              hlsSavedExt = "mkv"
+            } finally {
+              runCatching { mkvTmp.delete() }
+            }
+          }
+        }
+
+        if (!quality.isAudioOnly && !hasAudioTrack(tmpMuxed)) {
+          throw IOException("Downloaded video has no audio track — please retry or choose another quality")
         }
 
         val finalTargetFile =
@@ -397,6 +418,7 @@ class YouTubeDownloadHelper(
         val mimeType =
           when (hlsSavedExt) {
             "webm" -> if (quality.isAudioOnly) "audio/webm" else "video/webm"
+            "mkv" -> "video/x-matroska"
             "m4a" -> "audio/mp4"
             "ts" -> "video/mp2t"
             else -> "video/mp4"
@@ -821,6 +843,10 @@ class YouTubeDownloadHelper(
         segDone++
         onProgress(total, segDone, videoSegments.size)
       }
+      if (!hasAudioTrack(dest)) {
+        runCatching { dest.delete() }
+        throw IOException("HLS stream is video-only (no audio track) — try Retry or another quality")
+      }
       return if (videoIsFmp4) "mp4" else "ts"
     }
 
@@ -846,6 +872,24 @@ class YouTubeDownloadHelper(
 
     muxVideoAndAudio(videoTmp, audioTmp, dest, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     return "mp4"
+  }
+
+  private fun isLikelyProgressiveMuxed(url: String): Boolean {
+    val itag = Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1) ?: return false
+    return itag in setOf("18", "22", "37", "38", "43", "44", "45", "46")
+  }
+
+  private fun hasAudioTrack(file: File): Boolean {
+    if (!file.isFile || file.length() <= 0L) return false
+    val extractor = MediaExtractor()
+    return try {
+      extractor.setDataSource(file.absolutePath)
+      selectTrackByPrefix(extractor, "audio/") != null
+    } catch (_: Exception) {
+      false
+    } finally {
+      runCatching { extractor.release() }
+    }
   }
 
   private fun resolveRelativeUri(baseUrl: String, ref: String): String =
