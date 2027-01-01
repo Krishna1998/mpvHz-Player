@@ -143,7 +143,6 @@ import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.backdrops.rememberBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -194,9 +193,7 @@ import com.kyant.backdrop.drawBackdrop
 import app.video.player.ui.liquidglass.drawShapeTint
 import app.video.player.ui.liquidglass.liquidGlassEffects
 import app.video.player.ui.liquidglass.rememberLiquidGlassSettings
-import androidx.compose.ui.graphics.drawscope.scale
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -1067,6 +1064,7 @@ internal fun ExpressivePillNavigationBar(
       !isSlimHairline &&
       navStylePreview.retroPaletteOrNull() == null &&
       navSigPreview == null
+  motion.calmMode = isFloatingOpticalLens
   val suppressNeonGlow =
     navStylePreview.isRetro || navSigPreview != null || isFloatingOpticalLens
   val isTabGlowStyle =
@@ -1166,7 +1164,11 @@ internal fun ExpressivePillNavigationBar(
 
   val tabRow: @Composable () -> Unit = {
       Row(
-        modifier = Modifier.fillMaxSize().padding(4.dp).clearAndSetSemantics {},
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .padding(horizontal = if (isFloatingOpticalLens) 5.dp else 4.dp, vertical = 4.dp)
+            .clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
       ) {
         visibleTabs.forEachIndexed { index, tab ->
@@ -1178,12 +1180,12 @@ internal fun ExpressivePillNavigationBar(
               isFullDockedClean -> MaterialTheme.colorScheme.primary
               else -> mainTabGlowColor(tab)
             }
-            val contentColor =
+            val targetContentColor =
               when {
                 isFloatingOpticalLens && isTabSelected ->
                   if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
                 isFloatingOpticalLens ->
-                  if (isDarkTheme) Color.White.copy(alpha = 0.60f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
+                  if (isDarkTheme) Color.White.copy(alpha = 0.62f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
                 isSlimHairline && isTabSelected && retroNavPalette != null -> retroNavPalette.primary
                 isSlimHairline && isTabSelected && navSigPreview != null -> navSigPreview.primary
                 isSlimHairline && isTabSelected -> if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
@@ -1202,12 +1204,24 @@ internal fun ExpressivePillNavigationBar(
                 else ->
                   androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
               }
+            val contentColor by animateColorAsState(
+              targetValue = targetContentColor,
+              animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+              label = "nav_tab_content_color",
+            )
 
             val iconPopScale by animateFloatAsState(
-              targetValue = if (isTabSelected) 1.10f else 0.97f,
-              animationSpec =
-                if (reducedMotion) snap()
-                else spring(dampingRatio = 0.62f, stiffness = 520f),
+              targetValue = when {
+                isFloatingOpticalLens && isTabSelected -> 1.03f
+                isFloatingOpticalLens -> 1.0f
+                isTabSelected -> 1.08f
+                else -> 0.98f
+              },
+              animationSpec = when {
+                reducedMotion -> snap()
+                isFloatingOpticalLens -> tween(180, easing = FastOutSlowInEasing)
+                else -> spring(dampingRatio = 0.78f, stiffness = 480f)
+              },
               label = "nav_tab_icon_pop",
             )
             Box(
@@ -1259,12 +1273,7 @@ internal fun ExpressivePillNavigationBar(
       }
   }
 
-  val trackHeight = (if (isFloatingOpticalLens) 50.dp else 48.dp) + labelHeight * effectiveLabelFraction
-  val navContentBackdrop = rememberLayerBackdrop()
-  var barSizePx by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-  val isLensVisible by remember(motion, isFloatingOpticalLens, reducedMotion) {
-    derivedStateOf { isFloatingOpticalLens && !reducedMotion && motion.frame.lensProgress > 0.01f }
-  }
+  val trackHeight = (if (isFloatingOpticalLens) 52.dp else 48.dp) + labelHeight * effectiveLabelFraction
   val wallpaperActive = LocalAppWallpaperActive.current
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
@@ -1303,20 +1312,88 @@ internal fun ExpressivePillNavigationBar(
   val styledSolidBorder = interfaceStyle.styledBorderStroke(isDarkTheme, borderScale)
   val barBackdrop: @Composable (Modifier) -> Unit = { backdropModifier ->
     if (isFloatingOpticalLens) {
-      val lensBarBg =
-        if (isDarkTheme) Color(0xFF181B20).copy(alpha = if (wallpaperActive) 0.80f else 0.90f)
-        else Color(0xFFF3F5F9).copy(alpha = if (wallpaperActive) 0.84f else 0.92f)
-      val lensBarBorder =
-        BorderStroke(
-          0.75.dp,
-          if (isDarkTheme) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f),
+      val cleanGlassTint =
+        if (isDarkTheme) {
+          Color(0xFF14171E).copy(alpha = if (wallpaperActive) 0.48f else 0.58f)
+        } else {
+          Color(0xFFF6F7FB).copy(alpha = if (wallpaperActive) 0.66f else 0.76f)
+        }
+      val cleanGlassRim =
+        Brush.verticalGradient(
+          if (isDarkTheme) {
+            listOf(
+              Color.White.copy(alpha = 0.24f * borderScale.coerceAtLeast(0.5f)),
+              Color.White.copy(alpha = 0.06f * borderScale.coerceAtLeast(0.5f)),
+              Color.White.copy(alpha = 0.14f * borderScale.coerceAtLeast(0.5f)),
+            )
+          } else {
+            listOf(
+              Color.White.copy(alpha = 0.85f),
+              Color.Black.copy(alpha = 0.08f),
+              Color.White.copy(alpha = 0.42f),
+            )
+          },
         )
-      Box(
-        modifier = backdropModifier
-          .clip(navigationShape)
-          .background(lensBarBg, navigationShape)
-          .border(lensBarBorder, navigationShape),
-      )
+      if (!usesBlur) {
+        val solidBg = interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
+        Box(
+          modifier = backdropModifier
+            .clip(navigationShape)
+            .background(solidBg, navigationShape)
+            .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, navigationShape) else Modifier),
+        )
+      } else if (kyantBackdrop != null && (liquidGlassEnabled || isSatin)) {
+        Box(
+          modifier = backdropModifier.drawBackdrop(
+            backdrop = kyantBackdrop,
+            shape = { navigationShape },
+            effects = {
+              blur(if (isSatin) 26.dp.toPx() else 20.dp.toPx())
+            },
+            highlight = {
+              glassSettings.highlight(
+                Highlight.Ambient.copy(alpha = if (isSatin) 0.16f else 0.28f),
+              )
+            },
+            shadow = {
+              Shadow(
+                radius = 12.dp,
+                color = Color.Black.copy(alpha = if (isDarkTheme) 0.30f else 0.12f),
+              )
+            },
+            innerShadow = {
+              InnerShadow(
+                radius = 1.5.dp,
+                color = Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.45f),
+              )
+            },
+            onDrawSurface = {
+              drawShapeTint(navigationShape, cleanGlassTint)
+            },
+          ).border(0.75.dp, cleanGlassRim, navigationShape),
+        )
+      } else if (hazeBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Box(
+          modifier = backdropModifier
+            .clip(navigationShape)
+            .hazeBlur(
+              input = HazeInput.Sources(hazeBackdrop),
+              style = fullDockedBlurStyle,
+            )
+            .background(cleanGlassTint, navigationShape)
+            .border(0.75.dp, cleanGlassRim, navigationShape),
+        )
+      } else {
+        val fallbackBg =
+          if (isDarkTheme) Color(0xFF161920).copy(alpha = 0.84f)
+          else Color(0xFFF5F6FA).copy(alpha = 0.90f)
+        Box(
+          modifier = backdropModifier
+            .clip(navigationShape)
+            .background(fallbackBg, navigationShape)
+            .border(0.75.dp, cleanGlassRim, navigationShape),
+        )
+      }
     } else if (!usesBlur) {
       val styledBg =
         when {
@@ -1554,7 +1631,6 @@ internal fun ExpressivePillNavigationBar(
       .fillMaxWidth()
       .height(trackHeight)
       .onSizeChanged {
-        barSizePx = it
         motion.resize(it.width / density.density, it.height / density.density)
       }
       .onGloballyPositioned { coordinates ->
@@ -1625,10 +1701,9 @@ internal fun ExpressivePillNavigationBar(
         innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
         else -> CircleShape
       }
-      // Pure GPU Jelly Pill — single drawRoundRect driven directly by 120Hz spring physics in draw phase
-      // (zero Path, zero ClipOp.Difference, zero recomposition per frame).
+      // Pure GPU smooth sliding pill indicator — zero refraction smear, zero bounce flicker.
       Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-        val insetPx = 4.dp.toPx()
+        val insetPx = if (isFloatingOpticalLens) 5.dp.toPx() else 4.dp.toPx()
         val count = visibleTabs.size.coerceAtLeast(1)
         val usableW = (size.width - insetPx * 2f).coerceAtLeast(0f)
         val slotW = usableW / count
@@ -1683,8 +1758,12 @@ internal fun ExpressivePillNavigationBar(
         } else {
           val basePillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
           val maxPillH = (size.height - insetPx * 1.4f).coerceAtLeast(0f)
-          val pillW = (slotW * f.pillScaleX * 1.06f).coerceIn(slotW * 0.84f, usableW)
-          val pillH = (basePillH * f.pillScaleY).coerceIn(basePillH * 0.78f, maxPillH)
+          val pillW =
+            if (isFloatingOpticalLens) (slotW - 2.dp.toPx()).coerceIn(36.dp.toPx(), usableW)
+            else (slotW * f.pillScaleX).coerceIn(slotW * 0.84f, usableW)
+          val pillH =
+            if (isFloatingOpticalLens) basePillH
+            else (basePillH * f.pillScaleY).coerceIn(basePillH * 0.82f, maxPillH)
           val centerX = insetPx + slotW * (currentPos + 0.5f)
           val pillLeft = (centerX - pillW / 2f).coerceIn(insetPx, (size.width - insetPx - pillW).coerceAtLeast(insetPx))
           val pillTop = ((size.height - pillH) / 2f).coerceAtLeast(insetPx * 0.7f)
@@ -1697,16 +1776,44 @@ internal fun ExpressivePillNavigationBar(
           val cornerR = androidx.compose.ui.geometry.CornerRadius(pillCornerPx, pillCornerPx)
           val pillOffset = androidx.compose.ui.geometry.Offset(pillLeft, pillTop)
           val pillSize = androidx.compose.ui.geometry.Size(pillW, pillH)
-          drawRoundRect(
-            color = when {
-              retroNavPalette != null -> retroNavPalette.primary
-              isFloatingOpticalLens -> selectedSurface.copy(alpha = selectedSurface.alpha * (1f - f.lensProgress).coerceIn(0f, 1f))
-              else -> selectedSurface
-            },
-            topLeft = pillOffset,
-            size = pillSize,
-            cornerRadius = cornerR,
-          )
+          if (isFloatingOpticalLens) {
+            drawRoundRect(
+              brush = Brush.verticalGradient(
+                if (isDarkTheme) {
+                  listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.11f))
+                } else {
+                  listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.05f))
+                },
+                startY = pillTop,
+                endY = pillTop + pillH,
+              ),
+              topLeft = pillOffset,
+              size = pillSize,
+              cornerRadius = cornerR,
+            )
+            drawRoundRect(
+              brush = Brush.verticalGradient(
+                if (isDarkTheme) {
+                  listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
+                } else {
+                  listOf(Color.White.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.08f))
+                },
+                startY = pillTop,
+                endY = pillTop + pillH,
+              ),
+              topLeft = pillOffset,
+              size = pillSize,
+              cornerRadius = cornerR,
+              style = Stroke(width = 0.75.dp.toPx()),
+            )
+          } else {
+            drawRoundRect(
+              color = if (retroNavPalette != null) retroNavPalette.primary else selectedSurface,
+              topLeft = pillOffset,
+              size = pillSize,
+              cornerRadius = cornerR,
+            )
+          }
           when {
             isFloatingOpticalLens -> Unit
             retroNavPalette != null ->
@@ -1747,15 +1854,9 @@ internal fun ExpressivePillNavigationBar(
         }
         this@drawWithContent.drawContent()
       }) {
-        if (isFloatingOpticalLens) {
-          Box(Modifier.fillMaxSize().layerBackdrop(navContentBackdrop)) {
-            tabRow()
-          }
-        } else {
-          tabRow()
-        }
+        tabRow()
       }
-      Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
+      Row(Modifier.matchParentSize().padding(horizontal = if (isFloatingOpticalLens) 5.dp else 4.dp).selectableGroup()) {
         visibleTabs.forEachIndexed { index, tab ->
           androidx.compose.runtime.key(tab) {
           Box(
@@ -1777,87 +1878,6 @@ internal fun ExpressivePillNavigationBar(
           }
         }
       }
-    }
-    if (isLensVisible && barSizePx.width > 0) {
-      val insetPx = with(density) { 4.dp.toPx() }
-      val count = visibleTabs.size.coerceAtLeast(1)
-      val usableW = (barSizePx.width - insetPx * 2f).coerceAtLeast(0f)
-      val slotW = usableW / count
-      val dropletWPx = (slotW * 1.18f).coerceAtLeast(with(density) { 64.dp.toPx() })
-      val dropletHPx = barSizePx.height + with(density) { 20.dp.toPx() }
-      val dropletWDp = with(density) { dropletWPx.toDp() }
-      val dropletHDp = with(density) { dropletHPx.toDp() }
-      val peekPx = with(density) { 8.dp.toPx() }
-      val magnifiedTabsBackdrop = rememberBackdrop(navContentBackdrop) { drawBackdrop ->
-        scale(1.16f, 1.16f) { drawBackdrop() }
-      }
-      val dropletBackdrop =
-        if (kyantBackdrop != null) {
-          rememberCombinedBackdrop(kyantBackdrop, magnifiedTabsBackdrop)
-        } else {
-          magnifiedTabsBackdrop
-        }
-      Box(
-        modifier =
-          Modifier
-            .align(Alignment.CenterStart)
-            .size(width = dropletWDp, height = dropletHDp)
-            .graphicsLayer {
-              val f = motion.frame
-              val p = f.lensProgress
-              val centerX = insetPx + slotW * (f.position + 0.5f)
-              val rawLeft = centerX - dropletWPx / 2f
-              translationX = rawLeft.coerceIn(-peekPx, (barSizePx.width - dropletWPx + peekPx).coerceAtLeast(-peekPx))
-              scaleX = (0.84f + 0.16f * p) * f.pillScaleX
-              scaleY = (0.72f + 0.28f * p) * f.pillScaleY
-              alpha = (p * 1.35f).coerceIn(0f, 1f)
-            }
-            .drawBackdrop(
-              backdrop = dropletBackdrop,
-              shape = { CircleShape },
-              effects = {
-                val p = motion.frame.lensProgress
-                blur(2.dp.toPx() * (1f - p * 0.45f))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                  lens(
-                    refractionHeight = 14.dp.toPx() * p,
-                    refractionAmount = 26.dp.toPx() * p,
-                    depthEffect = true,
-                    chromaticAberration = true,
-                  )
-                }
-              },
-              highlight = {
-                val p = motion.frame.lensProgress
-                Highlight.Ambient.copy(
-                  width = Highlight.Ambient.width * 1.1f,
-                  blurRadius = Highlight.Ambient.blurRadius,
-                  alpha = 0.85f * p,
-                )
-              },
-              shadow = {
-                val p = motion.frame.lensProgress
-                Shadow(
-                  radius = 12.dp * p,
-                  color = Color.Black.copy(alpha = 0.34f * p),
-                )
-              },
-              innerShadow = {
-                val p = motion.frame.lensProgress
-                InnerShadow(
-                  radius = 3.dp,
-                  color = Color.White.copy(alpha = 0.46f * p),
-                )
-              },
-              onDrawSurface = {
-                val p = motion.frame.lensProgress
-                drawShapeTint(
-                  CircleShape,
-                  Color.White.copy(alpha = (if (isDarkTheme) 0.08f else 0.14f) * p),
-                )
-              },
-            ),
-      )
     }
   }
 }

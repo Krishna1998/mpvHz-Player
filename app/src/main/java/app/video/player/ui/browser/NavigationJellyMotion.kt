@@ -43,7 +43,9 @@ internal data class NavigationJellyFrame(
 
 @Stable
 internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: Int) {
+  var calmMode: Boolean = false
   private val position = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 760.0, 0.80)
+  private val calmPosition = NavigationJellySpring(initialIndex.coerceIn(0, tabCount - 1).toDouble(), 520.0, 0.98)
   private val velocity = NavigationJellySpring(0.0, 420.0, 0.72)
   private val press = NavigationJellySpring(0.0, 820.0, 0.78)
   private val scaleX = NavigationJellySpring(1.0, 480.0, 0.60)
@@ -91,6 +93,7 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   fun snapTo(index: Int) {
     target = index.coerceIn(0, maxIndex).toDouble()
     position.snapTo(target)
+    calmPosition.snapTo(target)
     velocity.snapTo(0.0)
     press.snapTo(0.0)
     panel.snapTo(0.0)
@@ -111,7 +114,8 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
 
   fun select(index: Int) {
     val clamped = index.coerceIn(0, maxIndex).toDouble()
-    if (!dragging && abs(clamped - position.value) < 0.001 && !running) {
+    val activePos = if (calmMode) calmPosition else position
+    if (!dragging && abs(clamped - activePos.value) < 0.001 && !running) {
       target = clamped
       return
     }
@@ -121,12 +125,18 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     pressTarget = 0.0
     shapeTargetX = 1.0
     shapeTargetY = 1.0
-    val dist = abs(target - position.value)
-    if (dist > 0.05) {
-      // Smooth area-preserving liquid stretch that settles crisply with the tab transition.
-      val impulse = dist.coerceAtMost(2.2)
-      scaleX.velocity = 1.55 * impulse
-      scaleY.velocity = -0.62 * impulse
+    if (calmMode) {
+      scaleX.snapTo(1.0)
+      scaleY.snapTo(1.0)
+      velocity.snapTo(0.0)
+    } else {
+      val dist = abs(target - activePos.value)
+      if (dist > 0.05) {
+        // Smooth area-preserving liquid stretch that settles crisply with the tab transition.
+        val impulse = dist.coerceAtMost(2.2)
+        scaleX.velocity = 1.55 * impulse
+        scaleY.velocity = -0.62 * impulse
+      }
     }
     running = true
   }
@@ -142,10 +152,19 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
     dragStartPanel = panel.value
     dragging = true
     releasePending = false
-    pressTarget = 1.0
-    // Subtle tactile bulge while dragging instead of 1.3x overflow past the outer border.
-    shapeTargetX = 1.06
-    shapeTargetY = 1.02
+    if (calmMode) {
+      pressTarget = 0.0
+      shapeTargetX = 1.0
+      shapeTargetY = 1.0
+      press.snapTo(0.0)
+      scaleX.snapTo(1.0)
+      scaleY.snapTo(1.0)
+    } else {
+      pressTarget = 1.0
+      // Subtle tactile bulge while dragging instead of 1.3x overflow past the outer border.
+      shapeTargetX = 1.06
+      shapeTargetY = 1.02
+    }
     panel.velocity = 0.0
     running = true
   }
@@ -184,13 +203,35 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
       stepAdvance(stepDelta)
     }
     publish()
-    running = dragging || releasePending || !position.isAtRest(target) || !velocity.isAtRest(0.0) ||
-      !press.isAtRest(0.0) || !scaleX.isAtRest(1.0) || !scaleY.isAtRest(1.0) ||
-      !panel.isAtRest(0.0) || !trackY.isAtRest(0.0) || !trackX.isAtRest(1.0) ||
-      !trackPress.isAtRest(1.0) || !glow.isAtRest(0.0)
+    if (calmMode) {
+      running = dragging || !calmPosition.isAtRest(target) || !panel.isAtRest(0.0) || !trackY.isAtRest(0.0) || !trackX.isAtRest(1.0)
+    } else {
+      running = dragging || releasePending || !position.isAtRest(target) || !velocity.isAtRest(0.0) ||
+        !press.isAtRest(0.0) || !scaleX.isAtRest(1.0) || !scaleY.isAtRest(1.0) ||
+        !panel.isAtRest(0.0) || !trackY.isAtRest(0.0) || !trackX.isAtRest(1.0) ||
+        !trackPress.isAtRest(1.0) || !glow.isAtRest(0.0)
+    }
   }
 
   private fun stepAdvance(delta: Double) {
+    if (calmMode) {
+      calmPosition.advance(target, delta)
+      position.snapTo(calmPosition.value)
+      velocity.snapTo(0.0)
+      scaleX.snapTo(1.0)
+      scaleY.snapTo(1.0)
+      press.snapTo(0.0)
+      glow.snapTo(0.0)
+      trackPress.snapTo(1.0)
+      if (!dragging) {
+        releasePending = false
+        panel.advance(0.0, delta)
+        trackY.advance(0.0, delta)
+        trackX.advance(1.0, delta)
+        if (trackX.isAtRest(1.0)) originX = width / 2
+      }
+      return
+    }
     position.advance(target, delta)
     // Feed actual travel velocity for both taps and drags so tap-switching gets smooth liquid stretch.
     val normalizedSpeed = if (maxIndex > 0) abs(position.velocity) / maxIndex.coerceAtLeast(1) else 0.0
@@ -217,6 +258,23 @@ internal class NavigationJellyMotion(initialIndex: Int, private val tabCount: In
   private fun indexAt(positionX: Double): Int = floor((positionX - 4) / tabWidth).toInt().coerceIn(0, maxIndex)
 
   private fun publish() {
+    if (calmMode) {
+      frame = NavigationJellyFrame(
+        position = calmPosition.value.toFloat(),
+        pillScaleX = 1f,
+        pillScaleY = 1f,
+        contentScale = 1f,
+        panelOffset = navigationPanelOffset(panel.value, width) * 0.5f,
+        trackScale = 1f,
+        trackScaleX = 1f,
+        trackOffsetY = trackY.value.toFloat() * 0.35f,
+        originX = originX.toFloat(),
+        glowY = downY.toFloat(),
+        glowOpacity = 0f,
+        lensProgress = 0f,
+      )
+      return
+    }
     val speedMag = velocity.value.coerceAtLeast(0.0)
     // Smooth saturating stretch curve: fluid glide on jumps, zero harsh wobble.
     val stretchFactor = speedMag / (speedMag + 3.6)
