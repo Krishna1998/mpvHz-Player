@@ -213,7 +213,6 @@ data class MovieDetailsScreen(
     var episodeStatusMap by remember { mutableStateOf<Map<String, EpisodePlaybackStatus>>(emptyMap()) }
     var selectedSeason by remember { mutableIntStateOf(1) }
     var seasonInitialized by remember { mutableStateOf(false) }
-    var showEditDialog by remember { mutableStateOf(false) }
     var showFixMatchDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -878,7 +877,7 @@ data class MovieDetailsScreen(
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                       )
-                      if (showMovieResume && movieStatus != null) {
+                      if (showMovieResume) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                           Text(
                             text = "Resume",
@@ -917,7 +916,7 @@ data class MovieDetailsScreen(
                         )
                       }
                     }
-                    if (showMovieResume && movieStatus != null) {
+                    if (showMovieResume) {
                       Box(
                         modifier = Modifier
                           .align(Alignment.BottomStart)
@@ -997,19 +996,6 @@ data class MovieDetailsScreen(
                       },
                     )
                     DropdownMenuItem(
-                      text = { Text(stringResource(R.string.movie_details_edit)) },
-                      leadingIcon = {
-                        Icon(
-                          imageVector = Icons.RoundedFilled.Edit,
-                          contentDescription = null,
-                        )
-                      },
-                      onClick = {
-                        showMoreMenu = false
-                        showEditDialog = true
-                      },
-                    )
-                    DropdownMenuItem(
                       text = { Text("Fix Match / Change Movie") },
                       leadingIcon = {
                         Icon(
@@ -1083,6 +1069,19 @@ data class MovieDetailsScreen(
                       },
                     )
                     DropdownMenuItem(
+                      text = { Text("Share") },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Share,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        MediaUtils.shareVideos(context, listOf(activeEpisode?.first ?: currentVideo))
+                      },
+                    )
+                    DropdownMenuItem(
                       text = {
                         Text(
                           text = stringResource(R.string.movie_details_delete),
@@ -1105,7 +1104,6 @@ data class MovieDetailsScreen(
                 }
               }
 
-              // 1-tap Quick Actions Row
               val targetActionVideo = activeEpisode?.first ?: currentVideo
               val openMediaInfo = {
                 runCatching {
@@ -1119,54 +1117,6 @@ data class MovieDetailsScreen(
                   Toast.makeText(context, "Unable to open file details", Toast.LENGTH_SHORT).show()
                 }
               }
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-              ) {
-                DetailQuickActionTile(
-                  icon = Icons.RoundedFilled.Info,
-                  label = "Info",
-                  onClick = { openMediaInfo() },
-                  modifier = Modifier.weight(1f),
-                )
-                DetailQuickActionTile(
-                  icon = Icons.RoundedFilled.CheckCircle,
-                  label = if (isWatched) "Watched" else "Watch",
-                  iconTint = if (isWatched) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
-                  onClick = {
-                    val newWatched = !isWatched
-                    val targets = if (seriesEpisodes.isNotEmpty()) seriesEpisodes.map { it.first } else listOf(currentVideo)
-                    coroutineScope.launch {
-                      PlaybackStateOps.setWatched(targets, newWatched)
-                      computePlaybackSnapshot(currentVideo, seriesEpisodes)
-                      val msg = if (newWatched) context.getString(R.string.movie_details_mark_watched)
-                      else context.getString(R.string.movie_details_mark_unwatched)
-                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                  },
-                  modifier = Modifier.weight(1f),
-                )
-                DetailQuickActionTile(
-                  icon = Icons.RoundedFilled.Edit,
-                  label = "Edit",
-                  onClick = { showEditDialog = true },
-                  modifier = Modifier.weight(1f),
-                )
-                DetailQuickActionTile(
-                  icon = Icons.RoundedFilled.Search,
-                  label = "Match",
-                  onClick = { showFixMatchDialog = true },
-                  modifier = Modifier.weight(1f),
-                )
-                DetailQuickActionTile(
-                  icon = Icons.RoundedFilled.Share,
-                  label = "Share",
-                  onClick = {
-                    MediaUtils.shareVideos(context, listOf(targetActionVideo))
-                  },
-                  modifier = Modifier.weight(1f),
-                )
-              }
 
               // Cast & Director Card (sourced from Cinemeta metadata response; zero extra API calls)
               val directors = currentMeta?.directors.orEmpty()
@@ -1179,7 +1129,7 @@ data class MovieDetailsScreen(
                   modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                      if (detailDashed && detailSig != null) {
+                      if (detailDashed) {
                         Modifier.voidDashedBorder(
                           enabled = true,
                           color = detailSig.border,
@@ -1269,7 +1219,7 @@ data class MovieDetailsScreen(
                 modifier = Modifier
                   .fillMaxWidth()
                   .then(
-                    if (detailDashed && detailSig != null) {
+                    if (detailDashed) {
                       Modifier.voidDashedBorder(
                         enabled = true,
                         color = detailSig.border,
@@ -1551,30 +1501,6 @@ data class MovieDetailsScreen(
       }
     }
 
-    // Edit Movie Details Dialog
-    if (showEditDialog && currentVideo != null) {
-      EditMovieDialog(
-        initialTitle = currentMeta?.title ?: currentVideo.displayName,
-        initialSynopsis = currentMeta?.synopsis ?: "",
-        onDismiss = { showEditDialog = false },
-        onFixMatch = {
-          showEditDialog = false
-          showFixMatchDialog = true
-        },
-        onSave = { newTitle, newSynopsis ->
-          showEditDialog = false
-          val updated = (currentMeta ?: MovieMetadata(title = newTitle)).copy(
-            title = newTitle,
-            synopsis = newSynopsis,
-          )
-          metadata = updated
-          coroutineScope.launch {
-            movieMetadataRepo.saveCustomMetadata(currentVideo, updated)
-          }
-        },
-      )
-    }
-
     // Manual Fix Match Dialog (disambiguate same-name movies across years / industries)
     if (showFixMatchDialog && currentVideo != null) {
       val parsedForSearch = remember(currentVideo.displayName, currentVideo.title) {
@@ -1828,77 +1754,6 @@ internal fun EpisodeThumbnail(
 }
 
 @Composable
-private fun DetailQuickActionTile(
-  icon: app.video.player.ui.icons.AppIcon,
-  label: String,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-  iconTint: Color = MaterialTheme.colorScheme.primary,
-) {
-  val style = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
-  val retro = style.retroPaletteOrNull()
-  val sig = style.signaturePaletteOrNull()
-  val useDashed = sig?.useDashedBorders == true
-  val corner = when {
-    retro != null -> 0.dp
-    sig != null -> (sig.controlCornerRadius * 0.9f).coerceIn(6.dp, 14.dp)
-    else -> 12.dp
-  }
-  val shape = RoundedCornerShape(corner)
-  Surface(
-    shape = shape,
-    color = retro?.surfaceAlt ?: sig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow,
-    border = when {
-      useDashed -> null
-      retro != null -> BorderStroke(1.5.dp, retro.border)
-      sig != null -> BorderStroke(sig.borderWidth.coerceAtMost(1.5.dp), sig.border)
-      else -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
-    },
-    modifier = modifier
-      .then(
-        if (useDashed && sig != null) {
-          Modifier.voidDashedBorder(enabled = true, color = sig.border, cornerRadius = corner, strokeWidth = 1.dp)
-        } else {
-          Modifier
-        },
-      )
-      .then(
-        when {
-          retro != null -> Modifier.retroHardShadow(style, offset = 1.5.dp)
-          sig?.hardShadowColor != null ->
-            Modifier.neoBrutalShadow(style, offset = 1.5.dp, cornerRadius = corner)
-          else -> Modifier
-        },
-      )
-      .clip(shape)
-      .clickable(onClick = onClick),
-  ) {
-    Column(
-      modifier = Modifier.padding(vertical = 9.dp, horizontal = 2.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = label,
-        tint = iconTint,
-        modifier = Modifier.size(18.dp),
-      )
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(
-          fontSize = 10.sp,
-          fontWeight = FontWeight.Bold,
-        ),
-        color = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        softWrap = false,
-      )
-    }
-  }
-}
-
-@Composable
 private fun DetailKeyValueRow(
   label: String,
   value: String,
@@ -1979,89 +1834,6 @@ private fun MovieMetaBadge(
       color = MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
     )
-  }
-}
-
-@Composable
-private fun EditMovieDialog(
-  initialTitle: String,
-  initialSynopsis: String,
-  onDismiss: () -> Unit,
-  onFixMatch: () -> Unit,
-  onSave: (title: String, synopsis: String) -> Unit,
-) {
-  var title by remember { mutableStateOf(initialTitle) }
-  var synopsis by remember { mutableStateOf(initialSynopsis) }
-
-  Dialog(onDismissRequest = onDismiss) {
-    Surface(
-      shape = RoundedCornerShape(24.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerHigh,
-      tonalElevation = 6.dp,
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 16.dp),
-    ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        Text(
-          text = stringResource(R.string.movie_details_edit_title),
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-
-        OutlinedButton(
-          onClick = onFixMatch,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Search,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Fix Match / Change Movie")
-        }
-
-        OutlinedTextField(
-          value = title,
-          onValueChange = { title = it },
-          label = { Text("Title") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-
-        OutlinedTextField(
-          value = synopsis,
-          onValueChange = { synopsis = it },
-          label = { Text(stringResource(R.string.movie_details_edit_synopsis)) },
-          minLines = 3,
-          maxLines = 6,
-          modifier = Modifier.fillMaxWidth(),
-        )
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TextButton(onClick = onDismiss) {
-            Text("Cancel")
-          }
-          Spacer(modifier = Modifier.width(8.dp))
-          Button(
-            onClick = { onSave(title.trim(), synopsis.trim()) },
-            enabled = title.isNotBlank(),
-          ) {
-            Text(stringResource(R.string.movie_details_save))
-          }
-        }
-      }
-    }
   }
 }
 

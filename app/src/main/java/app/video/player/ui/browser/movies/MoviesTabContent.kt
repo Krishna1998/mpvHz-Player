@@ -604,7 +604,7 @@ private fun MoviePosterCard(
           .align(Alignment.BottomStart)
           .padding(start = 5.dp, bottom = if (hasResumeProgress) 7.5.dp else 5.dp),
       )
-      if (hasResumeProgress && rawProgress != null) {
+      if (hasResumeProgress) {
         val clampedProgress = rawProgress.coerceIn(0f, 1f)
         Box(
           modifier = Modifier

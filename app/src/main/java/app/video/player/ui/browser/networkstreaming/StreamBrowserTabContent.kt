@@ -16,8 +16,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Message
-import android.print.PrintAttributes
-import android.print.PrintManager
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -145,105 +143,6 @@ import org.json.JSONArray
 import org.json.JSONTokener
 import org.koin.compose.koinInject
 
-private const val DARK_MODE_STYLE_ID = "mpvhz_dark_mode_css"
-private const val FORCE_SELECT_STYLE_ID = "mpvhz_force_select_css"
-
-private fun buildDarkModeJs(enabled: Boolean): String =
-  if (enabled) {
-    """
-    (function() {
-      try {
-        var id = '$DARK_MODE_STYLE_ID';
-        if (document.getElementById(id)) return;
-        var st = document.createElement('style');
-        st.id = id;
-        st.textContent = 'html { filter: invert(0.92) hue-rotate(180deg) !important; background: #111 !important; } ' +
-          'img, video, picture, canvas, svg, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }';
-        (document.head || document.documentElement).appendChild(st);
-      } catch (e) {}
-    })();
-    """.trimIndent()
-  } else {
-    """
-    (function() {
-      try { var el = document.getElementById('$DARK_MODE_STYLE_ID'); if (el) el.remove(); } catch (e) {}
-    })();
-    """.trimIndent()
-  }
-
-private const val FORCE_ZOOM_JS = """
-(function() {
-  try {
-    var metas = document.querySelectorAll('meta[name="viewport"]');
-    for (var i = 0; i < metas.length; i++) {
-      var c = metas[i].getAttribute('content') || '';
-      c = c.replace(/user-scalable\s*=\s*(no|0)/gi, 'user-scalable=yes')
-           .replace(/maximum-scale\s*=\s*[\d.]+/gi, 'maximum-scale=5.0');
-      if (c.indexOf('user-scalable') < 0) c += ', user-scalable=yes';
-      if (c.indexOf('maximum-scale') < 0) c += ', maximum-scale=5.0';
-      metas[i].setAttribute('content', c);
-    }
-  } catch (e) {}
-})();
-"""
-
-private const val WEBRTC_BLOCK_JS = """
-(function() {
-  try {
-    var noop = function() { throw new Error('WebRTC disabled for privacy'); };
-    window.RTCPeerConnection = noop;
-    window.webkitRTCPeerConnection = noop;
-    window.mozRTCPeerConnection = noop;
-  } catch (e) {}
-})();
-"""
-
-private const val FORCE_TEXT_SELECT_JS = """
-(function() {
-  try {
-    var id = '$FORCE_SELECT_STYLE_ID';
-    if (!document.getElementById(id)) {
-      var st = document.createElement('style');
-      st.id = id;
-      st.textContent = '* { -webkit-user-select: text !important; user-select: text !important; -webkit-touch-callout: default !important; }';
-      (document.head || document.documentElement).appendChild(st);
-    }
-    document.oncontextmenu = null;
-    document.onselectstart = null;
-    document.oncopy = null;
-  } catch (e) {}
-})();
-"""
-
-private const val READER_MODE_JS = """
-(function() {
-  try {
-    var existing = document.getElementById('mpvhz_reader_overlay');
-    if (existing) { existing.remove(); return; }
-    var art = document.querySelector('article') || document.querySelector('main') || document.body;
-    var title = document.title || '';
-    var text = (art && art.innerText) ? art.innerText : '';
-    var ov = document.createElement('div');
-    ov.id = 'mpvhz_reader_overlay';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#141418;color:#f1f1f4;overflow-y:auto;padding:24px 18px 80px;font-family:Georgia,serif;font-size:18px;line-height:1.68;';
-    var close = document.createElement('button');
-    close.textContent = 'Close Reader';
-    close.style.cssText = 'position:fixed;top:12px;right:12px;padding:8px 14px;background:#fff;color:#111;border:none;border-radius:8px;font-family:sans-serif;font-weight:700;font-size:13px;';
-    close.onclick = function() { ov.remove(); };
-    var h = document.createElement('h1');
-    h.textContent = title;
-    h.style.cssText = 'font-family:sans-serif;font-size:22px;margin:28px 0 16px;line-height:1.3;';
-    var p = document.createElement('div');
-    p.style.cssText = 'white-space:pre-wrap;';
-    p.textContent = text;
-    ov.appendChild(close);
-    ov.appendChild(h);
-    ov.appendChild(p);
-    document.body.appendChild(ov);
-  } catch (e) {}
-})();
-"""
-
 private fun Context.findActivity(): Activity? {
   var c: Context? = this
   while (c is ContextWrapper) {
@@ -253,279 +152,8 @@ private fun Context.findActivity(): Activity? {
   return null
 }
 
-private const val HIDE_ELEMENT_PREFIX = "__MPVHZ_HIDE__:"
-private const val HIDE_ELEMENT_STYLE_ID = "mpvhz_user_hidden_css"
-
-private fun buildUserHiddenCssJs(selectors: List<String>): String {
-  if (selectors.isEmpty()) return "(function(){try{var el=document.getElementById('$HIDE_ELEMENT_STYLE_ID');if(el)el.remove();}catch(e){}})();"
-  val escaped = selectors.joinToString(",").replace("\\", "\\\\").replace("'", "\\'").replace("\n", "")
-  return """
-    (function(){
-      try {
-        var st = document.getElementById('$HIDE_ELEMENT_STYLE_ID');
-        if (!st) {
-          st = document.createElement('style');
-          st.id = '$HIDE_ELEMENT_STYLE_ID';
-          (document.head || document.documentElement).appendChild(st);
-        }
-        st.textContent = '$escaped { display: none !important; visibility: hidden !important; pointer-events: none !important; }';
-      } catch(e){}
-    })();
-  """.trimIndent()
-}
-
-private const val HIDE_ELEMENT_PICKER_JS = """
-(function() {
-  try {
-    if (window.__mpvhzPickerActive) return;
-    window.__mpvhzPickerActive = true;
-    var banner = document.createElement('div');
-    banner.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;z-index:2147483647;background:#111;color:#fff;padding:10px 14px;font:bold 13px sans-serif;border:2px solid #fff;text-align:center;';
-    banner.textContent = 'Tap any ad or element to hide it permanently on this site';
-    (document.body || document.documentElement).appendChild(banner);
-    function buildSelector(el) {
-      if (el.id) return '#' + CSS.escape(el.id);
-      var tag = el.tagName.toLowerCase();
-      if (el.classList && el.classList.length > 0) {
-        var cls = Array.prototype.slice.call(el.classList, 0, 2).map(function(c){ return '.' + CSS.escape(c); }).join('');
-        var sel = tag + cls;
-        try { if (document.querySelectorAll(sel).length <= 3) return sel; } catch(e){}
-      }
-      var parts = [];
-      var cur = el;
-      for (var i = 0; cur && cur.nodeType === 1 && i < 4; i++) {
-        var p = cur.tagName.toLowerCase();
-        if (cur.id) { parts.unshift('#' + CSS.escape(cur.id)); break; }
-        var par = cur.parentElement;
-        if (par) {
-          var idx = Array.prototype.indexOf.call(par.children, cur) + 1;
-          p += ':nth-child(' + idx + ')';
-        }
-        parts.unshift(p);
-        cur = par;
-      }
-      return parts.join(' > ');
-    }
-    function cleanup() {
-      window.__mpvhzPickerActive = false;
-      document.removeEventListener('click', onClick, true);
-      if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
-    }
-    function onClick(ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      var el = ev.target;
-      cleanup();
-      if (!el || el === document.body || el === document.documentElement) return;
-      var sel = buildSelector(el);
-      if (sel) {
-        el.style.setProperty('display', 'none', 'important');
-        window.prompt('__MPVHZ_HIDE__:' + sel, '');
-      }
-    }
-    document.addEventListener('click', onClick, true);
-    setTimeout(cleanup, 15000);
-  } catch (e) {}
-})();
-"""
-
-private const val TRANSLATE_COLLECT_JS = """
-(function() {
-  try {
-    var skip = { SCRIPT:1, STYLE:1, NOSCRIPT:1, CODE:1, PRE:1, TEXTAREA:1, INPUT:1, SELECT:1, SVG:1, MATH:1, IFRAME:1 };
-    var letterRe = /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
-    var records = window.__hzTrNodes = [];
-    var seen = {};
-    var texts = [];
-    function walk(root) {
-      if (!root) return;
-      var kids = root.childNodes;
-      for (var i = 0; i < kids.length && texts.length < 350; i++) {
-        var n = kids[i];
-        if (n.nodeType === 3) {
-          var raw = n.nodeValue;
-          if (!raw) continue;
-          var t = raw.trim();
-          if (t.length < 2 || t.length > 500 || !letterRe.test(t)) continue;
-          if (/^https?:\/\//i.test(t)) continue;
-          records.push({ n: n, t: t, orig: raw });
-          if (!seen[t]) {
-            seen[t] = 1;
-            texts.push(t);
-          }
-        } else if (n.nodeType === 1) {
-          if (skip[n.tagName]) continue;
-          if (n.shadowRoot) walk(n.shadowRoot);
-          walk(n);
-        }
-      }
-    }
-    walk(document.body);
-    return JSON.stringify(texts);
-  } catch (e) {
-    return "[]";
-  }
-})();
-"""
-
-private fun buildTranslateApplyJs(translationsJson: String): String = """
-(function() {
-  try {
-    var map = $translationsJson;
-    var records = window.__hzTrNodes || [];
-    var changed = 0;
-    for (var i = 0; i < records.length; i++) {
-      var r = records[i];
-      if (!r || !r.n || !r.n.isConnected) continue;
-      var tr = map[r.t];
-      if (typeof tr !== 'string' || !tr.length) continue;
-      var lead = (r.orig.match(/^\s*/) || [''])[0];
-      var trail = (r.orig.match(/\s*$/) || [''])[0];
-      var nextVal = lead + tr + trail;
-      if (r.n.nodeValue !== nextVal) {
-        r.n.nodeValue = nextVal;
-        changed++;
-      }
-    }
-    return String(changed);
-  } catch (e) {
-    return "0";
-  }
-})();
-"""
-
-private suspend fun translateTextsInPlace(
-  okHttpClient: OkHttpClient,
-  texts: List<String>,
-  targetLang: String = "en",
-): Map<String, String> = withContext(Dispatchers.IO) {
-  val result = LinkedHashMap<String, String>(texts.size)
-  val sanitized = texts.map { it.replace('\r', ' ').replace('\n', ' ').trim() }
-
-  fun parseGtxTranslation(body: String): String? = runCatching {
-    val root = JSONArray(body)
-    val segments = root.optJSONArray(0) ?: return@runCatching null
-    buildString {
-      for (i in 0 until segments.length()) {
-        val seg = segments.optJSONArray(i) ?: continue
-        append(seg.optString(0))
-      }
-    }
-  }.getOrNull()
-
-  fun fetchBatch(chunk: List<String>): String? {
-    val joined = chunk.joinToString("\n")
-    val form = okhttp3.FormBody.Builder()
-      .add("client", "gtx")
-      .add("sl", "auto")
-      .add("tl", targetLang)
-      .add("dt", "t")
-      .add("q", joined)
-      .build()
-    val req = okhttp3.Request.Builder()
-      .url("https://translate.googleapis.com/translate_a/single")
-      .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
-      .post(form)
-      .build()
-    return runCatching {
-      okHttpClient.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) null else parseGtxTranslation(resp.body.string())
-      }
-    }.getOrNull()
-  }
-
-  val chunks = mutableListOf<Pair<List<String>, List<String>>>()
-  val curOrig = mutableListOf<String>()
-  val curClean = mutableListOf<String>()
-  var curLen = 0
-  for (i in texts.indices) {
-    val clean = sanitized[i]
-    if (clean.isEmpty()) continue
-    if (curClean.isNotEmpty() && curLen + clean.length + 1 > 1800) {
-      chunks.add(curOrig.toList() to curClean.toList())
-      curOrig.clear()
-      curClean.clear()
-      curLen = 0
-    }
-    curOrig.add(texts[i])
-    curClean.add(clean)
-    curLen += clean.length + 1
-  }
-  if (curClean.isNotEmpty()) {
-    chunks.add(curOrig.toList() to curClean.toList())
-  }
-
-  for ((origChunk, cleanChunk) in chunks) {
-    val translatedJoined = fetchBatch(cleanChunk)
-    val translatedLines = translatedJoined?.split('\n')?.map { it.trim() }
-    if (translatedLines != null && translatedLines.size == cleanChunk.size) {
-      for (j in origChunk.indices) {
-        val tr = translatedLines[j]
-        if (tr.isNotEmpty()) result[origChunk[j]] = tr
-      }
-    } else {
-      // Fallback: translate items individually if Google merged/split newlines in this batch.
-      for (j in origChunk.indices) {
-        val single = fetchBatch(listOf(cleanChunk[j]))?.trim()
-        if (!single.isNullOrEmpty()) result[origChunk[j]] = single
-      }
-    }
-  }
-  result
-}
-
-private const val PAGE_RESOURCES_SCAN_JS = """
-(function() {
-  try {
-    var out = [];
-    var seen = {};
-    function add(u, kind, label) {
-      if (!u || typeof u !== 'string' || !/^https?:/i.test(u)) return;
-      if (seen[u]) return;
-      seen[u] = true;
-      out.push({ url: u, kind: kind, label: (label || u.split('/').pop().split('?')[0] || 'file').slice(0, 60) });
-    }
-    var vids = document.querySelectorAll('video, audio, source');
-    for (var i = 0; i < vids.length && out.length < 100; i++) {
-      add(vids[i].currentSrc || vids[i].src, 'media', vids[i].getAttribute('title') || 'Media');
-    }
-    var imgs = document.querySelectorAll('img');
-    for (var j = 0; j < imgs.length && out.length < 100; j++) {
-      var im = imgs[j];
-      var src = im.currentSrc || im.src;
-      if (im.naturalWidth >= 80 || im.naturalHeight >= 80 || !im.complete) {
-        add(src, 'image', im.alt || 'Image');
-      }
-    }
-    var fileRe = /\.(?:pdf|zip|rar|7z|apk|epub|doc|docx|xls|xlsx|ppt|pptx|mp4|mkv|webm|mp3|m4a|flac)(?:$|\?)/i;
-    var links = document.querySelectorAll('a[href]');
-    for (var k = 0; k < links.length && out.length < 120; k++) {
-      var href = links[k].href;
-      if (fileRe.test(href)) {
-        add(href, 'file', (links[k].innerText || links[k].textContent || '').trim() || 'File');
-      }
-    }
-    return JSON.stringify(out);
-  } catch (e) {
-    return '[]';
-  }
-})();
-"""
-
 private const val MAX_LIVE_WEBVIEWS = 5
 private const val CREATE_WINDOW_TIMEOUT_MS = 4_500L
-
-private class PendingWebPermission(
-  val request: PermissionRequest,
-  val resourcesToGrant: Array<String>,
-  val originHost: String,
-  val labels: String,
-)
-
-private class PendingGeoPermission(
-  val origin: String,
-  val callback: GeolocationPermissions.Callback,
-)
 
 private fun isCloudflareChallenge(url: String, pageTitle: String = ""): Boolean {
   val lowerTitle = pageTitle.lowercase()
@@ -631,26 +259,13 @@ internal fun StreamBrowserContent(
 
   val tabs by StreamBrowserStore.tabs.collectAsState()
   val activeTabId by StreamBrowserStore.activeTabId.collectAsState()
-  val bookmarks by StreamBrowserStore.bookmarks.collectAsState()
   val history by StreamBrowserStore.history.collectAsState()
-  val speedDials by StreamBrowserStore.speedDials.collectAsState()
   val settings by StreamBrowserStore.settings.collectAsState()
   val adStats by BrowserAdBlocker.stats.collectAsState()
 
   LaunchedEffect(settings.customSnifferExtensions, settings.customSnifferMimeTypes) {
     MediaUrlClassifier.updateCustomTypes(settings.customSnifferExtensions, settings.customSnifferMimeTypes)
   }
-
-  val qrScanLauncher =
-    androidx.activity.compose.rememberLauncherForActivityResult(
-      contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
-    ) { res ->
-      val scanned = res.data?.getStringExtra("SCAN_RESULT")?.trim().orEmpty()
-      if (scanned.isNotBlank()) {
-        val url = StreamBrowserStore.normalizeInputUrl(scanned, isIncognito = false) ?: scanned
-        StreamBrowserStore.createTab(url = url, incognito = false, switchTo = true)
-      }
-    }
 
   val activeTab =
     remember(tabs, activeTabId) {
@@ -704,24 +319,12 @@ internal fun StreamBrowserContent(
   var addressFocused by remember { mutableStateOf(false) }
   var showMenu by remember { mutableStateOf(false) }
   var showTabSwitcher by remember { mutableStateOf(false) }
-  var showBookmarks by remember { mutableStateOf(false) }
   var showHistory by remember { mutableStateOf(false) }
   var showSniffed by remember { mutableStateOf(false) }
   var showSettings by remember { mutableStateOf(false) }
   var showHostsAndFilters by remember { mutableStateOf(false) }
-  var settingsInitialSection by remember { mutableStateOf<BrowserSettingsSection?>(null) }
-  var showFindBar by remember { mutableStateOf(false) }
-  var findQuery by remember { mutableStateOf("") }
-  var findCurrent by remember { mutableIntStateOf(0) }
-  var findTotal by remember { mutableIntStateOf(0) }
   var longPressTarget by remember { mutableStateOf<BrowserLongPressTarget?>(null) }
-  var editingDial by remember { mutableStateOf<SpeedDialShortcut?>(null) }
-  var showDialEditor by remember { mutableStateOf(false) }
-  var pageSourceText by remember { mutableStateOf<String?>(null) }
   var pendingExternalAppUri by remember { mutableStateOf<String?>(null) }
-  var pendingWebPermission by remember { mutableStateOf<PendingWebPermission?>(null) }
-  var pendingGeoPermission by remember { mutableStateOf<PendingGeoPermission?>(null) }
-  var pageResources by remember { mutableStateOf<List<PageResourceItem>?>(null) }
   var customFullscreenView by remember { mutableStateOf<View?>(null) }
   var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
   var refreshBannerTitle by remember { mutableStateOf(refreshTargetTitle) }
@@ -754,31 +357,6 @@ internal fun StreamBrowserContent(
   val hostAllowlisted = remember(activeHost, allowlist) {
     activeHost.isNotBlank() && BrowserAdBlocker.isHostAllowlisted(activeHost)
   }
-  val isBookmarkedNow = remember(bookmarks, activeTab?.url) {
-    activeTab != null && activeTab.url.startsWith("http", true) && StreamBrowserStore.isBookmarked(activeTab.url)
-  }
-
-  // Push WebView debugging flag live
-  LaunchedEffect(settings.webViewDebugging) {
-    runCatching { WebView.setWebContentsDebuggingEnabled(settings.webViewDebugging) }
-  }
-
-  // Apply real status bar hide/show when Browser Fullscreen Mode is toggled
-  val dialogView = androidx.compose.ui.platform.LocalView.current
-  DisposableEffect(settings.fullscreenMode, dialogView, activity) {
-    val window = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: activity?.window
-    val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, dialogView) }
-    if (settings.fullscreenMode && controller != null) {
-      controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-    } else {
-      controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-    }
-    onDispose {
-      controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-    }
-  }
-
   // Handle initialUrl passed from Streaming / Downloads "Page" refresh without duplicating tabs
   LaunchedEffect(initialUrl) {
     StreamBrowserStore.ensureInitialized(context)
@@ -805,16 +383,8 @@ internal fun StreamBrowserContent(
     }
   }
 
-  fun extraRequestHeaders(s: StreamBrowserSettings): Map<String, String> =
-    buildMap {
-      if (s.doNotTrack) put("DNT", "1")
-      if (s.saveDataHeader) put("Save-Data", "on")
-      if (s.removeIdentifyingHeaders) put("X-Requested-With", "")
-    }
-
   fun loadUrlClean(wv: WebView, url: String, s: StreamBrowserSettings) {
-    val headers = extraRequestHeaders(s)
-    if (headers.isEmpty()) wv.loadUrl(url) else wv.loadUrl(url, headers)
+    wv.loadUrl(url)
   }
 
   fun shouldOverrideUserAgent(s: StreamBrowserSettings, host: String = ""): Boolean =
@@ -990,7 +560,6 @@ internal fun StreamBrowserContent(
     val currentHost = StreamBrowserStore.normalizeHost(currentUrl)
     wv.settings.apply {
       javaScriptEnabled = s.javascriptEnabled
-      blockNetworkImage = s.blockImages
       if (shouldOverrideUserAgent(s, currentHost)) {
         val targetUa = s.resolveUserAgent(defaultSystemUa, currentHost)
         if (userAgentString != targetUa) userAgentString = targetUa
@@ -999,30 +568,19 @@ internal fun StreamBrowserContent(
         userAgentString = null
       }
       val isDesktop = s.isHostDesktop(currentHost)
-      useWideViewPort = isDesktop || s.useWideViewport || s.forceZoom
-      loadWithOverviewMode = isDesktop || s.loadOverviewMode
-      textZoom = s.textSizePercent
-      defaultTextEncodingName = s.textEncoding
+      useWideViewPort = true
+      loadWithOverviewMode = true
       setSupportZoom(true)
       builtInZoomControls = true
       displayZoomControls = false
       cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        safeBrowsingEnabled = s.safeBrowsingEnabled
+        safeBrowsingEnabled = true
       }
       @Suppress("DEPRECATION")
       saveFormData = !isIncognito
     }
-    CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !isIncognito && !s.blockThirdPartyCookies)
-    val currentTitle = wv.title.orEmpty()
-    val skipCf = s.skipAdblockInCloudflare && isCloudflareChallenge(currentUrl, currentTitle)
-    if (!skipCf && currentUrl.startsWith("http", true)) {
-      wv.evaluateJavascript(buildDarkModeJs(s.isDarkModeForHost(currentHost, latestSystemIsDark)), null)
-      val hiddenSels = StreamBrowserStore.hiddenSelectorsFor(currentHost)
-      if (hiddenSels.isNotEmpty()) wv.evaluateJavascript(buildUserHiddenCssJs(hiddenSels), null)
-      if (s.forceZoom) wv.evaluateJavascript(FORCE_ZOOM_JS, null)
-      if (s.forceEnableTextSelection) wv.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
-    }
+    CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !isIncognito)
   }
 
   LaunchedEffect(settings, systemIsDark) {
@@ -1042,7 +600,6 @@ internal fun StreamBrowserContent(
       this@apply.settings.apply {
         val s = latestSettings
         javaScriptEnabled = s.javascriptEnabled
-        blockNetworkImage = s.blockImages
         domStorageEnabled = !isIncognito
         mediaPlaybackRequiresUserGesture = true
         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -1053,27 +610,21 @@ internal fun StreamBrowserContent(
         displayZoomControls = false
         val tabHost = StreamBrowserStore.normalizeHost(tab.url)
         val isDesktop = s.isHostDesktop(tabHost)
-        useWideViewPort = isDesktop || s.useWideViewport || s.forceZoom
-        loadWithOverviewMode = isDesktop || s.loadOverviewMode
-        textZoom = s.textSizePercent
-        defaultTextEncodingName = s.textEncoding
+        useWideViewPort = true
+        loadWithOverviewMode = true
         if (shouldOverrideUserAgent(s, tabHost)) {
           userAgentString = s.resolveUserAgent(defaultSystemUa, tabHost)
         }
         cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          safeBrowsingEnabled = s.safeBrowsingEnabled
+          safeBrowsingEnabled = true
         }
         @Suppress("DEPRECATION")
         saveFormData = !isIncognito
       }
       CookieManager.getInstance().setAcceptCookie(true)
-      CookieManager.getInstance().setAcceptThirdPartyCookies(this, !isIncognito && !latestSettings.blockThirdPartyCookies)
+      CookieManager.getInstance().setAcceptThirdPartyCookies(this, !isIncognito)
 
-      setFindListener { activeOrdinal, count, _ ->
-        findCurrent = if (count > 0) activeOrdinal + 1 else 0
-        findTotal = count
-      }
 
       setOnLongClickListener { view ->
         val wv = view as? WebView ?: return@setOnLongClickListener false
@@ -1115,80 +666,17 @@ internal fun StreamBrowserContent(
             }
           }
 
-          override fun onJsPrompt(
-            view: WebView?,
-            url: String?,
-            message: String?,
-            defaultValue: String?,
-            result: android.webkit.JsPromptResult?,
-          ): Boolean {
-            if (message != null && message.startsWith(HIDE_ELEMENT_PREFIX)) {
-              val selector = message.removePrefix(HIDE_ELEMENT_PREFIX).trim()
-              val host = StreamBrowserStore.normalizeHost(url ?: tabUrlRef.get().orEmpty())
-              if (host.isNotBlank() && selector.isNotBlank()) {
-                StreamBrowserStore.addHiddenSelector(host, selector)
-                val updated = StreamBrowserStore.hiddenSelectorsFor(host)
-                view?.evaluateJavascript(buildUserHiddenCssJs(updated), null)
-                AppToast.makeText(context, "Element hidden on $host", AppToast.LENGTH_SHORT).show()
-              }
-              result?.cancel()
-              return true
-            }
-            return super.onJsPrompt(view, url, message, defaultValue, result)
-          }
-
           override fun onPermissionRequest(request: PermissionRequest?) {
             val req = request ?: return
-            val s = latestSettings
-            val autoGrant = mutableListOf<String>()
-            val askResources = mutableListOf<String>()
-            val askLabels = mutableListOf<String>()
-            for (res in req.resources) {
-              when (res) {
-                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
-                  if ((if (isIncognito) s.cameraIncognito else s.cameraNormal) == BrowserPermissionMode.ASK) {
-                    askResources.add(res)
-                    askLabels.add("Camera")
-                  }
-                }
-                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
-                  if ((if (isIncognito) s.micIncognito else s.micNormal) == BrowserPermissionMode.ASK) {
-                    askResources.add(res)
-                    askLabels.add("Microphone")
-                  }
-                }
-                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> autoGrant.add(res)
-              }
-            }
-            if (askResources.isNotEmpty()) {
-              pendingWebPermission?.let { runCatching { it.request.deny() } }
-              val host = req.origin?.host?.takeIf { it.isNotBlank() } ?: tabUrlRef.get().orEmpty()
-              pendingWebPermission =
-                PendingWebPermission(
-                  request = req,
-                  resourcesToGrant = (autoGrant + askResources).toTypedArray(),
-                  originHost = host.ifBlank { "This website" },
-                  labels = askLabels.distinct().joinToString(" & "),
-                )
-            } else if (autoGrant.isNotEmpty()) {
-              req.grant(autoGrant.toTypedArray())
-            } else {
-              req.deny()
-            }
+            val autoGrant = req.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (autoGrant.isNotEmpty()) req.grant(autoGrant.toTypedArray()) else req.deny()
           }
 
           override fun onGeolocationPermissionsShowPrompt(
             origin: String?,
             callback: GeolocationPermissions.Callback?,
           ) {
-            val cb = callback ?: return
-            val mode = if (isIncognito) latestSettings.locationIncognito else latestSettings.locationNormal
-            if (mode == BrowserPermissionMode.BLOCK || origin.isNullOrBlank()) {
-              cb.invoke(origin, false, false)
-              return
-            }
-            pendingGeoPermission?.let { runCatching { it.callback.invoke(it.origin, false, false) } }
-            pendingGeoPermission = PendingGeoPermission(origin = origin, callback = cb)
+            callback?.invoke(origin, false, false)
           }
 
           override fun onCreateWindow(
@@ -1342,7 +830,6 @@ internal fun StreamBrowserContent(
                 addressField = TextFieldValue(clean, TextRange(clean.length))
               }
               val skipCf = s.skipAdblockInCloudflare && isCf
-              if (!skipCf && s.preventWebRtcLeak) view?.evaluateJavascript(WEBRTC_BLOCK_JS, null)
               // Inject ad/popup blocker early on normal pages (full-page verification interstitials
               // are skipped by URL here and guarded by title/DOM in onPageFinished).
               if (!skipCf && s.adBlockEnabled && !BrowserAdBlocker.isHostAllowlisted(clean)) {
@@ -1393,12 +880,6 @@ internal fun StreamBrowserContent(
                     }
                   view?.evaluateJavascript(finalScript, null)
                 }
-                val pageHost = StreamBrowserStore.normalizeHost(page)
-                if (s.isDarkModeForHost(pageHost, latestSystemIsDark)) view?.evaluateJavascript(buildDarkModeJs(true), null)
-                val hiddenSels = StreamBrowserStore.hiddenSelectorsFor(pageHost)
-                if (hiddenSels.isNotEmpty()) view?.evaluateJavascript(buildUserHiddenCssJs(hiddenSels), null)
-                if (s.forceZoom) view?.evaluateJavascript(FORCE_ZOOM_JS, null)
-                if (s.forceEnableTextSelection) view?.evaluateJavascript(FORCE_TEXT_SELECT_JS, null)
                 if (s.captureMediaEnabled) {
                   val scanGen = sniffGenByTab[tabId] ?: 0
                   view?.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
@@ -1688,13 +1169,7 @@ internal fun StreamBrowserContent(
         }
       }
       showMenu -> showMenu = false
-      pageResources != null -> pageResources = null
       showTabSwitcher -> showTabSwitcher = false
-      showFindBar -> {
-        showFindBar = false
-        findQuery = ""
-        wv?.clearMatches()
-      }
       addressFocused -> {
         addressFocused = false
         keyboardController?.hide()
@@ -1734,10 +1209,6 @@ internal fun StreamBrowserContent(
 
   DisposableEffect(Unit) {
     onDispose {
-      pendingWebPermission?.let { runCatching { it.request.deny() } }
-      pendingWebPermission = null
-      pendingGeoPermission?.let { runCatching { it.callback.invoke(it.origin, false, false) } }
-      pendingGeoPermission = null
       savedOrientation?.let { orig ->
         activity?.requestedOrientation = orig
         savedOrientation = null
@@ -1771,17 +1242,6 @@ internal fun StreamBrowserContent(
     runCatching { context.startActivity(Intent.createChooser(intent, "Share link")) }
   }
 
-  fun printOrSavePdf() {
-    val wv = activeTab?.let { webViews[it.id] } ?: return
-    val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-    val jobName = activeTab.title.ifBlank { "WebPage" }.take(40)
-    runCatching {
-      pm.print(jobName, wv.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
-    }.onFailure {
-      AppToast.makeText(context, "Could not open print/PDF dialog", AppToast.LENGTH_SHORT).show()
-    }
-  }
-
   fun toggleCurrentHostAllowlist() {
     if (activeHost.isBlank()) return
     val updated = BrowserAdBlocker.toggleAllowlistHost(allowlist, activeHost)
@@ -1795,18 +1255,16 @@ internal fun StreamBrowserContent(
   }
 
   val suggestions =
-    remember(addressField.text, addressFocused, bookmarks, history) {
+    remember(addressField.text, addressFocused, history) {
       if (!addressFocused) emptyList()
       else {
         val q = addressField.text.trim()
         if (q.isBlank()) {
-          (bookmarks.take(3).map { it.title to it.url } + history.take(3).map { it.title to it.url })
-            .distinctBy { it.second }
-            .take(5)
+          history.take(5).map { it.title to it.url }.distinctBy { it.second }
         } else {
-          val recentHistory = history.take(80)
-          (bookmarks.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { it.title to it.url } +
-            recentHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) }.map { it.title to it.url })
+          history.take(80)
+            .filter { it.title.contains(q, true) || it.url.contains(q, true) }
+            .map { it.title to it.url }
             .distinctBy { it.second }
             .take(5)
         }
@@ -1824,7 +1282,7 @@ internal fun StreamBrowserContent(
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
-        if (isLoading && !settings.bottomAddressBar) {
+        if (isLoading) {
           LinearProgressIndicator(
             progress = { (activeProgress / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(if (retro != null) 4.dp else 2.5.dp),
@@ -1943,7 +1401,7 @@ internal fun StreamBrowserContent(
                 modifier =
                   Modifier.fillMaxWidth().onFocusChanged { st ->
                     addressFocused = st.isFocused
-                    if (st.isFocused && !settings.dontSelectUrlOnClick && addressField.text.isNotEmpty()) {
+                    if (st.isFocused && addressField.text.isNotEmpty()) {
                       addressField = addressField.copy(selection = TextRange(0, addressField.text.length))
                     }
                   },
@@ -2058,18 +1516,6 @@ internal fun StreamBrowserContent(
                   },
                 )
                 Icon(
-                  Icons.RoundedFilled.Star,
-                  contentDescription = "Bookmark",
-                  tint = if (isBookmarkedNow) Color(0xFFF59E0B) else inkColor,
-                  modifier = Modifier.size(20.dp).clickable {
-                    showMenu = false
-                    activeTab?.takeIf { it.url.startsWith("http", true) }?.let {
-                      val added = StreamBrowserStore.toggleBookmark(it.title, it.url)
-                      AppToast.makeText(context, if (added) "Bookmarked" else "Bookmark removed", AppToast.LENGTH_SHORT).show()
-                    }
-                  },
-                )
-                Icon(
                   Icons.RoundedFilled.Refresh,
                   contentDescription = "Reload",
                   tint = inkColor,
@@ -2084,7 +1530,6 @@ internal fun StreamBrowserContent(
                   tint = accentColor,
                   modifier = Modifier.size(20.dp).clickable {
                     showMenu = false
-                    settingsInitialSection = null
                     showSettings = true
                   },
                 )
@@ -2144,35 +1589,11 @@ internal fun StreamBrowserContent(
                 },
               )
               AppDropdownMenuItem(
-                text = { Text("Bookmarks (${bookmarks.size})") },
-                leadingIcon = { Icon(Icons.RoundedFilled.Bookmarks, null, modifier = Modifier.size(18.dp)) },
-                onClick = { showMenu = false; showBookmarks = true },
-              )
-              AppDropdownMenuItem(
                 text = { Text("History (${history.size})") },
                 leadingIcon = { Icon(Icons.RoundedFilled.History, null, modifier = Modifier.size(18.dp)) },
                 onClick = { showMenu = false; showHistory = true },
               )
               if (activeTab != null && activeTab.url.startsWith("http", true)) {
-                AppDropdownMenuItem(
-                  text = { Text("Find in Page") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Search, null, modifier = Modifier.size(18.dp)) },
-                  onClick = { showMenu = false; showFindBar = true },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Reader Mode") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.FileOpen, null, modifier = Modifier.size(18.dp)) },
-                  onClick = { showMenu = false; webViews[activeTab.id]?.evaluateJavascript(READER_MODE_JS, null) },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Add to Shortcuts") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Star, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    StreamBrowserStore.addSpeedDial(activeTab.title, activeTab.url)
-                    AppToast.makeText(context, "Added to Speed Dial", AppToast.LENGTH_SHORT).show()
-                  },
-                )
                 AppDropdownMenuItem(
                   text = { Text("Copy URL") },
                   leadingIcon = { Icon(Icons.RoundedFilled.ContentCopy, null, modifier = Modifier.size(18.dp)) },
@@ -2200,151 +1621,7 @@ internal fun StreamBrowserContent(
                     }
                   },
                 )
-                AppDropdownMenuItem(
-                  text = { Text("View Page Source") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Code, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    webViews[activeTab.id]?.evaluateJavascript(
-                      "(function(){return document.documentElement?document.documentElement.outerHTML:'';})();",
-                    ) { res ->
-                      val decoded = runCatching { JSONTokener(res ?: "").nextValue() as? String }.getOrNull().orEmpty()
-                      pageSourceText = decoded.take(30_000).ifBlank { "No source available." }
-                    }
-                  },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Hide Element") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Block, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    webViews[activeTab.id]?.evaluateJavascript(HIDE_ELEMENT_PICKER_JS, null)
-                  },
-                )
-                val hiddenCount = StreamBrowserStore.hiddenSelectorsFor(activeHost).size
-                if (hiddenCount > 0) {
-                  AppDropdownMenuItem(
-                    text = { Text("Reset Hidden Elements ($hiddenCount)") },
-                    leadingIcon = { Icon(Icons.RoundedFilled.Refresh, null, modifier = Modifier.size(18.dp)) },
-                    onClick = {
-                      showMenu = false
-                      StreamBrowserStore.clearHiddenSelectors(activeHost)
-                      webViews[activeTab.id]?.evaluateJavascript(buildUserHiddenCssJs(emptyList()), null)
-                      AppToast.makeText(context, "Cleared hidden elements for $activeHost", AppToast.LENGTH_SHORT).show()
-                    },
-                  )
-                }
-                AppDropdownMenuItem(
-                  text = { Text("Page Resources (Grabber)") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Download, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    webViews[activeTab.id]?.evaluateJavascript(PAGE_RESOURCES_SCAN_JS) { raw ->
-                      val list =
-                        runCatching {
-                          val decoded = JSONTokener(raw ?: "[]").nextValue() as? String ?: "[]"
-                          val arr = JSONArray(decoded)
-                          val collected = mutableListOf<PageResourceItem>()
-                          activeSniffed.forEach { sm ->
-                            collected.add(PageResourceItem(sm.url, sm.label, "media"))
-                          }
-                          for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            val u = obj.optString("url").takeIf { it.startsWith("http", true) } ?: continue
-                            if (collected.none { it.url == u }) {
-                              collected.add(PageResourceItem(u, obj.optString("label").ifBlank { u }, obj.optString("kind", "file")))
-                            }
-                          }
-                          collected
-                        }.getOrDefault(emptyList())
-                      pageResources = list
-                    }
-                  },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Translate Page") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.Language, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    val wv = webViews[activeTab.id]
-                    if (wv == null || !activeTab.url.startsWith("http", true)) {
-                      AppToast.makeText(context, "Open a web page first to translate", AppToast.LENGTH_SHORT).show()
-                      return@AppDropdownMenuItem
-                    }
-                    // Translate visible text nodes in place (including Shadow DOM on sites like Reddit)
-                    // instead of redirecting through translate.google.com proxy, which anti-bot/CSP sites block.
-                    AppToast.makeText(context, "Translating page to English…", AppToast.LENGTH_SHORT).show()
-                    wv.evaluateJavascript(TRANSLATE_COLLECT_JS) { raw ->
-                      val texts = runCatching {
-                        val decoded = JSONTokener(raw ?: "[]").nextValue() as? String ?: "[]"
-                        val arr = JSONArray(decoded)
-                        buildList(arr.length()) {
-                          for (i in 0 until arr.length()) {
-                            val s = arr.optString(i)
-                            if (s.isNotBlank()) add(s)
-                          }
-                        }
-                      }.getOrDefault(emptyList())
-                      if (texts.isEmpty()) {
-                        AppToast.makeText(context, "No translatable text found on this page", AppToast.LENGTH_SHORT).show()
-                        return@evaluateJavascript
-                      }
-                      scope.launch {
-                        val translated = translateTextsInPlace(okHttpClient, texts, targetLang = "en")
-                        if (translated.isEmpty()) {
-                          AppToast.makeText(context, "Could not translate page right now", AppToast.LENGTH_SHORT).show()
-                          return@launch
-                        }
-                        val payload = org.json.JSONObject().apply {
-                          translated.forEach { (k, v) -> put(k, v) }
-                        }.toString()
-                        wv.evaluateJavascript(buildTranslateApplyJs(payload)) { changedRaw ->
-                          val changed = changedRaw?.trim('"')?.toIntOrNull() ?: 0
-                          AppToast.makeText(
-                            context,
-                            if (changed > 0) "Translated $changed text blocks to English" else "Page is already in English",
-                            AppToast.LENGTH_SHORT,
-                          ).show()
-                        }
-                      }
-                    }
-                  },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Scan QR Code") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.CameraAlt, null, modifier = Modifier.size(18.dp)) },
-                  onClick = {
-                    showMenu = false
-                    runCatching {
-                      qrScanLauncher.launch(Intent("com.google.zxing.client.android.SCAN").putExtra("SCAN_MODE", "QR_CODE_MODE"))
-                    }.onFailure {
-                      AppToast.makeText(context, "Install a QR scanner app or paste URL directly", AppToast.LENGTH_SHORT).show()
-                    }
-                  },
-                )
-                AppDropdownMenuItem(
-                  text = { Text("Print / Save as PDF") },
-                  leadingIcon = { Icon(Icons.RoundedFilled.FileOpen, null, modifier = Modifier.size(18.dp)) },
-                  onClick = { showMenu = false; printOrSavePdf() },
-                )
               }
-              AppDropdownMenuItem(
-                text = {
-                  val dmOn = settings.isDarkModeForHost(activeHost, systemIsDark)
-                  Text(if (activeHost.isNotBlank()) "Dark Mode (${if (dmOn) "ON" else "OFF"}) • Site" else "Dark Mode: ${if (dmOn) "ON" else "OFF"}")
-                },
-                leadingIcon = { Icon(Icons.RoundedFilled.ZoomIn, null, modifier = Modifier.size(18.dp)) },
-                onClick = {
-                  showMenu = false
-                  if (activeHost.isNotBlank()) {
-                    val nowOn = StreamBrowserStore.toggleDarkHost(activeHost, systemIsDark)
-                    activeTab?.let { webViews[it.id]?.evaluateJavascript(buildDarkModeJs(nowOn), null) }
-                  } else {
-                    val currentlyOn = settings.isDarkModeActive(systemIsDark)
-                    StreamBrowserStore.updateSettings { it.copy(darkMode = if (currentlyOn) BrowserDarkMode.OFF else BrowserDarkMode.ON) }
-                  }
-                },
-              )
               AppDropdownMenuItem(
                 text = {
                   val desk = settings.isHostDesktop(activeHost)
@@ -2368,11 +1645,10 @@ internal fun StreamBrowserContent(
                 },
               )
               AppDropdownMenuItem(
-                text = { Text("Settings (General / Privacy / Media)") },
+                text = { Text("Browser Settings") },
                 leadingIcon = { Icon(Icons.RoundedFilled.Settings, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                   showMenu = false
-                  settingsInitialSection = null
                   showSettings = true
                 },
               )
@@ -2404,52 +1680,7 @@ internal fun StreamBrowserContent(
           }
         }
 
-        // Find in Page Bar
-        AnimatedVisibility(
-          visible = showFindBar,
-          enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(140)) + expandVertically(tween(160)),
-          exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(120)) + shrinkVertically(tween(140)),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().background(retro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(Icons.RoundedFilled.Search, contentDescription = null, tint = mutedColor, modifier = Modifier.size(16.dp))
-            Box(modifier = Modifier.weight(1f)) {
-              if (findQuery.isBlank()) Text("Find in page…", style = MaterialTheme.typography.bodySmall, color = mutedColor)
-              BasicTextField(
-                value = findQuery,
-                onValueChange = { q ->
-                  findQuery = q
-                  val wv = activeTab?.let { webViews[it.id] }
-                  if (q.isBlank()) {
-                    wv?.clearMatches()
-                    findCurrent = 0
-                    findTotal = 0
-                  } else {
-                    wv?.findAllAsync(q)
-                  }
-                },
-                singleLine = true,
-                textStyle = TextStyle(color = inkColor, fontSize = MaterialTheme.typography.bodySmall.fontSize),
-                cursorBrush = SolidColor(accentColor),
-                modifier = Modifier.fillMaxWidth(),
-              )
-            }
-            Text(if (findQuery.isBlank()) "" else "$findCurrent/$findTotal", style = MaterialTheme.typography.labelSmall, color = mutedColor)
-            Icon(Icons.RoundedFilled.KeyboardArrowUp, contentDescription = "Prev", tint = inkColor, modifier = Modifier.size(20.dp).clickable { activeTab?.let { webViews[it.id]?.findNext(false) } })
-            Icon(Icons.RoundedFilled.KeyboardArrowDown, contentDescription = "Next", tint = inkColor, modifier = Modifier.size(20.dp).clickable { activeTab?.let { webViews[it.id]?.findNext(true) } })
-            Icon(Icons.RoundedFilled.Close, contentDescription = "Close", tint = inkColor, modifier = Modifier.size(18.dp).clickable {
-              showFindBar = false
-              findQuery = ""
-              findCurrent = 0
-              findTotal = 0
-              activeTab?.let { webViews[it.id]?.clearMatches() }
-            })
-          }
-        }
-        if (isLoading && settings.bottomAddressBar) {
+        if (false) {
           LinearProgressIndicator(
             progress = { (activeProgress / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(if (retro != null) 4.dp else 2.5.dp),
@@ -2468,14 +1699,12 @@ internal fun StreamBrowserContent(
     modifier =
       Modifier
         .fillMaxSize()
-        .then(if (settings.fullscreenMode) Modifier else Modifier.statusBarsPadding())
+        .statusBarsPadding()
         .navigationBarsPadding(),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
       Column(modifier = Modifier.fillMaxSize()) {
-        if (!settings.bottomAddressBar) {
-          AddressChromeBar()
-        }
+        AddressChromeBar()
 
         // Main Content Area — never wrapped in imePadding() so WebView never resizes/relayouts
         // on every frame of the keyboard open/close animation.
@@ -2519,7 +1748,6 @@ internal fun StreamBrowserContent(
             // Quick Shield Bar
             Surface(
               onClick = {
-                settingsInitialSection = BrowserSettingsSection.PRIVACY
                 showSettings = true
               },
               shape = cardShape,
@@ -2547,7 +1775,7 @@ internal fun StreamBrowserContent(
                     color = inkColor,
                   )
                   Text(
-                    "$blockedCount blocked • ${adStats.domainCount} domains • ${settings.searchEngineNormal.label}",
+                    "$blockedCount blocked • ${adStats.domainCount} domains",
                     style = MaterialTheme.typography.labelSmall,
                     color = mutedColor,
                   )
@@ -2556,91 +1784,7 @@ internal fun StreamBrowserContent(
               }
             }
 
-            if (!settings.simpleHomepage) {
-              Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Speed Dial", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = inkColor, modifier = Modifier.weight(1f))
-                Text(
-                  "+ Add",
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.Bold,
-                  color = accentColor,
-                  modifier = Modifier.clip(pillShape).clickable { editingDial = null; showDialEditor = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-              }
-              val rows = ((speedDials.size + 1) + 3) / 4
-              LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                userScrollEnabled = false,
-                modifier = Modifier.fillMaxWidth().height((rows * 94).dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                items(speedDials, key = { it.id }) { dial ->
-                  val badgeShape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp)
-                  Column(
-                    modifier =
-                      Modifier
-                        .clip(cardShape)
-                        .combinedClickable(
-                          onClick = { navigateActive(dial.url) },
-                          onLongClick = { editingDial = dial; showDialEditor = true },
-                        )
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                  ) {
-                    Box(
-                      modifier =
-                        Modifier
-                          .size(50.dp)
-                          .then(
-                            if (retro != null) Modifier.padding(end = 2.dp, bottom = 2.dp).retroHardShadow(surfaceStyle, offset = 2.dp)
-                            else Modifier,
-                          )
-                          .clip(badgeShape)
-                          .background(retro?.surfaceAlt ?: cardPalette.containerColor)
-                          .then(if (borderStroke != null) Modifier.border(borderStroke, badgeShape) else Modifier),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      Text(dial.title.firstOrNull()?.uppercase() ?: "W", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = accentColor)
-                    }
-                    Text(dial.title, style = MaterialTheme.typography.labelSmall, color = inkColor, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                  }
-                }
-                item(key = "add_speed_dial") {
-                  val badgeShape = if (retro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp)
-                  Column(
-                    modifier = Modifier.clip(cardShape).clickable { editingDial = null; showDialEditor = true }.padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                  ) {
-                    Box(
-                      modifier = Modifier.size(50.dp).clip(badgeShape).background(accentColor.copy(alpha = 0.14f)).border(BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)), badgeShape),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      Icon(Icons.RoundedFilled.Add, contentDescription = "Add shortcut", tint = accentColor, modifier = Modifier.size(22.dp))
-                    }
-                    Text("Add", style = MaterialTheme.typography.labelSmall, color = accentColor, maxLines = 1)
-                  }
-                }
-              }
-            }
-
-            if (!settings.simpleHomepage && bookmarks.isNotEmpty()) {
-              Text("Bookmarks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = inkColor)
-              Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                bookmarks.take(8).forEach { bm ->
-                  Surface(onClick = { navigateActive(bm.url) }, shape = pillShape, color = chromeBg, border = borderStroke) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                      Icon(Icons.RoundedFilled.Bookmark, contentDescription = null, tint = accentColor, modifier = Modifier.size(14.dp))
-                      Text(bm.title, style = MaterialTheme.typography.labelMedium, color = inkColor, maxLines = 1)
-                    }
-                  }
-                }
-              }
-            }
-
-            if (!settings.simpleHomepage && history.isNotEmpty()) {
+            if (history.isNotEmpty()) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Recent", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = inkColor, modifier = Modifier.weight(1f))
                 Text("See all", style = MaterialTheme.typography.labelMedium, color = accentColor, modifier = Modifier.clickable { showHistory = true }.padding(4.dp))
@@ -2707,7 +1851,7 @@ internal fun StreamBrowserContent(
         }
 
         // Address bar autocomplete dropdown overlay (top mode)
-        if (!settings.bottomAddressBar && addressFocused && suggestions.isNotEmpty()) {
+        if (addressFocused && suggestions.isNotEmpty()) {
           Surface(
             shape = cardShape,
             color = retro?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2741,12 +1885,12 @@ internal fun StreamBrowserContent(
         }
       }
 
-        if (settings.bottomAddressBar) {
+        if (false) {
           Spacer(Modifier.height(60.dp))
         }
       }
 
-      if (settings.bottomAddressBar) {
+      if (false) {
         Column(
           modifier =
             Modifier
@@ -2816,73 +1960,6 @@ internal fun StreamBrowserContent(
     }
   }
 
-  // Website Camera / Microphone Permission Dialog (ASK mode)
-  pendingWebPermission?.let { perm ->
-    AppAlertDialog(
-      onDismissRequest = {
-        runCatching { perm.request.deny() }
-        pendingWebPermission = null
-      },
-      title = { Text("Allow ${perm.labels}?") },
-      text = {
-        Text(
-          text = "${perm.originHost} wants to access your ${perm.labels.lowercase()}.",
-          style = MaterialTheme.typography.bodySmall,
-        )
-      },
-      confirmButton = {
-        AppDialogTextButton(
-          onClick = {
-            runCatching { perm.request.grant(perm.resourcesToGrant) }
-            pendingWebPermission = null
-          },
-        ) { Text("Allow") }
-      },
-      dismissButton = {
-        AppDialogTextButton(
-          onClick = {
-            runCatching { perm.request.deny() }
-            pendingWebPermission = null
-          },
-        ) { Text("Deny") }
-      },
-    )
-  }
-
-  // Website Location Permission Dialog (ASK mode)
-  pendingGeoPermission?.let { geo ->
-    val host = runCatching { Uri.parse(geo.origin).host }.getOrNull().orEmpty().ifBlank { geo.origin }
-    AppAlertDialog(
-      onDismissRequest = {
-        runCatching { geo.callback.invoke(geo.origin, false, false) }
-        pendingGeoPermission = null
-      },
-      title = { Text("Allow Location?") },
-      text = {
-        Text(
-          text = "$host wants to access your device location.",
-          style = MaterialTheme.typography.bodySmall,
-        )
-      },
-      confirmButton = {
-        AppDialogTextButton(
-          onClick = {
-            runCatching { geo.callback.invoke(geo.origin, true, false) }
-            pendingGeoPermission = null
-          },
-        ) { Text("Allow") }
-      },
-      dismissButton = {
-        AppDialogTextButton(
-          onClick = {
-            runCatching { geo.callback.invoke(geo.origin, false, false) }
-            pendingGeoPermission = null
-          },
-        ) { Text("Deny") }
-      },
-    )
-  }
-
   // External App Launch Confirmation Dialog (ASK mode)
   pendingExternalAppUri?.let { extUri ->
     AppAlertDialog(
@@ -2914,21 +1991,6 @@ internal fun StreamBrowserContent(
     )
   }
 
-  // View Page Source Dialog
-  pageSourceText?.let { src ->
-    AppAlertDialog(
-      onDismissRequest = { pageSourceText = null },
-      title = { Text("Page Source") },
-      text = {
-        Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-          Text(src, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-        }
-      },
-      confirmButton = { AppDialogTextButton(onClick = { pageSourceText = null }) { Text("Close") } },
-      dismissButton = { AppDialogTextButton(onClick = { copyToClipboard(src, "Source copied") }) { Text("Copy") } },
-    )
-  }
-
   if (showTabSwitcher) {
     BrowserTabSwitcherDialog(
       tabs = tabs,
@@ -2944,24 +2006,6 @@ internal fun StreamBrowserContent(
     )
   }
 
-  if (showBookmarks) {
-    BrowserBookmarksDialog(
-      bookmarks = bookmarks,
-      currentUrl = activeTab?.url.orEmpty(),
-      currentTitle = activeTab?.title.orEmpty(),
-      surfaceStyle = surfaceStyle,
-      cardPalette = cardPalette,
-      onOpen = { url, newTab ->
-        if (newTab) StreamBrowserStore.createTab(url = url, incognito = activeIsIncognito)
-        else navigateActive(url)
-      },
-      onAdd = { title, url -> StreamBrowserStore.addBookmark(title, url) },
-      onUpdate = { id, title, url -> StreamBrowserStore.updateBookmark(id, title, url) },
-      onDelete = { id -> StreamBrowserStore.removeBookmark(id) },
-      onDismiss = { showBookmarks = false },
-    )
-  }
-
   if (showHistory) {
     BrowserHistoryDialog(
       history = history,
@@ -2974,19 +2018,6 @@ internal fun StreamBrowserContent(
       onDelete = { id -> StreamBrowserStore.removeHistory(id) },
       onClearAll = { StreamBrowserStore.clearHistory() },
       onDismiss = { showHistory = false },
-    )
-  }
-
-  if (showDialEditor) {
-    SpeedDialEditorDialog(
-      initial = editingDial,
-      onSave = { title, url ->
-        val cur = editingDial
-        if (cur == null) StreamBrowserStore.addSpeedDial(title, url)
-        else StreamBrowserStore.updateSpeedDial(cur.id, title, url)
-      },
-      onDelete = editingDial?.let { dial -> { StreamBrowserStore.removeSpeedDial(dial.id) } },
-      onDismiss = { showDialEditor = false },
     )
   }
 
@@ -3052,41 +2083,6 @@ internal fun StreamBrowserContent(
     )
   }
 
-  pageResources?.let { items ->
-    BrowserPageResourcesDialog(
-      items = items,
-      surfaceStyle = surfaceStyle,
-      cardPalette = cardPalette,
-      onDownloadSelected = { chosen ->
-        val ua = settings.resolveUserAgent(defaultSystemUa, activeHost)
-        val ref = activeTab?.url.orEmpty()
-        chosen.forEach { res ->
-          val headers =
-            buildMap {
-              put("User-Agent", ua)
-              if (ref.startsWith("http", true)) put("Referer", ref)
-              runCatching { CookieManager.getInstance().getCookie(res.url) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { put("Cookie", it) }
-            }
-          onDownloadUrl(
-            SniffedMediaUrl(
-              url = res.url,
-              label = res.label,
-              pageUrl = ref,
-              headers = headers,
-              downloadTitle = res.label.take(60),
-            ),
-          )
-        }
-        AppToast.makeText(context, "Queued ${chosen.size} download(s)", AppToast.LENGTH_SHORT).show()
-        if (settings.openDownloadsOnStart) onCloseDialog()
-      },
-      onDismiss = { pageResources = null },
-    )
-  }
-
   if (showSettings) {
     BrowserSettingsDialog(
       settings = settings,
@@ -3095,7 +2091,6 @@ internal fun StreamBrowserContent(
       blockedCount = blockedCount,
       adStats = adStats,
       surfaceStyle = surfaceStyle,
-      initialSection = settingsInitialSection,
       onUpdateSettings = { transform -> StreamBrowserStore.updateSettings(transform) },
       onToggleHostAllowlist = ::toggleCurrentHostAllowlist,
       onOpenHostsAndFilters = { showHostsAndFilters = true },
