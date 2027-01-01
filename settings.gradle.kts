@@ -29,8 +29,8 @@ dependencyResolutionManagement {
     exclusiveContent {
       forRepository {
         ivy {
-          name = "mpvlibGitHubReleases"
-          url = uri("https://github.com/Riteshp2001/mpvlibAndroid/releases/download")
+          name = "mpvHzLibGitHubReleases"
+          url = uri("https://github.com/Krishna1998/mpvHz-lib/releases/download")
           patternLayout {
             artifact("v[revision]/[artifact]-[revision].[ext]")
           }
@@ -40,7 +40,7 @@ dependencyResolutionManagement {
         }
       }
       filter {
-        includeGroup("app.gyrolet.mpvlib")
+        includeGroup("io.github.krishna1998.mpvhzlib")
       }
     }
     maven(url = "https://www.jitpack.io") {

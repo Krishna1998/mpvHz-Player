@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check latest mpvlibAndroid release
+      - name: Check latest mpvHz-lib release
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,7 +41,7 @@ jobs:
               raise SystemExit("Could not find mpvlib version in gradle/libs.versions.toml")
           current_version = m.group(1)
 
-          url = "https://api.github.com/repos/Riteshp2001/mpvlibAndroid/releases?per_page=15"
+          url = "https://api.github.com/repos/Krishna1998/mpvHz-lib/releases?per_page=15"
           headers = {"User-Agent": "mpvHz-Player-updater"}
           token = os.environ.get("GH_TOKEN")
           if token:
@@ -63,14 +63,14 @@ jobs:
                   continue
               version = tag[1:]
               assets = {a.get("name") for a in rel.get("assets", [])}
-              if f"mpvlib-{version}.aar" in assets and f"mpvlib-no-vulkan-{version}.aar" in assets:
+              if f"mpvHz-lib-{version}.aar" in assets and f"mpvHz-lib-no-vulkan-{version}.aar" in assets:
                   latest_version = version
                   release_url = rel.get("html_url", "")
                   release_notes = (rel.get("body") or "").strip()
                   break
 
           if not latest_version:
-              raise SystemExit("No valid mpvlib release with standard and no-vulkan AARs found")
+              raise SystemExit("No valid mpvHz-lib release with standard and no-vulkan AARs found")
 
           def parse_ver(v):
               return tuple(int(x) for x in v.split("."))
