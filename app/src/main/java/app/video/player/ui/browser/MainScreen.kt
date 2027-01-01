@@ -846,7 +846,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             Box(Modifier.fillMaxWidth()) {
               Box(Modifier.matchParentSize()) {
                 // Haze progressive strip only runs behind floating bars; full-docked bars blur directly within their shape.
-                if (!liquidGlassEnabled && progressiveNavigationBlur && !isFullDockedBar) {
+                if (!captureLayerBackdrop && progressiveNavigationBlur && !isFullDockedBar) {
                   ProgressiveNavigationBackdrop(
                     state = navigationBackdrop,
                     modifier =
@@ -1075,10 +1075,16 @@ internal fun ExpressivePillNavigationBar(
 
   val interfaceStyle = rememberSurfaceInterfaceStyle()
   val borderScale = rememberSurfaceBorderScale()
+  val glassSettings = rememberLiquidGlassSettings()
   val retroPalette = interfaceStyle.retroPaletteOrNull()
   val sigPalette = interfaceStyle.signaturePaletteOrNull()
   val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val wallpaperActive = LocalAppWallpaperActive.current
+  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
+  val isLiquid = interfaceStyle == SurfaceInterfaceStyle.LiquidGlass
+  val usesRealBackdropGlass = (isSatin || (isLiquid && liquidGlassEnabled)) && kyantBackdrop != null
+  val usesHazeFallback = (isSatin || (isLiquid && liquidGlassEnabled)) && !usesRealBackdropGlass && hazeBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+  val isGlassReducedMotion = AppMotion.shouldReduceMotion() || isSatin
   val isMonoRetro =
     retroPalette === app.video.player.ui.theme.RetroGameBoyPalette ||
       retroPalette === app.video.player.ui.theme.RetroPocketGreyPalette
@@ -1179,16 +1185,38 @@ internal fun ExpressivePillNavigationBar(
     }
   }
 
-  // Zero-lag GPU-cheap tinted surface adapting to all 13 SurfaceInterfaceStyle presets.
+  // Theme-matched bar surface; FrostedSatin and LiquidGlass render over a real blurred backdrop.
+  val glassTint = when {
+    isSatin ->
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (wallpaperActive) 0.62f else if (isDarkTheme) 0.74f else 0.84f,
+      )
+    else ->
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (wallpaperActive) 0.42f else if (isDarkTheme) 0.52f else 0.68f,
+      )
+  }
+  val navHazeStyle = remember(isDarkTheme, isSatin, wallpaperActive) {
+    val bgColor = when {
+      wallpaperActive -> Color.Transparent
+      isDarkTheme -> Color(0xFF0D0F14).copy(alpha = if (isSatin) 0.80f else 0.68f)
+      else -> Color(0xFFF3F6FC).copy(alpha = if (isSatin) 0.86f else 0.78f)
+    }
+    HazeBlurStyle {
+      blurRadius(if (isSatin) 26.dp else 24.dp)
+      backgroundColor(bgColor)
+      colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
+      noiseFactor(0f)
+    }
+  }
   val barSurfaceColor = when {
     retroPalette != null -> retroPalette.surfaceAlt
     sigPalette != null -> sigPalette.surface
-    interfaceStyle == SurfaceInterfaceStyle.LiquidGlass ->
-      if (isDarkTheme) Color(0xFF101827).copy(alpha = if (wallpaperActive) 0.72f else 0.84f)
-      else Color(0xFFF3F6FC).copy(alpha = 0.90f)
-    interfaceStyle == SurfaceInterfaceStyle.FrostedSatin ->
-      if (isDarkTheme) Color(0xFF1E192A).copy(alpha = if (wallpaperActive) 0.78f else 0.88f)
-      else Color(0xFFF6F3FB).copy(alpha = 0.92f)
+    isLiquid ->
+      if (isDarkTheme) Color(0xFF101827).copy(alpha = 0.92f)
+      else Color(0xFFF3F6FC).copy(alpha = 0.95f)
+    isSatin ->
+      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.92f else 0.95f)
     else -> interfaceStyle.styledSolidBackground(isDarkTheme, MaterialTheme.colorScheme.surfaceContainerHigh, wallpaperActive).let {
       if (it.alpha < 0.86f && !wallpaperActive) it.copy(alpha = 0.92f) else it
     }
@@ -1291,12 +1319,64 @@ internal fun ExpressivePillNavigationBar(
       .then(dragTouchModifier)
 
   Box(containerModifier) {
-    // Zero-lag GPU surface with theme-matched border/shadow/clay/dashed outline
+    // Real blurred backdrop for FrostedSatin / LiquidGlass; theme-matched solid surface otherwise.
+    val backdropFillModifier = when {
+      usesRealBackdropGlass ->
+        Modifier.drawBackdrop(
+          backdrop = checkNotNull(kyantBackdrop),
+          shape = { navigationShape },
+          effects = {
+            liquidGlassEffects(
+              glassSettings,
+              blurRadius = if (isSatin) 26.dp.toPx() else 10.dp.toPx(),
+              refractionHeight = 14.dp.toPx(),
+              refractionAmount = 22.dp.toPx(),
+              vibrant = !isSatin,
+              refractionEnabled = !isGlassReducedMotion,
+            )
+          },
+          highlight = {
+            glassSettings.highlight(
+              Highlight.Ambient.copy(
+                alpha = if (isSatin) 0.16f * borderScale else 0.48f * borderScale,
+              ),
+            )
+          },
+          shadow = {
+            if (isFullDocked) {
+              Shadow(radius = 0.dp, color = Color.Transparent)
+            } else {
+              Shadow(
+                radius = if (isSatin) 4.dp else 8.dp,
+                color = Color.Black.copy(alpha = if (isSatin) 0.10f else 0.16f),
+              )
+            }
+          },
+          innerShadow = {
+            InnerShadow(
+              radius = 2.dp,
+              color = Color.White.copy(alpha = if (isSatin) 0.05f * borderScale else 0.12f * borderScale),
+            )
+          },
+          onDrawSurface = {
+            drawShapeTint(navigationShape, glassSettings.surfaceColor(glassTint))
+          },
+        )
+      usesHazeFallback ->
+        Modifier
+          .clip(navigationShape)
+          .hazeBlur(input = HazeInput.Sources(checkNotNull(hazeBackdrop)), style = navHazeStyle)
+          .background(glassTint, navigationShape)
+      else ->
+        Modifier
+          .clip(navigationShape)
+          .background(barSurfaceColor, navigationShape)
+    }
     val surfaceBoxModifier =
       if (isFullDocked) {
         Modifier
           .matchParentSize()
-          .background(barSurfaceColor)
+          .then(backdropFillModifier)
           .drawWithContent {
             drawContent()
             val sw = outerBorderWidth.toPx()
@@ -1314,8 +1394,7 @@ internal fun ExpressivePillNavigationBar(
           .matchParentSize()
           .retroHardShadow(interfaceStyle, offset = 3.dp)
           .neoBrutalShadow(interfaceStyle, offset = 3.dp, cornerRadius = barCornerDp)
-          .clip(navigationShape)
-          .background(barSurfaceColor, navigationShape)
+          .then(backdropFillModifier)
           .softClayHighlight(interfaceStyle, cornerRadius = barCornerDp)
           .voidDashedBorder(
             enabled = useDashed,

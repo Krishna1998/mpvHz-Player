@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -446,8 +447,9 @@ private fun MiniPlayerContent(
   val trackSwipeThresholdPx = with(density) { 64.dp.toPx() }
   val trackSwipeMaxOffsetPx = with(density) { 110.dp.toPx() }
   val trackSwipeFlingVelocityPx = with(density) { 550.dp.toPx() }
-  val dismissDownThresholdPx = with(density) { 42.dp.toPx() }
-  val dismissDownFlingVelocityPx = with(density) { 420.dp.toPx() }
+  val dismissDownThresholdPx = with(density) { 26.dp.toPx() }
+  val dismissDownFlingVelocityPx = with(density) { 260.dp.toPx() }
+  val dismissDownGuardPx = with(density) { 14.dp.toPx() }
   val dismissDownExitPx = with(density) { 88.dp.toPx() }
   val tossClearancePx = with(density) { 32.dp.toPx() }
   val buttonTossVelocityPx = with(density) { 1_600.dp.toPx() }
@@ -649,6 +651,7 @@ private fun MiniPlayerContent(
 
   val borderScale = rememberSurfaceBorderScale()
   val gestureCardModifier = Modifier
+    .then(if (!isTelevision) Modifier.systemGestureExclusion() else Modifier)
     .onPlaced { cardCoords[0] = it }
     .onGloballyPositioned { coordinates ->
       NavigationBarState.miniPlayerHeight = with(density) { coordinates.size.height.toDp() }
@@ -756,7 +759,7 @@ private fun MiniPlayerContent(
     }
     .then(
       if (isAudioOnlyItem && !isTelevision) {
-        Modifier.pointerInput(dismissDownThresholdPx, dismissDownFlingVelocityPx, reduceMotion) {
+        Modifier.pointerInput(dismissDownThresholdPx, dismissDownFlingVelocityPx, dismissDownGuardPx, reduceMotion) {
           fun rootY(change: androidx.compose.ui.input.pointer.PointerInputChange): Float =
             cardCoords[0]?.takeIf { it.isAttached }?.localToRoot(change.position)?.y ?: change.position.y
 
@@ -765,8 +768,10 @@ private fun MiniPlayerContent(
             var overSlop = 0f
             val slopChange =
               awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                // Only claim downward drags when not already swiping horizontally.
-                if (over > 0f && !tossed && abs(dismissOffset) <= 8f) {
+                val dx = abs(change.position.x - down.position.x)
+                val dy = change.position.y - down.position.y
+                // Only claim downward drags when vertical motion dominates and horizontal swipe hasn't taken over.
+                if (over > 0f && !tossed && abs(dismissOffset) <= dismissDownGuardPx && dy >= dx) {
                   change.consume()
                   overSlop = over
                 }

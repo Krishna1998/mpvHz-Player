@@ -840,7 +840,7 @@ open class MainActivity : AppCompatActivity() {
                 .padding(
                   start = startSpacing,
                   end = endSpacing,
-                  bottom = spacing,
+                  bottom = if (!isNavBarVisible && !NavigationBarState.isInSelectionMode) 20.dp else spacing,
                 ).fillMaxWidth()
                 .offset(y = -miniPlayerLift)
             }
