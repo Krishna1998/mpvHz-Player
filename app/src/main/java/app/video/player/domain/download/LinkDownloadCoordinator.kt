@@ -35,9 +35,7 @@ class LinkDownloadCoordinator(
     val path = uri.path?.lowercase().orEmpty()
     return when {
       !BuildConfig.ENABLE_YTDLP ->
-        if (path.endsWith(".m3u8") || path.endsWith(".mpd")) {
-          Route.UNSUPPORTED
-        } else if (forceDirect || HttpUtils.isDirectMediaUrl(uri)) {
+        if (path.endsWith(".m3u8") || path.endsWith(".mpd") || forceDirect || HttpUtils.isDirectMediaUrl(uri)) {
           Route.DIRECT
         } else {
           Route.UNSUPPORTED

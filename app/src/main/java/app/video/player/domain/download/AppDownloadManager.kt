@@ -1063,16 +1063,6 @@ class AppDownloadManager(
         for (candidate in pending) {
           val usedSlots = synchronized(runningSlotIds) { runningSlotIds.size }
           if (queueWorkerJobs.size >= maxConcurrent || usedSlots >= maxConcurrent) break
-          if (isManifestUrl(candidate.url)) {
-            // Never feed HLS/DASH playlists into plain HTTP byte-range downloading (causes HTTP 416).
-            dao.update(
-              candidate.copy(
-                status = AppDownloadStatus.FAILED.name,
-                failureReason = "HLS/DASH playlist requires Media Plugin or Browser Refresh",
-              ),
-            )
-            continue
-          }
           if (!inFlightIds.add(candidate.id)) continue
           synchronized(runningSlotIds) { runningSlotIds.add(candidate.id) }
           val job =
@@ -1159,6 +1149,32 @@ class AppDownloadManager(
         val headers = decodeHeaders(entity.stagingPath)
         val partsMetaFile = File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX)
         val configuredParts = downloadPreferences.downloadPartsCount.get().coerceIn(1, MAX_PARTS)
+
+        // 0. Built-in pure-Kotlin HLS (.m3u8) / DASH (.mpd) engines — no yt-dlp or plugin required.
+        if (isHlsUrl(entity.url)) {
+          _nonResumableIds.value = _nonResumableIds.value - id
+          return@runCatching runHlsDownload(
+            id = id,
+            entity = entity,
+            headers = headers,
+            partFile = partFile,
+            finalFile = finalFile,
+            configuredParts = partConcurrencyOverrides[id] ?: configuredParts,
+            onUpdate = onUpdate,
+          )
+        }
+        if (isDashUrl(entity.url)) {
+          _nonResumableIds.value = _nonResumableIds.value - id
+          return@runCatching runDashDownload(
+            id = id,
+            entity = entity,
+            headers = headers,
+            partFile = partFile,
+            finalFile = finalFile,
+            configuredParts = partConcurrencyOverrides[id] ?: configuredParts,
+            onUpdate = onUpdate,
+          )
+        }
 
         // 1. Resume existing multi-part download if its sidecar metadata is present.
         val existingPartsState = readPartsMeta(partsMetaFile, entity.url)
@@ -1410,15 +1426,22 @@ class AppDownloadManager(
             retryAttempts.remove(id)
             partConcurrencyOverrides.remove(id)
             runCatching { partFile.delete() }
-            runCatching { File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX).delete() }
+            runCatching { File(partFile.parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
+            HlsDownloadEngine.cleanupWorkDir(partFile)
+            DashDownloadEngine.cleanupWorkDir(partFile)
             _nonResumableIds.value = _nonResumableIds.value - id
             dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
           }
           error is PausedDownloadException || id in pausedIds -> {
             val partsMetaFile = File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX)
             val savedBytes =
-              readPartsMeta(partsMetaFile, entity.url)?.second?.sumOf { it.written }
-                ?: if (partFile.isFile) partFile.length() else 0L
+              when {
+                isHlsUrl(entity.url) -> HlsDownloadEngine.savedWorkBytes(partFile)
+                isDashUrl(entity.url) -> DashDownloadEngine.savedWorkBytes(partFile)
+                else ->
+                  readPartsMeta(partsMetaFile, entity.url)?.second?.sumOf { it.written }
+                    ?: if (partFile.isFile) partFile.length() else 0L
+              }
             dao.findById(id)?.let { cur ->
               val pct =
                 if (cur.totalBytes > 0L) ((savedBytes * 100L) / cur.totalBytes).toInt().coerceIn(0, 99) else cur.progress
@@ -1444,8 +1467,13 @@ class AppDownloadManager(
             }
             val partsMetaFile = File(partFile.parentFile, partFile.name + PARTS_META_SUFFIX)
             val savedBytes =
-              readPartsMeta(partsMetaFile, entity.url)?.second?.sumOf { it.written }
-                ?: if (partFile.isFile && !partsMetaFile.exists()) partFile.length() else 0L
+              when {
+                isHlsUrl(entity.url) -> HlsDownloadEngine.savedWorkBytes(partFile)
+                isDashUrl(entity.url) -> DashDownloadEngine.savedWorkBytes(partFile)
+                else ->
+                  readPartsMeta(partsMetaFile, entity.url)?.second?.sumOf { it.written }
+                    ?: if (partFile.isFile && !partsMetaFile.exists()) partFile.length() else 0L
+              }
             val curEntity = dao.findById(id) ?: entity
             val pct =
               if (curEntity.totalBytes > 0L) ((savedBytes * 100L) / curEntity.totalBytes).toInt().coerceIn(0, 99)
@@ -1516,7 +1544,7 @@ class AppDownloadManager(
       if (existing != null) {
         writePartsMeta(partsMetaFile, cleanUrl, existing.first, existing.second)
       }
-      if (isManifestUrl(cleanUrl) || (isPluginEntity(entity) && !isLikelyDirectMediaUrl(cleanUrl))) {
+      if (!isManifestUrl(cleanUrl) && isPluginEntity(entity) && !isLikelyDirectMediaUrl(cleanUrl)) {
         val upgradedSourceUrl =
           newSourceUrl
             ?.trim()
@@ -1567,7 +1595,176 @@ class AppDownloadManager(
         ),
       )
       DirectDownloadService.start(context)
+      notifyQueueChanged()
     }
+  }
+
+  private suspend fun runHlsDownload(
+    id: Long,
+    entity: DownloadItemEntity,
+    headers: Map<String, String>,
+    partFile: File,
+    finalFile: File,
+    configuredParts: Int,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Pair<File, Long> {
+    val preferredHeight =
+      headers.entries
+        .firstOrNull { it.key.equals(HEADER_HLS_HEIGHT, ignoreCase = true) }
+        ?.value
+        ?.toIntOrNull()
+        ?: 0
+    val callBucket = activeMultiCalls.computeIfAbsent(id) { Collections.synchronizedSet(mutableSetOf()) }
+    val lastDbWrite = AtomicLong(0L)
+    val effectiveWorkers = configuredParts.coerceIn(1, 8)
+    val resultFile =
+      try {
+        HlsDownloadEngine.download(
+          httpClient = httpClient,
+          manifestUrl = entity.url,
+          headers = headers,
+          preferredHeight = preferredHeight,
+          isAudioOnly = entity.isAudio,
+          partFile = partFile,
+          requestedFinalFile = finalFile,
+          concurrency = effectiveWorkers,
+          shouldStop = { id in pausedIds || id in cancelledIds },
+          onCallRegistered = { call -> callBucket.add(call) },
+          onCallFinished = { call -> callBucket.remove(call) },
+          onBytesRead = { bytes -> applySpeedLimit(bytes) },
+          onProgress = { p ->
+            val pct =
+              if (p.totalSegments > 0) {
+                ((p.completedSegments * 100L) / p.totalSegments).toInt().coerceIn(0, 99)
+              } else {
+                0
+              }
+            val snap =
+              ActiveSnapshot(
+                id = id,
+                title = entity.title.ifBlank { entity.fileName },
+                progress = pct,
+                downloadedBytes = p.downloadedBytes,
+                totalBytes = p.estimatedTotalBytes,
+                speedBytesPerSec = p.speedBytesPerSec,
+                resumable = true,
+                partsCount = effectiveWorkers,
+                statusText = p.statusText,
+                etaText = p.etaText,
+              )
+            publishSnapshot(snap)
+            onUpdate(snap)
+            val now = System.currentTimeMillis()
+            val prev = lastDbWrite.get()
+            if (now - prev >= DB_WRITE_INTERVAL_MS && lastDbWrite.compareAndSet(prev, now)) {
+              scope.launch {
+                dao.findById(id)?.let { cur ->
+                  dao.update(cur.copy(progress = pct, totalBytes = p.estimatedTotalBytes))
+                }
+              }
+            }
+          },
+        )
+      } catch (e: CancellationException) {
+        when {
+          id in pausedIds -> throw PausedDownloadException()
+          id in cancelledIds -> throw CancelledDownloadException()
+          else -> throw e
+        }
+      } finally {
+        activeMultiCalls.remove(id)
+      }
+
+    if (id in pausedIds) throw PausedDownloadException()
+    if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
+
+    val savedFile = DownloadOutputReservations.publish(partFile, resultFile.file)
+    HlsDownloadEngine.cleanupWorkDir(partFile)
+    return savedFile to (resultFile.totalBytes.takeIf { it > 0L } ?: savedFile.length())
+  }
+
+  private suspend fun runDashDownload(
+    id: Long,
+    entity: DownloadItemEntity,
+    headers: Map<String, String>,
+    partFile: File,
+    finalFile: File,
+    configuredParts: Int,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Pair<File, Long> {
+    val preferredHeight =
+      headers.entries
+        .firstOrNull { it.key.equals(HEADER_HLS_HEIGHT, ignoreCase = true) }
+        ?.value
+        ?.toIntOrNull()
+        ?: 0
+    val callBucket = activeMultiCalls.computeIfAbsent(id) { Collections.synchronizedSet(mutableSetOf()) }
+    val lastDbWrite = AtomicLong(0L)
+    val effectiveWorkers = configuredParts.coerceIn(1, 8)
+    val resultFile =
+      try {
+        DashDownloadEngine.download(
+          httpClient = httpClient,
+          manifestUrl = entity.url,
+          headers = headers,
+          preferredHeight = preferredHeight,
+          isAudioOnly = entity.isAudio,
+          partFile = partFile,
+          requestedFinalFile = finalFile,
+          concurrency = effectiveWorkers,
+          shouldStop = { id in pausedIds || id in cancelledIds },
+          onCallRegistered = { call -> callBucket.add(call) },
+          onCallFinished = { call -> callBucket.remove(call) },
+          onBytesRead = { bytes -> applySpeedLimit(bytes) },
+          onProgress = { p ->
+            val pct =
+              if (p.totalSegments > 0) {
+                ((p.completedSegments * 100L) / p.totalSegments).toInt().coerceIn(0, 99)
+              } else {
+                0
+              }
+            val snap =
+              ActiveSnapshot(
+                id = id,
+                title = entity.title.ifBlank { entity.fileName },
+                progress = pct,
+                downloadedBytes = p.downloadedBytes,
+                totalBytes = p.estimatedTotalBytes,
+                speedBytesPerSec = p.speedBytesPerSec,
+                resumable = true,
+                partsCount = effectiveWorkers,
+                statusText = p.statusText,
+                etaText = p.etaText,
+              )
+            publishSnapshot(snap)
+            onUpdate(snap)
+            val now = System.currentTimeMillis()
+            val prev = lastDbWrite.get()
+            if (now - prev >= DB_WRITE_INTERVAL_MS && lastDbWrite.compareAndSet(prev, now)) {
+              scope.launch {
+                dao.findById(id)?.let { cur ->
+                  dao.update(cur.copy(progress = pct, totalBytes = p.estimatedTotalBytes))
+                }
+              }
+            }
+          },
+        )
+      } catch (e: CancellationException) {
+        when {
+          id in pausedIds -> throw PausedDownloadException()
+          id in cancelledIds -> throw CancelledDownloadException()
+          else -> throw e
+        }
+      } finally {
+        activeMultiCalls.remove(id)
+      }
+
+    if (id in pausedIds) throw PausedDownloadException()
+    if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
+
+    val savedFile = DownloadOutputReservations.publish(partFile, resultFile.file)
+    DashDownloadEngine.cleanupWorkDir(partFile)
+    return savedFile to (resultFile.totalBytes.takeIf { it > 0L } ?: savedFile.length())
   }
 
   private class DownloadSegment(
@@ -1940,8 +2137,11 @@ class AppDownloadManager(
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
       if (entity.status != AppDownloadStatus.SUCCESS.name) {
-        runCatching { partialFile(entity).delete() }
-        runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
+        val part = partialFile(entity)
+        runCatching { part.delete() }
+        runCatching { File(part.parentFile, part.name + PARTS_META_SUFFIX).delete() }
+        HlsDownloadEngine.cleanupWorkDir(part)
+        DashDownloadEngine.cleanupWorkDir(part)
         dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
       }
     }
@@ -1987,7 +2187,7 @@ class AppDownloadManager(
     partConcurrencyOverrides.remove(id)
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
-      if (isPluginEntity(entity) || isManifestUrl(entity.url)) {
+      if (isPluginEntity(entity)) {
         val client = lastPluginClient ?: lazyFallbackPluginClient
         val fmt = pluginFormatSelector(entity)?.takeIf { !it.equals("best", true) } ?: "bv*+ba/b"
         val realPage =
@@ -2009,8 +2209,11 @@ class AppDownloadManager(
         return@launch
       }
       if (id in _nonResumableIds.value) {
-        runCatching { partialFile(entity).delete() }
-        runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
+        val part = partialFile(entity)
+        runCatching { part.delete() }
+        runCatching { File(part.parentFile, part.name + PARTS_META_SUFFIX).delete() }
+        HlsDownloadEngine.cleanupWorkDir(part)
+        DashDownloadEngine.cleanupWorkDir(part)
       }
       dao.update(
         entity.copy(
@@ -2040,8 +2243,11 @@ class AppDownloadManager(
     scope.launch {
       val entity = download.entity
       dao.delete(entity.id)
-      runCatching { partialFile(entity).delete() }
-      runCatching { File(partialFile(entity).parentFile, partialFile(entity).name + PARTS_META_SUFFIX).delete() }
+      val part = partialFile(entity)
+      runCatching { part.delete() }
+      runCatching { File(part.parentFile, part.name + PARTS_META_SUFFIX).delete() }
+      HlsDownloadEngine.cleanupWorkDir(part)
+      DashDownloadEngine.cleanupWorkDir(part)
       if (deleteFile) {
         ownedSidecars(download).forEach {
           runCatching {
@@ -2198,10 +2404,19 @@ class AppDownloadManager(
         ?.removePrefix(PLUGIN_MARKER_PREFIX)
         ?.takeIf { it.isNotBlank() }
 
-    private fun isManifestUrl(rawUrl: String): Boolean {
+    internal const val HEADER_HLS_HEIGHT = "X-Horizon-Hls-Height"
+
+    fun isHlsUrl(rawUrl: String): Boolean {
       val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
-      return clean.endsWith(".m3u8") || clean.endsWith(".mpd")
+      return clean.endsWith(".m3u8")
     }
+
+    fun isDashUrl(rawUrl: String): Boolean {
+      val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+      return clean.endsWith(".mpd")
+    }
+
+    private fun isManifestUrl(rawUrl: String): Boolean = isHlsUrl(rawUrl) || isDashUrl(rawUrl)
 
     private data class ParsedYtdlpProgress(
       val downloadedBytes: Long = 0L,

@@ -599,6 +599,31 @@ object NetworkStreamingScreen : Screen {
               allowPluginForManifest: Boolean,
             ): Boolean {
               if (app.video.player.domain.download.MediaUrlClassifier.isManifestUrl(social.streamUrl)) {
+                val isHls = app.video.player.domain.download.AppDownloadManager.isHlsUrl(social.streamUrl)
+                val isDash = app.video.player.domain.download.AppDownloadManager.isDashUrl(social.streamUrl)
+                if (isHls || isDash) {
+                  val meta =
+                    app.video.player.domain.download.DownloadMetadata(
+                      source = app.video.player.domain.download.DownloadSources.LINK,
+                      title = social.title.ifBlank { "$label video" },
+                      sourceUrl = trimmedUrl,
+                    )
+                  appDownloadManager.enqueueVideo(
+                    url = social.streamUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    fileName = social.suggestedFileName,
+                    meta = meta,
+                    headers = social.headers,
+                  )
+                  showToast(
+                    if (isHls) "Downloading $label stream (built-in HLS engine)…"
+                    else "Downloading $label stream (built-in DASH engine)…",
+                  )
+                  viewModel.recordSubmittedLink(trimmedUrl, social.title)
+                  onSuccessClear()
+                  coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                  return true
+                }
                 if (allowPluginForManifest && isPluginReady()) {
                   showToast("Downloading $label stream via Media Plugin (yt-dlp + FFmpeg)...")
                   appDownloadManager.enqueuePluginDownload(
@@ -677,8 +702,11 @@ object NetworkStreamingScreen : Screen {
                   pathLower.endsWith(".webm") || pathLower.endsWith(".mov") || pathLower.endsWith(".avi") ||
                   pathLower.endsWith(".m4a") || pathLower.endsWith(".aac") || pathLower.endsWith(".opus") ||
                   pathLower.endsWith(".ogg") || pathLower.endsWith(".mp3") || pathLower.endsWith(".flac")
+              val isSupportedManifest =
+                app.video.player.domain.download.AppDownloadManager.isHlsUrl(directUrl) ||
+                  app.video.player.domain.download.AppDownloadManager.isDashUrl(directUrl)
               val looksDirect =
-                !isManifest && (resolved.isConfirmedDirect || hasDirectExt || directUrl != trimmedUrl)
+                isSupportedManifest || (!isManifest && (resolved.isConfirmedDirect || hasDirectExt || directUrl != trimmedUrl))
               if (looksDirect) {
                 val route =
                   linkDownloadCoordinator.enqueue(
@@ -698,48 +726,66 @@ object NetworkStreamingScreen : Screen {
               }
             }
 
-            if (isPluginReady()) {
-              showToast("Fetching available qualities for $label...")
-              val resolved = socialLinkResolver.resolve(trimmedUrl).getOrNull()
-              if (resolved != null && resolved.qualities.size > 1) {
-                streamPickerIsDownload = true
-                streamPickerTitle = resolved.title.ifBlank { "$label video" }
-                streamPickerFileName = resolved.title.ifBlank { "$label video" }
-                streamPickerSourceUrl = trimmedUrl
-                streamPickerChoices =
-                  resolved.qualities.map { q ->
-                    StreamQualityChoice(
-                      label = q.label,
-                      streamUrl = q.streamUrl,
-                      audioUrl = q.audioUrl,
-                      headers = resolved.headers,
-                      height = q.height,
-                      isAudioOnly = q.isAudioOnly,
-                      isHls = q.ext.equals("m3u8", ignoreCase = true) || q.streamUrl.contains(".m3u8", ignoreCase = true),
-                    )
-                  }
-                streamPickerOnClear = onSuccessClear
-                return@launch
-              }
-              val dlTitle = resolved?.title?.ifBlank { "$label video" } ?: "$label video"
-              showToast("Downloading $dlTitle via Media Plugin (yt-dlp + FFmpeg)...")
-              appDownloadManager.enqueuePluginDownload(
-                url = trimmedUrl,
+            // Try built-in social resolver first, then invisible background WebView sniffer
+            // so pasted webpage links download directly via our built-in HTTP/HLS/DASH engines
+            // with zero yt-dlp or external plugin dependency.
+            showToast("Finding video stream for $label...")
+            val resolved = socialLinkResolver.resolve(trimmedUrl).getOrNull()
+            if (resolved != null && resolved.qualities.size > 1) {
+              streamPickerIsDownload = true
+              streamPickerTitle = resolved.title.ifBlank { "$label video" }
+              streamPickerFileName = resolved.title.ifBlank { "$label video" }
+              streamPickerSourceUrl = trimmedUrl
+              streamPickerChoices =
+                resolved.qualities.map { q ->
+                  StreamQualityChoice(
+                    label = q.label,
+                    streamUrl = q.streamUrl,
+                    audioUrl = q.audioUrl,
+                    headers = resolved.headers,
+                    height = q.height,
+                    isAudioOnly = q.isAudioOnly,
+                    isHls = q.ext.equals("m3u8", ignoreCase = true) || q.streamUrl.contains(".m3u8", ignoreCase = true),
+                  )
+                }
+              streamPickerOnClear = onSuccessClear
+              return@launch
+            }
+            if (resolved != null && enqueueResolved(resolved, allowPluginForManifest = false)) {
+              return@launch
+            }
+
+            showToast("Scanning webpage in background…")
+            val sniffedBg = app.video.player.domain.download.HeadlessWebSniffer.resolve(context, trimmedUrl)
+            if (sniffedBg != null) {
+              val dlTitle = sniffedBg.title.ifBlank { resolved?.title?.ifBlank { "$label video" } ?: "$label video" }
+              val meta =
+                app.video.player.domain.download.DownloadMetadata(
+                  source = app.video.player.domain.download.DownloadSources.LINK,
+                  title = dlTitle,
+                  sourceUrl = trimmedUrl,
+                  isAudio = sniffedBg.isAudioOnly,
+                )
+              appDownloadManager.enqueueVideo(
+                url = sniffedBg.url,
                 directory = appDownloadManager.locations.linksDir(),
-                title = dlTitle,
-                pluginClient = pluginClient,
-                sourceUrl = trimmedUrl,
-                onFallback = { reason ->
-                  android.util.Log.e("NetworkStreaming", "Plugin fallback for $label: $reason")
-                  showToast("Plugin failed ($reason) — trying built-in extractor")
-                  coroutineScope.launch { runBuiltInDownload(allowManifestPluginRetry = false) }
-                },
+                fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(dlTitle, sniffedBg.url),
+                meta = meta,
+                headers = sniffedBg.headers,
               )
+              val engineLabel =
+                when {
+                  app.video.player.domain.download.AppDownloadManager.isHlsUrl(sniffedBg.url) -> "HLS"
+                  app.video.player.domain.download.AppDownloadManager.isDashUrl(sniffedBg.url) -> "DASH"
+                  else -> "direct"
+                }
+              showToast("Stream found — downloading ($engineLabel engine)…")
               viewModel.recordSubmittedLink(trimmedUrl, dlTitle)
               onSuccessClear()
               coroutineScope.launch { subPagerState.animateScrollToPage(1) }
             } else {
-              runBuiltInDownload(allowManifestPluginRetry = false)
+              showToast("Tap Play in browser to capture video")
+              openBrowserTab(url = trimmedUrl)
             }
           } finally {
             linkDownloadJob = null
@@ -754,8 +800,33 @@ object NetworkStreamingScreen : Screen {
       val isManifest =
         src.substringBefore('?').substringBefore('#').lowercase().let { it.endsWith(".m3u8") || it.endsWith(".mpd") }
 
+      // For built-in HLS/DASH downloads, try refreshing via HeadlessWebSniffer if we have a
+      // webpage source URL; otherwise retry the manifest directly in the built-in engine.
+      if (isManifest && !isPlugin) {
+        val srcIsPage =
+          src != download.entity.url &&
+            !app.video.player.domain.download.AppDownloadManager.isHlsUrl(src) &&
+            !app.video.player.domain.download.AppDownloadManager.isDashUrl(src)
+        if (!srcIsPage) {
+          showToast("Retrying manifest in built-in engine…")
+          appDownloadManager.retry(download.entity.id)
+          return
+        }
+        showToast("Refreshing stream in background…")
+        coroutineScope.launch {
+          val fresh = app.video.player.domain.download.HeadlessWebSniffer.resolve(context, src)
+          if (fresh != null) {
+            appDownloadManager.replaceUrlAndResume(download.entity.id, fresh.url, fresh.headers, newSourceUrl = src)
+            showToast("Link refreshed — resuming!")
+          } else {
+            showToast("Could not auto-refresh; tap Page and press Play")
+          }
+        }
+        return
+      }
+
       // Never strip a plugin row's marker or feed a webpage URL directly into OkHttp.
-      if (isPlugin || isManifest) {
+      if (isPlugin) {
         showToast("Refreshing via Media Plugin (yt-dlp)...")
         appDownloadManager.retry(download.entity.id)
         return
@@ -1407,12 +1478,46 @@ object NetworkStreamingScreen : Screen {
             } else if (sniffed.isManifest) {
               // Always prefer the real master HLS/DASH manifest (contains BOTH video + audio tracks)
               // instead of a video-only variant URL or a multi-video feed/search page URL.
-              if (isPluginReady()) {
-                val targetUrl = sniffed.masterUrl?.takeIf { it.startsWith("http", true) }
-                if (targetUrl == null && !sniffed.pairedAudioUrl.isNullOrBlank()) {
-                  showToast("Split HLS tracks without master playlist — tap Stream to play with audio")
-                } else {
-                  val downloadUrl = targetUrl ?: sniffed.url
+              val targetUrl = sniffed.masterUrl?.takeIf { it.startsWith("http", true) }
+              if (targetUrl == null && !sniffed.pairedAudioUrl.isNullOrBlank()) {
+                showToast("Split HLS tracks without master playlist — tap Stream to play with audio")
+              } else {
+                val downloadUrl = targetUrl ?: sniffed.url
+                val isHls = app.video.player.domain.download.AppDownloadManager.isHlsUrl(downloadUrl)
+                val isDash = app.video.player.domain.download.AppDownloadManager.isDashUrl(downloadUrl)
+                if (isHls || isDash) {
+                  val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
+                  val manifestHeaders =
+                    if (sniffed.qualityScore > 0 && sniffed.kind != SniffedTrackKind.AUDIO_ONLY) {
+                      sniffed.headers + (app.video.player.domain.download.AppDownloadManager.HEADER_HLS_HEIGHT to sniffed.qualityScore.toString())
+                    } else {
+                      sniffed.headers
+                    }
+                  appDownloadManager.enqueueVideo(
+                    url = downloadUrl,
+                    directory = appDownloadManager.locations.linksDir(),
+                    fileName = app.video.player.domain.download.SocialMediaLinkResolver.buildSafeFileName(cleanTitle, downloadUrl),
+                    meta =
+                      app.video.player.domain.download.DownloadMetadata(
+                        source = app.video.player.domain.download.DownloadSources.LINK,
+                        title = cleanTitle,
+                        sourceUrl = sniffed.pageUrl.ifBlank { downloadUrl },
+                        isAudio = sniffed.kind == SniffedTrackKind.AUDIO_ONLY,
+                      ),
+                    headers = manifestHeaders,
+                  )
+                  val engineLabel = if (isHls) "HLS" else "DASH"
+                  showToast(
+                    if (sniffed.kind == SniffedTrackKind.AUDIO_ONLY) {
+                      "Downloading $engineLabel audio (built-in engine)…"
+                    } else {
+                      "Downloading $engineLabel video (built-in engine)…"
+                    },
+                  )
+                  if (closeAndShowDownloads) {
+                    coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                  }
+                } else if (isPluginReady()) {
                   val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
                   val fmtSel =
                     if (sniffed.kind == SniffedTrackKind.AUDIO_ONLY) {
@@ -1433,22 +1538,16 @@ object NetworkStreamingScreen : Screen {
                     keepRowOnFailure = true,
                     onFallback = { reason ->
                       android.util.Log.e("NetworkStreaming", "Plugin manifest download failed: $reason")
-                      showToast("HLS/DASH download failed — tap Stream to play with audio")
+                      showToast("DASH download failed — tap Stream to play with audio")
                     },
                   )
-                  showToast(
-                    if (sniffed.kind == SniffedTrackKind.AUDIO_ONLY) {
-                      "Downloading Audio via Media Plugin (yt-dlp + FFmpeg)..."
-                    } else {
-                      "Downloading Video + Audio via Media Plugin (yt-dlp + FFmpeg)..."
-                    },
-                  )
+                  showToast("Downloading DASH stream via Media Plugin…")
                   if (closeAndShowDownloads) {
                     coroutineScope.launch { subPagerState.animateScrollToPage(1) }
                   }
+                } else {
+                  showToast("DASH (.mpd) playlist — tap Stream to play with audio, or install Media Plugin")
                 }
-              } else {
-                showToast("HLS/DASH playlist — tap Stream to play with audio, or install Media Plugin")
               }
             } else if (!sniffed.pairedAudioUrl.isNullOrBlank()) {
               val cleanTitle = sniffed.downloadTitle.ifBlank { sniffed.label }
