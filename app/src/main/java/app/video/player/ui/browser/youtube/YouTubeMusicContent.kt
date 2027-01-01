@@ -113,6 +113,7 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.rememberLowEndDevice
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
+import app.video.player.ui.utils.blockParentTabSwipe
 import kotlin.math.absoluteValue
 
 private enum class MusicHubStage { COLLECTION, SEARCH, LOADING, ERROR, HOME }
@@ -1231,7 +1232,10 @@ private fun MusicQuickPicksShelfBlock(
         }
       }
     } else {
-      LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      LazyRow(
+        modifier = Modifier.blockParentTabSwipe(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         itemsIndexed(
           chunkedColumns,
           key = { colIdx, col -> "qp_${title}_${colIdx}_${col.firstOrNull()?.videoId}" },
@@ -1307,7 +1311,10 @@ private fun MusicCarouselShelfBlock(
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(
+      modifier = Modifier.blockParentTabSwipe(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       itemsIndexed(
         items,
         key = { idx, item ->
@@ -1807,7 +1814,10 @@ private fun MusicSearchResultsView(
     }
 
     item(key = "ms_filters", contentType = "ms_filters") {
-      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      LazyRow(
+        modifier = Modifier.blockParentTabSwipe(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         items(YouTubeMusicSearchFilter.entries, key = { it.name }, contentType = { "ms_filter_chip" }) { filter ->
           FilterChip(
             selected = uiState.musicSearchFilter == filter,
@@ -2116,7 +2126,10 @@ private fun MusicCollectionDetailView(
         )
       }
       item(key = "mcd_related_row", contentType = "mcd_related_row") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(
+          modifier = Modifier.blockParentTabSwipe(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
           items(related, key = { it.browseId }, contentType = { "mcd_related_card" }) { rel ->
             MusicCollectionSquareCard(
               title = rel.title,

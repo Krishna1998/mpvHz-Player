@@ -103,9 +103,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -208,23 +212,65 @@ private fun SeasonalTitleIcon(event: SeasonalEvent, modifier: Modifier = Modifie
   }
 }
 
+private val OutlinedSettingsIcon: app.video.player.ui.icons.AppIcon by lazy(LazyThreadSafetyMode.NONE) {
+  app.video.player.ui.icons.AppIcon(
+    ImageVector.Builder(
+      name = "OutlinedSettingsGear",
+      defaultWidth = 24.dp,
+      defaultHeight = 24.dp,
+      viewportWidth = 24f,
+      viewportHeight = 24f,
+    ).apply {
+      addPath(
+        pathData = PathParser()
+          .parsePathString("M12,9 A3,3 0 1,0 12,15 A3,3 0 1,0 12,9 Z")
+          .toNodes(),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.9f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+      )
+      addPath(
+        pathData = PathParser()
+          .parsePathString(
+            "M19.4,15 a1.65,1.65 0 0,0 0.33,1.82 l0.06,0.06 a2,2 0 0,1 -2.83,2.83 l-0.06,-0.06 " +
+              "a1.65,1.65 0 0,0 -1.82,-0.33 a1.65,1.65 0 0,0 -1,1.51 V21 a2,2 0 0,1 -4,0 v-0.09 " +
+              "a1.65,1.65 0 0,0 -1,-1.51 a1.65,1.65 0 0,0 -1.82,0.33 l-0.06,0.06 a2,2 0 0,1 -2.83,-2.83 " +
+              "l0.06,-0.06 a1.65,1.65 0 0,0 0.33,-1.82 a1.65,1.65 0 0,0 -1.51,-1 H3 a2,2 0 0,1 0,-4 h0.09 " +
+              "a1.65,1.65 0 0,0 1.51,-1 a1.65,1.65 0 0,0 -0.33,-1.82 l-0.06,-0.06 a2,2 0 0,1 2.83,-2.83 " +
+              "l0.06,0.06 a1.65,1.65 0 0,0 1.82,0.33 h0.01 a1.65,1.65 0 0,0 1,-1.51 V3 a2,2 0 0,1 4,0 v0.09 " +
+              "a1.65,1.65 0 0,0 1,1.51 a1.65,1.65 0 0,0 1.82,-0.33 l0.06,-0.06 a2,2 0 0,1 2.83,2.83 " +
+              "l-0.06,0.06 a1.65,1.65 0 0,0 -0.33,1.82 v0.01 a1.65,1.65 0 0,0 1.51,1 H21 a2,2 0 0,1 0,4 " +
+              "h-0.09 a1.65,1.65 0 0,0 -1.51,1 z",
+          )
+          .toNodes(),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.9f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+      )
+    }.build(),
+  )
+}
+
 @Composable
 fun TopBarIslandDivider(modifier: Modifier = Modifier) {
   val style = rememberSurfaceInterfaceStyle()
   val retro = style.retroPaletteOrNull()
   val sig = style.signaturePaletteOrNull()
   val isDark = rememberSurfaceIsDark()
+  val isBoldStyled = retro != null || sig != null
   val color = when {
-    retro != null -> retro.border.copy(alpha = 0.85f)
-    sig != null -> sig.border.copy(alpha = 0.65f)
+    retro != null -> retro.border.copy(alpha = 0.92f)
+    sig != null -> sig.border.copy(alpha = 0.92f)
     isDark -> Color.White.copy(alpha = 0.18f)
     else -> Color.Black.copy(alpha = 0.14f)
   }
   Box(
     modifier = modifier
       .padding(horizontal = 2.dp)
-      .width(if (retro != null) 1.5.dp else 1.dp)
-      .height(20.dp)
+      .width(if (isBoldStyled) 1.5.dp else 1.dp)
+      .height(if (isBoldStyled) 22.dp else 20.dp)
       .background(color),
   )
 }
@@ -882,11 +928,11 @@ internal fun Modifier.subCategoryGlassSurface(
  */
 @Composable
 private fun Modifier.topBarSoftFadeScrim(
-  tailExtension: Dp = 24.dp,
+  tailExtension: Dp = 28.dp,
   scrimProgress: Float? = null,
 ): Modifier {
   val wallpaperActive = LocalAppWallpaperActive.current
-  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val isDark = rememberSurfaceIsDark()
   val baseColor =
     when {
       wallpaperActive && isDark -> Color.Black
@@ -895,9 +941,10 @@ private fun Modifier.topBarSoftFadeScrim(
     }
   val progress = scrimProgress?.coerceIn(0f, 1f) ?: 1f
   val isControlled = scrimProgress != null
-  val peakAlpha = (if (wallpaperActive) if (isControlled) 0.90f else 0.78f else if (isControlled) 1.0f else 0.96f) * progress
-  val midAlpha = (if (wallpaperActive) if (isControlled) 0.84f else 0.58f else if (isControlled) 0.98f else 0.86f) * progress
-  val lowAlpha = (if (wallpaperActive) if (isControlled) 0.45f else 0.26f else if (isControlled) 0.65f else 0.42f) * progress
+  // Keep scrim strong across the entire floating pill row & inter-pill gap so scrolled text never peeks through.
+  val peakAlpha = (if (wallpaperActive) if (isControlled) 0.92f else 0.96f else 1.0f) * progress
+  val midAlpha = (if (wallpaperActive) if (isControlled) 0.86f else 0.92f else if (isControlled) 0.98f else 0.99f) * progress
+  val lowAlpha = (if (wallpaperActive) if (isControlled) 0.48f else 0.56f else 0.65f) * progress
   return drawWithCache {
     val totalHeight = size.height + tailExtension.toPx()
     val brush =
@@ -914,8 +961,8 @@ private fun Modifier.topBarSoftFadeScrim(
         } else {
           Brush.verticalGradient(
             0.0f to baseColor.copy(alpha = peakAlpha),
-            0.36f to baseColor.copy(alpha = midAlpha),
-            0.72f to baseColor.copy(alpha = lowAlpha),
+            0.66f to baseColor.copy(alpha = midAlpha),
+            0.85f to baseColor.copy(alpha = lowAlpha),
             1.0f to Color.Transparent,
             startY = 0f,
             endY = totalHeight,
@@ -1060,7 +1107,7 @@ private fun NormalTopBar(
     Row(
       modifier = rowModifier
         .fillMaxWidth()
-        .topBarSoftFadeScrim(tailExtension = 24.dp, scrimProgress = topBarScrimProgress)
+        .topBarSoftFadeScrim(tailExtension = 28.dp, scrimProgress = topBarScrimProgress)
         .windowInsetsPadding(barInsets)
         .padding(horizontal = 12.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1273,23 +1320,25 @@ private fun NormalTopBar(
       if (showActionsIsland) {
         Spacer(modifier = Modifier.width(10.dp))
 
-        // Right Island: Actions + Avatar/Settings grouped cleanly in one floating pill
+        // Right Island: Actions + Avatar/Settings grouped cleanly in one floating pill.
+        // Apply subCategoryGlassSurface OUTSIDE animateContentSize so clipToBounds never slices Neo-Brutal/Retro hard shadows.
         Box(
           modifier = Modifier
             .height(islandHeight)
-            .animateContentSize(
-              animationSpec = if (reducedIslandMotion) tween(0) else spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow,
-              ),
-            )
             .subCategoryGlassSurface(islandShape),
           contentAlignment = Alignment.Center,
         ) {
           CompositionLocalProvider(LocalInsideSplitIsland provides true) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 5.dp),
+              modifier = Modifier
+                .animateContentSize(
+                  animationSpec = if (reducedIslandMotion) tween(0) else spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                  ),
+                )
+                .padding(horizontal = 5.dp),
             ) {
               val hasSearch = onSearchClick != null && showTopBarSearch
               val hasSort = onSortClick != null
@@ -1374,9 +1423,9 @@ private fun NormalTopBar(
                     )
                   } else {
                     Icon(
-                      imageVector = Icons.RoundedFilled.Settings,
+                      imageVector = OutlinedSettingsIcon,
                       contentDescription = stringResource(R.string.ui_settings),
-                      modifier = Modifier.size(21.dp),
+                      modifier = Modifier.size(20.dp),
                       tint = actionIconTint ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
                     )
                   }

@@ -71,6 +71,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.video.player.ui.utils.NavigationPager
+import app.video.player.ui.utils.blockParentTabSwipe
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -1945,7 +1946,7 @@ private fun MusicHeroCarousel(
       }
     }
     LazyRow(
-      modifier = Modifier.fillMaxWidth().nestedScroll(carouselEdgeTrap),
+      modifier = Modifier.fillMaxWidth().blockParentTabSwipe().nestedScroll(carouselEdgeTrap),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
@@ -3457,6 +3458,7 @@ private fun SmartPlaylistsRow(
       modifier = Modifier.padding(horizontal = 8.dp),
     )
     androidx.compose.foundation.lazy.LazyRow(
+      modifier = Modifier.blockParentTabSwipe(),
       contentPadding = PaddingValues(horizontal = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

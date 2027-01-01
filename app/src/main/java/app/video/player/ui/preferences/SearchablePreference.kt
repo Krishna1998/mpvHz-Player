@@ -1793,6 +1793,16 @@ object SearchablePreferences {
           targetRes = R.string.pref_shrink_navigation_bar_on_scroll_title,
         ),
       )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_swipe_between_main_tabs_title,
+          summaryRes = R.string.pref_swipe_between_main_tabs_summary,
+          keywords = listOf("swipe", "tabs", "gesture", "navigation", "home", "movies", "music", "stream", "youtube"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+          targetRes = R.string.pref_swipe_between_main_tabs_title,
+        ),
+      )
 
       // Audio & Lyrics
       add(

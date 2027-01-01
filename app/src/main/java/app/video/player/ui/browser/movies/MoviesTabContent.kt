@@ -113,6 +113,7 @@ import app.video.player.ui.browser.states.EmptyState
 import app.video.player.ui.browser.videolist.VideoWithPlaybackInfo
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.utils.blockParentTabSwipe
 import app.video.player.utils.media.MediaInfoParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1041,6 +1042,7 @@ private fun SeriesEpisodesBottomSheet(
 
       if (seasons.size > 1) {
         LazyRow(
+          modifier = Modifier.blockParentTabSwipe(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           items(seasons) { seasonNum ->

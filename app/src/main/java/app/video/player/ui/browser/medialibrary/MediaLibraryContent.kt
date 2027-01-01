@@ -47,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.snapshotFlow
 import app.video.player.ui.utils.NavigationPager
+import app.video.player.ui.utils.blockParentTabSwipe
 import app.video.player.ui.utils.rememberTabNavigation
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
@@ -1167,6 +1168,7 @@ fun MediaLibraryContent(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
+                .blockParentTabSwipe()
                 .horizontalScroll(tabRowScrollState)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1668,6 +1670,7 @@ fun MediaLibraryContent(
                         .onSizeChanged { size ->
                           audioChipsHeight = with(density) { size.height.toDp() }
                         }
+                        .blockParentTabSwipe()
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 2.dp),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),

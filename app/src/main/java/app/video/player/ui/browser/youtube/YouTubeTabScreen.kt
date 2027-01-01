@@ -191,6 +191,7 @@ import app.video.player.ui.tv.TvRefreshContainer
 import app.video.player.ui.tv.focusableWhen
 import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
+import app.video.player.ui.utils.blockParentTabSwipe
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -2263,7 +2264,7 @@ private fun YouTubeOptionsBottomSheet(
               color = MaterialTheme.colorScheme.primary,
             )
             LazyRow(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().blockParentTabSwipe(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               items(items = countries, key = { it.code }, contentType = { "chip" }) { country ->
@@ -2284,7 +2285,7 @@ private fun YouTubeOptionsBottomSheet(
               color = MaterialTheme.colorScheme.primary,
             )
             LazyRow(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().blockParentTabSwipe(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               items(items = qualityPresets, key = { it.first }, contentType = { "chip" }) { (height, label) ->
@@ -2361,7 +2362,7 @@ private fun YouTubeOptionsBottomSheet(
               color = MaterialTheme.colorScheme.primary,
             )
             LazyRow(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().blockParentTabSwipe(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               items(items = backgroundBehaviors, key = { it.name }, contentType = { "chip" }) { behavior ->
@@ -2808,7 +2809,7 @@ private fun FeedHeaderPreamble(
       exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)) + shrinkVertically(tween(150)),
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).blockParentTabSwipe().horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -3143,7 +3144,7 @@ private fun YouTubePlaylistsOverviewContent(
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
           LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().blockParentTabSwipe(),
           ) {
             items(YouTubePlaylistFilter.entries, key = { it.name }, contentType = { "yt_pl_filter_chip" }) { filter ->
               val selected = selectedFilter == filter
@@ -3619,7 +3620,7 @@ private fun YouTubePlaylistDetailContent(
           }
 
           Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().blockParentTabSwipe().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {

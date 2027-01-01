@@ -1543,7 +1543,7 @@ object AppearancePreferencesScreen : Screen {
 
             item {
               ExpressivePreferenceGroup {
-                val navBarItemCount = 3
+                val navBarItemCount = 4
                 val showContinueWatchingBadges by preferences.showContinueWatchingBadges.collectAsState()
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_continue_watching_badges_title),
@@ -1578,6 +1578,16 @@ object AppearancePreferencesScreen : Screen {
                   title = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_title)) },
                   summary = { Text(stringResource(R.string.pref_shrink_navigation_bar_on_scroll_summary), color = MaterialTheme.colorScheme.outline) },
                   groupIndex = 2,
+                  groupSize = navBarItemCount,
+                )
+                val swipeBetweenMainTabs by preferences.swipeBetweenMainTabs.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_swipe_between_main_tabs_title),
+                  value = swipeBetweenMainTabs,
+                  onValueChange = preferences.swipeBetweenMainTabs::set,
+                  title = { Text(stringResource(R.string.pref_swipe_between_main_tabs_title)) },
+                  summary = { Text(stringResource(R.string.pref_swipe_between_main_tabs_summary), color = MaterialTheme.colorScheme.outline) },
+                  groupIndex = 3,
                   groupSize = navBarItemCount,
                 )
               }
