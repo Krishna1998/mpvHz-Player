@@ -343,6 +343,8 @@ fun BrowserTopBar(
   subCategoryContent: (@Composable () -> Unit)? = null,
   subCategoryVisible: Boolean = true,
   subCategoryDropdownOptions: List<TopBarSubCategoryOption>? = null,
+  showActionsIsland: Boolean = true,
+  topBarScrimProgress: Float? = null,
 ) {
   val reducedMotion = AppMotion.shouldReduceMotion()
   val haptics = rememberAppHaptics()
@@ -419,6 +421,8 @@ fun BrowserTopBar(
         subCategoryContent = subCategoryContent,
         subCategoryVisible = subCategoryVisible,
         subCategoryDropdownOptions = subCategoryDropdownOptions,
+        showActionsIsland = showActionsIsland,
+        topBarScrimProgress = topBarScrimProgress,
       )
     }
   }
@@ -877,7 +881,10 @@ internal fun Modifier.subCategoryGlassSurface(
  * dissolve smoothly from the status bar through the top bar without tinting the islands themselves.
  */
 @Composable
-private fun Modifier.topBarSoftFadeScrim(tailExtension: Dp = 24.dp): Modifier {
+private fun Modifier.topBarSoftFadeScrim(
+  tailExtension: Dp = 24.dp,
+  scrimProgress: Float? = null,
+): Modifier {
   val wallpaperActive = LocalAppWallpaperActive.current
   val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val baseColor =
@@ -886,21 +893,34 @@ private fun Modifier.topBarSoftFadeScrim(tailExtension: Dp = 24.dp): Modifier {
       wallpaperActive -> Color.White
       else -> MaterialTheme.colorScheme.background
     }
-  val peakAlpha = if (wallpaperActive) 0.78f else 0.96f
-  val midAlpha = if (wallpaperActive) 0.58f else 0.86f
-  val lowAlpha = if (wallpaperActive) 0.26f else 0.42f
+  val progress = scrimProgress?.coerceIn(0f, 1f) ?: 1f
+  val isControlled = scrimProgress != null
+  val peakAlpha = (if (wallpaperActive) if (isControlled) 0.90f else 0.78f else if (isControlled) 1.0f else 0.96f) * progress
+  val midAlpha = (if (wallpaperActive) if (isControlled) 0.84f else 0.58f else if (isControlled) 0.98f else 0.86f) * progress
+  val lowAlpha = (if (wallpaperActive) if (isControlled) 0.45f else 0.26f else if (isControlled) 0.65f else 0.42f) * progress
   return drawWithCache {
     val totalHeight = size.height + tailExtension.toPx()
     val brush =
-      if (totalHeight > 0f) {
-        Brush.verticalGradient(
-          0.0f to baseColor.copy(alpha = peakAlpha),
-          0.36f to baseColor.copy(alpha = midAlpha),
-          0.72f to baseColor.copy(alpha = lowAlpha),
-          1.0f to Color.Transparent,
-          startY = 0f,
-          endY = totalHeight,
-        )
+      if (totalHeight > 0f && progress > 0.001f) {
+        if (isControlled) {
+          Brush.verticalGradient(
+            0.0f to baseColor.copy(alpha = peakAlpha),
+            0.62f to baseColor.copy(alpha = midAlpha),
+            0.84f to baseColor.copy(alpha = lowAlpha),
+            1.0f to Color.Transparent,
+            startY = 0f,
+            endY = totalHeight,
+          )
+        } else {
+          Brush.verticalGradient(
+            0.0f to baseColor.copy(alpha = peakAlpha),
+            0.36f to baseColor.copy(alpha = midAlpha),
+            0.72f to baseColor.copy(alpha = lowAlpha),
+            1.0f to Color.Transparent,
+            startY = 0f,
+            endY = totalHeight,
+          )
+        }
       } else {
         null
       }
@@ -942,6 +962,8 @@ private fun NormalTopBar(
   subCategoryContent: (@Composable () -> Unit)? = null,
   subCategoryVisible: Boolean = true,
   subCategoryDropdownOptions: List<TopBarSubCategoryOption>? = null,
+  showActionsIsland: Boolean = true,
+  topBarScrimProgress: Float? = null,
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val isMainTabPage = app.video.player.ui.browser.LocalIsMainTabPage.current
@@ -1038,7 +1060,7 @@ private fun NormalTopBar(
     Row(
       modifier = rowModifier
         .fillMaxWidth()
-        .topBarSoftFadeScrim(tailExtension = 24.dp)
+        .topBarSoftFadeScrim(tailExtension = 24.dp, scrimProgress = topBarScrimProgress)
         .windowInsetsPadding(barInsets)
         .padding(horizontal = 12.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1248,114 +1270,116 @@ private fun NormalTopBar(
         }
       }
 
-      Spacer(modifier = Modifier.width(10.dp))
+      if (showActionsIsland) {
+        Spacer(modifier = Modifier.width(10.dp))
 
-      // Right Island: Actions + Avatar/Settings grouped cleanly in one floating pill
-      Box(
-        modifier = Modifier
-          .height(islandHeight)
-          .animateContentSize(
-            animationSpec = if (reducedIslandMotion) tween(0) else spring(
-              dampingRatio = 0.78f,
-              stiffness = Spring.StiffnessMediumLow,
-            ),
-          )
-          .subCategoryGlassSurface(islandShape),
-        contentAlignment = Alignment.Center,
-      ) {
-        CompositionLocalProvider(LocalInsideSplitIsland provides true) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 5.dp),
-          ) {
-            val hasSearch = onSearchClick != null && showTopBarSearch
-            val hasSort = onSortClick != null
-            val hasSettings = onSettingsClick != null
-            preSearchActions()
-            if (hasSearch) {
-              val searchLabel = stringResource(R.string.settings_search_title)
-              val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-              AppTooltipIconButton(
-                tooltipTitle = searchLabel,
-                tooltipDescription = "Search titles in this view",
-                onClick = onSearchClick,
-                anchorPosition = TooltipAnchorPosition.Below,
-                interactionSource = searchInteraction,
-                modifier = Modifier
-                  .size(38.dp)
-                  .browserTopBarFocus(),
-              ) {
-                Icon(
-                  Icons.RoundedFilled.Search,
-                  contentDescription = searchLabel,
-                  modifier = Modifier.size(21.dp),
-                  tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-                )
-              }
-              if (hasSort || hasSettings) {
-                TopBarIslandDivider()
-              }
-            }
-            postSearchActions()
-            if (hasSort) {
-              val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-              AppTooltipIconButton(
-                tooltipTitle = stringResource(R.string.sort),
-                tooltipDescription = "Change sorting and layout options",
-                onClick = onSortClick,
-                anchorPosition = TooltipAnchorPosition.Below,
-                interactionSource = sortInteraction,
-                modifier = Modifier
-                  .size(38.dp)
-                  .browserTopBarFocus(),
-              ) {
-                Icon(
-                  Icons.RoundedFilled.SortByAlpha,
-                  contentDescription = stringResource(R.string.sort),
-                  modifier = Modifier.size(21.dp),
-                  tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
-                )
-              }
-              if (hasSettings) {
-                TopBarIslandDivider()
-              }
-            }
-            additionalActions()
-            if (hasSettings) {
-              val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
-              val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-              AppTooltipIconButton(
-                tooltipTitle = settingsTitle,
-                tooltipDescription = "Open settings and preferences",
-                onClick = onSettingsClick,
-                anchorPosition = TooltipAnchorPosition.Below,
-                interactionSource = settingsInteraction,
-                modifier = Modifier
-                  .size(38.dp)
-                  .browserTopBarFocus(),
-              ) {
-                if (showProfilePictureInSettings) {
-                  val avatarShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
-                  Image(
-                    bitmap = profileAvatar,
-                    contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .size(if (actionRetro != null) 30.dp else 32.dp)
-                      .clip(avatarShape)
-                      .border(
-                        width = 1.5.dp,
-                        color = actionRetro?.border ?: actionSig?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                        shape = avatarShape,
-                      ),
-                  )
-                } else {
+        // Right Island: Actions + Avatar/Settings grouped cleanly in one floating pill
+        Box(
+          modifier = Modifier
+            .height(islandHeight)
+            .animateContentSize(
+              animationSpec = if (reducedIslandMotion) tween(0) else spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow,
+              ),
+            )
+            .subCategoryGlassSurface(islandShape),
+          contentAlignment = Alignment.Center,
+        ) {
+          CompositionLocalProvider(LocalInsideSplitIsland provides true) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 5.dp),
+            ) {
+              val hasSearch = onSearchClick != null && showTopBarSearch
+              val hasSort = onSortClick != null
+              val hasSettings = onSettingsClick != null
+              preSearchActions()
+              if (hasSearch) {
+                val searchLabel = stringResource(R.string.settings_search_title)
+                val searchInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                AppTooltipIconButton(
+                  tooltipTitle = searchLabel,
+                  tooltipDescription = "Search titles in this view",
+                  onClick = onSearchClick,
+                  anchorPosition = TooltipAnchorPosition.Below,
+                  interactionSource = searchInteraction,
+                  modifier = Modifier
+                    .size(38.dp)
+                    .browserTopBarFocus(),
+                ) {
                   Icon(
-                    imageVector = Icons.RoundedFilled.Settings,
-                    contentDescription = stringResource(R.string.ui_settings),
+                    Icons.RoundedFilled.Search,
+                    contentDescription = searchLabel,
                     modifier = Modifier.size(21.dp),
-                    tint = actionIconTint ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
+                    tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
                   )
+                }
+                if (hasSort || hasSettings) {
+                  TopBarIslandDivider()
+                }
+              }
+              postSearchActions()
+              if (hasSort) {
+                val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                AppTooltipIconButton(
+                  tooltipTitle = stringResource(R.string.sort),
+                  tooltipDescription = "Change sorting and layout options",
+                  onClick = onSortClick,
+                  anchorPosition = TooltipAnchorPosition.Below,
+                  interactionSource = sortInteraction,
+                  modifier = Modifier
+                    .size(38.dp)
+                    .browserTopBarFocus(),
+                ) {
+                  Icon(
+                    Icons.RoundedFilled.SortByAlpha,
+                    contentDescription = stringResource(R.string.sort),
+                    modifier = Modifier.size(21.dp),
+                    tint = actionIconTint ?: MaterialTheme.colorScheme.secondary.onWallpaper(),
+                  )
+                }
+                if (hasSettings) {
+                  TopBarIslandDivider()
+                }
+              }
+              additionalActions()
+              if (hasSettings) {
+                val settingsTitle = if (showProfilePictureInSettings) profileName.ifBlank { stringResource(R.string.ui_settings) } else stringResource(R.string.ui_settings)
+                val settingsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                AppTooltipIconButton(
+                  tooltipTitle = settingsTitle,
+                  tooltipDescription = "Open settings and preferences",
+                  onClick = onSettingsClick,
+                  anchorPosition = TooltipAnchorPosition.Below,
+                  interactionSource = settingsInteraction,
+                  modifier = Modifier
+                    .size(38.dp)
+                    .browserTopBarFocus(),
+                ) {
+                  if (showProfilePictureInSettings) {
+                    val avatarShape = if (actionRetro != null) RoundedCornerShape(0.dp) else CircleShape
+                    Image(
+                      bitmap = profileAvatar,
+                      contentDescription = profileName.ifBlank { stringResource(R.string.ui_settings) },
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier
+                        .size(if (actionRetro != null) 30.dp else 32.dp)
+                        .clip(avatarShape)
+                        .border(
+                          width = 1.5.dp,
+                          color = actionRetro?.border ?: actionSig?.border ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                          shape = avatarShape,
+                        ),
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Settings,
+                      contentDescription = stringResource(R.string.ui_settings),
+                      modifier = Modifier.size(21.dp),
+                      tint = actionIconTint ?: MaterialTheme.colorScheme.onSurface.onWallpaper(),
+                    )
+                  }
                 }
               }
             }

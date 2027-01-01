@@ -20,6 +20,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -31,6 +35,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -116,12 +121,21 @@ import app.video.player.ui.browser.components.withoutTop
 import app.video.player.ui.icons.AppIcon
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.ui.preferences.PreferencesScreen
 import app.video.player.ui.preferences.ProfileWatchStatistics
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.AppShapeScale
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.onWallpaper
+import app.video.player.ui.theme.retroHardShadow
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import app.video.player.ui.utils.LocalBackStack
 import app.video.player.ui.utils.navigateTo
@@ -167,10 +181,36 @@ object ProfileScreen : Screen {
         else (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
       }
     }
+    val headerScrolled by remember {
+      derivedStateOf {
+        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 28
+      }
+    }
     val reduceMotion = AppMotion.shouldReduceMotion()
+    val headerScrimProgress by animateFloatAsState(
+      targetValue = if (headerScrolled) 1f else 0f,
+      animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180, easing = FastOutSlowInEasing),
+      label = "profileHeaderScrim",
+    )
     val headerAlphaSpec = if (reduceMotion) AppMotion.ReducedAlpha else AppMotion.Effect.Alpha
-    val headerOffsetSpec = if (reduceMotion) AppMotion.ReducedOffset else AppMotion.Spatial.ExpressiveOffset
-    val headerScaleSpec = if (reduceMotion) AppMotion.ReducedAlpha else AppMotion.Spatial.ExpressiveDefault
+    val headerOffsetSpec = if (reduceMotion) AppMotion.ReducedOffset else tween(durationMillis = 200, easing = FastOutSlowInEasing)
+    val headerScaleSpec = if (reduceMotion) AppMotion.ReducedAlpha else tween(durationMillis = 200, easing = FastOutSlowInEasing)
+    val isMainTab = app.video.player.ui.browser.LocalIsMainTabPage.current
+    val interfaceStyle = rememberSurfaceInterfaceStyle()
+    val retroPalette = interfaceStyle.retroPaletteOrNull()
+    val sigPalette = interfaceStyle.signaturePaletteOrNull()
+    val borderScale = rememberSurfaceBorderScale()
+    val compactAvatarShape = when {
+      retroPalette != null -> RoundedCornerShape(0.dp)
+      sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+      else -> CircleShape
+    }
+    val compactAvatarBorder = when {
+      retroPalette != null -> BorderStroke(1.5.dp, retroPalette.border)
+      sigPalette != null && !sigPalette.useDashedBorders -> sigPalette.toBorderStroke(borderScale)
+      else -> null
+    }
+    val resolvedHeaderName = profileName.ifBlank { stringResource(R.string.ui_profile) }
 
     app.video.player.ui.browser.components.ProvideBrowserTopBarBackdrop { topBarSourceModifier ->
     Scaffold(
@@ -182,8 +222,10 @@ object ProfileScreen : Screen {
           selectedCount = 0,
           totalCount = 0,
           onCancelSelection = { },
-          onBackClick = if (app.video.player.ui.browser.LocalIsMainTabPage.current) null else ({ backStack.popSafely() }),
-          onSettingsClick = if (app.video.player.ui.browser.LocalIsMainTabPage.current) ({ backStack.navigateTo(PreferencesScreen) }) else null,
+          onBackClick = if (isMainTab) null else ({ backStack.popSafely() }),
+          onSettingsClick = if (isMainTab) ({ backStack.navigateTo(PreferencesScreen) }) else null,
+          showActionsIsland = isMainTab,
+          topBarScrimProgress = headerScrimProgress,
           customTitle = {
             AnimatedContent(
               targetState = showHeaderAvatar,
@@ -191,11 +233,11 @@ object ProfileScreen : Screen {
                 if (reduceMotion) {
                   fadeIn(headerAlphaSpec).togetherWith(fadeOut(headerAlphaSpec))
                 } else if (targetState) {
-                  (fadeIn(headerAlphaSpec) + slideInVertically(headerOffsetSpec) { it / 2 } + scaleIn(headerScaleSpec, initialScale = 0.86f))
+                  (fadeIn(headerAlphaSpec) + slideInVertically(headerOffsetSpec) { it / 2 } + scaleIn(headerScaleSpec, initialScale = 0.90f))
                     .togetherWith(fadeOut(headerAlphaSpec) + slideOutVertically(headerOffsetSpec) { -it / 2 })
                 } else {
                   (fadeIn(headerAlphaSpec) + slideInVertically(headerOffsetSpec) { -it / 2 })
-                    .togetherWith(fadeOut(headerAlphaSpec) + slideOutVertically(headerOffsetSpec) { it / 2 } + scaleOut(headerScaleSpec, targetScale = 0.86f))
+                    .togetherWith(fadeOut(headerAlphaSpec) + slideOutVertically(headerOffsetSpec) { it / 2 } + scaleOut(headerScaleSpec, targetScale = 0.90f))
                 }
               },
               label = "profileHeaderTransition",
@@ -206,22 +248,24 @@ object ProfileScreen : Screen {
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
                   modifier =
                     Modifier
-                      .clip(CircleShape)
+                      .clip(compactAvatarShape)
                       .clickable {
                         scope.launch { listState.animateScrollToItem(0) }
                       }
                       .padding(vertical = 4.dp, horizontal = 4.dp),
                 ) {
                   ProfileAvatar(
-                    size = 36.dp,
+                    size = 32.dp,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentDescription = profileName,
+                    contentDescription = resolvedHeaderName,
+                    shape = compactAvatarShape,
+                    border = compactAvatarBorder,
                   )
                   Text(
-                    text = profileName.ifBlank { stringResource(R.string.ui_profile) },
+                    text = resolvedHeaderName,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+                    color = (retroPalette?.ink ?: sigPalette?.ink ?: MaterialTheme.colorScheme.onSurface).onWallpaper(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -231,7 +275,7 @@ object ProfileScreen : Screen {
                   text = stringResource(R.string.ui_profile),
                   style = MaterialTheme.typography.headlineMedium,
                   fontWeight = FontWeight.ExtraBold,
-                  color = MaterialTheme.colorScheme.primary.onWallpaper(),
+                  color = (retroPalette?.ink ?: sigPalette?.let { if (!it.isDark) it.ink else it.primary } ?: MaterialTheme.colorScheme.primary).onWallpaper(),
                   modifier = Modifier.padding(start = 8.dp),
                 )
               }
@@ -309,20 +353,24 @@ internal fun ProfileAvatar(
   contentDescription: String?,
   modifier: Modifier = Modifier,
   containerColor: Color? = null,
+  shape: Shape = CircleShape,
+  border: BorderStroke? = null,
 ) {
   val path by koinInject<AppearancePreferences>().profileImagePath.collectAsState()
   val avatar = rememberProfileAvatar(path)
+  val borderModifier = if (border != null) Modifier.border(border, shape) else Modifier
   if (avatar != null) {
     Image(
       bitmap = avatar,
       contentDescription = contentDescription,
       contentScale = ContentScale.Crop,
-      modifier = modifier.size(size).clip(CircleShape),
+      modifier = modifier.size(size).clip(shape).then(borderModifier),
     )
   } else if (containerColor != null) {
     Surface(
-      shape = CircleShape,
+      shape = shape,
       color = containerColor,
+      border = border,
       modifier = modifier.size(size),
     ) {
       Box(contentAlignment = Alignment.Center) {
@@ -371,17 +419,61 @@ private fun ProfileOverviewCard(
   val editLabel = stringResource(R.string.profile_edit)
   val avatarScale = 1f - 0.25f * collapseProgress
   val avatarAlpha = (1f - collapseProgress * 1.5f).coerceIn(0f, 1f)
-
   val horizontalPadding = if (isTablet) 24.dp else 16.dp
 
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  val borderScale = rememberSurfaceBorderScale()
+  val useDashed = sigPalette?.useDashedBorders == true
+  val avatarCorner = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.cardCornerRadius
+    else -> 48.dp
+  }
+  val avatarShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+    else -> CircleShape
+  }
+  val controlCorner = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.controlCornerRadius
+    else -> 20.dp
+  }
+  val controlShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
+  val avatarBorder = when {
+    useDashed -> null
+    retroPalette != null -> BorderStroke(2.dp, retroPalette.border)
+    sigPalette != null -> sigPalette.toBorderStroke(borderScale)
+    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f * borderScale.coerceAtLeast(0.5f)))
+  }
+  val badgeBorder = when {
+    retroPalette != null -> BorderStroke(1.5.dp, retroPalette.border)
+    sigPalette != null && !useDashed -> sigPalette.toBorderStroke(borderScale)
+    else -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.background)
+  }
+  val buttonBorder = when {
+    useDashed -> null
+    retroPalette != null -> BorderStroke(1.5.dp, retroPalette.border)
+    sigPalette != null -> sigPalette.toBorderStroke(borderScale)
+    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+  }
+  val buttonContainerColor = retroPalette?.surfaceAlt ?: sigPalette?.surfaceAlt ?: MaterialTheme.colorScheme.primaryContainer
+  val buttonContentColor = retroPalette?.ink ?: sigPalette?.ink ?: MaterialTheme.colorScheme.onPrimaryContainer
+
   Column(
-    modifier = Modifier.fillMaxWidth().padding(start = horizontalPadding, end = horizontalPadding, top = 2.dp, bottom = 0.dp),
+    modifier = Modifier.fillMaxWidth().padding(start = horizontalPadding, end = horizontalPadding, top = 6.dp, bottom = 2.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 0.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Box(
         contentAlignment = Alignment.BottomEnd,
@@ -394,32 +486,46 @@ private fun ProfileOverviewCard(
       ) {
         Box(
           modifier = Modifier
-            .clip(CircleShape)
+            .retroHardShadow(interfaceStyle, offset = 3.dp)
+            .neoBrutalShadow(interfaceStyle, offset = 3.dp, cornerRadius = avatarCorner)
+            .clip(avatarShape)
+            .softClayHighlight(interfaceStyle, cornerRadius = avatarCorner)
+            .voidDashedBorder(
+              enabled = useDashed,
+              color = sigPalette?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              cornerRadius = avatarCorner,
+              strokeWidth = sigPalette?.borderWidth ?: 1.dp,
+            )
             .clickable(onClick = onEditProfile),
         ) {
           ProfileAvatar(
-            size = if (isTablet) 116.dp else 96.dp,
+            size = if (isTablet) 112.dp else 92.dp,
             tint = MaterialTheme.colorScheme.onPrimaryContainer,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentDescription = null,
+            shape = avatarShape,
+            border = avatarBorder,
           )
         }
-        // A small visual badge at the lower-right edge, with an independent 48dp
-        // touch target so the edit action remains easy to reach on small devices.
+        // Small visual badge at the lower-right edge with a 48dp touch target.
         Box(
           modifier = Modifier
             .size(48.dp)
-            .offset(x = 6.dp, y = 6.dp)
-            .tvFocusHighlight(CircleShape)
+            .offset(x = 8.dp, y = 8.dp)
+            .tvFocusHighlight(controlShape)
             .clickable(onClick = onEditProfile),
           contentAlignment = Alignment.Center,
         ) {
           Surface(
-            shape = CircleShape,
+            shape = controlShape,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(28.dp),
-            shadowElevation = 2.dp,
+            border = badgeBorder,
+            modifier = Modifier
+              .size(28.dp)
+              .retroHardShadow(interfaceStyle, offset = 2.dp)
+              .neoBrutalShadow(interfaceStyle, offset = 2.dp, cornerRadius = controlCorner),
+            shadowElevation = if (retroPalette != null || sigPalette != null) 0.dp else 2.dp,
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
@@ -434,32 +540,49 @@ private fun ProfileOverviewCard(
 
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Text(
-          text = name.ifBlank { stringResource(R.string.ui_profile) },
+          text = name.ifBlank { "Local profile" },
           modifier = Modifier.semantics { heading() },
           style = MaterialTheme.typography.titleLargeEmphasized,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = retroPalette?.ink ?: sigPalette?.ink ?: MaterialTheme.colorScheme.onSurface,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
-        FilledTonalButton(
-          onClick = onEditProfile,
-          shape = CircleShape,
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-          modifier = Modifier.padding(top = 4.dp),
+        Box(
+          modifier = Modifier
+            .padding(top = 2.dp)
+            .retroHardShadow(interfaceStyle, offset = 2.dp)
+            .neoBrutalShadow(interfaceStyle, offset = 2.dp, cornerRadius = controlCorner),
         ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Edit,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = stringResource(R.string.profile_edit),
-            style = MaterialTheme.typography.labelLarge,
-          )
+          FilledTonalButton(
+            onClick = onEditProfile,
+            shape = controlShape,
+            colors = ButtonDefaults.filledTonalButtonColors(
+              containerColor = buttonContainerColor,
+              contentColor = buttonContentColor,
+            ),
+            border = buttonBorder,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.voidDashedBorder(
+              enabled = useDashed,
+              color = sigPalette?.border ?: MaterialTheme.colorScheme.outlineVariant,
+              cornerRadius = controlCorner,
+              strokeWidth = sigPalette?.borderWidth ?: 1.dp,
+            ),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Edit,
+              contentDescription = null,
+              modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = stringResource(R.string.profile_edit),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
         }
       }
     }
