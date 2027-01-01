@@ -163,7 +163,6 @@ class WatchStatsRepository(context: Context) {
     return false
   }
 
-  private fun Long?.orZero(): Long = this ?: 0
   private fun Map<String, Long>.trimDays(): Map<String, Long> = entries.sortedByDescending { it.key }.take(90).associate { it.toPair() }
   private fun Map<String, WatchMediaStats>.trimMedia(): Map<String, WatchMediaStats> =
     entries.sortedByDescending { it.value.lastWatchedAt }.take(250).associate { it.toPair() }

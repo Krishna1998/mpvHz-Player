@@ -676,18 +676,6 @@ class PlayerViewModel(
       track.codec?.trim()?.takeIf(String::isNotBlank)?.uppercase(Locale.ROOT)?.let(::add)
     }.joinToString(" ")
 
-  private fun currentVideoContainerExtension(): String {
-    val format = PlaybackSession.getPropertyString("file-format")?.lowercase(Locale.ROOT).orEmpty()
-    return when {
-      "matroska" in format -> "mkv"
-      "webm" in format -> "webm"
-      "mp4" in format || "mov" in format -> "mp4"
-      "mpegts" in format -> "ts"
-      "avi" in format -> "avi"
-      else -> "mkv"
-    }
-  }
-
   fun selectVideoQuality(track: TrackNode, expectedGeneration: Long) {
     val session = PlaybackSession.state.value
     if (session.generation != expectedGeneration ||
@@ -1507,113 +1495,6 @@ class PlayerViewModel(
       if (autoTranslate && hasSynced) {
         translateLyrics(defaultTargetLang)
       }
-    }
-  }
-
-  /**
-   * Moves the online half of the panel onto [provider], or back onto the
-   * automatic lookup when it is null.
-   *
-   * An answer already fetched for this track is reused; only a source the
-   * track has not been asked yet costs a request, and a source that misses
-   * falls through to the automatic lookup rather than blanking the panel.
-   */
-  fun switchLyricsProvider(provider: app.video.player.domain.lyrics.LyricsProvider?) {
-    val allowOnline = PlaybackSession.state.value.currentItem?.audiobook == null
-    if (!allowOnline) return
-    val path = currentLyricsPath() ?: return
-    if (path.isBlank() || lyricsStatePath != path) return
-    val generation = PlaybackSession.state.value.generation
-
-    val current = lyricsUiState.value
-    val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
-    val defaultTargetLang = LyricsLanguageOptions.sanitize(audioPreferences.lyricsTargetLanguage.get())
-
-    lyricsLoadJob?.cancel()
-    lyricsTranslateJob?.cancel()
-    val cached = lyricsRepository.switchProvider(path, provider, allowOnline)
-    if (cached != null && cached.onlineLyrics != null) {
-      val activeLyrics = cached.onlineLyrics
-      lyricsUiState.value = current.copy(
-        isLoading = false,
-        lyrics = activeLyrics,
-        originalLyrics = activeLyrics,
-        onlineLyrics = activeLyrics,
-        isTranslationActive = false,
-        selectedSource = app.video.player.domain.lyrics.LyricsSourceType.ONLINE,
-        onlineProvider = cached.onlineProvider,
-        preferredProvider = cached.preferredOnlineProvider,
-        fetchedProviders = cached.onlineByProvider.keys,
-        missingProviders = cached.missingProviders,
-        failedProviders = cached.failedProviders,
-        activeLineIndex = currentActiveLineIndex(activeLyrics, current.syncOffsetMs),
-        availableSources = (current.availableSources + app.video.player.domain.lyrics.LyricsSourceType.ONLINE)
-          .distinct(),
-        errorMessage = null,
-      )
-      if (autoTranslate && activeLyrics.synced?.isNotEmpty() == true) translateLyrics(defaultTargetLang)
-      return
-    }
-
-    lyricsUiState.value = current.copy(isLoading = true, errorMessage = null, preferredProvider = provider)
-    lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
-      val title = currentLyricsTitle()
-      val artist = currentLyricsArtist()
-      val duration = PlaybackSession.state.value.currentItem?.durationSeconds?.takeIf { it > 0 }
-        ?: PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
-      val album = PlaybackSession.getPropertyString("metadata/by-key/Album")
-        ?: PlaybackSession.getPropertyString("metadata/by-key/album")
-
-      val fetched = lyricsRepository.fetchOnlineLyrics(
-        rawTitle = title,
-        rawArtist = artist,
-        durationSeconds = duration,
-        provider = provider,
-        album = album,
-        mediaPath = path,
-      )
-
-      ensureActive()
-      if (!PlaybackSession.isCurrentGeneration(generation) || currentLyricsPath() != path) return@launch
-
-      val updated = lyricsRepository.mergeOnline(path, fetched, allowOnline)
-      val online = updated?.onlineLyrics ?: fetched.lyrics
-      val activeLyrics = online ?: current.embeddedLyrics
-      val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
-      val answered = (updated?.onlineByProvider ?: fetched.byProvider).keys
-      val failed = updated?.failedProviders ?: ((current.failedProviders - answered - fetched.missing) + fetched.failed)
-      val missing = updated?.missingProviders ?: ((current.missingProviders - answered - fetched.failed) + fetched.missing)
-
-      lyricsUiState.value = current.copy(
-        isLoading = false,
-        isTranslationActive = false,
-        onlineLyrics = online,
-        lyrics = activeLyrics,
-        originalLyrics = activeLyrics,
-        selectedSource = if (online == null) {
-          current.selectedSource
-        } else {
-          app.video.player.domain.lyrics.LyricsSourceType.ONLINE
-        },
-        availableSources = if (online == null) {
-          current.availableSources
-        } else {
-          (current.availableSources + app.video.player.domain.lyrics.LyricsSourceType.ONLINE).distinct()
-        },
-        onlineProvider = updated?.onlineProvider ?: fetched.provider,
-        preferredProvider = updated?.preferredOnlineProvider ?: if (fetched.raced) null else fetched.provider,
-        fetchedProviders = answered,
-        missingProviders = missing,
-        failedProviders = failed,
-        activeLineIndex = currentActiveLineIndex(activeLyrics, current.syncOffsetMs),
-        errorMessage = if (online == null && provider != null) {
-          appContext.getString(R.string.lyrics_provider_not_found, provider.label)
-        } else {
-          null
-        },
-      )
-
-      if (autoTranslate && hasSynced) translateLyrics(defaultTargetLang)
     }
   }
 
@@ -3902,10 +3783,6 @@ fun restartFromBeginning() {
     }
   }
 
-  /** Reopen a picked subtitle using its original content URI instead of mpv's private fd path. */
-  internal fun clipSubtitleSource(externalPath: String): String =
-    mpvPathToUriMap[externalPath] ?: externalPath
-
   private fun scanLocalSubtitles(mediaTitle: String) {
     viewModelScope.launch(Dispatchers.IO) {
       val saveFolderUri = subtitlesPreferences.subtitleSaveFolder.get()
@@ -4927,13 +4804,6 @@ fun restartFromBeginning() {
     _seekBarShown.value = false
     controlsVisibleForPolling = false
     seekBarVisibleForPolling = false
-  }
-
-  fun autoHideControls() {
-    _controlsShown.value = false
-    _seekBarShown.value = true
-    controlsVisibleForPolling = false
-    seekBarVisibleForPolling = true
   }
 
   fun hideSeekBar() {
@@ -6436,43 +6306,6 @@ fun restartFromBeginning() {
       }
   }
 
-  fun takeSnapshot(context: Context) {
-    viewModelScope.launch(Dispatchers.IO) {
-      _isSnapshotLoading.value = true
-      try {
-        val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
-        ScreenshotSaver
-          .save(
-            context = context,
-            settings = ScreenshotSettings.fromPreferences(playerPreferences),
-            includeSubtitles = includeSubtitles,
-          ).getOrThrow()
-        withContext(Dispatchers.Main) {
-          Toast
-            .makeText(
-              context,
-              context.getString(R.string.player_sheets_frame_navigation_snapshot_saved),
-              Toast.LENGTH_SHORT,
-            ).show()
-        }
-      } catch (e: Exception) {
-        withContext(Dispatchers.Main) {
-          Toast
-            .makeText(
-              context,
-              context.getString(
-                R.string.toast_failed_to_save_snapshot,
-                e.message ?: context.getString(R.string.generic_unknown_error),
-              ),
-              Toast.LENGTH_LONG,
-            ).show()
-        }
-      } finally {
-        _isSnapshotLoading.value = false
-      }
-    }
-  }
-
   // ==================== Playlist Management ====================
 
   fun hasPlaylistSupport(): Boolean = PlaybackSession.queue.value.isExplicitQueue
@@ -7779,10 +7612,6 @@ fun restartFromBeginning() {
       opacity = ambientPreBatterySaverOpacity,
     )
     playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_ambient_battery_saver_off))
-  }
-
-  fun toggleClearVoice() {
-    setClearVoiceEnabled(!_isClearVoiceEnabled.value)
   }
 
   fun setClearVoiceEnabled(enabled: Boolean) {

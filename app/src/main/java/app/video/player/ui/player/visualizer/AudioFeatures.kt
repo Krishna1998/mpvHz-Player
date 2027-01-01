@@ -72,57 +72,6 @@ class AudioFeatures {
    */
   @Volatile var waveform: FloatArray = FloatArray(512)
 
-  /**
-   * Returns the energy value scaled by [volumeScale].
-   * When volume is 0% the visualizer stays dormant; at 100% it reacts at full amplitude.
-   */
-  fun scaledEnergy(): Float = energy * volumeScale
-
-  /**
-   * Returns the subBass value scaled by [volumeScale].
-   */
-  fun scaledSubBass(): Float = subBass * volumeScale
-
-  /**
-   * Returns the bass value scaled by [volumeScale].
-   */
-  fun scaledBass(): Float = bass * volumeScale
-
-  /**
-   * Returns the lowMid value scaled by [volumeScale].
-   */
-  fun scaledLowMid(): Float = lowMid * volumeScale
-
-  /**
-   * Returns the mid value scaled by [volumeScale].
-   */
-  fun scaledMid(): Float = mid * volumeScale
-
-  /**
-   * Returns the highMid value scaled by [volumeScale].
-   */
-  fun scaledHighMid(): Float = highMid * volumeScale
-
-  /**
-   * Returns the treble value scaled by [volumeScale].
-   */
-  fun scaledTreble(): Float = treble * volumeScale
-
-  /**
-   * Returns the beat value scaled by [volumeScale].
-   */
-  fun scaledBeat(): Float = beat * volumeScale
-
-  /**
-   * Returns the spectralFlux value scaled by [volumeScale].
-   */
-  fun scaledSpectralFlux(): Float = spectralFlux * volumeScale
-
-  /**
-   * Returns the centroid value scaled by [volumeScale].
-   */
-  fun scaledCentroid(): Float = centroid * volumeScale
-
   fun markCaptureReceived() {
     lastCaptureNanos = System.nanoTime()
     active = true

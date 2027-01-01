@@ -233,7 +233,7 @@ fun RecentSortDialog(
   val requestedColumns by columnsPreference.collectAsState()
   val isTelevision =
     app.video.player.utils.device.DeviceFormFactor.isTelevision(androidx.compose.ui.platform.LocalContext.current)
-  val maxColumns = app.video.player.ui.browser.recentlyplayed.recentGridColumns(
+  val maxColumns = recentGridColumns(
     availableWidthDp ?: configuration.screenWidthDp,
     isTelevision = isTelevision,
   )
@@ -1944,6 +1944,16 @@ fun MusicSortDialog(
         )
       },
   )
+}
+
+private fun recentGridColumns(
+  availableWidthDp: Int,
+  requestedColumns: Int = 0,
+  isTelevision: Boolean = false,
+): Int {
+  val minimumWidth = if (isTelevision) 240 else 130
+  val maximumColumns = ((availableWidthDp - 16 + 2) / (minimumWidth + 2)).coerceIn(1, 8)
+  return if (requestedColumns > 0) requestedColumns.coerceIn(1, maximumColumns) else maximumColumns
 }
 
 @Composable

@@ -17,18 +17,4 @@ internal data class VisualizerPalette(
   val primary: Int,
   val secondary: Int,
   val tertiary: Int,
-) {
-
-  fun primaryRgb(): FloatArray = primary.toGlRgb()
-
-  fun secondaryRgb(): FloatArray = secondary.toGlRgb()
-
-  fun tertiaryRgb(): FloatArray = tertiary.toGlRgb()
-
-  private fun Int.toGlRgb(): FloatArray =
-    floatArrayOf(
-      Color.red(this) / 255f,
-      Color.green(this) / 255f,
-      Color.blue(this) / 255f,
-    )
-}
+)

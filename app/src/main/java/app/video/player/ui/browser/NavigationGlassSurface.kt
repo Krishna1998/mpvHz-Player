@@ -93,14 +93,6 @@ internal fun Modifier.navigationGlassRim(
   connectionProgress: Float = 0f,
 ): Modifier = connectedGlassRim(shape, joinedAtTop = true, strength = strength, connectionProgress = connectionProgress)
 
-internal fun Modifier.navigationAccentMask(brush: Brush): Modifier =
-  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-    onDrawWithContent {
-      drawContent()
-      drawRect(brush = brush, blendMode = BlendMode.SrcIn)
-    }
-  }
-
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun RefractedNavigationGlass(surfaceColor: Color, glowStrength: Float, modifier: Modifier, backing: Modifier) {
