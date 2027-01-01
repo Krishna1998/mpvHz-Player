@@ -180,53 +180,83 @@ object PreferencesScreen : Screen {
           val outline = MaterialTheme.colorScheme.outlineVariant
           val bg = MaterialTheme.colorScheme.surfaceContainerHighest
           when (style) {
-            BottomNavigationBarStyle.FloatingLiquidGlass ->
+            BottomNavigationBarStyle.SlimHairlineMultiGlow ->
               Box(
                 Modifier
-                  .size(width = 36.dp, height = 12.dp)
-                  .background(bg.copy(alpha = 0.72f), CircleShape)
-                  .border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
-                  .padding(horizontal = 3.dp, vertical = 2.dp),
+                  .size(width = 38.dp, height = 12.dp)
+                  .background(bg, CircleShape)
+                  .border(1.dp, accent.copy(alpha = 0.65f), CircleShape),
+                contentAlignment = Alignment.BottomCenter,
+              ) {
+                Box(Modifier.padding(bottom = 2.dp).size(width = 14.dp, height = 2.dp).background(accent, CircleShape))
+              }
+            BottomNavigationBarStyle.HairlineLabeledAurora ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 14.dp)
+                  .background(bg, CircleShape)
+                  .border(1.dp, accent.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.BottomCenter,
+              ) {
+                Box(Modifier.fillMaxWidth(0.55f).height(7.dp).background(accent.copy(alpha = 0.25f), CircleShape))
+                Box(Modifier.padding(bottom = 1.dp).size(width = 16.dp, height = 2.dp).background(accent, CircleShape))
+              }
+            BottomNavigationBarStyle.ChromaticHairlineDots ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 12.dp)
+                  .background(bg, CircleShape)
+                  .border(1.dp, outline, CircleShape)
+                  .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Box(Modifier.size(4.dp).background(Color(0xFFFF9F43), CircleShape))
+                  Box(Modifier.size(5.dp).background(Color(0xFF38BDF8), CircleShape))
+                  Box(Modifier.size(4.dp).background(Color(0xFFFF4D8D), CircleShape))
+                  Box(Modifier.size(4.dp).background(Color(0xFF2DD4BF), CircleShape))
+                }
+              }
+            BottomNavigationBarStyle.PrismExpandPill ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 13.dp)
+                  .background(bg, CircleShape)
+                  .border(1.dp, outline, CircleShape)
+                  .padding(horizontal = 3.dp),
                 contentAlignment = Alignment.CenterStart,
               ) {
-                Box(Modifier.size(width = 12.dp, height = 6.dp).background(accent.copy(alpha = 0.78f), CircleShape))
+                Box(
+                  Modifier
+                    .size(width = 16.dp, height = 7.dp)
+                    .background(accent.copy(alpha = 0.26f), CircleShape)
+                    .border(1.dp, accent, CircleShape),
+                )
               }
-            BottomNavigationBarStyle.FloatingGlow ->
+            BottomNavigationBarStyle.HorizonColorBeamDock ->
               Box(
                 Modifier
-                  .size(width = 36.dp, height = 12.dp)
+                  .size(width = 40.dp, height = 12.dp)
+                  .background(bg, RoundedCornerShape(3.dp))
+                  .border(1.dp, outline.copy(alpha = 0.6f), RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.TopCenter,
+              ) {
+                Box(Modifier.size(width = 18.dp, height = 2.5.dp).background(accent, RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp)))
+              }
+            BottomNavigationBarStyle.FloatingGlowOrb ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 13.dp)
                   .background(bg, CircleShape)
-                  .border(1.dp, accent, CircleShape),
+                  .border(1.dp, outline.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center,
               ) {
-                Box(Modifier.size(width = 14.dp, height = 4.dp).background(accent, CircleShape))
-              }
-            BottomNavigationBarStyle.FullDocked ->
-              Box(
-                Modifier
-                  .size(width = 38.dp, height = 11.dp)
-                  .background(bg, RoundedCornerShape(3.dp))
-                  .border(1.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(3.dp)),
-                contentAlignment = Alignment.Center,
-              ) {
-                Box(Modifier.size(width = 12.dp, height = 4.dp).background(accent, CircleShape))
-              }
-            BottomNavigationBarStyle.FullDockedClean ->
-              Box(
-                Modifier
-                  .size(width = 38.dp, height = 11.dp)
-                  .background(bg, RoundedCornerShape(3.dp))
-                  .border(1.dp, outline, RoundedCornerShape(3.dp)),
-                contentAlignment = Alignment.Center,
-              ) {
-                Box(Modifier.size(width = 12.dp, height = 3.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
-              }
-            BottomNavigationBarStyle.FloatingSlimHairline ->
-              Box(
-                Modifier.size(width = 36.dp, height = 12.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Box(Modifier.size(width = 28.dp, height = 4.dp).background(accent, CircleShape))
+                Box(
+                  Modifier
+                    .size(width = 11.dp, height = 9.dp)
+                    .background(accent.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
+                    .border(1.dp, accent, RoundedCornerShape(4.dp)),
+                )
               }
           }
         },
@@ -519,6 +549,7 @@ object PreferencesScreen : Screen {
     val isSecureFolderEntryHidden by secureFolderPreferences.isEntryPointHidden.collectAsState()
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val bottomNavStyle by appearancePreferences.bottomNavigationBarStyle.collectAsState()
+    val navPerTabColors by appearancePreferences.navigationBarPerTabColors.collectAsState()
     val surfaceInterfaceStyle by appearancePreferences.surfaceInterfaceStyle.collectAsState()
     val retroScanlinesEnabled by appearancePreferences.retroScanlinesEnabled.collectAsState()
     val retroScanlineIntensity by appearancePreferences.retroScanlineIntensity.collectAsState()
@@ -526,11 +557,12 @@ object PreferencesScreen : Screen {
 
     val navStyleSummary =
       when (bottomNavStyle) {
-        BottomNavigationBarStyle.FloatingGlow -> "Floating (Glow) • Per-tab colors"
-        BottomNavigationBarStyle.FullDocked -> "Full Navigation Bar (Glow)"
-        BottomNavigationBarStyle.FullDockedClean -> "Full Navigation Bar (Clean)"
-        BottomNavigationBarStyle.FloatingLiquidGlass -> "Floating (Liquid Glass)"
-        BottomNavigationBarStyle.FloatingSlimHairline -> "Slim Hairline Pill"
+        BottomNavigationBarStyle.SlimHairlineMultiGlow -> "Slim Hairline Multi-Glow"
+        BottomNavigationBarStyle.HairlineLabeledAurora -> "Hairline Labeled Aurora"
+        BottomNavigationBarStyle.ChromaticHairlineDots -> "Chromatic Hairline Dots"
+        BottomNavigationBarStyle.PrismExpandPill -> "Prism Expand Pill"
+        BottomNavigationBarStyle.HorizonColorBeamDock -> "Horizon Color Beam Dock"
+        BottomNavigationBarStyle.FloatingGlowOrb -> "Floating Glow Orb"
       }
 
     return listOf(
@@ -554,6 +586,21 @@ object PreferencesScreen : Screen {
             gradient = listOf(Color(0xFF00E5FF), Color(0xFF2979FF)),
             pastelColor = Color(0xFFBCE0FF),
             onCustomClick = onNavBarStyleClick,
+          ),
+          SettingsDestination(
+            title = stringResource(R.string.pref_nav_bar_per_tab_colors_title),
+            summary = if (navPerTabColors) {
+              stringResource(R.string.pref_nav_bar_per_tab_colors_summary)
+            } else {
+              "Using active theme accent color"
+            },
+            icon = Icons.RoundedFilled.AutoAwesome,
+            screen = PreferencesScreen,
+            gradient = listOf(Color(0xFFFF4D8D), Color(0xFF38BDF8)),
+            pastelColor = Color(0xFFFFC9E0),
+            toggleChecked = navPerTabColors,
+            onToggleChange = { appearancePreferences.navigationBarPerTabColors.set(it) },
+            onCustomClick = { appearancePreferences.navigationBarPerTabColors.set(!navPerTabColors) },
           ),
           SettingsDestination(
             title = stringResource(R.string.pref_surface_style_title),

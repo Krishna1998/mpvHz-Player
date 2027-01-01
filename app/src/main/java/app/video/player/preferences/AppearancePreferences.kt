@@ -115,8 +115,9 @@ class AppearancePreferences(
   val liquidGlassHighlightWidth = preferenceStore.getFloat("liquid_glass_highlight_width", 1f)
   val liquidGlassHighlightBlur = preferenceStore.getFloat("liquid_glass_highlight_blur", 1f)
   val navigationBarGlow = preferenceStore.getBoolean("navigation_bar_glow", true)
+  val navigationBarPerTabColors = preferenceStore.getBoolean("navigation_bar_per_tab_colors", true)
   val bottomNavigationBarStyle =
-    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.FloatingLiquidGlass)
+    preferenceStore.getEnum("bottom_navigation_bar_style", BottomNavigationBarStyle.SlimHairlineMultiGlow)
   val surfaceBorderStyle =
     preferenceStore.getEnum("surface_border_style", SurfaceBorderStyle.Crisp)
   val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)
@@ -306,29 +307,33 @@ enum class BottomNavigationBarStyle(
   @StringRes val titleRes: Int,
   @StringRes val summaryRes: Int,
 ) {
-  FloatingLiquidGlass(
-    R.string.pref_nav_bar_style_floating_glass_title,
-    R.string.pref_nav_bar_style_floating_glass_summary,
+  SlimHairlineMultiGlow(
+    R.string.pref_nav_bar_style_slim_multi_glow_title,
+    R.string.pref_nav_bar_style_slim_multi_glow_summary,
   ),
-  FloatingGlow(
-    R.string.pref_nav_bar_style_floating_glow_title,
-    R.string.pref_nav_bar_style_floating_glow_summary,
+  HairlineLabeledAurora(
+    R.string.pref_nav_bar_style_hairline_labeled_title,
+    R.string.pref_nav_bar_style_hairline_labeled_summary,
   ),
-  FullDocked(
-    R.string.pref_nav_bar_style_full_title,
-    R.string.pref_nav_bar_style_full_summary,
+  ChromaticHairlineDots(
+    R.string.pref_nav_bar_style_chromatic_dots_title,
+    R.string.pref_nav_bar_style_chromatic_dots_summary,
   ),
-  FullDockedClean(
-    R.string.pref_nav_bar_style_full_clean_title,
-    R.string.pref_nav_bar_style_full_clean_summary,
+  PrismExpandPill(
+    R.string.pref_nav_bar_style_prism_expand_title,
+    R.string.pref_nav_bar_style_prism_expand_summary,
   ),
-  FloatingSlimHairline(
-    R.string.pref_nav_bar_style_slim_hairline_title,
-    R.string.pref_nav_bar_style_slim_hairline_summary,
+  HorizonColorBeamDock(
+    R.string.pref_nav_bar_style_beam_dock_title,
+    R.string.pref_nav_bar_style_beam_dock_summary,
+  ),
+  FloatingGlowOrb(
+    R.string.pref_nav_bar_style_glow_orb_title,
+    R.string.pref_nav_bar_style_glow_orb_summary,
   );
 
   val isFullDockedBar: Boolean
-    get() = this == FullDocked || this == FullDockedClean
+    get() = this == HorizonColorBeamDock
 }
 
 enum class SurfaceBorderStyle(

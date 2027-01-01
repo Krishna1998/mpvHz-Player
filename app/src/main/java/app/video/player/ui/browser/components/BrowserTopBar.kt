@@ -480,7 +480,7 @@ fun ProvideBrowserTopBarBackdrop(
 
 /**
  * Full Navigation Bar style frosted blur surface + curved bottom hairline divider for the browser
- * top bar, mirroring [BottomNavigationBarStyle.FullDocked] / [NavigationGlassSurface].
+ * top bar, mirroring [BottomNavigationBarStyle.HorizonColorBeamDock] / [NavigationGlassSurface].
  */
 @Composable
 internal fun Modifier.fullDockedTopBarSurface(

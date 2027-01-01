@@ -128,6 +128,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import app.video.player.R
@@ -187,6 +188,7 @@ import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -1007,15 +1009,27 @@ private fun ProgressiveNavigationBackdrop(
   }
 }
 
-private fun mainTabGlowColor(tab: MainScreen.MainTab): Color =
-  when (tab) {
-    MainScreen.MainTab.HOME -> Color(0xFF38BDF8)
-    MainScreen.MainTab.MUSIC -> Color(0xFFFF4D97)
-    MainScreen.MainTab.MOVIES -> Color(0xFFB77DFF)
-    MainScreen.MainTab.VIDEOS -> Color(0xFF00E676)
-    MainScreen.MainTab.NETWORK -> Color(0xFF4F8BFF)
-    MainScreen.MainTab.YOUTUBE -> Color(0xFFFF3B30)
-    MainScreen.MainTab.PROFILE -> Color(0xFFFFB300)
+private fun mainTabGlowColor(tab: MainScreen.MainTab, isLight: Boolean = false): Color =
+  if (isLight) {
+    when (tab) {
+      MainScreen.MainTab.HOME -> Color(0xFFD96B00)
+      MainScreen.MainTab.MOVIES -> Color(0xFF0277BD)
+      MainScreen.MainTab.VIDEOS -> Color(0xFF047857)
+      MainScreen.MainTab.MUSIC -> Color(0xFFC2185B)
+      MainScreen.MainTab.NETWORK -> Color(0xFF00796B)
+      MainScreen.MainTab.YOUTUBE -> Color(0xFFC62828)
+      MainScreen.MainTab.PROFILE -> Color(0xFF6D28D9)
+    }
+  } else {
+    when (tab) {
+      MainScreen.MainTab.HOME -> Color(0xFFFF9F43)
+      MainScreen.MainTab.MOVIES -> Color(0xFF38BDF8)
+      MainScreen.MainTab.VIDEOS -> Color(0xFF34D399)
+      MainScreen.MainTab.MUSIC -> Color(0xFFFF4D8D)
+      MainScreen.MainTab.NETWORK -> Color(0xFF2DD4BF)
+      MainScreen.MainTab.YOUTUBE -> Color(0xFFFF4D4F)
+      MainScreen.MainTab.PROFILE -> Color(0xFFA78BFA)
+    }
   }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1030,12 +1044,11 @@ internal fun ExpressivePillNavigationBar(
   kyantBackdrop: Backdrop? = null,
   liquidGlassEnabled: Boolean = false,
   labelFraction: Float? = null,
-  navBarStyle: BottomNavigationBarStyle = BottomNavigationBarStyle.FloatingLiquidGlass,
+  navBarStyle: BottomNavigationBarStyle = BottomNavigationBarStyle.SlimHairlineMultiGlow,
   selectionResetKey: Int = 0,
 ) {
   if (visibleTabs.isEmpty()) return
 
-  val glassSettings = rememberLiquidGlassSettings()
   val initialFocusRequester = rememberTvInitialFocusRequester(visibleTabs.isNotEmpty())
   val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val selectedIndex = visibleTabs.indexOf(selectedTab).takeIf { it in visibleTabs.indices }
@@ -1044,86 +1057,110 @@ internal fun ExpressivePillNavigationBar(
   val labels = visibleTabs.map { tab -> mainNavigationLabel(tab) }
   fun visualIndex(index: Int) = if (isRtl) visibleTabs.lastIndex - index else index
   val motion = remember(visibleTabs, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), visibleTabs.size) }
+  motion.calmMode = true
+
   val playerPreferences = koinInject<PlayerPreferences>()
-  val navStyle by playerPreferences.appNavStyle.collectAsState()
-  val reducedMotion = AppMotion.shouldReduceMotion() || navStyle == NavigationAnimStyle.None
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val navigationHaptics = app.video.player.ui.utils.rememberAppHaptics()
+  val navAnimStyle by playerPreferences.appNavStyle.collectAsState()
+  val reducedMotion = AppMotion.shouldReduceMotion() || navAnimStyle == NavigationAnimStyle.None
+  val glowEnabled by appearancePreferences.navigationBarGlow.collectAsState()
+  val perTabColorsEnabled by appearancePreferences.navigationBarPerTabColors.collectAsState()
+  val hideNavBarLabels by appearancePreferences.hideNavigationBarLabels.collectAsState()
+  val shrinkNavBarOnScroll by appearancePreferences.shrinkNavigationBarOnScroll.collectAsState()
   val density = LocalDensity.current
   val currentSelectedTab by rememberUpdatedState(selectedTab)
   val currentOnTabSelected by rememberUpdatedState(onTabSelected)
-  val appearancePreferences = koinInject<AppearancePreferences>()
-  val navigationHaptics = app.video.player.ui.utils.rememberAppHaptics()
-  val glowEnabled by appearancePreferences.navigationBarGlow.collectAsState()
-  val isFullDocked = navBarStyle.isFullDockedBar
-  val isFullDockedClean = navBarStyle == BottomNavigationBarStyle.FullDockedClean
-  val isSlimHairline = navBarStyle == BottomNavigationBarStyle.FloatingSlimHairline
-  val navStylePreview = rememberSurfaceInterfaceStyle()
-  val navSigPreview = navStylePreview.signaturePaletteOrNull()
-  val isFloatingOpticalLens =
-    navBarStyle == BottomNavigationBarStyle.FloatingLiquidGlass &&
-      !isFullDocked &&
-      !isSlimHairline &&
-      navStylePreview.retroPaletteOrNull() == null &&
-      navSigPreview == null
-  motion.calmMode = isFloatingOpticalLens
-  val suppressNeonGlow =
-    navStylePreview.isRetro || navSigPreview != null || isFloatingOpticalLens
-  val isTabGlowStyle =
-    !suppressNeonGlow &&
-      (navBarStyle == BottomNavigationBarStyle.FloatingGlow || navBarStyle == BottomNavigationBarStyle.FullDocked)
+
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val borderScale = rememberSurfaceBorderScale()
+  val retroPalette = interfaceStyle.retroPaletteOrNull()
+  val sigPalette = interfaceStyle.signaturePaletteOrNull()
+  val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val isMonoRetro =
+    retroPalette === app.video.player.ui.theme.RetroGameBoyPalette ||
+      retroPalette === app.video.player.ui.theme.RetroPocketGreyPalette
+  val usePerTabColors = perTabColorsEnabled && !isMonoRetro
+  val themeAccent = retroPalette?.primary ?: sigPalette?.primary ?: MaterialTheme.colorScheme.primary
+
+  fun tabColor(tab: MainScreen.MainTab): Color =
+    if (usePerTabColors) mainTabGlowColor(tab, isLight = !isDarkTheme) else themeAccent
+
+  val targetActiveAccent = tabColor(selectedTab)
+  val activeAccent by animateColorAsState(
+    targetValue = targetActiveAccent,
+    animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
+    label = "nav_active_accent",
+  )
   val glowStrength by animateFloatAsState(
     targetValue = if (glowEnabled) 1f else 0f,
-    animationSpec = if (reducedMotion) snap() else tween(420, easing = NavigationBarEasing),
+    animationSpec = if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
     label = "navigation_glow",
   )
-  val activeTabGlowColor by animateColorAsState(
-    targetValue = mainTabGlowColor(selectedTab),
-    animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
-    label = "navigation_tab_glow_color",
-  )
-  val compactIcons = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+
+  val isFullDocked = navBarStyle.isFullDockedBar
+  val isPrismExpand = navBarStyle == BottomNavigationBarStyle.PrismExpandPill
+  val isDotsStyle = navBarStyle == BottomNavigationBarStyle.ChromaticHairlineDots
+  val isOrbStyle = navBarStyle == BottomNavigationBarStyle.FloatingGlowOrb
+  val isSlimIconsOnly = navBarStyle == BottomNavigationBarStyle.SlimHairlineMultiGlow
+  val isLabeledAurora = navBarStyle == BottomNavigationBarStyle.HairlineLabeledAurora
+  val showLabelsStyle = isLabeledAurora || isPrismExpand || isFullDocked || isOrbStyle
+
+  val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
   val iconSize = when {
-    isFloatingOpticalLens -> 22.dp
-    compactIcons -> 24.dp
-    else -> 26.dp
+    isSlimIconsOnly -> 22.dp
+    isPrismExpand -> 20.dp
+    isOrbStyle -> 20.dp
+    compactIconsOrTablet(isTablet) -> 22.dp
+    else -> 21.dp
   }
-  val labelStyle = if (compactIcons || isFloatingOpticalLens) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
-  val activeLabelStyle =
-    if (compactIcons || isFloatingOpticalLens) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelMediumEmphasized
-  val labelHeight = with(density) { labelStyle.lineHeight.toDp() }.coerceIn(12.dp, 16.dp)
-  val hideNavBarLabels by appearancePreferences.hideNavigationBarLabels.collectAsState()
-  val shrinkNavBarOnScroll by appearancePreferences.shrinkNavigationBarOnScroll.collectAsState()
+  val labelStyle = MaterialTheme.typography.labelSmall
+  val labelHeight = with(density) { labelStyle.lineHeight.toDp() }.coerceIn(11.dp, 14.dp)
   val effectiveNavLabelVisibility = if (shrinkNavBarOnScroll) NavigationBarState.navLabelVisibility else 1f
   val animatedLabelFraction by animateFloatAsState(
-    targetValue = if (hideNavBarLabels) 0f else effectiveNavLabelVisibility,
-    animationSpec = if (reducedMotion) snap() else tween(300, easing = NavigationBarEasing),
+    targetValue = if (!showLabelsStyle || hideNavBarLabels) 0f else effectiveNavLabelVisibility,
+    animationSpec = if (reducedMotion) snap() else tween(240, easing = FastOutSlowInEasing),
     label = "navigation_labels",
   )
-  val effectiveLabelFraction = if (isSlimHairline) 0f else (labelFraction ?: animatedLabelFraction)
-  val dockProgress = NavigationBarState.dockProgress
-  val standaloneCorner = (48.dp + labelHeight * effectiveLabelFraction) / 2f
-  val joiningCorner = standaloneCorner * (1f - dockProgress) + NavigationBarState.connectedDockCorner * dockProgress
-  val outsideCorner = standaloneCorner * (1f - dockProgress) + 20.dp * dockProgress
-  val navInterfaceStyle = rememberSurfaceInterfaceStyle()
-  val retroNavPalette = navInterfaceStyle.retroPaletteOrNull()
-  val navigationShape = when {
-    retroNavPalette != null -> RoundedCornerShape(0.dp)
-    navSigPreview != null && isFullDocked ->
-      RoundedCornerShape(
-        topStart = navSigPreview.cardCornerRadius,
-        topEnd = navSigPreview.cardCornerRadius,
-        bottomStart = 0.dp,
-        bottomEnd = 0.dp,
-      )
-    navSigPreview != null -> RoundedCornerShape(navSigPreview.cardCornerRadius)
-    isFullDocked -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-    dockProgress <= 0f -> CircleShape
-    else -> RoundedCornerShape(
-      topStart = joiningCorner,
-      topEnd = joiningCorner,
-      bottomEnd = outsideCorner,
-      bottomStart = outsideCorner,
-    )
+  val effectiveLabelFraction = when {
+    isSlimIconsOnly || isDotsStyle -> 0f
+    isPrismExpand -> if (hideNavBarLabels) 0f else 1f
+    else -> (labelFraction ?: animatedLabelFraction)
   }
+
+  val baseTrackHeight = when (navBarStyle) {
+    BottomNavigationBarStyle.SlimHairlineMultiGlow -> 50.dp
+    BottomNavigationBarStyle.PrismExpandPill -> 52.dp
+    BottomNavigationBarStyle.ChromaticHairlineDots -> 56.dp
+    BottomNavigationBarStyle.FloatingGlowOrb -> 46.dp + labelHeight * effectiveLabelFraction
+    BottomNavigationBarStyle.HairlineLabeledAurora -> 46.dp + labelHeight * effectiveLabelFraction
+    BottomNavigationBarStyle.HorizonColorBeamDock -> 48.dp + labelHeight * effectiveLabelFraction
+  }
+
+  val barCornerDp = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.cardCornerRadius
+    else -> 28.dp
+  }
+  val ctrlCornerDp = when {
+    retroPalette != null -> 0.dp
+    sigPalette != null -> sigPalette.controlCornerRadius
+    else -> 14.dp
+  }
+  val navigationShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    isFullDocked -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.cardCornerRadius)
+    else -> CircleShape
+  }
+  val innerPillClipShape = when {
+    retroPalette != null -> RoundedCornerShape(0.dp)
+    sigPalette != null -> RoundedCornerShape(sigPalette.controlCornerRadius)
+    else -> CircleShape
+  }
+  val useDashed = sigPalette?.useDashedBorders == true
+
   var hasInitializedSelection by remember(motion) { mutableStateOf(false) }
   LaunchedEffect(selectedTab) { NavigationBarState.expandNavLabels() }
   LaunchedEffect(selectedIndex, motion, reducedMotion, selectionResetKey) {
@@ -1145,392 +1182,46 @@ internal fun ExpressivePillNavigationBar(
     }
   }
 
-  val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-  val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
-  val accentColor = when {
-    navSigPreview != null -> navSigPreview.primary
-    isTabGlowStyle -> activeTabGlowColor
-    else -> MaterialTheme.colorScheme.primary
-  }
-  val selectedSurface = when {
-    isFloatingOpticalLens ->
-      if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    navSigPreview != null -> navSigPreview.primary.copy(alpha = if (navSigPreview.isDark) 0.24f else 0.16f)
-    isTabGlowStyle -> activeTabGlowColor.copy(alpha = if (isDarkTheme) 0.22f else 0.14f)
-    isFullDockedClean -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.60f else 0.75f)
-    isDarkTheme -> Color.White.copy(alpha = 0.22f)
-    else -> accentColor.copy(alpha = 0.16f)
-  }
-
-  val tabRow: @Composable () -> Unit = {
-      Row(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .padding(horizontal = if (isFloatingOpticalLens) 5.dp else 4.dp, vertical = 4.dp)
-            .clearAndSetSemantics {},
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        visibleTabs.forEachIndexed { index, tab ->
-          key(tab) {
-            val label = labels[index]
-            val isTabSelected = index == selectedIndex
-            val baseColor = when {
-              navSigPreview != null -> navSigPreview.primary
-              isFullDockedClean -> MaterialTheme.colorScheme.primary
-              else -> mainTabGlowColor(tab)
-            }
-            val targetContentColor =
-              when {
-                isFloatingOpticalLens && isTabSelected ->
-                  if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
-                isFloatingOpticalLens ->
-                  if (isDarkTheme) Color.White.copy(alpha = 0.62f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
-                isSlimHairline && isTabSelected && retroNavPalette != null -> retroNavPalette.primary
-                isSlimHairline && isTabSelected && navSigPreview != null -> navSigPreview.primary
-                isSlimHairline && isTabSelected -> if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
-                isSlimHairline && retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.54f)
-                isSlimHairline && navSigPreview != null -> navSigPreview.muted.copy(alpha = 0.72f)
-                isSlimHairline -> if (isDarkTheme) Color.White.copy(alpha = 0.52f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f)
-                retroNavPalette != null && isTabSelected -> retroNavPalette.onPrimary
-                retroNavPalette != null -> retroNavPalette.ink.copy(alpha = 0.78f)
-                navSigPreview != null && isTabSelected -> navSigPreview.primary
-                navSigPreview != null -> navSigPreview.muted
-                isTabSelected && isTabGlowStyle ->
-                  androidx.compose.ui.graphics.lerp(baseColor, Color.White, if (isDarkTheme) 0.42f else 0.10f)
-                isTabSelected -> baseColor
-                isDarkTheme ->
-                  androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.55f), baseColor, 0.38f)
-                else ->
-                  androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f), baseColor, 0.42f)
-              }
-            val contentColor by animateColorAsState(
-              targetValue = targetContentColor,
-              animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
-              label = "nav_tab_content_color",
-            )
-
-            val iconPopScale by animateFloatAsState(
-              targetValue = when {
-                isFloatingOpticalLens && isTabSelected -> 1.03f
-                isFloatingOpticalLens -> 1.0f
-                isTabSelected -> 1.08f
-                else -> 0.98f
-              },
-              animationSpec = when {
-                reducedMotion -> snap()
-                isFloatingOpticalLens -> tween(180, easing = FastOutSlowInEasing)
-                else -> spring(dampingRatio = 0.78f, stiffness = 480f)
-              },
-              label = "nav_tab_icon_pop",
-            )
-            Box(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .fillMaxHeight()
-                  .graphicsLayer {
-                    scaleX = iconPopScale
-                    scaleY = iconPopScale
-                    if (isSlimHairline && isTabSelected) {
-                      translationY = -2.dp.toPx()
-                    }
-                  },
-              contentAlignment = Alignment.Center,
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxHeight(),
-              ) {
-                MainTabIcon(tab, contentColor, null, iconSize)
-                if (effectiveLabelFraction > 0f && (!isSlimHairline && (isTabSelected || isFloatingOpticalLens))) {
-                  Spacer(Modifier.height(2.dp * effectiveLabelFraction))
-                  Box(
-                    modifier = Modifier
-                      .height(labelHeight * effectiveLabelFraction)
-                      .fillMaxWidth()
-                      .clipToBounds()
-                      .graphicsLayer { alpha = effectiveLabelFraction },
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Text(
-                      text = label,
-                      style = if (isTabSelected) activeLabelStyle else labelStyle,
-                      color = contentColor,
-                      maxLines = 1,
-                      softWrap = false,
-                      overflow = TextOverflow.Ellipsis,
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-  }
-
-  val trackHeight = (if (isFloatingOpticalLens) 52.dp else 48.dp) + labelHeight * effectiveLabelFraction
-  val wallpaperActive = LocalAppWallpaperActive.current
-  val interfaceStyle = rememberSurfaceInterfaceStyle()
-  val borderScale = rememberSurfaceBorderScale()
-  val isSatin = interfaceStyle == SurfaceInterfaceStyle.FrostedSatin
-  val usesBlur = interfaceStyle.usesBlurBackdrop
-  val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
-  val canRealFullDockedBlur =
-    usesBlur && ((liquidGlassEnabled && kyantBackdrop != null) ||
-      (!liquidGlassEnabled && hazeBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
-  // Mirror BrowserTopBar.fullDockedTopBarSurface frosted translucency and blur so bottom and top bars match.
-  val fullDockedSurface = when {
-    !usesBlur -> interfaceStyle.styledSolidBackground(isDarkTheme, MaterialTheme.colorScheme.surfaceContainer, wallpaperActive)
-    isSatin ->
-      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = if (wallpaperActive) 0.50f else if (isDarkTheme) 0.68f else 0.80f,
-      )
-    wallpaperActive -> Color.Black.copy(alpha = if (canRealFullDockedBlur) 0.24f else 0.42f)
-    isAmoledBlack -> Color(0xFF14171E).copy(alpha = if (canRealFullDockedBlur) 0.52f else 0.84f)
-    isDarkTheme -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealFullDockedBlur) 0.56f else 0.86f)
-    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (canRealFullDockedBlur) 0.68f else 0.88f)
-  }
-  val fullDockedBlurBg = when {
-    wallpaperActive -> Color.Transparent
-    isDarkTheme -> Color(0xFF0D0F14).copy(alpha = if (isSatin) 0.80f else 0.68f)
-    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (isSatin) 0.86f else 0.78f)
-  }
-  val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-  val fullDockedBlurStyle = remember(fullDockedBlurBg, isTablet, isSatin) {
-    HazeBlurStyle {
-      blurRadius(if (isSatin) 26.dp else if (isTablet) 16.dp else 28.dp)
-      backgroundColor(fullDockedBlurBg)
-      colorEffects(listOf(HazeColorEffect.tint(Color.Transparent)))
-      noiseFactor(0f)
+  // Zero-lag GPU-cheap tinted surface adapting to all 13 SurfaceInterfaceStyle presets.
+  val barSurfaceColor = when {
+    retroPalette != null -> retroPalette.surfaceAlt
+    sigPalette != null -> sigPalette.surface
+    interfaceStyle == SurfaceInterfaceStyle.LiquidGlass ->
+      if (isDarkTheme) Color(0xFF101827).copy(alpha = if (wallpaperActive) 0.72f else 0.84f)
+      else Color(0xFFF3F6FC).copy(alpha = 0.90f)
+    interfaceStyle == SurfaceInterfaceStyle.FrostedSatin ->
+      if (isDarkTheme) Color(0xFF1E192A).copy(alpha = if (wallpaperActive) 0.78f else 0.88f)
+      else Color(0xFFF6F3FB).copy(alpha = 0.92f)
+    else -> interfaceStyle.styledSolidBackground(isDarkTheme, MaterialTheme.colorScheme.surfaceContainerHigh, wallpaperActive).let {
+      if (it.alpha < 0.86f && !wallpaperActive) it.copy(alpha = 0.92f) else it
     }
   }
-  val styledSolidBorder = interfaceStyle.styledBorderStroke(isDarkTheme, borderScale)
-  val barBackdrop: @Composable (Modifier) -> Unit = { backdropModifier ->
-    if (isFloatingOpticalLens) {
-      val cleanGlassTint =
-        if (isDarkTheme) {
-          Color(0xFF14171E).copy(alpha = if (wallpaperActive) 0.48f else 0.58f)
-        } else {
-          Color(0xFFF6F7FB).copy(alpha = if (wallpaperActive) 0.66f else 0.76f)
-        }
-      val cleanGlassRim =
-        Brush.verticalGradient(
-          if (isDarkTheme) {
-            listOf(
-              Color.White.copy(alpha = 0.24f * borderScale.coerceAtLeast(0.5f)),
-              Color.White.copy(alpha = 0.06f * borderScale.coerceAtLeast(0.5f)),
-              Color.White.copy(alpha = 0.14f * borderScale.coerceAtLeast(0.5f)),
-            )
-          } else {
-            listOf(
-              Color.White.copy(alpha = 0.85f),
-              Color.Black.copy(alpha = 0.08f),
-              Color.White.copy(alpha = 0.42f),
-            )
-          },
-        )
-      if (!usesBlur) {
-        val solidBg = interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
-        Box(
-          modifier = backdropModifier
-            .clip(navigationShape)
-            .background(solidBg, navigationShape)
-            .then(if (styledSolidBorder != null) Modifier.border(styledSolidBorder, navigationShape) else Modifier),
-        )
-      } else if (kyantBackdrop != null && (liquidGlassEnabled || isSatin)) {
-        Box(
-          modifier = backdropModifier.drawBackdrop(
-            backdrop = kyantBackdrop,
-            shape = { navigationShape },
-            effects = {
-              blur(if (isSatin) 26.dp.toPx() else 20.dp.toPx())
-            },
-            highlight = {
-              glassSettings.highlight(
-                Highlight.Ambient.copy(alpha = if (isSatin) 0.16f else 0.28f),
-              )
-            },
-            shadow = {
-              Shadow(
-                radius = 12.dp,
-                color = Color.Black.copy(alpha = if (isDarkTheme) 0.30f else 0.12f),
-              )
-            },
-            innerShadow = {
-              InnerShadow(
-                radius = 1.5.dp,
-                color = Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.45f),
-              )
-            },
-            onDrawSurface = {
-              drawShapeTint(navigationShape, cleanGlassTint)
-            },
-          ).border(0.75.dp, cleanGlassRim, navigationShape),
-        )
-      } else if (hazeBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Box(
-          modifier = backdropModifier
-            .clip(navigationShape)
-            .hazeBlur(
-              input = HazeInput.Sources(hazeBackdrop),
-              style = fullDockedBlurStyle,
-            )
-            .background(cleanGlassTint, navigationShape)
-            .border(0.75.dp, cleanGlassRim, navigationShape),
-        )
-      } else {
-        val fallbackBg =
-          if (isDarkTheme) Color(0xFF161920).copy(alpha = 0.84f)
-          else Color(0xFFF5F6FA).copy(alpha = 0.90f)
-        Box(
-          modifier = backdropModifier
-            .clip(navigationShape)
-            .background(fallbackBg, navigationShape)
-            .border(0.75.dp, cleanGlassRim, navigationShape),
-        )
-      }
-    } else if (!usesBlur) {
-      val styledBg =
-        when {
-          retroNavPalette != null -> retroNavPalette.surfaceAlt
-          isFullDocked -> fullDockedSurface
-          else -> interfaceStyle.styledSolidBackground(isDarkTheme, surfaceColor, wallpaperActive)
-        }
-      val sigNavPalette = interfaceStyle.signaturePaletteOrNull()
-      val effectiveNavBorder =
-        if (retroNavPalette != null) BorderStroke(2.5.dp, retroNavPalette.border) else styledSolidBorder
-      Box(
-        modifier = backdropModifier
-          .then(
-            when {
-              retroNavPalette != null -> Modifier.retroHardShadow(interfaceStyle, offset = 3.dp)
-              sigNavPalette?.hardShadowColor != null ->
-                Modifier.neoBrutalShadow(interfaceStyle, offset = 3.dp, cornerRadius = sigNavPalette.cardCornerRadius)
-              else -> Modifier
-            },
-          )
-          .clip(navigationShape)
-          .background(styledBg, navigationShape)
-          .then(Modifier.softClayHighlight(interfaceStyle, cornerRadius = sigNavPalette?.cardCornerRadius ?: 0.dp))
-          .then(if (effectiveNavBorder != null) Modifier.border(effectiveNavBorder, navigationShape) else Modifier)
-          .drawWithContent {
-            drawContent()
-            if (retroNavPalette == null && sigNavPalette == null) {
-              if (isFullDocked) {
-                drawNavigationDockedHeaderTopAccent(
-                  motion.frame,
-                  visibleTabs.size,
-                  activeTabGlowColor,
-                  isDarkTheme,
-                  drawAccentBar = isTabGlowStyle,
-                )
-              } else if (!isSlimHairline) {
-                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
-              }
-            }
-          },
-      )
-    } else if (((liquidGlassEnabled && interfaceStyle.usesLiquidGlass) || isSatin) && kyantBackdrop != null) {
-      Box(
-        modifier =
-          backdropModifier
-            .drawBackdrop(
-              backdrop = kyantBackdrop,
-              shape = { navigationShape },
-              effects = {
-                liquidGlassEffects(
-                  glassSettings,
-                  if (isSatin) 24.dp.toPx() else 8.dp.toPx(),
-                  24.dp.toPx(),
-                  24.dp.toPx(),
-                  vibrant = !isSatin,
-                  refractionEnabled = !reducedMotion && !isSatin,
-                )
-              },
-              highlight = {
-                glassSettings.highlight(
-                  Highlight.Ambient.copy(alpha = if (isFullDocked) 0f else if (isSatin) 0.14f else 0.58f * glowStrength * (1f - dockProgress)),
-                )
-              },
-              shadow = {
-                Shadow(
-                  radius = if (isFullDocked) 0.dp else if (isSatin) 4.dp else 8.dp,
-                  color = Color.Black.copy(alpha = if (isFullDocked) 0f else (if (isSatin) 0.08f else 0.14f) * glowStrength * (1f - dockProgress)),
-                )
-              },
-              onDrawSurface = {
-                drawShapeTint(
-                  navigationShape,
-                  glassSettings.surfaceColor((if (isFullDocked) fullDockedSurface else if (isSatin) fullDockedSurface else surfaceColor.copy(alpha = 0.34f))),
-                )
-              },
-            ).then(
-              when {
-                isFullDocked -> Modifier
-                isSatin -> if (borderScale > 0f) Modifier.border(0.75.dp, (if (isDarkTheme) Color.White else Color.Black).copy(alpha = 0.14f * borderScale), navigationShape) else Modifier
-                else -> Modifier.navigationGlassRim(glowStrength * glassSettings.highlightStrength.coerceAtMost(1f), navigationShape, dockProgress)
-              },
-            )
-            .drawWithContent {
-              drawContent()
-              if (isFullDocked) {
-                drawNavigationDockedHeaderTopAccent(
-                  motion.frame,
-                  visibleTabs.size,
-                  activeTabGlowColor,
-                  isDarkTheme,
-                  drawAccentBar = isTabGlowStyle,
-                )
-              } else if (!isSlimHairline) {
-                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
-              }
-            },
-      )
-    } else if (isFullDocked) {
-      val frostedBlurModifier =
-        if (hazeBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          Modifier.hazeBlur(input = HazeInput.Sources(hazeBackdrop), style = fullDockedBlurStyle)
-        } else {
-          Modifier
-        }
-      Box(
-        modifier = backdropModifier
-          .clip(navigationShape)
-          .then(frostedBlurModifier)
-          .background(fullDockedSurface, navigationShape)
-          .drawWithContent {
-            drawContent()
-            drawNavigationDockedHeaderTopAccent(
-              motion.frame,
-              visibleTabs.size,
-              activeTabGlowColor,
-              isDarkTheme,
-              drawAccentBar = isTabGlowStyle,
-            )
-          },
-      )
-    } else {
-      Box(
-        modifier = backdropModifier
-          .clip(navigationShape)
-          .drawWithContent {
-            drawContent()
-            if (!isSlimHairline) {
-              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
-            }
-          },
-      ) {
-        NavigationGlassSurface(hazeBackdrop, surfaceColor, if (isSatin || isSlimHairline) 0f else glowStrength, Modifier.matchParentSize(), navigationShape, dockProgress)
-      }
-    }
+  val baseBorderColor = when {
+    retroPalette != null -> retroPalette.border
+    sigPalette != null -> sigPalette.border
+    isDarkTheme -> Color.White.copy(alpha = 0.24f * borderScale.coerceAtLeast(0.4f))
+    else -> Color.Black.copy(alpha = 0.14f * borderScale.coerceAtLeast(0.4f))
+  }
+  val outerBorderColor = when {
+    retroPalette != null -> retroPalette.border
+    sigPalette?.hardShadowColor != null -> sigPalette.border
+    isSlimIconsOnly || isLabeledAurora || isFullDocked ->
+      androidx.compose.ui.graphics.lerp(baseBorderColor, activeAccent, (0.48f * glowStrength).coerceIn(0f, 0.72f))
+    else -> baseBorderColor
+  }
+  val outerBorderWidth = when {
+    retroPalette != null -> 1.5.dp
+    sigPalette != null -> sigPalette.borderWidth
+    else -> 1.dp
+  }
+  val inactiveBaseTint = when {
+    retroPalette != null -> retroPalette.ink.copy(alpha = 0.56f)
+    sigPalette != null -> sigPalette.muted.copy(alpha = 0.78f)
+    isDarkTheme -> Color.White.copy(alpha = 0.54f)
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
   }
 
-  val dragTouchModifier = if (reducedMotion) {
+  val dragTouchModifier = if (reducedMotion || isPrismExpand) {
     Modifier
   } else {
     Modifier.pointerInput(motion, density, isRtl, navigationHaptics) {
@@ -1578,63 +1269,22 @@ internal fun ExpressivePillNavigationBar(
 
   val containerModifier =
     if (isFullDocked) {
-      modifier
-        .fillMaxWidth()
-        .graphicsLayer {
-          if (!reducedMotion) {
-            translationY = motion.frame.trackOffsetY * 0.45f
-          }
-        }
-        .then(
-          if (isTabGlowStyle) {
-            Modifier.drawWithContent {
-              drawNavigationOuterTabBloom(motion.frame, visibleTabs.size, activeTabGlowColor, intensity = 0.72f)
-              drawContent()
-            }
-          } else {
-            Modifier
-          },
-        )
+      modifier.fillMaxWidth()
     } else {
       modifier
         .widthIn(max = NavigationBarState.navigationPillMaxWidth)
         .fillMaxWidth()
-        .height(trackHeight)
-        .graphicsLayer {
-          if (!reducedMotion) {
-            val f = motion.frame
-            translationX = f.panelOffset
-            translationY = f.trackOffsetY
-            scaleX = f.trackScale * f.trackScaleX
-            scaleY = f.trackScale
-            transformOrigin =
-              androidx.compose.ui.graphics.TransformOrigin(
-                pivotFractionX = if (size.width > 0f) (f.originX / size.width).coerceIn(0f, 1f) else 0.5f,
-                pivotFractionY = 0.5f,
-              )
-          }
-        }
-        .then(
-          if (isTabGlowStyle) {
-            Modifier.drawWithContent {
-              drawNavigationOuterTabBloom(motion.frame, visibleTabs.size, activeTabGlowColor, intensity = 1f)
-              drawContent()
-            }
-          } else {
-            Modifier
-          },
-        )
+        .height(baseTrackHeight)
     }
 
   val trackModifier =
     Modifier
       .fillMaxWidth()
-      .height(trackHeight)
+      .height(baseTrackHeight)
       .onSizeChanged {
         motion.resize(it.width / density.density, it.height / density.density)
       }
       .onGloballyPositioned { coordinates ->
-        // When not hosted inside outer Row with search button, measure pill for mini-player clearance.
         if (NavigationBarState.navbarWidth <= 0.dp) {
           NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
           NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
@@ -1644,16 +1294,55 @@ internal fun ExpressivePillNavigationBar(
       .then(dragTouchModifier)
 
   Box(containerModifier) {
-    if (isFullDocked) {
-      barBackdrop(Modifier.matchParentSize())
-    }
+    // Zero-lag GPU surface with theme-matched border/shadow/clay/dashed outline
+    val surfaceBoxModifier =
+      if (isFullDocked) {
+        Modifier
+          .matchParentSize()
+          .background(barSurfaceColor)
+          .drawWithContent {
+            drawContent()
+            val sw = outerBorderWidth.toPx()
+            val dash = if (useDashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f) else null
+            drawLine(
+              color = outerBorderColor,
+              start = androidx.compose.ui.geometry.Offset(0f, sw / 2f),
+              end = androidx.compose.ui.geometry.Offset(size.width, sw / 2f),
+              strokeWidth = sw,
+              pathEffect = dash,
+            )
+          }
+      } else {
+        Modifier
+          .matchParentSize()
+          .retroHardShadow(interfaceStyle, offset = 3.dp)
+          .neoBrutalShadow(interfaceStyle, offset = 3.dp, cornerRadius = barCornerDp)
+          .clip(navigationShape)
+          .background(barSurfaceColor, navigationShape)
+          .softClayHighlight(interfaceStyle, cornerRadius = barCornerDp)
+          .voidDashedBorder(
+            enabled = useDashed,
+            color = outerBorderColor,
+            cornerRadius = barCornerDp,
+            strokeWidth = outerBorderWidth,
+          )
+          .then(
+            if (!useDashed && borderScale >= 0f && (retroPalette != null || sigPalette != null || borderScale > 0f)) {
+              Modifier.border(outerBorderWidth, outerBorderColor, navigationShape)
+            } else {
+              Modifier
+            },
+          )
+      }
+
+    Box(surfaceBoxModifier)
     Box(
       modifier =
         if (isFullDocked) {
           Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
             .then(trackModifier)
         } else {
           Modifier
@@ -1661,226 +1350,389 @@ internal fun ExpressivePillNavigationBar(
             .then(trackModifier)
         },
     ) {
-      if (!isFullDocked) {
-        barBackdrop(Modifier.matchParentSize())
-      }
-      val pillOutlineStrokePx = with(LocalDensity.current) {
-        if (isTabGlowStyle) 1.2.dp.toPx() else 1.dp.toPx()
-      }
-      val pillBorderStroke = remember(pillOutlineStrokePx) { Stroke(width = pillOutlineStrokePx) }
-      val pillBorderBrush = remember(isTabGlowStyle, isDarkTheme, activeTabGlowColor, accentColor) {
-        Brush.verticalGradient(
-          when {
-            isTabGlowStyle -> listOf(
-              activeTabGlowColor.copy(alpha = 0.92f),
-              Color.White.copy(alpha = 0.42f),
-              activeTabGlowColor.copy(alpha = 0.62f),
-            )
-            isDarkTheme -> listOf(
-              Color.White.copy(alpha = 0.50f),
-              Color.White.copy(alpha = 0.12f),
-              Color.White.copy(alpha = 0.35f),
-            )
-            else -> listOf(
-              accentColor.copy(alpha = 0.45f),
-              Color.White.copy(alpha = 0.35f),
-              accentColor.copy(alpha = 0.25f),
-            )
-          },
-        )
-      }
-      val isSharpNav = retroNavPalette != null || (navSigPreview != null && navSigPreview.cardCornerRadius <= 4.dp)
-      val innerPillCornerDp = when {
-        isSharpNav -> 0.dp
-        navSigPreview != null -> (navSigPreview.cardCornerRadius - 4.dp).coerceAtLeast(2.dp)
-        else -> null
-      }
-      val innerPillCornerPx = innerPillCornerDp?.let { with(density) { it.toPx() } }
-      val innerPillClipShape = when {
-        isSharpNav -> RoundedCornerShape(0.dp)
-        innerPillCornerDp != null -> RoundedCornerShape(innerPillCornerDp)
-        else -> CircleShape
-      }
-      // Pure GPU smooth sliding pill indicator — zero refraction smear, zero bounce flicker.
-      Box(Modifier.matchParentSize().clip(navigationShape).drawWithContent {
-        val insetPx = if (isFloatingOpticalLens) 5.dp.toPx() else 4.dp.toPx()
-        val count = visibleTabs.size.coerceAtLeast(1)
-        val usableW = (size.width - insetPx * 2f).coerceAtLeast(0f)
-        val slotW = usableW / count
-        val f = motion.frame
-        val currentPos = f.position
-        if (isSlimHairline) {
-          val centerX = insetPx + slotW * (currentPos + 0.5f)
-          if (retroNavPalette != null) {
-            val boxW = (slotW * 0.72f * f.pillScaleX).coerceIn(36.dp.toPx(), slotW - 4.dp.toPx())
-            val boxH = (size.height - 14.dp.toPx()).coerceAtLeast(30.dp.toPx())
-            val boxLeft = (centerX - boxW / 2f).coerceIn(insetPx, (size.width - insetPx - boxW).coerceAtLeast(insetPx))
-            val boxTop = (size.height - boxH) / 2f
-            val shadowPx = 1.5.dp.toPx()
-            val boxOffset = androidx.compose.ui.geometry.Offset(boxLeft, boxTop)
-            val boxSize = androidx.compose.ui.geometry.Size(boxW, boxH)
-            drawRect(
-              color = retroNavPalette.shadow,
-              topLeft = androidx.compose.ui.geometry.Offset(boxLeft + shadowPx, boxTop + shadowPx),
-              size = boxSize,
-            )
-            drawRect(
-              color = retroNavPalette.surface,
-              topLeft = boxOffset,
-              size = boxSize,
-            )
-            drawRect(
-              color = retroNavPalette.border,
-              topLeft = boxOffset,
-              size = boxSize,
-              style = Stroke(width = 1.5.dp.toPx()),
-            )
-          } else {
-            val barW = (16.dp.toPx() * f.pillScaleX).coerceIn(12.dp.toPx(), slotW * 0.72f)
-            val barH = (2.5.dp.toPx() * f.pillScaleY).coerceIn(2.dp.toPx(), 4.dp.toPx())
-            val topY = (size.height - barH - 5.dp.toPx()).coerceAtLeast(0f)
-            val indicatorColor =
-              when {
-                navSigPreview != null -> navSigPreview.primary
-                isDarkTheme -> Color.White
-                else -> accentColor
-              }
-            val cornerR =
-              if (isSharpNav) androidx.compose.ui.geometry.CornerRadius.Zero
-              else androidx.compose.ui.geometry.CornerRadius(barH / 2f, barH / 2f)
-            drawRoundRect(
-              color = indicatorColor,
-              topLeft = androidx.compose.ui.geometry.Offset(centerX - barW / 2f, topY),
-              size = androidx.compose.ui.geometry.Size(barW, barH),
-              cornerRadius = cornerR,
-            )
-          }
-        } else {
-          val basePillH = (size.height - insetPx * 2f).coerceAtLeast(0f)
-          val maxPillH = (size.height - insetPx * 1.4f).coerceAtLeast(0f)
-          val pillW =
-            if (isFloatingOpticalLens) (slotW - 2.dp.toPx()).coerceIn(36.dp.toPx(), usableW)
-            else (slotW * f.pillScaleX).coerceIn(slotW * 0.84f, usableW)
-          val pillH =
-            if (isFloatingOpticalLens) basePillH
-            else (basePillH * f.pillScaleY).coerceIn(basePillH * 0.82f, maxPillH)
-          val centerX = insetPx + slotW * (currentPos + 0.5f)
-          val pillLeft = (centerX - pillW / 2f).coerceIn(insetPx, (size.width - insetPx - pillW).coerceAtLeast(insetPx))
-          val pillTop = ((size.height - pillH) / 2f).coerceAtLeast(insetPx * 0.7f)
-          val pillCornerPx =
-            when {
-              isSharpNav -> 0f
-              innerPillCornerPx != null -> innerPillCornerPx
-              else -> minOf(pillW, pillH) / 2f
-            }
-          val cornerR = androidx.compose.ui.geometry.CornerRadius(pillCornerPx, pillCornerPx)
-          val pillOffset = androidx.compose.ui.geometry.Offset(pillLeft, pillTop)
-          val pillSize = androidx.compose.ui.geometry.Size(pillW, pillH)
-          if (isFloatingOpticalLens) {
-            drawRoundRect(
-              brush = Brush.verticalGradient(
-                if (isDarkTheme) {
-                  listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.11f))
-                } else {
-                  listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.05f))
-                },
-                startY = pillTop,
-                endY = pillTop + pillH,
-              ),
-              topLeft = pillOffset,
-              size = pillSize,
-              cornerRadius = cornerR,
-            )
-            drawRoundRect(
-              brush = Brush.verticalGradient(
-                if (isDarkTheme) {
-                  listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
-                } else {
-                  listOf(Color.White.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.08f))
-                },
-                startY = pillTop,
-                endY = pillTop + pillH,
-              ),
-              topLeft = pillOffset,
-              size = pillSize,
-              cornerRadius = cornerR,
-              style = Stroke(width = 0.75.dp.toPx()),
-            )
-          } else {
-            drawRoundRect(
-              color = if (retroNavPalette != null) retroNavPalette.primary else selectedSurface,
-              topLeft = pillOffset,
-              size = pillSize,
-              cornerRadius = cornerR,
-            )
-          }
-          when {
-            isFloatingOpticalLens -> Unit
-            retroNavPalette != null ->
-              drawRoundRect(
-                color = retroNavPalette.border,
-                topLeft = pillOffset,
-                size = pillSize,
-                cornerRadius = cornerR,
-                style = Stroke(width = 1.5.dp.toPx()),
+      if (isPrismExpand) {
+        // Style 4: Prism Expand Pill — active tab smoothly expands into its colored hairline capsule
+        Row(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 5.dp, vertical = 5.dp)
+            .selectableGroup(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+          visibleTabs.forEachIndexed { index, tab ->
+            key(tab) {
+              val isSelected = index == selectedIndex
+              val accent = tabColor(tab)
+              val itemWeight by animateFloatAsState(
+                targetValue = if (isSelected) 2.05f else 1f,
+                animationSpec = if (reducedMotion) snap() else tween(220, easing = FastOutSlowInEasing),
+                label = "prism_weight_$index",
               )
-            navSigPreview != null ->
-              drawRoundRect(
-                color = navSigPreview.primary.copy(alpha = 0.85f),
-                topLeft = pillOffset,
-                size = pillSize,
-                cornerRadius = cornerR,
-                style = Stroke(
-                  width = navSigPreview.borderWidth.toPx().coerceAtLeast(1f),
-                  pathEffect = if (navSigPreview.useDashedBorders) {
-                    androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                      floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
-                      0f,
+              val contentColor by animateColorAsState(
+                targetValue = if (isSelected) accent else inactiveBaseTint,
+                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                label = "prism_color_$index",
+              )
+              val pillBgAlpha by animateFloatAsState(
+                targetValue = if (isSelected) (if (isDarkTheme) 0.18f else 0.14f) else 0f,
+                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                label = "prism_bg_$index",
+              )
+              val pillBorderAlpha by animateFloatAsState(
+                targetValue = if (isSelected) 0.85f else 0f,
+                animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                label = "prism_border_$index",
+              )
+              Box(
+                modifier = Modifier
+                  .weight(itemWeight)
+                  .fillMaxHeight()
+                  .then(if (isSelected) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
+                  .tvFocusHighlight(innerPillClipShape, focusedScale = 1.03f)
+                  .clip(innerPillClipShape)
+                  .background(accent.copy(alpha = pillBgAlpha), innerPillClipShape)
+                  .voidDashedBorder(
+                    enabled = useDashed && pillBorderAlpha > 0.05f,
+                    color = accent.copy(alpha = pillBorderAlpha),
+                    cornerRadius = ctrlCornerDp,
+                    strokeWidth = 1.dp,
+                  )
+                  .then(
+                    if (!useDashed && pillBorderAlpha > 0.05f) {
+                      Modifier.border(
+                        width = if (retroPalette != null) 1.5.dp else 1.dp,
+                        color = accent.copy(alpha = pillBorderAlpha),
+                        shape = innerPillClipShape,
+                      )
+                    } else {
+                      Modifier
+                    },
+                  )
+                  .selectable(
+                    selected = isSelected,
+                    role = Role.Tab,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
+                    if (tab != selectedTab) navigationHaptics.selection(true)
+                    onTabSelected(tab)
+                  }
+                  .semantics { contentDescription = labels[index] },
+                contentAlignment = Alignment.Center,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  modifier = Modifier.padding(horizontal = 8.dp),
+                ) {
+                  MainTabIcon(tab, contentColor, null, iconSize)
+                  if (isSelected && effectiveLabelFraction > 0f) {
+                    Text(
+                      text = labels[index],
+                      style = labelStyle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                      color = contentColor,
+                      maxLines = 1,
+                      softWrap = false,
+                      overflow = TextOverflow.Ellipsis,
                     )
-                  } else {
-                    null
-                  },
-                ),
-              )
-            !isFullDockedClean ->
-              drawRoundRect(
-                brush = pillBorderBrush,
-                topLeft = pillOffset,
-                size = pillSize,
-                cornerRadius = cornerR,
-                style = pillBorderStroke,
-              )
+                  }
+                }
+              }
+            }
           }
         }
-        this@drawWithContent.drawContent()
-      }) {
-        tabRow()
-      }
-      Row(Modifier.matchParentSize().padding(horizontal = if (isFloatingOpticalLens) 5.dp else 4.dp).selectableGroup()) {
-        visibleTabs.forEachIndexed { index, tab ->
-          androidx.compose.runtime.key(tab) {
-          Box(
-            Modifier.weight(1f).fillMaxHeight()
-              .then(if (tab == selectedTab) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
-              .tvFocusHighlight(innerPillClipShape, focusedScale = 1.04f)
-              .clip(innerPillClipShape)
-              .selectable(
-                selected = tab == selectedTab,
-                role = Role.Tab,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-              ) {
-                if (tab != selectedTab) navigationHaptics.selection(true)
-                onTabSelected(tab)
+      } else {
+        // Shared silky GPU-cheap sliding glow indicator for styles 1, 2, 3, 5, 6
+        Box(
+          Modifier
+            .matchParentSize()
+            .then(if (isFullDocked) Modifier else Modifier.clip(navigationShape))
+            .drawWithContent {
+              val insetPx = 6.dp.toPx()
+              val count = visibleTabs.size.coerceAtLeast(1)
+              val usableW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+              val slotW = usableW / count
+              val centerX = insetPx + slotW * (motion.frame.position + 0.5f)
+              val slotLeft = insetPx + slotW * motion.frame.position
+              val cornerR =
+                when {
+                  retroPalette != null -> androidx.compose.ui.geometry.CornerRadius.Zero
+                  sigPalette != null -> androidx.compose.ui.geometry.CornerRadius(sigPalette.controlCornerRadius.toPx())
+                  else -> androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                }
+              val dashEffect =
+                if (useDashed) {
+                  androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                } else {
+                  null
+                }
+              when (navBarStyle) {
+                BottomNavigationBarStyle.SlimHairlineMultiGlow -> {
+                  // Soft radial GPU halo + glowing bottom hairline beam
+                  if (glowStrength > 0.01f) {
+                    drawCircle(
+                      brush = Brush.radialGradient(
+                        colors = listOf(activeAccent.copy(alpha = 0.24f * glowStrength), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.54f),
+                        radius = maxOf(slotW * 0.58f, size.height * 0.55f),
+                      ),
+                      radius = maxOf(slotW * 0.58f, size.height * 0.55f),
+                      center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.54f),
+                    )
+                  }
+                  val beamW = 26.dp.toPx().coerceAtMost(slotW * 0.65f)
+                  val beamH = 2.5.dp.toPx()
+                  val beamTop = size.height - beamH - 4.dp.toPx()
+                  if (glowStrength > 0.01f) {
+                    drawRoundRect(
+                      color = activeAccent.copy(alpha = 0.30f * glowStrength),
+                      topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.65f, beamTop - 2.dp.toPx()),
+                      size = androidx.compose.ui.geometry.Size(beamW * 1.3f, beamH + 4.dp.toPx()),
+                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                    )
+                  }
+                  drawRoundRect(
+                    color = activeAccent,
+                    topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, beamTop),
+                    size = androidx.compose.ui.geometry.Size(beamW, beamH),
+                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
+                  )
+                }
+                BottomNavigationBarStyle.HairlineLabeledAurora -> {
+                  // Upward radial aurora wash + crisp bottom hairline beam
+                  if (glowStrength > 0.01f) {
+                    drawRect(
+                      brush = Brush.radialGradient(
+                        colors = listOf(activeAccent.copy(alpha = 0.28f * glowStrength), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(centerX, size.height * 0.98f),
+                        radius = maxOf(slotW * 0.72f, size.height * 0.95f),
+                      ),
+                      topLeft = androidx.compose.ui.geometry.Offset(slotLeft, 0f),
+                      size = androidx.compose.ui.geometry.Size(slotW, size.height),
+                    )
+                  }
+                  val beamW = 30.dp.toPx().coerceAtMost(slotW * 0.70f)
+                  val beamH = 2.5.dp.toPx()
+                  val beamTop = size.height - beamH - 2.5.dp.toPx()
+                  if (glowStrength > 0.01f) {
+                    drawRoundRect(
+                      color = activeAccent.copy(alpha = 0.28f * glowStrength),
+                      topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.62f, beamTop - 1.5.dp.toPx()),
+                      size = androidx.compose.ui.geometry.Size(beamW * 1.24f, beamH + 3.dp.toPx()),
+                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                    )
+                  }
+                  drawRoundRect(
+                    color = activeAccent,
+                    topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, beamTop),
+                    size = androidx.compose.ui.geometry.Size(beamW, beamH),
+                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
+                  )
+                }
+                BottomNavigationBarStyle.ChromaticHairlineDots -> {
+                  // Gliding hairline frame around the active tab
+                  val padY = 5.dp.toPx()
+                  val frameW = (slotW - 4.dp.toPx()).coerceAtLeast(32.dp.toPx())
+                  val frameH = (size.height - padY * 2f).coerceAtLeast(28.dp.toPx())
+                  val frameLeft = (centerX - frameW / 2f).coerceIn(insetPx, (size.width - insetPx - frameW).coerceAtLeast(insetPx))
+                  drawRoundRect(
+                    color = activeAccent.copy(alpha = if (isDarkTheme) 0.14f else 0.12f),
+                    topLeft = androidx.compose.ui.geometry.Offset(frameLeft, padY),
+                    size = androidx.compose.ui.geometry.Size(frameW, frameH),
+                    cornerRadius = cornerR,
+                  )
+                  drawRoundRect(
+                    color = activeAccent.copy(alpha = 0.78f),
+                    topLeft = androidx.compose.ui.geometry.Offset(frameLeft, padY),
+                    size = androidx.compose.ui.geometry.Size(frameW, frameH),
+                    cornerRadius = cornerR,
+                    style = Stroke(width = if (retroPalette != null) 1.5.dp.toPx() else 1.dp.toPx(), pathEffect = dashEffect),
+                  )
+                }
+                BottomNavigationBarStyle.HorizonColorBeamDock -> {
+                  // Top neon edge laser beam + soft downward wash
+                  if (glowStrength > 0.01f) {
+                    drawRect(
+                      brush = Brush.verticalGradient(
+                        colors = listOf(activeAccent.copy(alpha = 0.24f * glowStrength), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.85f,
+                      ),
+                      topLeft = androidx.compose.ui.geometry.Offset(slotLeft, 0f),
+                      size = androidx.compose.ui.geometry.Size(slotW, size.height * 0.85f),
+                    )
+                  }
+                  val beamW = 40.dp.toPx().coerceAtMost(slotW * 0.72f)
+                  val beamH = 3.dp.toPx()
+                  if (glowStrength > 0.01f) {
+                    drawRoundRect(
+                      color = activeAccent.copy(alpha = 0.30f * glowStrength),
+                      topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW * 0.62f, 0f),
+                      size = androidx.compose.ui.geometry.Size(beamW * 1.24f, beamH + 3.dp.toPx()),
+                      cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH),
+                    )
+                  }
+                  drawRoundRect(
+                    color = activeAccent,
+                    topLeft = androidx.compose.ui.geometry.Offset(centerX - beamW / 2f, 0f),
+                    size = androidx.compose.ui.geometry.Size(beamW, beamH),
+                    cornerRadius = if (retroPalette != null) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(beamH / 2f),
+                  )
+                }
+                BottomNavigationBarStyle.FloatingGlowOrb -> {
+                  // Crisp color-matched glowing rounded orb frame behind active tab
+                  val orbW = minOf(52.dp.toPx(), slotW - 6.dp.toPx()).coerceAtLeast(34.dp.toPx())
+                  val orbH = (size.height - 12.dp.toPx()).coerceAtLeast(30.dp.toPx())
+                  val orbLeft = centerX - orbW / 2f
+                  val orbTop = (size.height - orbH) / 2f
+                  val orbR =
+                    when {
+                      retroPalette != null -> androidx.compose.ui.geometry.CornerRadius.Zero
+                      sigPalette != null -> androidx.compose.ui.geometry.CornerRadius(sigPalette.controlCornerRadius.toPx())
+                      else -> androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+                    }
+                  if (glowStrength > 0.01f) {
+                    drawCircle(
+                      brush = Brush.radialGradient(
+                        colors = listOf(activeAccent.copy(alpha = 0.24f * glowStrength), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(centerX, size.height / 2f),
+                        radius = orbW * 0.85f,
+                      ),
+                      radius = orbW * 0.85f,
+                      center = androidx.compose.ui.geometry.Offset(centerX, size.height / 2f),
+                    )
+                  }
+                  drawRoundRect(
+                    color = activeAccent.copy(alpha = 0.82f),
+                    topLeft = androidx.compose.ui.geometry.Offset(orbLeft, orbTop),
+                    size = androidx.compose.ui.geometry.Size(orbW, orbH),
+                    cornerRadius = orbR,
+                    style = Stroke(width = if (retroPalette != null) 1.5.dp.toPx() else 1.25.dp.toPx(), pathEffect = dashEffect),
+                  )
+                }
+                BottomNavigationBarStyle.PrismExpandPill -> Unit
               }
-              .semantics { contentDescription = labels[index] },
-          )
+              this@drawWithContent.drawContent()
+            },
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(horizontal = 6.dp, vertical = 3.dp)
+              .clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            visibleTabs.forEachIndexed { index, tab ->
+              key(tab) {
+                val isSelected = index == selectedIndex
+                val perColor = tabColor(tab)
+                val targetContentColor =
+                  when {
+                    isSelected -> perColor
+                    isDotsStyle -> androidx.compose.ui.graphics.lerp(inactiveBaseTint, perColor, 0.45f)
+                    else -> inactiveBaseTint
+                  }
+                val contentColor by animateColorAsState(
+                  targetValue = targetContentColor,
+                  animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                  label = "nav_tab_content_color",
+                )
+                val iconOffsetY by animateFloatAsState(
+                  targetValue = if (isSelected && isSlimIconsOnly) -1.5f else 0f,
+                  animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+                  label = "nav_tab_lift",
+                )
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationY = iconOffsetY * density.density },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxHeight(),
+                  ) {
+                    MainTabIcon(tab, contentColor, null, iconSize)
+                    if (isDotsStyle) {
+                      Spacer(Modifier.height(4.dp))
+                      Box(
+                        modifier = Modifier
+                          .size(if (isSelected) 5.dp else 4.dp)
+                          .background(
+                            color = perColor.copy(alpha = if (isSelected) 1f else 0.55f),
+                            shape = if (retroPalette != null) RoundedCornerShape(0.dp) else CircleShape,
+                          ),
+                      )
+                    } else if (effectiveLabelFraction > 0f && !isSlimIconsOnly) {
+                      Spacer(Modifier.height(2.dp * effectiveLabelFraction))
+                      Box(
+                        modifier = Modifier
+                          .height(labelHeight * effectiveLabelFraction)
+                          .fillMaxWidth()
+                          .clipToBounds()
+                          .graphicsLayer { alpha = effectiveLabelFraction },
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Text(
+                          text = labels[index],
+                          style = labelStyle.copy(
+                            fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+                            fontSize = if (isOrbStyle) 9.sp else 10.sp,
+                          ),
+                          color = contentColor,
+                          maxLines = 1,
+                          softWrap = false,
+                          overflow = TextOverflow.Ellipsis,
+                          textAlign = TextAlign.Center,
+                          modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        // Interactive hit target row matching slot positions exactly
+        Row(
+          Modifier
+            .matchParentSize()
+            .padding(horizontal = 6.dp)
+            .selectableGroup(),
+        ) {
+          visibleTabs.forEachIndexed { index, tab ->
+            key(tab) {
+              Box(
+                Modifier
+                  .weight(1f)
+                  .fillMaxHeight()
+                  .then(if (tab == selectedTab) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
+                  .tvFocusHighlight(innerPillClipShape, focusedScale = 1.03f)
+                  .clip(innerPillClipShape)
+                  .selectable(
+                    selected = tab == selectedTab,
+                    role = Role.Tab,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
+                    if (tab != selectedTab) navigationHaptics.selection(true)
+                    onTabSelected(tab)
+                  }
+                  .semantics { contentDescription = labels[index] },
+              )
+            }
           }
         }
       }
     }
   }
 }
+
+private fun compactIconsOrTablet(isTablet: Boolean): Boolean = isTablet
 
 @Composable
 internal fun mainNavigationLabel(tab: MainScreen.MainTab): String =
