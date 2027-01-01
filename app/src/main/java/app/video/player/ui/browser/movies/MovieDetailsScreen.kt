@@ -127,6 +127,7 @@ import app.video.player.domain.playbackstate.repository.PlaybackStateRepository
 import app.video.player.domain.thumbnail.OnlineMoviePosterRepository
 import app.video.player.domain.thumbnail.ThumbnailRepository
 import app.video.player.preferences.BrowserPreferences
+import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
 import app.video.player.presentation.components.RemoteImage
 import app.video.player.repository.MediaFileRepository
@@ -191,6 +192,7 @@ data class MovieDetailsScreen(
     val wyzieSearchRepository = koinInject<WyzieSearchRepository>()
     val onlineMoviePosterRepo = koinInject<OnlineMoviePosterRepository>()
     val browserPreferences = koinInject<BrowserPreferences>()
+    val showFormatBadges by browserPreferences.showMovieDetailsFormatBadges.collectAsState()
     val thumbnailRepository = koinInject<ThumbnailRepository>()
     val playbackStateRepo = koinInject<PlaybackStateRepository>()
 
@@ -769,27 +771,29 @@ data class MovieDetailsScreen(
                   streamCounts = reportData.audioStreams.size to reportData.textStreams.size
                 }
               }
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = 24.dp)
-                  .animateContentSize(animationSpec = tween(durationMillis = 180)),
-                contentAlignment = Alignment.CenterStart,
-              ) {
-                Crossfade(
-                  targetState = mediaInfoBadges,
-                  animationSpec = tween(durationMillis = 180),
-                  label = "movie_badges_crossfade",
-                ) { badges ->
-                  if (badges.isNotEmpty()) {
-                    MediaFormatBadges(
-                      badges = badges,
-                      logoHeight = 20.dp,
-                      horizontalSpacing = 6.dp,
-                      verticalSpacing = 4.dp,
-                      foreground = MaterialTheme.colorScheme.onBackground,
-                      background = MaterialTheme.colorScheme.background,
-                    )
+              if (showFormatBadges) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp)
+                    .animateContentSize(animationSpec = tween(durationMillis = 180)),
+                  contentAlignment = Alignment.CenterStart,
+                ) {
+                  Crossfade(
+                    targetState = mediaInfoBadges,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "movie_badges_crossfade",
+                  ) { badges ->
+                    if (badges.isNotEmpty()) {
+                      MediaFormatBadges(
+                        badges = badges,
+                        logoHeight = 20.dp,
+                        horizontalSpacing = 6.dp,
+                        verticalSpacing = 4.dp,
+                        foreground = MaterialTheme.colorScheme.onBackground,
+                        background = MaterialTheme.colorScheme.background,
+                      )
+                    }
                   }
                 }
               }
@@ -1061,6 +1065,21 @@ data class MovieDetailsScreen(
                           else context.getString(R.string.movie_details_mark_unwatched)
                           Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = {
+                        Text(if (showFormatBadges) "Hide format badges" else "Show format badges")
+                      },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = if (showFormatBadges) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showMoreMenu = false
+                        browserPreferences.showMovieDetailsFormatBadges.set(!showFormatBadges)
                       },
                     )
                     DropdownMenuItem(

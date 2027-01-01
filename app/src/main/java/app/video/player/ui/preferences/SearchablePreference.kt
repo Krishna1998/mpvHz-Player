@@ -1766,6 +1766,16 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_show_movie_details_format_badges_title,
+          summaryRes = R.string.pref_show_movie_details_format_badges_summary,
+          keywords = listOf("movie", "details", "format", "badges", "hide", "show", "codec", "resolution", "audio", "subtitle", "srt", "hdr", "mediainfo"),
+          category = "Folders",
+          screen = FoldersPreferencesScreen,
+          targetRes = R.string.pref_show_movie_details_format_badges_title,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.ui_delete_folder_all_contents,
           keywords = listOf("delete", "folder", "all files", "media only"),
           category = "Folders",

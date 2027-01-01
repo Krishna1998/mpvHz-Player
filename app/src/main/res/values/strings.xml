@@ -187,6 +187,8 @@
   <string name="pref_hide_movies_in_video_folders_summary">Hide recognized movies, web series, and anime from video folders so they only appear in the Movies tab</string>
   <string name="pref_open_movie_details_on_tap_title">Open Movie Details on tap</string>
   <string name="pref_open_movie_details_on_tap_summary">Show backdrop, synopsis, and details screen before playing movies</string>
+  <string name="pref_show_movie_details_format_badges_title">Show format badges in Movie Details</string>
+  <string name="pref_show_movie_details_format_badges_summary">Display resolution, codec, audio, and subtitle badges below movie metadata</string>
   <string name="ui_movies">Movies</string>
   <string name="ui_play_movie">Play Movie</string>
   <string name="ui_resume_movie">Resume Movie</string>

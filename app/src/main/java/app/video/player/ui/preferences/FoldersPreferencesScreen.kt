@@ -527,6 +527,7 @@ object FoldersPreferencesScreen : Screen {
               val libraryShowMoviesTab by browserPreferences.libraryShowMoviesTab.collectAsState()
               val hideMoviesInVideoFolders by browserPreferences.hideMoviesInVideoFolders.collectAsState()
               val openMovieDetailsOnTap by browserPreferences.openMovieDetailsOnTap.collectAsState()
+              val showMovieDetailsFormatBadges by browserPreferences.showMovieDetailsFormatBadges.collectAsState()
               val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
               PreferenceCard {
                 SwitchPreference(
@@ -564,6 +565,19 @@ object FoldersPreferencesScreen : Screen {
                   summary = {
                     Text(
                       text = stringResource(R.string.pref_open_movie_details_on_tap_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                PreferenceDivider()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_show_movie_details_format_badges_title),
+                  value = showMovieDetailsFormatBadges,
+                  onValueChange = { browserPreferences.showMovieDetailsFormatBadges.set(it) },
+                  title = { Text(stringResource(R.string.pref_show_movie_details_format_badges_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_show_movie_details_format_badges_summary),
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
