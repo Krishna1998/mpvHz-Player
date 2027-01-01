@@ -928,6 +928,7 @@ private fun SeriesEpisodesBottomSheet(
     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 360.dp) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -1153,6 +1154,7 @@ private fun SeriesEpisodesBottomSheet(
           }
         }
       }
+    }
     }
   }
 }

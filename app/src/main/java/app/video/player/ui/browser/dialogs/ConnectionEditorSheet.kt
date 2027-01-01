@@ -160,6 +160,7 @@ internal fun ConnectionEditorSheet(
     sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.surfaceContainer,
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 420.dp) {
     Column(
       modifier =
         Modifier
@@ -376,6 +377,7 @@ internal fun ConnectionEditorSheet(
           Text(stringResource(R.string.ui_save), fontWeight = FontWeight.SemiBold)
         }
       }
+    }
     }
   }
 }

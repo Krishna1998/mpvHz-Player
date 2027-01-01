@@ -122,6 +122,7 @@ fun PlaylistActionSheet(
     dragHandle = { BottomSheetDefaults.DragHandle() },
     modifier = modifier,
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 260.dp) {
     Column(
       modifier =
         Modifier
@@ -228,6 +229,7 @@ fun PlaylistActionSheet(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
+    }
     }
   }
 

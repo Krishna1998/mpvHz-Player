@@ -1462,6 +1462,7 @@ internal fun YouTubeWatchSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
       ),
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 420.dp) {
     val activeStreamForList = resolvedStream
     LazyColumn(
       modifier =
@@ -2180,6 +2181,7 @@ internal fun YouTubeWatchSheet(
           }
         }
       }
+    }
     }
   }
 }

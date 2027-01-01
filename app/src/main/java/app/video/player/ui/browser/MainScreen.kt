@@ -704,7 +704,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               beyondViewportPageCount =
                 when {
                   !adjacentTabsWarm -> 0
-                  lowEndDevice -> 1
+                  lowEndDevice || LocalAppWallpaperActive.current -> 1
                   else -> (visibleTabs.size - 1).coerceIn(1, 4)
                 },
               userScrollEnabled = swipeBetweenMainTabs && !isTelevision,
@@ -1328,11 +1328,16 @@ internal fun ExpressivePillNavigationBar(
           effects = {
             liquidGlassEffects(
               glassSettings,
-              blurRadius = if (isSatin) 26.dp.toPx() else 10.dp.toPx(),
+              blurRadius = when {
+                isSatin && wallpaperActive -> 18.dp.toPx()
+                isSatin -> 26.dp.toPx()
+                wallpaperActive -> 8.dp.toPx()
+                else -> 10.dp.toPx()
+              },
               refractionHeight = 14.dp.toPx(),
               refractionAmount = 22.dp.toPx(),
               vibrant = !isSatin,
-              refractionEnabled = !isGlassReducedMotion,
+              refractionEnabled = !isGlassReducedMotion && !wallpaperActive,
             )
           },
           highlight = {

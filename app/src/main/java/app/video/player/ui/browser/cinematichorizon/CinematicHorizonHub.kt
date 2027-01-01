@@ -3835,6 +3835,7 @@ private fun BentoMediaActionSheet(
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     modifier = modifier,
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 320.dp) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -3954,6 +3955,7 @@ private fun BentoMediaActionSheet(
           onClick = onDelete,
         )
       }
+    }
     }
   }
 }

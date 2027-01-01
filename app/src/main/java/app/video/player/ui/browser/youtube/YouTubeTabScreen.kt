@@ -2111,6 +2111,7 @@ private fun YouTubeOptionsBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 460.dp) {
     CompositionLocalProvider(LocalKyantPlayerBackdrop provides sharedSheetBackdrop) {
       LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -2687,6 +2688,7 @@ private fun YouTubeOptionsBottomSheet(
           }
         }
       }
+    }
     }
   }
 
@@ -4347,6 +4349,7 @@ private fun YouTubeSubscriptionsPickerSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
       ),
   ) {
+    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 360.dp) {
     Column(
       modifier =
         Modifier
@@ -4490,6 +4493,7 @@ private fun YouTubeSubscriptionsPickerSheet(
           }
         }
       }
+    }
     }
   }
 }

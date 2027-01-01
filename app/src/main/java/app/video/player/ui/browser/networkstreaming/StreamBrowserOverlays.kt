@@ -117,10 +117,20 @@ internal fun BrowserTabSwitcherDialog(
   val visibleTabs = remember(tabs, showIncognitoOnly) { tabs.filter { it.isIncognito == showIncognitoOnly } }
   val incognitoAccent = Color(0xFFA855F7)
 
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  var visible by remember { mutableStateOf(reduceMotion) }
+  androidx.compose.runtime.LaunchedEffect(Unit) {
+    if (!visible) visible = true
+  }
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    AnimatedVisibility(
+      visible = visible,
+      enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(190)),
+      exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.97f, animationSpec = tween(120)),
+    ) {
     Surface(
       color = bg,
       modifier = Modifier.fillMaxSize(),
@@ -446,6 +456,7 @@ internal fun BrowserTabSwitcherDialog(
           }
         }
       }
+    }
     }
   }
 }

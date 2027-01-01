@@ -144,14 +144,21 @@ object DownloaderPreferencesScreen : Screen {
     val lifecycleOwner = LocalLifecycleOwner.current
     var isUpdatingPlugin by remember { mutableStateOf(false) }
 
+    var isFirstResume by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
+      // Wait for screen enter transition to settle before refreshing plugin status.
+      kotlinx.coroutines.delay(260)
       pluginClient.refreshStatus()
     }
     DisposableEffect(lifecycleOwner) {
       val observer =
         LifecycleEventObserver { _, event ->
           if (event == Lifecycle.Event.ON_RESUME) {
-            scope.launch { pluginClient.refreshStatus() }
+            if (isFirstResume) {
+              isFirstResume = false
+            } else {
+              scope.launch { pluginClient.refreshStatus() }
+            }
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)

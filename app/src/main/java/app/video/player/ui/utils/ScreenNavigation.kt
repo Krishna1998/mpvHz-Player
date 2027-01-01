@@ -220,14 +220,15 @@ private fun screenNavTransition(
   val alphaDuration = (duration * 0.72f).roundToInt().coerceAtLeast(1)
 
   if (seeThrough && effectiveStyle != NavigationAnimStyle.None) {
-    // Outgoing screen is gone before the incoming one appears, so they never overlap.
-    val exitDuration = (duration * 0.30f).roundToInt().coerceAtLeast(1)
-    val enterDuration = (duration - exitDuration).coerceAtLeast(1)
+    // Tight sequential fade-through over wallpapers: minimal tail overlap avoids both ghosting and dead gaps.
+    val exitDuration = (duration * 0.24f).roundToInt().coerceAtLeast(1)
+    val enterDelay = (duration * 0.14f).roundToInt()
+    val enterDuration = (duration - enterDelay).coerceAtLeast(1)
     val enter =
       fadeIn(
         tween(
           durationMillis = enterDuration,
-          delayMillis = exitDuration,
+          delayMillis = enterDelay,
           easing = NavigationEnterEasing,
         ),
       )
@@ -242,10 +243,10 @@ private fun screenNavTransition(
             animationSpec =
               tween(
                 durationMillis = enterDuration,
-                delayMillis = exitDuration,
+                delayMillis = enterDelay,
                 easing = NavigationEnterEasing,
               ),
-          ) { fullWidth -> fullWidth * sign / 16 }
+          ) { fullWidth -> fullWidth * sign / 18 }
         ) togetherWith exit
     }
   }

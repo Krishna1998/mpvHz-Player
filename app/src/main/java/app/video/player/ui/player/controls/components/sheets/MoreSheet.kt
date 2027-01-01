@@ -10,19 +10,23 @@
 package app.video.player.ui.player.controls.components.sheets
 
 import app.video.player.ui.player.PlaybackSession
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.liquidglass.rememberSurfaceIsDark
+import app.video.player.ui.theme.neoBrutalShadow
+import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
 import app.video.player.ui.theme.signaturePaletteOrNull
 import app.video.player.ui.theme.softClayHighlight
 import app.video.player.ui.theme.toBorderStroke
 import app.video.player.ui.theme.voidDashedBorder
 import app.video.player.ui.components.AppSlider as Slider
-import app.video.player.ui.components.IconSwitch
 import app.video.player.presentation.components.PlayerSheetCloseButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +47,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -128,18 +133,56 @@ fun MoreSheet(
   val moreStyle = rememberSurfaceInterfaceStyle()
   val moreRetro = moreStyle.retroPaletteOrNull()
   val moreSig = moreStyle.signaturePaletteOrNull()
+  val moreIsDark = rememberSurfaceIsDark()
   val moreBorderScale = rememberSurfaceBorderScale()
-  val moreCtrlShape = when {
-    moreRetro != null -> RoundedCornerShape(0.dp)
-    moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius)
-    else -> RoundedCornerShape(12.dp)
+  val moreCtrlCorner = when {
+    moreRetro != null -> 0.dp
+    moreSig != null -> moreSig.controlCornerRadius
+    else -> 14.dp
   }
+  val moreCtrlShape = RoundedCornerShape(moreCtrlCorner)
+  val moreIconBoxCorner = (moreCtrlCorner - 4.dp).coerceAtLeast(0.dp)
   val moreChipShape = when {
     moreRetro != null -> RoundedCornerShape(0.dp)
-    moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius)
+    moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius.coerceAtMost(10.dp))
     else -> RoundedCornerShape(10.dp)
   }
-  val moreBorderWidth = if (moreRetro != null) 1.5.dp else 1.dp
+  val moreBorderWidth = when {
+    moreRetro != null -> 1.5.dp
+    moreSig != null -> moreSig.borderWidth
+    else -> 1.dp
+  }
+  val moreAccent = moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary
+  val moreInk = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val moreMuted = moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+  val isMinimalMore = moreStyle == SurfaceInterfaceStyle.MinimalOutline
+  val isGlassOrSatinMore =
+    moreStyle == SurfaceInterfaceStyle.LiquidGlass || moreStyle == SurfaceInterfaceStyle.FrostedSatin
+  val moreInactiveTileBg = when {
+    moreRetro != null -> moreRetro.surfaceAlt
+    moreSig != null -> moreSig.surfaceAlt
+    isGlassOrSatinMore -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (moreIsDark) 0.09f else 0.06f)
+    isMinimalMore -> if (moreIsDark) Color(0xFF0D0D11) else Color(0xFFF8F9FB)
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (moreIsDark) 0.075f else 0.055f)
+  }
+  val moreActiveTileBg = moreAccent.copy(alpha = if (moreIsDark) 0.20f else 0.15f)
+  val moreInactiveIconBg = when {
+    moreRetro != null -> moreRetro.surfaceHighest
+    moreSig != null -> moreSig.surfaceHighest
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (moreIsDark) 0.08f else 0.065f)
+  }
+  val moreActiveIconBg = moreAccent.copy(alpha = if (moreIsDark) 0.26f else 0.18f)
+  val moreInactiveBorderColor = when {
+    moreRetro != null -> moreRetro.border
+    moreSig != null -> moreSig.border.copy(
+      alpha = if (moreSig.borderRespectsScale) (moreSig.border.alpha * moreBorderScale).coerceIn(0f, 1f) else moreSig.border.alpha,
+    )
+    isMinimalMore -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f * moreBorderScale.coerceAtLeast(0.5f))
+    isGlassOrSatinMore -> (if (moreIsDark) Color.White else Color.Black).copy(
+      alpha = (if (moreIsDark) 0.16f else 0.12f) * moreBorderScale.coerceAtLeast(0.4f),
+    )
+    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+  }
   val moreDashedSig = moreSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || moreBorderScale > 0f) }
   var isSleepTimerDialogShown by remember { mutableStateOf(false) }
 
@@ -179,10 +222,10 @@ fun MoreSheet(
           .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Quick actions grid (2nd row below clean header — never clips or overlaps title!)
+      // Quick actions grid (2nd row below clean header — clearly raised and sized for all themes)
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         @Composable
         fun QuickActionTile(
@@ -192,34 +235,26 @@ fun MoreSheet(
           enabled: Boolean = true,
           onClick: () -> Unit,
         ) {
-          val tint = when {
-            active -> moreRetro?.onPrimary ?: moreSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer
-            else -> moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary
-          }
+          val tileBorderColor = if (active) moreAccent else moreInactiveBorderColor
           Surface(
             onClick = onClick,
             enabled = enabled,
             shape = moreCtrlShape,
-            color = when {
-              active -> moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primaryContainer
-              else -> moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            contentColor = tint,
-            border = when {
-              moreRetro != null -> BorderStroke(1.5.dp, moreRetro.border)
-              moreSig?.useDashedBorders == true -> null
-              moreSig != null -> moreSig.toBorderStroke(moreBorderScale)
-              else -> null
-            },
+            color = if (active) moreActiveTileBg else moreInactiveTileBg,
+            contentColor = moreInk,
+            border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, tileBorderColor),
             modifier =
               Modifier
                 .weight(1f)
-                .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
+                .alpha(if (enabled) 1f else 0.48f)
+                .retroHardShadow(moreStyle, offset = 2.dp)
+                .neoBrutalShadow(moreStyle, offset = 2.dp, cornerRadius = moreCtrlCorner)
+                .softClayHighlight(moreStyle, cornerRadius = moreCtrlCorner)
                 .then(
                   if (moreDashedSig != null) {
                     Modifier.voidDashedBorder(
                       enabled = true,
-                      color = if (active) moreDashedSig.primary else moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
+                      color = tileBorderColor,
                       cornerRadius = moreDashedSig.controlCornerRadius,
                       strokeWidth = moreDashedSig.borderWidth,
                     )
@@ -229,16 +264,20 @@ fun MoreSheet(
                 ),
           ) {
             Column(
-              modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+              modifier =
+                Modifier
+                  .heightIn(min = 64.dp)
+                  .padding(horizontal = 4.dp, vertical = 11.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(3.dp),
+              verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             ) {
-              Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+              Icon(imageVector = icon, contentDescription = label, tint = moreAccent, modifier = Modifier.size(22.dp))
               Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                color = if (active) tint else (moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                color = moreInk,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
               )
             }
@@ -281,160 +320,167 @@ fun MoreSheet(
         }
       }
 
-      @Composable
-      fun MoreToggleRow(
-        icon: app.video.player.ui.icons.AppIcon,
-        label: String,
-        checked: Boolean,
-        enabled: Boolean = true,
-        onToggle: (Boolean) -> Unit,
-      ) {
-        val activeBorderColor = moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary
-        Surface(
-          onClick = { if (enabled) onToggle(!checked) },
-          enabled = enabled,
-          shape = moreCtrlShape,
-          color = when {
-            checked && moreRetro != null -> moreRetro.primary.copy(alpha = if (moreRetro.isDark) 0.22f else 0.14f)
-            checked && moreSig != null -> moreSig.primary.copy(alpha = if (moreSig.isDark) 0.20f else 0.14f)
-            checked -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            else -> moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh
-          },
-          contentColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
-          border = when {
-            moreRetro != null -> BorderStroke(1.5.dp, if (checked) moreRetro.primary else moreRetro.border)
-            moreSig?.useDashedBorders == true -> null
-            moreSig != null -> BorderStroke(moreSig.borderWidth, if (checked) moreSig.primary else moreSig.border)
-            else -> null
-          },
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
-              .then(
-                if (moreDashedSig != null) {
-                  Modifier.voidDashedBorder(
-                    enabled = true,
-                    color = if (checked) activeBorderColor else moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
-                    cornerRadius = moreDashedSig.controlCornerRadius,
-                    strokeWidth = moreDashedSig.borderWidth,
-                  )
-                } else {
-                  Modifier
-                },
-              ),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Icon(
-              imageVector = icon,
-              contentDescription = null,
-              tint = if (checked) activeBorderColor else (moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
-              modifier = Modifier.size(20.dp),
-            )
-            Text(
-              text = label,
-              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-              modifier = Modifier.weight(1f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            IconSwitch(
-              checked = checked,
-              onCheckedChange = null,
-              enabled = enabled,
-            )
-          }
+      data class MoreGridAction(
+        val icon: app.video.player.ui.icons.AppIcon,
+        val title: String,
+        val subtitle: String,
+        val active: Boolean,
+        val enabled: Boolean = true,
+        val showChevron: Boolean = false,
+        val onClick: () -> Unit,
+      )
+
+      val gridActions = buildList {
+        if (onToggleClearVoice != null) {
+          add(
+            MoreGridAction(
+              icon = Icons.RoundedFilled.GraphicEq,
+              title = "Clear Voice",
+              subtitle = "Dialogue focus",
+              active = clearVoiceEnabled,
+              enabled = equalizerEnabled,
+              onClick = { onToggleClearVoice(!clearVoiceEnabled) },
+            ),
+          )
+        }
+        if (onToggleNightWarmTint != null) {
+          add(
+            MoreGridAction(
+              icon = Icons.RoundedFilled.BrightnessLow,
+              title = "Night Warm",
+              subtitle = "Eye comfort",
+              active = nightWarmTintEnabled,
+              onClick = { onToggleNightWarmTint(!nightWarmTintEnabled) },
+            ),
+          )
+        }
+        if (onToggleDimOnLongPause != null) {
+          add(
+            MoreGridAction(
+              icon = Icons.RoundedFilled.VisibilityOff,
+              title = "Dim on Pause",
+              subtitle = "Auto dim screen",
+              active = dimOnLongPauseEnabled,
+              onClick = { onToggleDimOnLongPause(!dimOnLongPauseEnabled) },
+            ),
+          )
+        }
+        if (onOpenCastDialog != null) {
+          add(
+            MoreGridAction(
+              icon = Icons.RoundedFilled.Cast,
+              title = "Cast to TV",
+              subtitle = if (isCasting) "Casting • Manage" else "DLNA / Wireless",
+              active = isCasting,
+              showChevron = true,
+              onClick = onOpenCastDialog,
+            ),
+          )
         }
       }
 
-      if (onToggleClearVoice != null) {
-        MoreToggleRow(
-          icon = Icons.RoundedFilled.GraphicEq,
-          label = "Clear Voice (Dialogue Focus)",
-          checked = clearVoiceEnabled,
-          enabled = equalizerEnabled,
-          onToggle = onToggleClearVoice,
-        )
-      }
-      if (onToggleNightWarmTint != null) {
-        MoreToggleRow(
-          icon = Icons.RoundedFilled.BrightnessLow,
-          label = "Night Warm Tint (Eye Comfort)",
-          checked = nightWarmTintEnabled,
-          onToggle = onToggleNightWarmTint,
-        )
-      }
-      if (onToggleDimOnLongPause != null) {
-        MoreToggleRow(
-          icon = Icons.RoundedFilled.VisibilityOff,
-          label = "Dim Screen on Long Pause",
-          checked = dimOnLongPauseEnabled,
-          onToggle = onToggleDimOnLongPause,
-        )
-      }
-      if (onOpenCastDialog != null) {
-        Surface(
-          onClick = onOpenCastDialog,
-          shape = moreCtrlShape,
-          color = moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-          contentColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
-          border = when {
-            moreRetro != null -> BorderStroke(1.5.dp, moreRetro.border)
-            moreSig?.useDashedBorders == true -> null
-            moreSig != null -> moreSig.toBorderStroke(moreBorderScale)
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-          },
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .softClayHighlight(moreStyle, cornerRadius = moreSig?.controlCornerRadius ?: 12.dp)
-              .then(
-                if (moreDashedSig != null) {
-                  Modifier.voidDashedBorder(
-                    enabled = true,
-                    color = moreDashedSig.border.copy(alpha = (moreDashedSig.border.alpha * if (moreDashedSig.borderRespectsScale) moreBorderScale else 1f).coerceIn(0f, 1f)),
-                    cornerRadius = moreDashedSig.controlCornerRadius,
-                    strokeWidth = moreDashedSig.borderWidth,
-                  )
-                } else {
-                  Modifier
-                },
-              ),
+      if (gridActions.isNotEmpty()) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Cast,
-              contentDescription = null,
-              tint = if (isCasting) (moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary)
-              else (moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant),
-              modifier = Modifier.size(20.dp),
-            )
-            Text(
-              text = if (isCasting) "Casting to TV / DLNA (Manage)" else "Cast to TV / DLNA",
-              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-              modifier = Modifier.weight(1f),
-            )
-            Icon(
-              imageVector = Icons.RoundedFilled.ChevronRight,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
+          gridActions.chunked(2).forEach { rowItems ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              rowItems.forEach { action ->
+                val tileBorderColor = if (action.active) moreAccent else moreInactiveBorderColor
+                Surface(
+                  onClick = action.onClick,
+                  enabled = action.enabled,
+                  shape = moreCtrlShape,
+                  color = if (action.active) moreActiveTileBg else moreInactiveTileBg,
+                  contentColor = moreInk,
+                  border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, tileBorderColor),
+                  modifier =
+                    Modifier
+                      .weight(1f)
+                      .alpha(if (action.enabled) 1f else 0.48f)
+                      .retroHardShadow(moreStyle, offset = 2.dp)
+                      .neoBrutalShadow(moreStyle, offset = 2.dp, cornerRadius = moreCtrlCorner)
+                      .softClayHighlight(moreStyle, cornerRadius = moreCtrlCorner)
+                      .then(
+                        if (moreDashedSig != null) {
+                          Modifier.voidDashedBorder(
+                            enabled = true,
+                            color = tileBorderColor,
+                            cornerRadius = moreDashedSig.controlCornerRadius,
+                            strokeWidth = moreDashedSig.borderWidth,
+                          )
+                        } else {
+                          Modifier
+                        },
+                      ),
+                ) {
+                  Row(
+                    modifier =
+                      Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .size(34.dp)
+                          .clip(RoundedCornerShape(moreIconBoxCorner))
+                          .background(if (action.active) moreActiveIconBg else moreInactiveIconBg),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = action.icon,
+                        contentDescription = null,
+                        tint = if (action.active) moreAccent else moreMuted,
+                        modifier = Modifier.size(19.dp),
+                      )
+                    }
+                    Column(
+                      modifier = Modifier.weight(1f),
+                      verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                      Text(
+                        text = action.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                        color = moreInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = action.subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                        color = if (action.active) moreAccent else moreMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    if (action.showChevron) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.ChevronRight,
+                        contentDescription = null,
+                        tint = if (action.active) moreAccent else moreMuted,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
       Text(
         text = stringResource(R.string.player_sheets_stats_page_title),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = moreRetro?.muted ?: moreSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
+        color = moreMuted,
+        modifier = Modifier.padding(top = 2.dp),
       )
       LazyRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -462,8 +508,8 @@ fun MoreSheet(
             border = FilterChipDefaults.filterChipBorder(
               enabled = true,
               selected = isPageSelected,
-              borderColor = moreRetro?.border ?: moreSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
-              selectedBorderColor = moreRetro?.border ?: moreSig?.primary ?: MaterialTheme.colorScheme.primary,
+              borderColor = moreInactiveBorderColor,
+              selectedBorderColor = moreAccent,
               borderWidth = moreBorderWidth,
               selectedBorderWidth = moreBorderWidth,
             ),
@@ -501,10 +547,10 @@ fun MoreSheet(
             selected = isPageSelected,
             leadingIcon = null,
             colors = FilterChipDefaults.filterChipColors(
-              containerColor = moreRetro?.surfaceAlt ?: moreSig?.surfaceAlt ?: playerSheetSelectionColor(false),
-              labelColor = moreRetro?.ink ?: moreSig?.ink ?: MaterialTheme.colorScheme.onSurface,
-              selectedContainerColor = moreRetro?.primary ?: moreSig?.primary ?: MaterialTheme.colorScheme.primaryContainer,
-              selectedLabelColor = moreRetro?.onPrimary ?: moreSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryContainer,
+              containerColor = moreInactiveTileBg,
+              labelColor = moreInk,
+              selectedContainerColor = moreActiveTileBg,
+              selectedLabelColor = moreAccent,
             ),
           )
         }

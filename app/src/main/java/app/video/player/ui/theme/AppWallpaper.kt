@@ -12,6 +12,7 @@ package app.video.player.ui.theme
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.Crossfade
@@ -32,8 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -53,6 +52,7 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 val LocalAppWallpaperActive = compositionLocalOf { false }
 internal val LocalAppBackgroundBackdrop = staticCompositionLocalOf<Backdrop?> { null }
@@ -136,10 +136,13 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
   val isWallpaperActive = (activePreset != null && activePreset != WallpaperPreset.None) || isCustomImage
 
   var customBitmap by remember(wallpaperUri) { mutableStateOf<Bitmap?>(null) }
+  var blurredBitmap by remember(wallpaperUri) { mutableStateOf<Bitmap?>(null) }
+  var ambientFitBitmap by remember(wallpaperUri) { mutableStateOf<Bitmap?>(null) }
+  val quantizedBlur = remember(wallpaperBlur) { wallpaperBlur.roundToInt().coerceIn(0, 25) }
 
   LaunchedEffect(wallpaperUri, lowEnd) {
     if (isCustomImage) {
-      val maxDim = if (lowEnd) 1600 else 2560
+      val maxDim = if (lowEnd) 1440 else 1920
       customBitmap = withContext(Dispatchers.IO) {
         runCatching {
           decodeSampledWallpaper(context, wallpaperUri, maxDimensionPx = maxDim)
@@ -149,6 +152,33 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
       }
     } else {
       customBitmap = null
+      blurredBitmap = null
+      ambientFitBitmap = null
+    }
+  }
+
+  // Pre-blur once off the main thread so zero live full-screen Modifier.blur() passes run per frame.
+  LaunchedEffect(customBitmap, quantizedBlur, lowEnd) {
+    val src = customBitmap
+    if (src == null || quantizedBlur <= 0) {
+      blurredBitmap = null
+      return@LaunchedEffect
+    }
+    val blurMaxDim = if (lowEnd) 360 else 480
+    val radiusPx = (quantizedBlur * 0.65f).roundToInt().coerceIn(1, 20)
+    blurredBitmap = withContext(Dispatchers.Default) {
+      runCatching { blurBitmapFast(src, radiusPx = radiusPx, maxDim = blurMaxDim) }.getOrNull()
+    }
+  }
+
+  LaunchedEffect(customBitmap, wallpaperScaleMode) {
+    val src = customBitmap
+    if (src == null || wallpaperScaleMode != WallpaperScaleMode.Fit) {
+      ambientFitBitmap = null
+      return@LaunchedEffect
+    }
+    ambientFitBitmap = withContext(Dispatchers.Default) {
+      runCatching { blurBitmapFast(src, radiusPx = 12, maxDim = 240) }.getOrNull()
     }
   }
 
@@ -162,42 +192,39 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
           .background(MaterialTheme.colorScheme.background),
     ) {
       if (isWallpaperActive) {
-        val blurModifier = if (wallpaperBlur > 0f) Modifier.blur(wallpaperBlur.dp) else Modifier
         val contentScale = if (wallpaperScaleMode == WallpaperScaleMode.Fit) ContentScale.Fit else ContentScale.Crop
 
         if (activePreset != null && activePreset.gradientColors.isNotEmpty()) {
+          // Preset gradients are already smooth; skip GPU blur completely for zero overhead.
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .then(blurModifier)
               .background(Brush.linearGradient(activePreset.gradientColors)),
           )
         } else {
+          val displayedBitmap = if (quantizedBlur > 0) (blurredBitmap ?: customBitmap) else customBitmap
           Crossfade(
-            targetState = customBitmap,
-            animationSpec = tween(durationMillis = if (reduceMotion || lowEnd) 0 else 320),
+            targetState = displayedBitmap,
+            animationSpec = tween(durationMillis = if (reduceMotion || lowEnd) 0 else 280),
             label = "wallpaperCrossfade",
           ) { bmp ->
             if (bmp != null) {
               Box(modifier = Modifier.fillMaxSize()) {
-                // If the user selected Fit mode, render a blurred ambient fill behind it to avoid harsh black bars
+                // Pre-blurred tiny ambient fill in Fit mode avoids black bars with zero live blur shader.
                 if (wallpaperScaleMode == WallpaperScaleMode.Fit) {
+                  val fitFill = ambientFitBitmap ?: bmp
                   Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = fitFill.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .blur(if (lowEnd) 16.dp else 32.dp),
+                    modifier = Modifier.fillMaxSize(),
                   )
                 }
                 Image(
                   bitmap = bmp.asImageBitmap(),
                   contentDescription = null,
                   contentScale = contentScale,
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .then(blurModifier),
+                  modifier = Modifier.fillMaxSize(),
                 )
               }
             }
@@ -270,6 +297,83 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
 fun wallpaperAwareBackgroundColor(): Color {
   val isWallpaperActive = LocalAppWallpaperActive.current
   return if (isWallpaperActive) Color.Transparent else MaterialTheme.colorScheme.background
+}
+
+private fun blurBitmapFast(
+  source: Bitmap,
+  radiusPx: Int,
+  maxDim: Int,
+): Bitmap {
+  val srcW = source.width
+  val srcH = source.height
+  if (srcW <= 2 || srcH <= 2) return source
+  val maxSide = maxOf(srcW, srcH)
+  val scale = if (maxSide > maxDim) maxDim.toFloat() / maxSide else 1f
+  val w = (srcW * scale).roundToInt().coerceAtLeast(2)
+  val h = (srcH * scale).roundToInt().coerceAtLeast(2)
+
+  // Draw into a fresh ARGB_8888 canvas so RGB_565 or hardware-backed sources are safe to read.
+  val working = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+  Canvas(working).drawBitmap(source, null, android.graphics.Rect(0, 0, w, h), null)
+
+  val radius = radiusPx.coerceIn(1, (minOf(w, h) / 2 - 1).coerceAtLeast(1))
+  val pixels = IntArray(w * h)
+  val temp = IntArray(w * h)
+  working.getPixels(pixels, 0, w, 0, 0, w, h)
+  val div = radius * 2 + 1
+
+  // Two separable sliding-window box blur passes approximate a smooth Gaussian in O(W*H).
+  repeat(2) {
+    // Horizontal pass: pixels -> temp
+    for (y in 0 until h) {
+      val rowOffset = y * w
+      var sumR = 0
+      var sumG = 0
+      var sumB = 0
+      for (dx in -radius..radius) {
+        val px = pixels[rowOffset + dx.coerceIn(0, w - 1)]
+        sumR += (px shr 16) and 0xFF
+        sumG += (px shr 8) and 0xFF
+        sumB += px and 0xFF
+      }
+      for (x in 0 until w) {
+        temp[rowOffset + x] = (0xFF shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+        val outPx = pixels[rowOffset + (x - radius).coerceIn(0, w - 1)]
+        val inPx = pixels[rowOffset + (x + radius + 1).coerceIn(0, w - 1)]
+        sumR += ((inPx shr 16) and 0xFF) - ((outPx shr 16) and 0xFF)
+        sumG += ((inPx shr 8) and 0xFF) - ((outPx shr 8) and 0xFF)
+        sumB += (inPx and 0xFF) - (outPx and 0xFF)
+      }
+    }
+    // Vertical pass: temp -> pixels
+    for (x in 0 until w) {
+      var sumR = 0
+      var sumG = 0
+      var sumB = 0
+      for (dy in -radius..radius) {
+        val px = temp[dy.coerceIn(0, h - 1) * w + x]
+        sumR += (px shr 16) and 0xFF
+        sumG += (px shr 8) and 0xFF
+        sumB += px and 0xFF
+      }
+      for (y in 0 until h) {
+        pixels[y * w + x] = (0xFF shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+        val outPx = temp[(y - radius).coerceIn(0, h - 1) * w + x]
+        val inPx = temp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+        sumR += ((inPx shr 16) and 0xFF) - ((outPx shr 16) and 0xFF)
+        sumG += ((inPx shr 8) and 0xFF) - ((outPx shr 8) and 0xFF)
+        sumB += (inPx and 0xFF) - (outPx and 0xFF)
+      }
+    }
+  }
+
+  working.setPixels(pixels, 0, w, 0, 0, w, h)
+  val output = working.copy(Bitmap.Config.RGB_565, false)
+  if (output != null && output !== working) {
+    working.recycle()
+    return output
+  }
+  return working
 }
 
 private fun decodeSampledWallpaper(
