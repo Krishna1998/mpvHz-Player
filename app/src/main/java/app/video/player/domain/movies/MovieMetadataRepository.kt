@@ -52,6 +52,10 @@ data class MovieMetadata(
   val voteAverage: Double? = null,
   val imdbRating: Double? = null,
   val imdbRatingFetched: Boolean = false,
+  val creditsFetched: Boolean = false,
+  val genres: List<String> = emptyList(),
+  val directors: List<String> = emptyList(),
+  val cast: List<String> = emptyList(),
   val tmdbId: Int? = null,
   val sourcePath: String? = null,
   val isMovieOverride: Boolean? = null,
@@ -184,7 +188,9 @@ class MovieMetadataRepository(
             changed = true
           }
         }
-        val canBackfillImdb = !updated.imdbRatingFetched && updated.imdbRating == null &&
+        val needsCredits = !updated.creditsFetched &&
+          updated.genres.isEmpty() && updated.directors.isEmpty() && updated.cast.isEmpty()
+        val canBackfillImdb = ((!updated.imdbRatingFetched && updated.imdbRating == null) || needsCredits) &&
           (updated.tmdbId != null || !updated.imdbId.isNullOrBlank())
         if (canBackfillImdb) {
           val withRating = enrichImdbRating(updated, forceRefresh = false)
@@ -278,7 +284,9 @@ class MovieMetadataRepository(
         movieMeta = fetchEpisodeDetailsInto(movieMeta, targetSeasons)
       }
 
-      if (movieMeta.imdbRating == null && (movieMeta.tmdbId != null || !movieMeta.imdbId.isNullOrBlank())) {
+      if ((movieMeta.imdbRating == null || !movieMeta.creditsFetched) &&
+        (movieMeta.tmdbId != null || !movieMeta.imdbId.isNullOrBlank())
+      ) {
         movieMeta = enrichImdbRating(movieMeta, forceRefresh = forceRefresh)
       }
 
@@ -297,13 +305,17 @@ class MovieMetadataRepository(
       year = base.releaseYear,
       forceRefresh = forceRefresh,
     )
-    if (!lookup.resolved && lookup.rating == null) {
+    if (!lookup.resolved && lookup.rating == null && lookup.genres.isEmpty() && lookup.directors.isEmpty() && lookup.cast.isEmpty()) {
       return base
     }
     return base.copy(
       imdbId = lookup.imdbId ?: base.imdbId,
       imdbRating = lookup.rating ?: base.imdbRating,
       imdbRatingFetched = lookup.resolved || lookup.rating != null,
+      creditsFetched = lookup.resolved || lookup.genres.isNotEmpty() || lookup.directors.isNotEmpty() || lookup.cast.isNotEmpty(),
+      genres = if (lookup.genres.isNotEmpty()) lookup.genres else base.genres,
+      directors = if (lookup.directors.isNotEmpty()) lookup.directors else base.directors,
+      cast = if (lookup.cast.isNotEmpty()) lookup.cast else base.cast,
     )
   }
 
@@ -428,7 +440,7 @@ class MovieMetadataRepository(
     if (tmdb.mediaType.equals("tv", ignoreCase = true) && seasonsToEnrich.isNotEmpty()) {
       updated = fetchEpisodeDetailsInto(updated, seasonsToEnrich.distinct())
     }
-    if (updated.imdbRating == null) {
+    if (updated.imdbRating == null || !updated.creditsFetched) {
       updated = enrichImdbRating(updated, forceRefresh = true)
     }
     persistMetadata(pathKey, updated)

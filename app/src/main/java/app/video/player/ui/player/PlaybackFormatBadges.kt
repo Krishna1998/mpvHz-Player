@@ -327,7 +327,7 @@ internal fun subtitleFormatBadge(
   return PlaybackFormatBadge(
     label = format.uppercase(Locale.ROOT),
     asset = "subtitles/$format.svg",
-    artwork = BadgeArtwork.OnLight,
+    artwork = BadgeArtwork.ThemeInk,
     detail = detail,
   )
 }

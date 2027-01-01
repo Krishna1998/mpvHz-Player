@@ -4030,6 +4030,9 @@ private fun BentoMediaThumbnail(
   highDefinition: Boolean = false,
 ) {
   val thumbnailRepository = koinInject<ThumbnailRepository>()
+  val movieMetadataRepo = koinInject<MovieMetadataRepository>()
+  val browserPreferences = koinInject<BrowserPreferences>()
+  val metadataRevision by movieMetadataRepo.metadataRevision.collectAsState()
   val context = LocalContext.current
   val density = LocalDensity.current
   val isAudio = video.isAudio
@@ -4047,19 +4050,72 @@ private fun BentoMediaThumbnail(
       (if (isAudio) 372.dp else 244.dp).roundToPx()
     }
   }
+  val remoteMaxDim = if (highDefinition) 2048 else 1024
+  val memoryMeta = remember(video.path, isAudio, metadataRevision) {
+    if (isAudio) null else movieMetadataRepo.getMemoryCachedMetadata(video)
+  }
+  val metadataArtUrl = remember(memoryMeta) {
+    memoryMeta?.backdropUrl?.takeIf { it.isNotBlank() }
+      ?: memoryMeta?.posterUrl?.takeIf { it.isNotBlank() }
+  }
 
   val artworkUrl = video.artworkUrl
-  var thumbnail by remember(video.path, artworkUrl, highDefinition) {
+  var thumbnail by remember(video.path, artworkUrl, metadataArtUrl, highDefinition) {
+    val cachedMetaBitmap = metadataArtUrl?.let {
+      app.video.player.presentation.components.RemoteImageLoader.getFromMemory(it, remoteMaxDim)
+    }
     val cachedRemote =
       artworkUrl
         ?.takeIf { it.isNotBlank() }
         ?.let { app.video.player.presentation.components.RemoteImageLoader.getFromMemory(it) }
     mutableStateOf(
-      cachedRemote ?: thumbnailRepository.peekThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx),
+      cachedMetaBitmap
+        ?: if (metadataArtUrl != null) {
+          null
+        } else {
+          cachedRemote ?: thumbnailRepository.peekThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx)
+        },
     )
   }
 
-  LaunchedEffect(video.path, artworkUrl, highDefinition) {
+  LaunchedEffect(video.path, artworkUrl, metadataArtUrl, highDefinition, metadataRevision) {
+    if (!isAudio) {
+      val resolvedMetaUrl =
+        metadataArtUrl ?: if (memoryMeta == null) {
+          val diskMeta = withContext(Dispatchers.IO) { movieMetadataRepo.getCachedMetadata(video) }
+          val diskUrl = diskMeta?.backdropUrl?.takeIf { it.isNotBlank() }
+            ?: diskMeta?.posterUrl?.takeIf { it.isNotBlank() }
+          if (diskUrl != null) {
+            diskUrl
+          } else if (
+            diskMeta == null &&
+            browserPreferences.autoFetchOnlinePosters.get() &&
+            MovieClassifier.isActualMovie(video, null)
+          ) {
+            val fetched = runCatching { movieMetadataRepo.getOrFetchMetadata(video) }.getOrNull()
+            fetched?.backdropUrl?.takeIf { it.isNotBlank() }
+              ?: fetched?.posterUrl?.takeIf { it.isNotBlank() }
+          } else {
+            null
+          }
+        } else {
+          null
+        }
+
+      if (resolvedMetaUrl != null) {
+        val loadedMeta = app.video.player.presentation.components.RemoteImageLoader.load(
+          context = context,
+          client = app.video.player.network.SharedHttpClient.noCookies,
+          url = resolvedMetaUrl,
+          maxDimensionPx = remoteMaxDim,
+        )
+        if (loadedMeta != null) {
+          thumbnail = loadedMeta
+          return@LaunchedEffect
+        }
+      }
+    }
+
     if (thumbnail == null) {
       val resolved =
         if (!artworkUrl.isNullOrBlank()) {

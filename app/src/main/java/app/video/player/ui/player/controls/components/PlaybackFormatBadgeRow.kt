@@ -177,12 +177,14 @@ internal fun MediaFormatBadges(
   foreground: Color = MaterialTheme.colorScheme.onSurface,
   background: Color = MaterialTheme.colorScheme.surface,
   inkEdge: Color = Color.Unspecified,
+  horizontalSpacing: Dp = 8.dp,
+  verticalSpacing: Dp = 4.dp,
 ) {
   if (badges.isEmpty()) return
   FlowRow(
     modifier = modifier,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+    verticalArrangement = Arrangement.spacedBy(verticalSpacing),
   ) {
     badges.forEach { badge ->
       FormatBadge(

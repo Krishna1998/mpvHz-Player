@@ -86,6 +86,16 @@ data class ImdbRatingLookup(
   val imdbId: String?,
   val rating: Double?,
   val resolved: Boolean,
+  val genres: List<String> = emptyList(),
+  val directors: List<String> = emptyList(),
+  val cast: List<String> = emptyList(),
+)
+
+private data class CinemetaDetails(
+  val rating: Double?,
+  val genres: List<String>,
+  val directors: List<String>,
+  val cast: List<String>,
 )
 
 @Serializable
@@ -119,6 +129,9 @@ private data class CinemetaMeta(
   val type: String = "",
   val name: String = "",
   val imdbRating: String? = null,
+  val genres: List<String>? = null,
+  val director: List<String>? = null,
+  val cast: List<String>? = null,
   val videos: List<CinemetaVideo> = emptyList(),
 )
 
@@ -386,11 +399,32 @@ class WyzieSearchRepository(
   private val cinemetaBase = "https://v3-cinemeta.strem.io"
   private val idToTtCache = ConcurrentHashMap<Int, String>()
   private val imdbRatingCache = ConcurrentHashMap<String, Double>()
+  private val cinemetaDetailsCache = ConcurrentHashMap<String, CinemetaDetails>()
   private val imdbRatingNoValueUntil = ConcurrentHashMap<String, Long>()
   private val imdbMissCooldownMs = 6L * 60L * 60L * 1000L
 
   private fun parseImdbRating(raw: String?): Double? =
     raw?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.1..10.0 }
+
+  private fun cleanStringList(items: List<String>?, limit: Int = 10): List<String> =
+    items.orEmpty().map { it.trim() }.filter { it.isNotBlank() }.distinct().take(limit)
+
+  private fun cacheCinemetaMeta(ttId: String, meta: CinemetaMeta): CinemetaDetails {
+    val key = ttId.lowercase()
+    val rating = parseImdbRating(meta.imdbRating)
+    if (rating != null) {
+      imdbRatingCache[key] = rating
+      imdbRatingNoValueUntil.remove(key)
+    }
+    val details = CinemetaDetails(
+      rating = rating,
+      genres = cleanStringList(meta.genres, limit = 5),
+      directors = cleanStringList(meta.director, limit = 3),
+      cast = cleanStringList(meta.cast, limit = 8),
+    )
+    cinemetaDetailsCache[key] = details
+    return details
+  }
 
   suspend fun fetchImdbRating(
     imdbId: String?,
@@ -416,13 +450,19 @@ class WyzieSearchRepository(
       ttId = best.imdbId.lowercase()
       if (!forceRefresh && best.imdbRating != null) {
         imdbRatingCache[ttId] = best.imdbRating
-        return@withContext ImdbRatingLookup(imdbId = ttId, rating = best.imdbRating, resolved = true)
       }
     }
 
     if (!forceRefresh) {
-      imdbRatingCache[ttId]?.let { cached ->
-        return@withContext ImdbRatingLookup(imdbId = ttId, rating = cached, resolved = true)
+      cinemetaDetailsCache[ttId]?.let { cached ->
+        return@withContext ImdbRatingLookup(
+          imdbId = ttId,
+          rating = cached.rating,
+          resolved = true,
+          genres = cached.genres,
+          directors = cached.directors,
+          cast = cached.cast,
+        )
       }
       val missUntil = imdbRatingNoValueUntil[ttId]
       if (missUntil != null && System.currentTimeMillis() < missUntil) {
@@ -444,14 +484,23 @@ class WyzieSearchRepository(
         }
         val body = resp.body.string()
         val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
-        val rating = parseImdbRating(parsed.meta?.imdbRating)
-        if (rating != null) {
-          imdbRatingCache[ttId] = rating
-          imdbRatingNoValueUntil.remove(ttId)
-        } else {
+        val meta = parsed.meta
+        if (meta == null) {
+          imdbRatingNoValueUntil[ttId] = System.currentTimeMillis() + imdbMissCooldownMs
+          return@withContext ImdbRatingLookup(imdbId = ttId, rating = null, resolved = true)
+        }
+        val details = cacheCinemetaMeta(ttId, meta)
+        if (details.rating == null) {
           imdbRatingNoValueUntil[ttId] = System.currentTimeMillis() + imdbMissCooldownMs
         }
-        ImdbRatingLookup(imdbId = ttId, rating = rating, resolved = true)
+        ImdbRatingLookup(
+          imdbId = ttId,
+          rating = details.rating,
+          resolved = true,
+          genres = details.genres,
+          directors = details.directors,
+          cast = details.cast,
+        )
       }
     } catch (cancellation: CancellationException) {
       throw cancellation
@@ -1099,7 +1148,7 @@ class WyzieSearchRepository(
       val body = resp.body.string()
       val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
       val meta = parsed.meta ?: throw IOException("No meta for $ttId")
-      parseImdbRating(meta.imdbRating)?.let { imdbRatingCache[ttId.lowercase()] = it }
+      cacheCinemetaMeta(ttId, meta)
       val seasonMap = mutableMapOf<Int, MutableList<CinemetaVideo>>()
       meta.videos.forEach { v ->
         val s = v.season ?: return@forEach
@@ -1130,7 +1179,7 @@ class WyzieSearchRepository(
       val body = resp.body.string()
       val parsed = json.decodeFromString<CinemetaMetaResponse>(body)
       val meta = parsed.meta ?: return emptyList()
-      parseImdbRating(meta.imdbRating)?.let { imdbRatingCache[ttId.lowercase()] = it }
+      cacheCinemetaMeta(ttId, meta)
       return meta.videos.filter { it.season == season }
         .sortedBy { it.episode ?: it.number ?: 0 }
         .map { v ->

@@ -14,6 +14,7 @@ import app.video.player.ui.components.AppTooltipIconButton
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.text.format.Formatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -29,8 +30,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +42,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,8 +98,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -134,6 +142,7 @@ import app.video.player.ui.icons.Icons
 import app.video.player.ui.mediainfo.MediaInfoActivity
 import app.video.player.ui.mediainfo.overviewBadges
 import app.video.player.ui.player.controls.components.MediaFormatBadges
+import app.video.player.ui.player.resolutionBadge
 import app.video.player.ui.player.videoToFormatBadges
 import app.video.player.ui.utils.LocalBackStack
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
@@ -158,6 +167,7 @@ private data class EpisodePlaybackStatus(
   val progress: Float,
   val isWatched: Boolean,
   val lastPlayedTimestamp: Long,
+  val timeRemainingSeconds: Long = 0L,
 )
 
 /**
@@ -194,6 +204,7 @@ data class MovieDetailsScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var isLoadingEpisodes by remember { mutableStateOf(false) }
     var isWatched by remember { mutableStateOf(false) }
+    var singleMovieStatus by remember(videoPath) { mutableStateOf<EpisodePlaybackStatus?>(null) }
     var seriesEpisodes by remember {
       mutableStateOf<List<Pair<Video, MovieClassifier.SeriesEpisodeInfo>>>(emptyList())
     }
@@ -245,12 +256,14 @@ data class MovieDetailsScreen(
           val allDone = newMap.values.all { it.isWatched }
           withContext(Dispatchers.Main) {
             episodeStatusMap = newMap
+            singleMovieStatus = null
             isWatched = allDone
           }
         } else {
           val state = findPlaybackStateForVideo(resolved, statesByTitle)
           val status = computeEpisodeStatus(resolved, state, threshold, recentByKey)
           withContext(Dispatchers.Main) {
+            singleMovieStatus = status
             isWatched = status.isWatched
           }
         }
@@ -469,14 +482,18 @@ data class MovieDetailsScreen(
               .fillMaxSize()
               .verticalScroll(scrollState),
           ) {
-            // Backdrop Header (mpvium-style responsive height & natural bottom-edge blend)
+            // Backdrop Header (TopCenter face framing + top/bottom scrims + title overlay)
             val configuration = LocalConfiguration.current
             val isTablet = configuration.smallestScreenWidthDp >= 600
             val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val headerHeight = when {
-              isTablet && isLandscape -> 240.dp
-              isTablet -> 280.dp
-              else -> 320.dp
+              isTablet && isLandscape -> 250.dp
+              isTablet -> 290.dp
+              else -> 360.dp
+            }
+            val displayTitleText = currentMeta?.title?.takeIf { it.isNotBlank() } ?: currentVideo.displayName
+            val genresLine = remember(currentMeta?.genres) {
+              currentMeta?.genres?.take(4)?.joinToString(" · ").orEmpty()
             }
             Box(
               modifier = Modifier
@@ -494,7 +511,7 @@ data class MovieDetailsScreen(
                 if (!targetUrl.isNullOrBlank()) {
                   RemoteImage(
                     url = targetUrl,
-                    contentDescription = currentMeta?.title ?: currentVideo.displayName,
+                    contentDescription = displayTitleText,
                     contentScale = if (
                       isLandscape &&
                       currentMeta?.backdropUrl.isNullOrBlank() &&
@@ -504,6 +521,7 @@ data class MovieDetailsScreen(
                     } else {
                       ContentScale.Crop
                     },
+                    alignment = Alignment.TopCenter,
                     maxDimensionPx = 2048,
                     fadeInOnAsyncLoad = true,
                     modifier = Modifier.fillMaxSize(),
@@ -525,40 +543,114 @@ data class MovieDetailsScreen(
                 }
               }
 
-              // Natural edge blend at the bottom edge only: top ~65% stays vibrant
+              // Subtle top scrim for crisp status bar & Back button over bright backdrops
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(104.dp)
+                  .align(Alignment.TopCenter)
+                  .background(
+                    Brush.verticalGradient(
+                      0.0f to Color.Black.copy(alpha = 0.58f),
+                      1.0f to Color.Transparent,
+                    ),
+                  ),
+              )
+
+              // Bottom scrim blending into page background with title overlay
               Box(
                 modifier = Modifier
                   .fillMaxSize()
                   .background(
                     Brush.verticalGradient(
                       0.0f to Color.Transparent,
-                      0.65f to Color.Transparent,
-                      0.88f to MaterialTheme.colorScheme.background.copy(alpha = 0.70f),
+                      0.44f to Color.Transparent,
+                      0.78f to MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
                       1.0f to MaterialTheme.colorScheme.background,
                     ),
                   ),
               )
+
+              Column(
+                modifier = Modifier
+                  .align(Alignment.BottomStart)
+                  .fillMaxWidth()
+                  .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Text(
+                  text = displayTitleText,
+                  style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.5).sp,
+                    shadow = Shadow(
+                      color = Color.Black.copy(alpha = 0.65f),
+                      offset = Offset(0f, 2f),
+                      blurRadius = 12f,
+                    ),
+                  ),
+                  color = Color.White,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (genresLine.isNotBlank()) {
+                  Text(
+                    text = genresLine,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = FontWeight.SemiBold,
+                      letterSpacing = 0.2.sp,
+                      shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.6f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 8f,
+                      ),
+                    ),
+                    color = Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
             }
 
             // Movie / Series Details Content
             val bottomOverlayClearance = LocalNavigationBarHeight.current
+            val detailStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+            val detailRetro = detailStyle.retroPaletteOrNull()
+            val detailSig = detailStyle.signaturePaletteOrNull()
+            val detailDashed = detailSig?.useDashedBorders == true
+            val detailCardCorner = when {
+              detailRetro != null -> 0.dp
+              detailSig != null -> detailSig.cardCornerRadius.coerceAtMost(16.dp)
+              else -> 14.dp
+            }
+            val detailCardShape = RoundedCornerShape(detailCardCorner)
+            val detailCardBg = detailRetro?.surfaceAlt ?: detailSig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow
+            val detailCardBorder = when {
+              detailDashed -> null
+              detailRetro != null -> BorderStroke(1.5.dp, detailRetro.border)
+              detailSig != null -> BorderStroke(detailSig.borderWidth.coerceAtMost(1.5.dp), detailSig.border)
+              else -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+            }
             Column(
               modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 36.dp + bottomOverlayClearance),
-              verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(top = 4.dp, bottom = 36.dp + bottomOverlayClearance),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              // Top Metadata Chips (mpvium-style: Season/Episode counts + Year for series; Year/Duration/Res for movie)
+              // Top Metadata Chips (FlowRow prevents right-edge clipping; single resolution lives in format badges)
               val isClassifiedAsMovie = remember(currentVideo, currentMeta) {
                 MovieClassifier.isActualMovie(currentVideo, currentMeta)
               }
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+              @OptIn(ExperimentalLayoutApi::class)
+              FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
               ) {
                 MovieRatingBadge(
                   imdbRating = currentMeta?.imdbRating,
@@ -582,28 +674,29 @@ data class MovieDetailsScreen(
                   if (year != null) {
                     MovieMetaBadge(text = year)
                   }
-                  val duration = currentMeta?.durationFormatted?.takeIf { it.isNotBlank() }
-                    ?: currentVideo.durationFormatted.takeIf { it.isNotBlank() }
-                  if (duration != null) {
-                    MovieMetaBadge(text = duration)
+                  val compactDuration = remember(currentVideo.duration, currentMeta?.durationFormatted, currentVideo.durationFormatted) {
+                    if (currentVideo.duration > 0L) {
+                      formatCompactRuntime(currentVideo.duration)
+                    } else {
+                      currentMeta?.durationFormatted?.takeIf { it.isNotBlank() }
+                        ?: currentVideo.durationFormatted.takeIf { it.isNotBlank() }
+                    }
                   }
-                  val resolution = currentMeta?.resolution?.takeIf { it.isNotBlank() }
-                  if (resolution != null) {
-                    MovieMetaBadge(text = resolution)
+                  if (compactDuration != null) {
+                    MovieMetaBadge(text = compactDuration)
                   }
                 }
 
-                val detailsRetro = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-                val movieChipShape = if (detailsRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
+                val movieChipShape = if (detailRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
                 val movieChipBg = when {
-                  detailsRetro != null && isClassifiedAsMovie -> detailsRetro.primary
-                  detailsRetro != null -> detailsRetro.surfaceAlt
+                  detailRetro != null && isClassifiedAsMovie -> detailRetro.primary
+                  detailRetro != null -> detailRetro.surfaceAlt
                   isClassifiedAsMovie -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                   else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
                 }
                 val movieChipFg = when {
-                  detailsRetro != null && isClassifiedAsMovie -> detailsRetro.onPrimary
-                  detailsRetro != null -> detailsRetro.ink
+                  detailRetro != null && isClassifiedAsMovie -> detailRetro.onPrimary
+                  detailRetro != null -> detailRetro.ink
                   isClassifiedAsMovie -> MaterialTheme.colorScheme.onPrimaryContainer
                   else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -611,7 +704,7 @@ data class MovieDetailsScreen(
                 Surface(
                   shape = movieChipShape,
                   color = movieChipBg,
-                  border = detailsRetro?.let { BorderStroke(1.5.dp, it.border) },
+                  border = detailRetro?.let { BorderStroke(1.5.dp, it.border) },
                   modifier = Modifier
                     .clip(movieChipShape)
                     .clickable {
@@ -629,14 +722,14 @@ data class MovieDetailsScreen(
                     },
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                   ) {
                     Icon(
                       imageVector = Icons.RoundedFilled.Movie,
                       contentDescription = null,
-                      modifier = Modifier.size(14.dp),
+                      modifier = Modifier.size(13.dp),
                       tint = movieChipFg,
                     )
                     Text(
@@ -646,30 +739,40 @@ data class MovieDetailsScreen(
                       ),
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                       color = movieChipFg,
+                      maxLines = 1,
+                      softWrap = false,
                     )
                   }
                 }
               }
 
               var mediaInfoBadges by remember(currentVideo.path) {
-                mutableStateOf(videoToFormatBadges(currentVideo))
+                mutableStateOf(
+                  normalizeMovieDetailBadges(videoToFormatBadges(currentVideo), currentVideo.width, currentVideo.height),
+                )
+              }
+              var streamCounts by remember(currentVideo.path) {
+                mutableStateOf<Pair<Int, Int>?>(null)
               }
               LaunchedEffect(currentVideo.path, currentVideo.uri) {
-                val overview = withContext(Dispatchers.IO) {
+                val reportData = withContext(Dispatchers.IO) {
                   MediaInfoOps
                     .getMediaInfoReport(context, currentVideo.uri, currentVideo.displayName)
                     .getOrNull()
                     ?.data
-                    ?.overviewBadges(currentVideo.displayName)
                 }
-                if (!overview.isNullOrEmpty()) {
-                  mediaInfoBadges = overview
+                if (reportData != null) {
+                  val overview = reportData.overviewBadges(currentVideo.displayName)
+                  if (overview.isNotEmpty()) {
+                    mediaInfoBadges = normalizeMovieDetailBadges(overview, currentVideo.width, currentVideo.height)
+                  }
+                  streamCounts = reportData.audioStreams.size to reportData.textStreams.size
                 }
               }
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .heightIn(min = 28.dp)
+                  .heightIn(min = 24.dp)
                   .animateContentSize(animationSpec = tween(durationMillis = 180)),
                 contentAlignment = Alignment.CenterStart,
               ) {
@@ -681,30 +784,23 @@ data class MovieDetailsScreen(
                   if (badges.isNotEmpty()) {
                     MediaFormatBadges(
                       badges = badges,
-                      logoHeight = 24.dp,
-                      foreground = Color.White,
-                      background = MaterialTheme.colorScheme.surfaceContainerHigh,
+                      logoHeight = 20.dp,
+                      horizontalSpacing = 6.dp,
+                      verticalSpacing = 4.dp,
+                      foreground = MaterialTheme.colorScheme.onBackground,
+                      background = MaterialTheme.colorScheme.background,
                     )
                   }
                 }
               }
 
-              // Title
-              Text(
-                text = currentMeta?.title?.takeIf { it.isNotBlank() } ?: currentVideo.displayName,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                  fontWeight = FontWeight.Black,
-                  letterSpacing = (-0.5).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-              )
-
-              // Expandable Synopsis / Overview
+              // Expandable Synopsis / Overview (uses real text overflow check)
               val synopsisText = currentMeta?.synopsis?.takeIf { it.isNotBlank() }
                 ?: if (isRefreshing) stringResource(R.string.movie_details_fetching)
                 else stringResource(R.string.movie_details_no_synopsis)
 
-              var isSynopsisExpanded by remember { mutableStateOf(false) }
+              var isSynopsisExpanded by remember(synopsisText) { mutableStateOf(false) }
+              var canExpandSynopsis by remember(synopsisText) { mutableStateOf(false) }
               Column {
                 Text(
                   text = synopsisText,
@@ -714,9 +810,14 @@ data class MovieDetailsScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = if (isSynopsisExpanded) Int.MAX_VALUE else 4,
                   overflow = TextOverflow.Ellipsis,
+                  onTextLayout = { result ->
+                    if (!isSynopsisExpanded) {
+                      canExpandSynopsis = result.hasVisualOverflow
+                    }
+                  },
                   modifier = Modifier.animateContentSize(),
                 )
-                if (synopsisText.length > 180) {
+                if (canExpandSynopsis || isSynopsisExpanded) {
                   Text(
                     text = if (isSynopsisExpanded) "Show less" else "Read more",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -728,12 +829,14 @@ data class MovieDetailsScreen(
                 }
               }
 
-              Spacer(modifier = Modifier.height(6.dp))
+              Spacer(modifier = Modifier.height(2.dp))
 
-              // Prominent Play Button + More Options Menu (clean poster above)
-              val isRetroAction = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().isRetro
+              // Prominent Play / Resume Button + More Options Menu
+              val isRetroAction = detailRetro != null
               val actionButtonShape = if (isRetroAction) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
               val actionButtonBorder = if (isRetroAction) BorderStroke(2.dp, MaterialTheme.colorScheme.outline) else null
+              val movieStatus = singleMovieStatus
+              val showMovieResume = activeEpisode == null && movieStatus != null && !movieStatus.isWatched && movieStatus.progress > 0f
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -749,6 +852,7 @@ data class MovieDetailsScreen(
                   },
                   shape = actionButtonShape,
                   border = actionButtonBorder,
+                  contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                   colors = ButtonDefaults.buttonColors(
                     containerColor = if (allEpisodesWatched) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
                     contentColor = if (allEpisodesWatched) Color.White else MaterialTheme.colorScheme.onPrimary,
@@ -757,32 +861,74 @@ data class MovieDetailsScreen(
                     .weight(1f)
                     .height(52.dp),
                 ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.PlayArrow,
-                      contentDescription = null,
-                      modifier = Modifier.size(24.dp),
-                    )
-                    val playLabel = if (activeEpisode != null) {
-                      val (epVid, epInf) = activeEpisode
-                      val epKey = MovieMetadataRepository.episodeKey(epInf.season, epInf.episode)
-                      val epName = currentMeta?.episodeTitles?.get(epKey)?.takeIf { it.isNotBlank() }
-                        ?: epVid.displayName.substringBeforeLast('.')
-                      "Play S%02dE%02d: %s".format(epInf.season, epInf.episode, epName)
-                    } else {
-                      "Play"
+                  Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                      modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 16.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                      )
+                      if (showMovieResume && movieStatus != null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                          Text(
+                            text = "Resume",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            maxLines = 1,
+                          )
+                          val pct = (movieStatus.progress * 100f).toInt().coerceIn(1, 99)
+                          val leftLabel = movieStatus.timeRemainingSeconds
+                            .takeIf { it > 0L }
+                            ?.let { "${formatCompactRuntime(it * 1000L)} left · $pct%" }
+                            ?: "$pct%"
+                          Text(
+                            text = leftLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = (if (allEpisodesWatched) Color.White else MaterialTheme.colorScheme.onPrimary).copy(alpha = 0.80f),
+                            maxLines = 1,
+                          )
+                        }
+                      } else {
+                        val playLabel = if (activeEpisode != null) {
+                          val (epVid, epInf) = activeEpisode
+                          val epKey = MovieMetadataRepository.episodeKey(epInf.season, epInf.episode)
+                          val epName = currentMeta?.episodeTitles?.get(epKey)?.takeIf { it.isNotBlank() }
+                            ?: epVid.displayName.substringBeforeLast('.')
+                          "Play S%02dE%02d: %s".format(epInf.season, epInf.episode, epName)
+                        } else {
+                          "Play"
+                        }
+                        Text(
+                          text = playLabel,
+                          style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                          ),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
                     }
-                    Text(
-                      text = playLabel,
-                      style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                      ),
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
+                    if (showMovieResume && movieStatus != null) {
+                      Box(
+                        modifier = Modifier
+                          .align(Alignment.BottomStart)
+                          .fillMaxWidth()
+                          .height(3.dp)
+                          .background(Color.Black.copy(alpha = 0.22f)),
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .fillMaxWidth(movieStatus.progress.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        )
+                      }
+                    }
                   }
                 }
 
@@ -936,6 +1082,225 @@ data class MovieDetailsScreen(
                         showDeleteDialog = true
                       },
                     )
+                  }
+                }
+              }
+
+              // 1-tap Quick Actions Row
+              val targetActionVideo = activeEpisode?.first ?: currentVideo
+              val openMediaInfo = {
+                runCatching {
+                  context.startActivity(
+                    Intent(context, MediaInfoActivity::class.java).apply {
+                      action = Intent.ACTION_VIEW
+                      data = targetActionVideo.uri
+                    },
+                  )
+                }.onFailure {
+                  Toast.makeText(context, "Unable to open file details", Toast.LENGTH_SHORT).show()
+                }
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+              ) {
+                DetailQuickActionTile(
+                  icon = Icons.RoundedFilled.Info,
+                  label = "Info",
+                  onClick = { openMediaInfo() },
+                  modifier = Modifier.weight(1f),
+                )
+                DetailQuickActionTile(
+                  icon = Icons.RoundedFilled.CheckCircle,
+                  label = if (isWatched) "Watched" else "Watch",
+                  iconTint = if (isWatched) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
+                  onClick = {
+                    val newWatched = !isWatched
+                    val targets = if (seriesEpisodes.isNotEmpty()) seriesEpisodes.map { it.first } else listOf(currentVideo)
+                    coroutineScope.launch {
+                      PlaybackStateOps.setWatched(targets, newWatched)
+                      computePlaybackSnapshot(currentVideo, seriesEpisodes)
+                      val msg = if (newWatched) context.getString(R.string.movie_details_mark_watched)
+                      else context.getString(R.string.movie_details_mark_unwatched)
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                  },
+                  modifier = Modifier.weight(1f),
+                )
+                DetailQuickActionTile(
+                  icon = Icons.RoundedFilled.Edit,
+                  label = "Edit",
+                  onClick = { showEditDialog = true },
+                  modifier = Modifier.weight(1f),
+                )
+                DetailQuickActionTile(
+                  icon = Icons.RoundedFilled.Search,
+                  label = "Match",
+                  onClick = { showFixMatchDialog = true },
+                  modifier = Modifier.weight(1f),
+                )
+                DetailQuickActionTile(
+                  icon = Icons.RoundedFilled.Share,
+                  label = "Share",
+                  onClick = {
+                    MediaUtils.shareVideos(context, listOf(targetActionVideo))
+                  },
+                  modifier = Modifier.weight(1f),
+                )
+              }
+
+              // Cast & Director Card (sourced from Cinemeta metadata response; zero extra API calls)
+              val directors = currentMeta?.directors.orEmpty()
+              val cast = currentMeta?.cast.orEmpty()
+              if (directors.isNotEmpty() || cast.isNotEmpty()) {
+                Surface(
+                  shape = detailCardShape,
+                  color = detailCardBg,
+                  border = detailCardBorder,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                      if (detailDashed && detailSig != null) {
+                        Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = detailSig.border,
+                          cornerRadius = detailCardCorner,
+                          strokeWidth = 1.dp,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    )
+                    .then(
+                      when {
+                        detailRetro != null -> Modifier.retroHardShadow(detailStyle, offset = 2.dp)
+                        detailSig?.hardShadowColor != null ->
+                          Modifier.neoBrutalShadow(detailStyle, offset = 2.dp, cornerRadius = detailCardCorner)
+                        else -> Modifier
+                      },
+                    ),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = "CAST & CREW",
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                      ),
+                      color = detailRetro?.primary ?: detailSig?.primary ?: MaterialTheme.colorScheme.primary,
+                    )
+                    if (directors.isNotEmpty()) {
+                      Text(
+                        text = "Directed by ${directors.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
+                    if (cast.isNotEmpty()) {
+                      @OptIn(ExperimentalLayoutApi::class)
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                      ) {
+                        cast.take(8).forEach { member ->
+                          val pillCorner = if (detailRetro != null) 0.dp else 8.dp
+                          Surface(
+                            shape = RoundedCornerShape(pillCorner),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                            border = detailRetro?.let { BorderStroke(1.dp, it.border) },
+                          ) {
+                            Text(
+                              text = member,
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                              color = MaterialTheme.colorScheme.onSurface,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Compact File Details Card (tap to open full MediaInfoActivity)
+              val fileSizeLabel = remember(targetActionVideo.size) {
+                targetActionVideo.size.takeIf { it > 0L }?.let { Formatter.formatShortFileSize(context, it) }
+              }
+              val folderName = remember(targetActionVideo.path, targetActionVideo.bucketDisplayName) {
+                targetActionVideo.bucketDisplayName.takeIf { it.isNotBlank() }
+                  ?: File(targetActionVideo.path).parentFile?.name.orEmpty()
+              }
+              val tracksSummary = remember(fileSizeLabel, streamCounts) {
+                buildList {
+                  fileSizeLabel?.let(::add)
+                  streamCounts?.let { (audioCount, subCount) ->
+                    if (audioCount > 0) add("$audioCount Audio")
+                    if (subCount > 0) add("$subCount Sub${if (subCount > 1) "s" else ""}")
+                  }
+                }.joinToString(" · ")
+              }
+              Surface(
+                shape = detailCardShape,
+                color = detailCardBg,
+                border = detailCardBorder,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .then(
+                    if (detailDashed && detailSig != null) {
+                      Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = detailSig.border,
+                        cornerRadius = detailCardCorner,
+                        strokeWidth = 1.dp,
+                      )
+                    } else {
+                      Modifier
+                    },
+                  )
+                  .then(
+                    when {
+                      detailRetro != null -> Modifier.retroHardShadow(detailStyle, offset = 2.dp)
+                      detailSig?.hardShadowColor != null ->
+                        Modifier.neoBrutalShadow(detailStyle, offset = 2.dp, cornerRadius = detailCardCorner)
+                      else -> Modifier
+                    },
+                  )
+                  .clip(detailCardShape)
+                  .clickable { openMediaInfo() },
+              ) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "FILE DETAILS",
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                      ),
+                      color = detailRetro?.primary ?: detailSig?.primary ?: MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                      text = "View all ›",
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  DetailKeyValueRow(label = "File", value = targetActionVideo.displayName)
+                  if (tracksSummary.isNotBlank()) {
+                    DetailKeyValueRow(label = "Info", value = tracksSummary)
+                  }
+                  if (folderName.isNotBlank()) {
+                    DetailKeyValueRow(label = "Folder", value = "/$folderName")
                   }
                 }
               }
@@ -1290,10 +1655,17 @@ private fun computeEpisodeStatus(
   val isWatched = state.hasBeenWatched ||
     (watchedThreshold > 0 && rawProgress >= watchedThreshold / 100f)
 
+  val timeRemSec = if (!isWatched && durationSeconds > 0L) {
+    state.timeRemaining.toLong().takeIf { it > 0L } ?: (durationSeconds - watchedSeconds).coerceAtLeast(0L)
+  } else {
+    0L
+  }
+
   return EpisodePlaybackStatus(
     progress = if (isWatched) 1f else rawProgress,
     isWatched = isWatched,
     lastPlayedTimestamp = recentTs,
+    timeRemainingSeconds = timeRemSec,
   )
 }
 
@@ -1434,6 +1806,134 @@ internal fun EpisodeThumbnail(
       )
     }
   }
+}
+
+@Composable
+private fun DetailQuickActionTile(
+  icon: app.video.player.ui.icons.AppIcon,
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  iconTint: Color = MaterialTheme.colorScheme.primary,
+) {
+  val style = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val useDashed = sig?.useDashedBorders == true
+  val corner = when {
+    retro != null -> 0.dp
+    sig != null -> (sig.controlCornerRadius * 0.9f).coerceIn(6.dp, 14.dp)
+    else -> 12.dp
+  }
+  val shape = RoundedCornerShape(corner)
+  Surface(
+    shape = shape,
+    color = retro?.surfaceAlt ?: sig?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow,
+    border = when {
+      useDashed -> null
+      retro != null -> BorderStroke(1.5.dp, retro.border)
+      sig != null -> BorderStroke(sig.borderWidth.coerceAtMost(1.5.dp), sig.border)
+      else -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
+    },
+    modifier = modifier
+      .then(
+        if (useDashed && sig != null) {
+          Modifier.voidDashedBorder(enabled = true, color = sig.border, cornerRadius = corner, strokeWidth = 1.dp)
+        } else {
+          Modifier
+        },
+      )
+      .then(
+        when {
+          retro != null -> Modifier.retroHardShadow(style, offset = 1.5.dp)
+          sig?.hardShadowColor != null ->
+            Modifier.neoBrutalShadow(style, offset = 1.5.dp, cornerRadius = corner)
+          else -> Modifier
+        },
+      )
+      .clip(shape)
+      .clickable(onClick = onClick),
+  ) {
+    Column(
+      modifier = Modifier.padding(vertical = 9.dp, horizontal = 2.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = iconTint,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = 10.sp,
+          fontWeight = FontWeight.Bold,
+        ),
+        color = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        softWrap = false,
+      )
+    }
+  }
+}
+
+@Composable
+private fun DetailKeyValueRow(
+  label: String,
+  value: String,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = androidx.compose.ui.text.style.TextAlign.End,
+      modifier = Modifier.weight(1f),
+    )
+  }
+}
+
+private fun formatCompactRuntime(durationMs: Long): String {
+  val totalMinutes = (durationMs / 60_000L).coerceAtLeast(1L)
+  val hours = totalMinutes / 60L
+  val minutes = totalMinutes % 60L
+  return when {
+    hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+    hours > 0L -> "${hours}h"
+    else -> "${minutes}m"
+  }
+}
+
+private fun normalizeMovieDetailBadges(
+  badges: List<app.video.player.ui.player.PlaybackFormatBadge>,
+  width: Int,
+  height: Int,
+): List<app.video.player.ui.player.PlaybackFormatBadge> {
+  val isCinema1080 = maxOf(width, height) >= 1920 && minOf(width, height) in 760..1079
+  val isCinema720 = maxOf(width, height) in 1280..1919 && minOf(width, height) in 500..719
+  return badges.map { badge ->
+    when {
+      isCinema1080 && badge.label.endsWith("p") && badge.label != "1080p" && badge.label.dropLast(1).toIntOrNull() in 760..1079 ->
+        resolutionBadge(1920, 1080)
+      isCinema720 && badge.label.endsWith("p") && badge.label != "720p" && badge.label.dropLast(1).toIntOrNull() in 500..719 ->
+        resolutionBadge(1280, 720)
+      else -> badge
+    }
+  }.distinctBy { it.label }
 }
 
 @Composable
