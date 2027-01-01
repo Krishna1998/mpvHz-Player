@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +87,10 @@ fun AppAlertDialog(
     sig != null -> androidx.compose.foundation.shape.RoundedCornerShape(sig.cardCornerRadius)
     else -> shape
   }
-  val styledBg = retro?.surface ?: sig?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
+  val rawStyledBg = retro?.surface ?: sig?.surface ?: interfaceStyle.styledSolidBackground(isDark, containerColor)
+  // Dialog windows sit directly over live content without a dedicated backdrop blur,
+  // so composite translucent styles (e.g. FrostedSatin) over surface to avoid text bleed.
+  val styledBg = if (rawStyledBg.alpha < 0.99f) rawStyledBg.compositeOver(colors.surfaceContainerHigh) else rawStyledBg
   val styledBorder = if (glassActive || sig?.useDashedBorders == true) null else {
     retro?.let { BorderStroke(2.dp, it.border) }
       ?: interfaceStyle.styledBorderStroke(isDark, borderScale)
@@ -100,7 +104,7 @@ fun AppAlertDialog(
   val hasHeader = title != null || icon != null
   val sections = (if (hasHeader) 1 else 0) + (if (text != null) 1 else 0) + 1
   val bodyIndex = if (hasHeader) 1 else 0
-  val flatSectionBg = glassActive || retro != null || sig != null
+  val flatSectionBg = true
   val sectionDividerColor = retro?.border?.copy(alpha = 0.30f) ?: sig?.border?.copy(alpha = 0.35f)
   BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier, properties = properties) {
     Surface(

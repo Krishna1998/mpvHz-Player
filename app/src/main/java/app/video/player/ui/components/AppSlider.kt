@@ -179,15 +179,14 @@ fun AppSlider(
                     },
                   ),
             ) {
-              if (fraction > 0f) {
-                Box(
-                  modifier =
-                    Modifier
-                      .fillMaxWidth(fraction)
-                      .height(trackHeight)
-                      .background(activeColor, trackShape),
-                )
-              }
+              val fillFraction = if (fraction > 0f) fraction.coerceAtLeast(0.06f) else 0.04f
+              Box(
+                modifier =
+                  Modifier
+                    .fillMaxWidth(fillFraction)
+                    .height(trackHeight)
+                    .background(if (fraction > 0f) activeColor else activeColor.copy(alpha = 0.45f), trackShape),
+              )
             }
           }
         },

@@ -2,6 +2,9 @@ package app.video.player.ui.preferences.components
 
 import androidx.compose.foundation.layout.Box
 import app.video.player.ui.liquidglass.liquidGlassActive
+import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -41,7 +44,9 @@ fun AppSliderPreference(
   if (!availability.visible) return
   val canChange = enabled && availability.enabled
   val glassEnabled = liquidGlassActive()
-  if (!glassEnabled) {
+  val interfaceStyle = rememberSurfaceInterfaceStyle()
+  val useCustomSlider = glassEnabled || interfaceStyle.retroPaletteOrNull() != null || interfaceStyle.signaturePaletteOrNull() != null
+  if (!useCustomSlider) {
     ExpressivePreferenceItem(modifier = modifier) {
       me.zhanghai.compose.preference.SliderPreference(
       value = value,

@@ -12,8 +12,12 @@ package app.video.player.ui.preferences.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -52,30 +56,72 @@ fun PlayerButtonChip(
   badgeColor: Color? = null,
 ) {
   val label = getPlayerButtonLabel(button) // Kept for accessibility
-  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val style = rememberSurfaceInterfaceStyle()
+  val chipRetro = style.retroPaletteOrNull()
+  val chipSig = style.signaturePaletteOrNull()
+  val borderScale = rememberSurfaceBorderScale()
+  val chipCorner = when {
+    chipRetro != null -> 0.dp
+    chipSig != null -> chipSig.controlCornerRadius
+    else -> 12.dp
+  }
+  val chipShape = if (chipRetro != null || chipSig != null) RoundedCornerShape(chipCorner) else MaterialTheme.shapes.medium
+  val dashedSig = chipSig?.takeIf { it.useDashedBorders }
+  val chipBorder = when {
+    dashedSig != null -> null
+    chipRetro != null -> BorderStroke(1.5.dp, chipRetro.border)
+    chipSig != null -> chipSig.toBorderStroke(borderScale)
+    enabled -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    else -> null
+  }
+  val previewOnly = onClick == null
 
   Box(
-    modifier = Modifier.padding(4.dp), // Padding for the badge
+    modifier = Modifier.padding(if (previewOnly) 2.dp else 4.dp), // Tighter spacing in overview rows
   ) {
     Card(
-      modifier = Modifier, // Let the card wrap its content
-      shape = if (chipRetro != null) RoundedCornerShape(0.dp) else MaterialTheme.shapes.medium,
-      border = chipRetro?.let { BorderStroke(1.5.dp, it.border) },
-      elevation = CardDefaults.cardElevation(defaultElevation = if (chipRetro != null || !enabled) 0.dp else 1.dp),
+      modifier = Modifier.voidDashedBorder(
+        enabled = dashedSig != null,
+        color = dashedSig?.border ?: MaterialTheme.colorScheme.outlineVariant,
+        cornerRadius = chipCorner,
+        strokeWidth = dashedSig?.borderWidth ?: 1.dp,
+      ),
+      shape = chipShape,
+      border = chipBorder,
+      elevation = CardDefaults.cardElevation(defaultElevation = if (chipRetro != null || chipSig != null || !enabled || previewOnly) 0.dp else 1.dp),
       colors =
         CardDefaults.cardColors(
           containerColor =
             when {
               chipRetro != null && enabled -> chipRetro.surfaceAlt
               chipRetro != null -> chipRetro.surface
-              enabled -> MaterialTheme.colorScheme.surfaceVariant
+              chipSig != null && enabled -> chipSig.surfaceAlt
+              chipSig != null -> chipSig.surface
+              enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
               else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             },
           contentColor =
-            if (enabled) {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            when {
+              !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+              chipRetro != null -> chipRetro.ink
+              chipSig != null -> chipSig.ink
+              else -> MaterialTheme.colorScheme.onSurface
+            },
+          disabledContainerColor =
+            when {
+              chipRetro != null && enabled -> chipRetro.surfaceAlt
+              chipRetro != null -> chipRetro.surface
+              chipSig != null && enabled -> chipSig.surfaceAlt
+              chipSig != null -> chipSig.surface
+              enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+              else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            },
+          disabledContentColor =
+            when {
+              !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+              chipRetro != null -> chipRetro.ink
+              chipSig != null -> chipSig.ink
+              else -> MaterialTheme.colorScheme.onSurface
             },
         ),
       onClick = { onClick?.invoke() },
@@ -85,8 +131,11 @@ fun PlayerButtonChip(
       Box(
         modifier =
           Modifier
-            .defaultMinSize(minWidth = 56.dp, minHeight = 56.dp) // Smaller min size
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .defaultMinSize(
+              minWidth = if (previewOnly) 48.dp else 56.dp,
+              minHeight = if (previewOnly) 48.dp else 56.dp,
+            )
+            .padding(horizontal = if (previewOnly) 8.dp else 12.dp, vertical = 8.dp),
         // Padding inside the card
         contentAlignment = Alignment.Center,
       ) {

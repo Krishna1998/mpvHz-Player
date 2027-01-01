@@ -114,25 +114,27 @@ internal fun settingsFrostedCardColor(
     return when (interfaceStyle) {
       app.video.player.preferences.SurfaceInterfaceStyle.MinimalOutline -> {
         val base = if (isDark) Color(0xFF060608) else Color(0xFFFFFFFF)
-        lerp(base, colors.primary, if (isDark) 0.14f else 0.10f)
+        lerp(base, colors.primary, if (isDark) 0.12f else 0.08f)
       }
       app.video.player.preferences.SurfaceInterfaceStyle.AmoledMatte -> {
         val base = if (isDark) Color(0xFF141518) else Color(0xFFE8EAED)
-        lerp(base, colors.primaryContainer, 0.36f)
+        lerp(base, colors.primary, if (isDark) 0.14f else 0.10f)
       }
       app.video.player.preferences.SurfaceInterfaceStyle.MaterialExpressive ->
-        colors.secondaryContainer
+        lerp(colors.surfaceContainerLow, colors.primary, if (isDark) 0.14f else 0.10f)
       app.video.player.preferences.SurfaceInterfaceStyle.FrostedSatin ->
-        lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.30f).copy(
+        lerp(colors.surfaceContainerHigh, colors.primary, if (isDark) 0.16f else 0.10f).copy(
           alpha = if (wallpaperActive) 0.56f else if (isDark) 0.72f else 0.84f,
         )
       app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass ->
-        colors.primaryContainer.copy(alpha = if (wallpaperActive) 0.42f else 0.52f)
+        lerp(colors.surfaceContainerHigh, colors.primary, if (isDark) 0.18f else 0.12f).copy(
+          alpha = if (wallpaperActive) 0.42f else 0.54f,
+        )
       app.video.player.preferences.SurfaceInterfaceStyle.Retro,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroArcade,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroGameBoy,
       app.video.player.preferences.SurfaceInterfaceStyle.RetroSnes,
-      -> colors.primaryContainer
+      -> lerp(colors.surfaceContainerHigh, colors.primary, 0.14f)
       app.video.player.preferences.SurfaceInterfaceStyle.NeoBrutalPop,
       app.video.player.preferences.SurfaceInterfaceStyle.VoidDotRed,
       app.video.player.preferences.SurfaceInterfaceStyle.SwissStudio,
@@ -140,7 +142,7 @@ internal fun settingsFrostedCardColor(
       app.video.player.preferences.SurfaceInterfaceStyle.NordicAurora,
       app.video.player.preferences.SurfaceInterfaceStyle.BlueprintHud,
       app.video.player.preferences.SurfaceInterfaceStyle.SoftClay3D,
-      -> colors.primaryContainer
+      -> lerp(colors.surfaceContainerLow, colors.primary, if (isDark) 0.11f else 0.08f)
     }
   }
   val liquidFallback = if (isAndroid17) {
