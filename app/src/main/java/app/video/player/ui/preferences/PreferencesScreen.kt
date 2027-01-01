@@ -175,6 +175,61 @@ object PreferencesScreen : Screen {
         valueToText = {
           androidx.compose.ui.text.AnnotatedString(stringResource(it.titleRes))
         },
+        trailingContent = { style ->
+          val accent = MaterialTheme.colorScheme.primary
+          val outline = MaterialTheme.colorScheme.outlineVariant
+          val bg = MaterialTheme.colorScheme.surfaceContainerHighest
+          when (style) {
+            BottomNavigationBarStyle.FloatingLiquidGlass ->
+              Box(
+                Modifier
+                  .size(width = 36.dp, height = 12.dp)
+                  .background(bg.copy(alpha = 0.72f), CircleShape)
+                  .border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
+                  .padding(horizontal = 3.dp, vertical = 2.dp),
+                contentAlignment = Alignment.CenterStart,
+              ) {
+                Box(Modifier.size(width = 12.dp, height = 6.dp).background(accent.copy(alpha = 0.78f), CircleShape))
+              }
+            BottomNavigationBarStyle.FloatingGlow ->
+              Box(
+                Modifier
+                  .size(width = 36.dp, height = 12.dp)
+                  .background(bg, CircleShape)
+                  .border(1.dp, accent, CircleShape),
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(Modifier.size(width = 14.dp, height = 4.dp).background(accent, CircleShape))
+              }
+            BottomNavigationBarStyle.FullDocked ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 11.dp)
+                  .background(bg, RoundedCornerShape(3.dp))
+                  .border(1.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(Modifier.size(width = 12.dp, height = 4.dp).background(accent, CircleShape))
+              }
+            BottomNavigationBarStyle.FullDockedClean ->
+              Box(
+                Modifier
+                  .size(width = 38.dp, height = 11.dp)
+                  .background(bg, RoundedCornerShape(3.dp))
+                  .border(1.dp, outline, RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(Modifier.size(width = 12.dp, height = 3.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+              }
+            BottomNavigationBarStyle.FloatingSlimHairline ->
+              Box(
+                Modifier.size(width = 36.dp, height = 12.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(Modifier.size(width = 28.dp, height = 4.dp).background(accent, CircleShape))
+              }
+          }
+        },
       )
     }
 

@@ -744,9 +744,9 @@ object PlayerControlsPreferencesScreen : Screen {
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp), // Increased spacing
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+          .padding(horizontal = 14.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
       if (buttons.isEmpty()) {
         Text(

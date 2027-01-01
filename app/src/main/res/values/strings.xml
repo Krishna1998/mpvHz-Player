@@ -2955,13 +2955,13 @@
   <string name="update_checking_download">Checking downloaded APK...</string>
   <string name="update_check_failed">Could not check for updates. Check your connection or try again later.</string>
   <string name="update_auto_install">Automatically download and install</string>
-  <string name="update_auto_install_summary">Download over unmetered networks and install when V&amp;M Player is idle. Android may ask for approval.</string>
+  <string name="update_auto_install_summary">Download over unmetered networks and install when Horizon Player is idle. Android may ask for approval.</string>
   <string name="update_download_and_install">Download and install</string>
   <string name="update_background_downloading">Downloading app update...</string>
   <string name="update_installing">Installing update...</string>
   <string name="update_approval_required">Android needs your approval to finish installing. Tap Confirm installation.</string>
   <string name="update_confirm_install">Confirm installation</string>
-  <string name="update_install_complete">Update installed. Tap to open V&amp;M Player.</string>
+  <string name="update_install_complete">Update installed. Tap to open Horizon Player.</string>
   <string name="update_download_waiting">Waiting for the network or retrying the download...</string>
   <string name="tv_nav_settings">Settings</string>
   <string name="tv_move_up">Move up</string>

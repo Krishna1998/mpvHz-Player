@@ -411,7 +411,7 @@ object FoldersPreferencesScreen : Screen {
               )
               Text(
                 text = minDurationLabel,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (minHorizonVideoMinutes <= 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
               )
               @Suppress("DEPRECATION")
@@ -1563,7 +1563,13 @@ private fun HiddenScanSettingsCard(
             },
             colors = InputChipDefaults.inputChipColors(
               containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-              selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+              labelColor = MaterialTheme.colorScheme.onSurface,
+              trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+              selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+              disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
           )
         }

@@ -3,6 +3,7 @@ package app.video.player.ui.preferences
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import app.video.player.ui.components.AppTooltipIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -81,6 +86,7 @@ object LiquidGlassPreferencesScreen : Screen {
     val glassInHdr by preferences.liquidGlassInHdr.collectAsState()
     val decoderPrefs = koinInject<app.video.player.preferences.DecoderPreferences>()
     val alwaysCoolThermal by decoderPrefs.alwaysCoolThermalMode.collectAsState()
+    val surfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
     var showHdrWarning by rememberSaveable { mutableStateOf(false) }
 
     if (showHdrWarning) {
@@ -113,9 +119,45 @@ object LiquidGlassPreferencesScreen : Screen {
         ) {
           val compactPreview = maxHeight < 420.dp
           Column(Modifier.fillMaxSize()) {
+            if (!LocalPlayerSettingsPanel.current && supported && !surfaceStyle.usesLiquidGlass) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = "Inactive under ${stringResource(surfaceStyle.titleRes)} — switch to Liquid Glass to enable live blur.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                  )
+                  TextButton(
+                    onClick = {
+                      preferences.surfaceInterfaceStyle.set(app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass)
+                      preferences.liquidGlassEnabled.set(true)
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                  ) {
+                    Text("Switch", style = MaterialTheme.typography.labelMedium)
+                  }
+                }
+              }
+            }
             if (!LocalPlayerSettingsPanel.current) LiquidGlassPreview(
-              enabled = enabled && supported,
-              height = if (compactPreview) 112.dp else 200.dp,
+              enabled = enabled && supported && surfaceStyle.usesLiquidGlass,
+              height = if (compactPreview) 112.dp else 188.dp,
               compact = compactPreview,
             )
             LazyColumn(
@@ -209,17 +251,32 @@ private fun LiquidGlassPreview(enabled: Boolean, height: Dp = 200.dp, compact: B
     contentAlignment = Alignment.Center,
   ) {
     Canvas(Modifier.matchParentSize().layerBackdrop(backdrop)) {
-      val tileSize = 40.dp.toPx()
-      val palette = listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer)
-      for (row in 0..(size.height / tileSize).toInt()) {
-        for (column in 0..(size.width / tileSize).toInt()) {
-          drawRect(
-            color = palette[(row + column) % palette.size],
-            topLeft = Offset(column * tileSize, row * tileSize),
-            size = Size(tileSize, tileSize),
-          )
-        }
-      }
+      drawRect(
+        brush = Brush.linearGradient(
+          colors = listOf(
+            colors.primaryContainer.copy(alpha = 0.72f),
+            colors.surfaceContainerHighest,
+            colors.tertiaryContainer.copy(alpha = 0.65f),
+          ),
+          start = Offset.Zero,
+          end = Offset(size.width, size.height),
+        ),
+      )
+      drawCircle(
+        color = colors.primary.copy(alpha = 0.30f),
+        radius = size.minDimension * 0.52f,
+        center = Offset(size.width * 0.22f, size.height * 0.32f),
+      )
+      drawCircle(
+        color = colors.tertiary.copy(alpha = 0.28f),
+        radius = size.minDimension * 0.48f,
+        center = Offset(size.width * 0.78f, size.height * 0.72f),
+      )
+      drawRect(
+        color = colors.secondary.copy(alpha = 0.16f),
+        topLeft = Offset(size.width * 0.42f, 0f),
+        size = Size(size.width * 0.18f, size.height),
+      )
     }
     Column(
       modifier =

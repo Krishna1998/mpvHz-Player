@@ -875,7 +875,7 @@ object AudioPreferencesScreen : Screen {
                       if (volumeBoostCap == 0) {
                         stringResource(R.string.generic_disabled)
                       } else {
-                        volumeBoostCap.toString()
+                        "$volumeBoostCap%"
                       },
                       color = MaterialTheme.colorScheme.outline,
                     )

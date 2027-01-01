@@ -21,6 +21,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,13 +37,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -578,6 +586,12 @@ object CodecCapabilitiesScreen : Screen {
         matchesFilter && matchesSearch
       }
     }
+    val groupedCodecs = remember(filteredCodecs) {
+      filteredCodecs
+        .groupBy { it.formatName to it.mediaType }
+        .values
+        .toList()
+    }
 
     val copiedToastMsg = stringResource(R.string.pref_codecs_report_copied)
 
@@ -685,16 +699,37 @@ object CodecCapabilitiesScreen : Screen {
         item {
           val bannerStyle = rememberSurfaceInterfaceStyle()
           val bannerRetro = bannerStyle.retroPaletteOrNull()
-          val bannerShape = if (bannerRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp)
+          val bannerSig = bannerStyle.signaturePaletteOrNull()
+          val bannerBorderScale = rememberSurfaceBorderScale()
+          val bannerDashed = bannerSig?.takeIf { it.useDashedBorders }
+          val bannerRadius = when {
+            bannerRetro != null -> 0.dp
+            bannerSig != null -> bannerSig.cardCornerRadius
+            else -> 20.dp
+          }
+          val bannerShape = RoundedCornerShape(bannerRadius)
           Card(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .then(if (bannerRetro != null) Modifier.retroHardShadow(bannerStyle, offset = 2.5.dp) else Modifier),
+                .retroHardShadow(bannerStyle, offset = 2.5.dp)
+                .neoBrutalShadow(bannerStyle, offset = 2.5.dp, cornerRadius = bannerRadius)
+                .softClayHighlight(bannerStyle, cornerRadius = bannerRadius)
+                .voidDashedBorder(
+                  enabled = bannerDashed != null,
+                  color = bannerDashed?.border ?: MaterialTheme.colorScheme.outlineVariant,
+                  cornerRadius = bannerRadius,
+                  strokeWidth = bannerDashed?.borderWidth ?: 1.dp,
+                ),
             colors = CardDefaults.cardColors(
-              containerColor = bannerRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+              containerColor = bannerRetro?.surfaceAlt ?: bannerSig?.surface ?: MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
-            border = bannerRetro?.let { BorderStroke(1.5.dp, it.border) },
+            border = when {
+              bannerDashed != null -> null
+              bannerRetro != null -> BorderStroke(1.5.dp, bannerRetro.border)
+              bannerSig != null -> bannerSig.toBorderStroke(bannerBorderScale)
+              else -> null
+            },
             shape = bannerShape,
           ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -807,7 +842,7 @@ object CodecCapabilitiesScreen : Screen {
               modifier = Modifier.padding(bottom = 10.dp),
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               keyVideoCodecs.forEachIndexed { index, codec ->
                 KeyCodecStatusCard(status = codec, index = index, itemCount = keyVideoCodecs.size)
               }
@@ -848,21 +883,38 @@ object CodecCapabilitiesScreen : Screen {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            FlowRow(
+            val chipStyle = rememberSurfaceInterfaceStyle()
+            val chipRetro = chipStyle.retroPaletteOrNull()
+            val chipSig = chipStyle.signaturePaletteOrNull()
+            val chipShape = when {
+              chipRetro != null -> RoundedCornerShape(0.dp)
+              chipSig != null -> RoundedCornerShape(chipSig.controlCornerRadius)
+              else -> RoundedCornerShape(12.dp)
+            }
+            val chipBorder = when {
+              chipRetro != null -> BorderStroke(1.5.dp, chipRetro.border)
+              chipSig != null && !chipSig.useDashedBorders -> chipSig.toBorderStroke(rememberSurfaceBorderScale())
+              else -> null
+            }
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               FilterChip(
                 selected = selectedFilter == CodecFilter.ALL,
                 onClick = { selectedFilter = CodecFilter.ALL },
-                label = { Text(stringResource(R.string.pref_codecs_filter_all, codecs.size)) },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text(stringResource(R.string.pref_codecs_filter_all, codecs.size), maxLines = 1) },
+                shape = chipShape,
+                border = chipBorder,
               )
               FilterChip(
                 selected = selectedFilter == CodecFilter.HARDWARE,
                 onClick = { selectedFilter = CodecFilter.HARDWARE },
-                label = { Text(stringResource(R.string.pref_codecs_filter_hardware, hwCount)) },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text(stringResource(R.string.pref_codecs_filter_hardware, hwCount), maxLines = 1) },
+                shape = chipShape,
+                border = chipBorder,
                 colors = FilterChipDefaults.filterChipColors(
                   selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                   selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -871,8 +923,9 @@ object CodecCapabilitiesScreen : Screen {
               FilterChip(
                 selected = selectedFilter == CodecFilter.SOFTWARE,
                 onClick = { selectedFilter = CodecFilter.SOFTWARE },
-                label = { Text(stringResource(R.string.pref_codecs_filter_software, swCount)) },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text(stringResource(R.string.pref_codecs_filter_software, swCount), maxLines = 1) },
+                shape = chipShape,
+                border = chipBorder,
                 colors = FilterChipDefaults.filterChipColors(
                   selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                   selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -881,14 +934,16 @@ object CodecCapabilitiesScreen : Screen {
               FilterChip(
                 selected = selectedFilter == CodecFilter.VIDEO,
                 onClick = { selectedFilter = CodecFilter.VIDEO },
-                label = { Text(stringResource(R.string.pref_codecs_filter_video, videoCount)) },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text(stringResource(R.string.pref_codecs_filter_video, videoCount), maxLines = 1) },
+                shape = chipShape,
+                border = chipBorder,
               )
               FilterChip(
                 selected = selectedFilter == CodecFilter.AUDIO,
                 onClick = { selectedFilter = CodecFilter.AUDIO },
-                label = { Text(stringResource(R.string.pref_codecs_filter_audio, audioCount)) },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text(stringResource(R.string.pref_codecs_filter_audio, audioCount), maxLines = 1) },
+                shape = chipShape,
+                border = chipBorder,
               )
             }
           }
@@ -945,11 +1000,16 @@ object CodecCapabilitiesScreen : Screen {
           }
         } else {
           itemsIndexed(
-            items = filteredCodecs,
-            key = { _, codec -> "${codec.name}_${codec.mimeType}" },
+            items = groupedCodecs,
+            key = { _, group -> "${group.first().formatName}_${group.first().mediaType}" },
             contentType = { _, _ -> "codec_card" },
-          ) { index, codec ->
-            CodecDetailCard(codec = codec, index = index, itemCount = filteredCodecs.size)
+          ) { index, group ->
+            CodecDetailCard(
+              codec = group.first(),
+              index = index,
+              itemCount = groupedCodecs.size,
+              groupDecoders = group,
+            )
           }
         }
 
@@ -970,12 +1030,31 @@ private fun StatCounterChip(
   containerColor: Color,
   contentColor: Color,
 ) {
-  val chipRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val chipStyle = rememberSurfaceInterfaceStyle()
+  val chipRetro = chipStyle.retroPaletteOrNull()
+  val chipSig = chipStyle.signaturePaletteOrNull()
+  val chipBorderScale = rememberSurfaceBorderScale()
+  val chipRadius = when {
+    chipRetro != null -> 0.dp
+    chipSig != null -> chipSig.controlCornerRadius
+    else -> 12.dp
+  }
+  val chipDashed = chipSig?.takeIf { it.useDashedBorders }
   Surface(
-    modifier = modifier,
+    modifier = modifier.voidDashedBorder(
+      enabled = chipDashed != null,
+      color = chipDashed?.border ?: MaterialTheme.colorScheme.outlineVariant,
+      cornerRadius = chipRadius,
+      strokeWidth = chipDashed?.borderWidth ?: 1.dp,
+    ),
     color = containerColor,
-    border = chipRetro?.let { BorderStroke(1.5.dp, it.border) },
-    shape = if (chipRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+    border = when {
+      chipDashed != null -> null
+      chipRetro != null -> BorderStroke(1.5.dp, chipRetro.border)
+      chipSig != null -> chipSig.toBorderStroke(chipBorderScale)
+      else -> null
+    },
+    shape = RoundedCornerShape(chipRadius),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1036,12 +1115,37 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
 
   val noDecoderText = stringResource(R.string.pref_codecs_no_decoder)
 
-  val keyRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val keyStyle = rememberSurfaceInterfaceStyle()
+  val keyRetro = keyStyle.retroPaletteOrNull()
+  val keySig = keyStyle.signaturePaletteOrNull()
+  val keyBorderScale = rememberSurfaceBorderScale()
+  val keyDashed = keySig?.takeIf { it.useDashedBorders }
+  val keyRadius = when {
+    keyRetro != null -> 0.dp
+    keySig != null -> keySig.cardCornerRadius
+    else -> 16.dp
+  }
+  val keyShape = if (keyRetro != null || keySig != null) RoundedCornerShape(keyRadius) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical)
   Card(
-    modifier = Modifier.fillMaxWidth(),
-    colors = CardDefaults.cardColors(containerColor = if (keyRetro != null) keyRetro.surfaceAlt else cardBg),
-    border = keyRetro?.let { BorderStroke(1.5.dp, it.border) },
-    shape = if (keyRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
+    modifier = Modifier
+      .fillMaxWidth()
+      .retroHardShadow(keyStyle, offset = 2.5.dp)
+      .neoBrutalShadow(keyStyle, offset = 2.5.dp, cornerRadius = keyRadius)
+      .softClayHighlight(keyStyle, cornerRadius = keyRadius)
+      .voidDashedBorder(
+        enabled = keyDashed != null,
+        color = keyDashed?.border ?: MaterialTheme.colorScheme.outlineVariant,
+        cornerRadius = keyRadius,
+        strokeWidth = keyDashed?.borderWidth ?: 1.dp,
+      ),
+    colors = CardDefaults.cardColors(containerColor = keyRetro?.surfaceAlt ?: keySig?.surfaceAlt ?: cardBg),
+    border = when {
+      keyDashed != null -> null
+      keyRetro != null -> BorderStroke(1.5.dp, keyRetro.border)
+      keySig != null -> keySig.toBorderStroke(keyBorderScale)
+      else -> null
+    },
+    shape = keyShape,
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
@@ -1130,8 +1234,8 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
           Text(
             text = stringResource(R.string.pref_codecs_max_limit, status.maxResolution),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
           )
         }
       }
@@ -1141,7 +1245,12 @@ private fun KeyCodecStatusCard(status: KeyCodecStatus, index: Int, itemCount: In
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount: Int) {
+private fun CodecDetailCard(
+  codec: CodecCapabilitiesInfo,
+  index: Int,
+  itemCount: Int,
+  groupDecoders: List<CodecCapabilitiesInfo> = listOf(codec),
+) {
   var expanded by remember { mutableStateOf(false) }
   val arrowRotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
@@ -1150,17 +1259,41 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
     label = "ArrowRotation",
   )
 
-  val detRetro = rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+  val detStyle = rememberSurfaceInterfaceStyle()
+  val detRetro = detStyle.retroPaletteOrNull()
+  val detSig = detStyle.signaturePaletteOrNull()
+  val detBorderScale = rememberSurfaceBorderScale()
+  val detDashed = detSig?.takeIf { it.useDashedBorders }
+  val detRadius = when {
+    detRetro != null -> 0.dp
+    detSig != null -> detSig.cardCornerRadius
+    else -> 16.dp
+  }
+  val detShape = if (detRetro != null || detSig != null) RoundedCornerShape(detRadius) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical)
   Card(
     modifier = Modifier
       .fillMaxWidth()
+      .retroHardShadow(detStyle, offset = 2.dp)
+      .neoBrutalShadow(detStyle, offset = 2.dp, cornerRadius = detRadius)
+      .softClayHighlight(detStyle, cornerRadius = detRadius)
+      .voidDashedBorder(
+        enabled = detDashed != null,
+        color = detDashed?.border ?: MaterialTheme.colorScheme.outlineVariant,
+        cornerRadius = detRadius,
+        strokeWidth = detDashed?.borderWidth ?: 1.dp,
+      )
       .animateContentSize()
       .clickable { expanded = !expanded },
     colors = CardDefaults.cardColors(
-      containerColor = detRetro?.surfaceAlt ?: MaterialTheme.colorScheme.surfaceContainerLow,
+      containerColor = detRetro?.surfaceAlt ?: detSig?.surface ?: MaterialTheme.colorScheme.surfaceContainerLow,
     ),
-    border = detRetro?.let { BorderStroke(1.5.dp, it.border) },
-    shape = if (detRetro != null) RoundedCornerShape(0.dp) else rememberConnectedShape(index, itemCount, ConnectedLayout.Vertical),
+    border = when {
+      detDashed != null -> null
+      detRetro != null -> BorderStroke(1.5.dp, detRetro.border)
+      detSig != null -> detSig.toBorderStroke(detBorderScale)
+      else -> null
+    },
+    shape = detShape,
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
@@ -1236,16 +1369,32 @@ private fun CodecDetailCard(codec: CodecCapabilitiesInfo, index: Int, itemCount:
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
+
+            if (groupDecoders.size > 1) {
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                border = detRetro?.let { BorderStroke(1.dp, it.border) },
+                shape = if (detRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(12.dp),
+              ) {
+                Text(
+                  text = "×${groupDecoders.size}",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+              }
+            }
           }
 
           Spacer(modifier = Modifier.height(2.dp))
 
           Text(
-            text = codec.name,
+            text = if (groupDecoders.size > 1) groupDecoders.joinToString(" · ") { it.name } else codec.name,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (expanded) 3 else 1,
+            maxLines = if (expanded) 6 else 1,
             overflow = TextOverflow.Ellipsis,
           )
         }

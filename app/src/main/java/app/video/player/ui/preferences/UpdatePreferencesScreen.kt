@@ -21,9 +21,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import app.video.player.ui.liquidglass.rememberSurfaceBorderScale
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
+import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
 import app.video.player.ui.theme.retroPaletteOrNull
+import app.video.player.ui.theme.signaturePaletteOrNull
+import app.video.player.ui.theme.softClayHighlight
+import app.video.player.ui.theme.toBorderStroke
+import app.video.player.ui.theme.voidDashedBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -267,23 +273,45 @@ private fun UpdateHeroStatusCard(
 
   val updSurfaceStyle = rememberSurfaceInterfaceStyle()
   val updRetro = updSurfaceStyle.retroPaletteOrNull()
-  val updCardShape = if (updRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
-  val updCircleShape = if (updRetro != null) RoundedCornerShape(0.dp) else CircleShape
-  val updPillShape = if (updRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(999.dp)
+  val updSig = updSurfaceStyle.signaturePaletteOrNull()
+  val updBorderScale = rememberSurfaceBorderScale()
+  val updDashed = updSig?.takeIf { it.useDashedBorders }
+  val updCardRadius = when {
+    updRetro != null -> 0.dp
+    updSig != null -> updSig.cardCornerRadius
+    else -> 28.dp
+  }
+  val updCtrlRadius = when {
+    updRetro != null -> 0.dp
+    updSig != null -> updSig.controlCornerRadius
+    else -> 999.dp
+  }
+  val updCardShape = RoundedCornerShape(updCardRadius)
+  val updCircleShape = if (updRetro != null) RoundedCornerShape(0.dp) else if (updSig != null) RoundedCornerShape(updSig.controlCornerRadius) else CircleShape
+  val updPillShape = RoundedCornerShape(updCtrlRadius)
   Card(
     modifier =
       Modifier
         .fillMaxWidth()
-        .then(if (updRetro != null) Modifier.retroHardShadow(updSurfaceStyle, offset = 3.dp) else Modifier),
+        .retroHardShadow(updSurfaceStyle, offset = 3.dp)
+        .neoBrutalShadow(updSurfaceStyle, offset = 3.dp, cornerRadius = updCardRadius)
+        .softClayHighlight(updSurfaceStyle, cornerRadius = updCardRadius)
+        .voidDashedBorder(
+          enabled = updDashed != null,
+          color = updDashed?.border ?: cs.outlineVariant,
+          cornerRadius = updCardRadius,
+          strokeWidth = updDashed?.borderWidth ?: 1.dp,
+        ),
     shape = updCardShape,
     colors = CardDefaults.cardColors(
-      containerColor = updRetro?.surfaceAlt ?: settingsFrostedCardColor(isAndroid17 = true),
+      containerColor = updRetro?.surfaceAlt ?: updSig?.surface ?: settingsFrostedCardColor(isAndroid17 = true),
     ),
     border =
-      if (updRetro != null) {
-        BorderStroke(1.5.dp, updRetro.border)
-      } else {
-        BorderStroke(
+      when {
+        updDashed != null -> null
+        updRetro != null -> BorderStroke(1.5.dp, updRetro.border)
+        updSig != null -> updSig.toBorderStroke(updBorderScale)
+        else -> BorderStroke(
           width = 1.dp,
           color = when {
             isReady -> cs.primary.copy(alpha = 0.6f)
@@ -650,20 +678,40 @@ private fun PermanentStableChannelCard() {
   val cs = MaterialTheme.colorScheme
   val chSurfaceStyle = rememberSurfaceInterfaceStyle()
   val chRetro = chSurfaceStyle.retroPaletteOrNull()
-  val chCardShape = if (chRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp)
-  val chCircleShape = if (chRetro != null) RoundedCornerShape(0.dp) else CircleShape
-  val chBadgeShape = if (chRetro != null) RoundedCornerShape(0.dp) else RoundedCornerShape(6.dp)
+  val chSig = chSurfaceStyle.signaturePaletteOrNull()
+  val chBorderScale = rememberSurfaceBorderScale()
+  val chDashed = chSig?.takeIf { it.useDashedBorders }
+  val chCardRadius = when {
+    chRetro != null -> 0.dp
+    chSig != null -> chSig.cardCornerRadius
+    else -> 22.dp
+  }
+  val chCardShape = RoundedCornerShape(chCardRadius)
+  val chCircleShape = if (chRetro != null) RoundedCornerShape(0.dp) else if (chSig != null) RoundedCornerShape(chSig.controlCornerRadius) else CircleShape
+  val chBadgeShape = if (chRetro != null) RoundedCornerShape(0.dp) else if (chSig != null) RoundedCornerShape((chSig.controlCornerRadius / 2f).coerceAtLeast(2.dp)) else RoundedCornerShape(6.dp)
 
   Surface(
     shape = chCardShape,
-    color = chRetro?.surfaceAlt ?: cs.surfaceContainerLow,
+    color = chRetro?.surfaceAlt ?: chSig?.surface ?: cs.surfaceContainerLow,
     border =
-      if (chRetro != null) BorderStroke(1.5.dp, chRetro.border)
-      else BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.5f)),
+      when {
+        chDashed != null -> null
+        chRetro != null -> BorderStroke(1.5.dp, chRetro.border)
+        chSig != null -> chSig.toBorderStroke(chBorderScale)
+        else -> BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.5f))
+      },
     modifier =
       Modifier
         .fillMaxWidth()
-        .then(if (chRetro != null) Modifier.retroHardShadow(chSurfaceStyle, offset = 2.5.dp) else Modifier),
+        .retroHardShadow(chSurfaceStyle, offset = 2.5.dp)
+        .neoBrutalShadow(chSurfaceStyle, offset = 2.5.dp, cornerRadius = chCardRadius)
+        .softClayHighlight(chSurfaceStyle, cornerRadius = chCardRadius)
+        .voidDashedBorder(
+          enabled = chDashed != null,
+          color = chDashed?.border ?: cs.outlineVariant,
+          cornerRadius = chCardRadius,
+          strokeWidth = chDashed?.borderWidth ?: 1.dp,
+        ),
   ) {
     Row(
       modifier = Modifier

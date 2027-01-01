@@ -240,7 +240,7 @@ data object SecureFolderSettingsScreen : Screen {
           }
           SecureSettingsRow(
             modifier = Modifier.settingsSearchTarget(R.string.secure_folder_reset_pin),
-            icon = Icons.RoundedFilled.Lock,
+            icon = Icons.RoundedFilled.Key,
             title = stringResource(R.string.secure_folder_reset_pin),
             summary = stringResource(R.string.secure_folder_reset_pin_summary),
             onClick = { requirePin { changePinOpen = true } },
@@ -256,7 +256,7 @@ data object SecureFolderSettingsScreen : Screen {
           PreferenceDivider()
           SecureSettingsRow(
             modifier = Modifier.settingsSearchTarget(R.string.secure_folder_forgot_pin_title),
-            icon = Icons.RoundedFilled.Lock,
+            icon = Icons.RoundedFilled.LockOpen,
             title = stringResource(R.string.secure_folder_forgot_pin_title),
             summary = stringResource(R.string.secure_folder_forgot_pin_summary),
             onClick = { requirePin { forgotPinOpen = true } },
@@ -299,7 +299,12 @@ data object SecureFolderSettingsScreen : Screen {
           )
           PreferenceDivider()
           SecureSettingsRow(
-            modifier = Modifier.settingsSearchTarget(R.string.secure_folder_destroy_title),
+            modifier = Modifier
+              .settingsSearchTarget(R.string.secure_folder_destroy_title)
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+              .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
             icon = Icons.RoundedFilled.Delete,
             title = stringResource(R.string.secure_folder_destroy_title),
             summary = stringResource(R.string.secure_folder_destroy_summary),

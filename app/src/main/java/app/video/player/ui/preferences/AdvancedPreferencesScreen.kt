@@ -684,7 +684,8 @@ object AdvancedPreferencesScreen : Screen {
 
               val playbackHistorySummary =
                 if (recentlyPlayedCount > 0) {
-                  stringResource(R.string.pref_clear_playback_history_recently_played, recentlyPlayedCount)
+                  val itemWord = if (recentlyPlayedCount == 1) "item" else "items"
+                  "Also clears $recentlyPlayedCount recently played $itemWord"
                 } else {
                   stringResource(R.string.pref_clear_playback_history_recently_played_none)
                 }
@@ -936,8 +937,9 @@ object AdvancedPreferencesScreen : Screen {
                 title = { Text(text = stringResource(id = R.string.pref_advanced_clear_fonts_cache)) },
                 summary = {
                   val sizeStr = formatFileSize(fontsCacheSize)
+                  val fontWord = if (fontsFileCount == 1) "font" else "fonts"
                   Text(
-                    text = stringResource(R.string.pref_fonts_cache_size, sizeStr, fontsFileCount),
+                    text = "Size: $sizeStr  ·  $fontsFileCount $fontWord",
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -1040,6 +1042,7 @@ object AdvancedPreferencesScreen : Screen {
                       tint = MaterialTheme.colorScheme.primary,
                     )
                   },
+                  action = PreferenceAction.None,
                   onClick = { developerToolsExpanded = !developerToolsExpanded },
                 )
               }
@@ -1111,6 +1114,13 @@ object AdvancedPreferencesScreen : Screen {
                         Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
                       }
                     },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
                     onClick = {
                       backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.MPV_CONF))
                     },
@@ -1136,6 +1146,13 @@ object AdvancedPreferencesScreen : Screen {
                         Text(stringResource(R.string.pref_config_edit_summary), color = MaterialTheme.colorScheme.outline)
                       }
                     },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
                     onClick = {
                       backStack.navigateTo(ConfigEditorScreen(ConfigEditorScreen.ConfigType.INPUT_CONF))
                     },
@@ -1147,6 +1164,13 @@ object AdvancedPreferencesScreen : Screen {
                   modifier = Modifier.settingsSearchTarget(R.string.pref_advanced_verbose_logging_title),
                   value = verboseLogging,
                   onValueChange = preferences.verboseLogging::set,
+                  icon = {
+                    Icon(
+                      Icons.RoundedFilled.BugReport,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  },
                   title = { Text(stringResource(R.string.pref_advanced_verbose_logging_title)) },
                   summary = {
                     Text(
@@ -1165,6 +1189,13 @@ object AdvancedPreferencesScreen : Screen {
                       Text(
                         stringResource(R.string.pref_advanced_dump_logs_summary),
                         color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        Icons.RoundedFilled.Article,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                       )
                     },
                     onClick = {
