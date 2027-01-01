@@ -63,7 +63,7 @@ object BrowserAdBlocker {
   private const val MAX_COSMETIC_DOMAIN_ENTRIES = 2_000
   const val AUTO_SYNC_INTERVAL_MS = 3L * 24L * 3600L * 1000L
   const val DEFAULT_ENABLED_PRESET_IDS =
-    "ubo_filters,ubo_privacy,ubo_badware,easylist,easyprivacy,adguard_sdns"
+    "ubo_filters,ubo_privacy,ubo_badware,easylist,easyprivacy,adguard_sdns,adguard_mobile,adguard_popups,easylist_cookie,fanboy_annoyance"
 
   val PRESETS: List<FilterPreset> =
     listOf(
@@ -786,23 +786,37 @@ object BrowserAdBlocker {
       }
     val allSelectors =
       if (cosmeticEnabled) {
-        (BUILT_IN_COSMETIC_SELECTORS + domainSelectors + c.globalCosmeticSelectors.take(350)).distinct()
+        (BUILT_IN_COSMETIC_SELECTORS + domainSelectors + c.globalCosmeticSelectors).distinct()
       } else {
         emptyList()
       }
     val cssBlock =
       if (allSelectors.isNotEmpty()) {
-        val joined = allSelectors.joinToString(",")
-        val escaped = joined.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "")
+        val jsonArray = JSONArray(allSelectors).toString()
         """
-        var css = '$escaped { display: none !important; visibility: hidden !important; pointer-events: none !important; height: 0 !important; max-height: 0 !important; opacity: 0 !important; }';
         var st = document.getElementById('hp-ubo-style');
         if (!st) {
           st = document.createElement('style');
           st.id = 'hp-ubo-style';
           (document.head || document.documentElement).appendChild(st);
         }
-        st.textContent = css;
+        var sels = $jsonArray;
+        var hideDecl = ' { display: none !important; visibility: hidden !important; pointer-events: none !important; height: 0 !important; max-height: 0 !important; opacity: 0 !important; }';
+        var ruleSig = (location.hostname || '') + ':' + sels.length;
+        if (st.dataset.hpRuleSig !== ruleSig) {
+          var sheet = st.sheet;
+          if (sheet) {
+            while (sheet.cssRules.length > 0) {
+              try { sheet.deleteRule(0); } catch (_) { break; }
+            }
+            for (var si = 0; si < sels.length; si++) {
+              try { sheet.insertRule(sels[si] + hideDecl, sheet.cssRules.length); } catch (_) {}
+            }
+            st.dataset.hpRuleSig = ruleSig;
+          } else {
+            st.textContent = sels.slice(0, 200).join(',') + hideDecl;
+          }
+        }
         """.trimIndent()
       } else {
         ""
@@ -865,14 +879,16 @@ object BrowserAdBlocker {
         } catch (_) {}
       }, true);
 
-      // 3. Remove dynamically injected ad iframes & betting banners in real time.
-      var adFrameRe = /(?:doubleclick|googlesyndication|exoclick|trafficjunky|adsterra|propellerads|realsrv|magsrv|pemsrv|tsyndicate|juicyads|popads|popcash|1xbet|melbet|mostbet|parimatch|stripchat|bongacams|chaturbate)/i;
+      // 3. Remove dynamically injected ad iframes & promo banners in real time.
+      var adFrameRe = /(?:doubleclick|googlesyndication|exoclick|trafficjunky|adsterra|propellerads|realsrv|magsrv|pemsrv|tsyndicate|juicyads|popads|popcash|1xbet|melbet|mostbet|parimatch|stripchat|bongacams|chaturbate|jerkmate|cam4|camsoda)/i;
       function purgeAds(root) {
         if (!root || !root.querySelectorAll) return;
-        var frames = root.querySelectorAll('iframe[src], ins.adsbygoogle');
-        for (var i = 0; i < frames.length; i++) {
-          var f = frames[i];
-          if (f.tagName === 'INS' || adFrameRe.test(f.src || '')) {
+        var nodes = root.querySelectorAll('iframe[src], ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [data-ad-zone]');
+        for (var i = 0; i < nodes.length; i++) {
+          var f = nodes[i];
+          if (f.tagName === 'IFRAME') {
+            if (adFrameRe.test(f.src || '')) f.remove();
+          } else {
             f.remove();
           }
         }
@@ -966,5 +982,24 @@ object BrowserAdBlocker {
       "a[href*=\"stake.com\"]",
       "a[href*=\"lotus365\"]",
       "a[href*=\"fairplay\"]",
+      "a[href*=\"stripchat\"]",
+      "a[href*=\"chaturbate\"]",
+      "a[href*=\"bongacams\"]",
+      "a[href*=\"jerkmate\"]",
+      "a[href*=\"exoclick\"]",
+      "a[href*=\"trafficjunky\"]",
+      "a[href*=\"adsterra\"]",
+      "[data-ad-slot]",
+      "[data-ad-unit]",
+      "[data-ad-zone]",
+      "[class*=\"sticky-ad\"]",
+      "[class*=\"bottom-banner\"]",
+      "[class*=\"cookie-banner\"]",
+      "[id*=\"cookie-banner\"]",
+      "[class*=\"consent-banner\"]",
+      "[id*=\"consent-banner\"]",
+      "[class*=\"gdpr-banner\"]",
+      "[class*=\"sponsored-card\"]",
+      "[class*=\"native-ad\"]",
     )
 }

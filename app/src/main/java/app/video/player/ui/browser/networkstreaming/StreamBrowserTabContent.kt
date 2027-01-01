@@ -21,7 +21,6 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
-import app.video.player.ui.utils.blockParentTabSwipe
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -306,6 +305,7 @@ internal fun StreamBrowserContent(
   val tabLastActiveMs = remember { mutableMapOf<String, Long>() }
   val lastPageBeforeHomeByTab = remember { mutableStateMapOf<String, String>() }
   val rawSniffedByTab = remember { mutableMapOf<String, MutableList<SmartMediaSniffer.RawCandidate>>() }
+  val dismissedSniffKeysByTab = remember { mutableMapOf<String, MutableSet<String>>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
   val lastSniffPageKeyByTab = remember { mutableMapOf<String, String>() }
   val sniffGenByTab = remember { mutableMapOf<String, Int>() }
@@ -435,6 +435,7 @@ internal fun StreamBrowserContent(
       tabLastActiveMs.clear()
       lastPageBeforeHomeByTab.clear()
       rawSniffedByTab.clear()
+      dismissedSniffKeysByTab.clear()
       sniffedByTab.clear()
       lastSniffPageKeyByTab.clear()
       sniffGenByTab.clear()
@@ -473,6 +474,7 @@ internal fun StreamBrowserContent(
     if (key.isNotBlank()) lastSniffPageKeyByTab[tabId] = key
     sniffGenByTab[tabId] = (sniffGenByTab[tabId] ?: 0) + 1
     rawSniffedByTab[tabId]?.clear()
+    dismissedSniffKeysByTab.remove(tabId)
     sniffedByTab[tabId] = emptyList()
     return true
   }
@@ -493,6 +495,7 @@ internal fun StreamBrowserContent(
     if (!cleanUrl.startsWith("http", ignoreCase = true)) return
     if (MediaUrlClassifier.isTinyJunkMediaUrl(cleanUrl)) return
     val dedupeKey = MediaUrlClassifier.streamDedupeKey(cleanUrl)
+    if (dismissedSniffKeysByTab[tabId]?.contains(dedupeKey) == true) return
     val bucket = rawSniffedByTab.getOrPut(tabId) { mutableListOf() }
     if (bucket.any { MediaUrlClassifier.streamDedupeKey(it.url) == dedupeKey }) return
     val meta = MediaUrlClassifier.classify(cleanUrl)
@@ -1108,6 +1111,7 @@ internal fun StreamBrowserContent(
     keyboardController?.hide()
     focusManager.clearFocus()
     rawSniffedByTab.remove(tab.id)
+    dismissedSniffKeysByTab.remove(tab.id)
     sniffedByTab[tab.id] = emptyList()
     lastPageBeforeHomeByTab.remove(tab.id)
     StreamBrowserStore.updateTab(tab.id, url = url)
@@ -1147,6 +1151,7 @@ internal fun StreamBrowserContent(
     tabLastActiveMs.remove(tabId)
     lastPageBeforeHomeByTab.remove(tabId)
     rawSniffedByTab.remove(tabId)
+    dismissedSniffKeysByTab.remove(tabId)
     sniffedByTab.remove(tabId)
     lastSniffPageKeyByTab.remove(tabId)
     sniffGenByTab.remove(tabId)
@@ -1184,6 +1189,7 @@ internal fun StreamBrowserContent(
         runCatching { wv?.stopLoading() }
         progressByTab[tab.id] = 100
         rawSniffedByTab.remove(tab.id)
+        dismissedSniffKeysByTab.remove(tab.id)
         sniffedByTab[tab.id] = emptyList()
         canBackByTab[tab.id] = false
         canFwdByTab[tab.id] = true
@@ -1507,6 +1513,7 @@ internal fun StreamBrowserContent(
                       runCatching { webViews[tab.id]?.stopLoading() }
                       progressByTab[tab.id] = 100
                       rawSniffedByTab.remove(tab.id)
+                      dismissedSniffKeysByTab.remove(tab.id)
                       sniffedByTab[tab.id] = emptyList()
                       canBackByTab[tab.id] = false
                       canFwdByTab[tab.id] = true
@@ -1806,7 +1813,7 @@ internal fun StreamBrowserContent(
           }
         } else {
           AndroidView(
-            modifier = Modifier.fillMaxSize().blockParentTabSwipe(),
+            modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
               FrameLayout(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -2061,6 +2068,50 @@ internal fun StreamBrowserContent(
         app.video.player.utils.media.HttpUtils.isYouTubeUrl(url) &&
           Regex("""(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)[A-Za-z0-9_-]{11}""").containsMatchIn(url)
       }
+    fun rescanMediaForTab(tabId: String, showFeedback: Boolean = false) {
+      if (!latestSettings.captureMediaEnabled) return
+      val wv = webViews[tabId] ?: return
+      val page = wv.url.orEmpty().ifBlank { tabs.firstOrNull { it.id == tabId }?.url.orEmpty() }
+      if (!page.startsWith("http", true)) return
+      val titleHint = wv.title.orEmpty()
+      val scanGen = sniffGenByTab[tabId] ?: 0
+      wv.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
+        if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@evaluateJavascript
+        val candidates = buildList {
+          if (!result.isNullOrBlank() && result != "null") {
+            runCatching {
+              val decoded = JSONTokener(result).nextValue() as? String ?: return@runCatching
+              val obj = org.json.JSONObject(decoded)
+              val title = obj.optString("title").ifBlank { titleHint }
+              val arr = obj.optJSONArray("urls") ?: JSONArray()
+              for (i in 0 until arr.length()) {
+                val found = arr.optString(i)
+                if (found.startsWith("http", true)) add(found to title)
+              }
+            }
+          }
+        }
+        wv.post {
+          if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@post
+          val before = sniffedByTab[tabId]?.size ?: 0
+          candidates.forEach { (found, title) ->
+            recordSniffedForTab(tabId, found, page, title)
+          }
+          if (showFeedback) {
+            val total = sniffedByTab[tabId]?.size ?: 0
+            val added = (total - before).coerceAtLeast(0)
+            val msg =
+              when {
+                added > 0 -> "Re-scanned active video ($added found)"
+                total > 0 -> "Active video already listed ($total)"
+                else -> "No active video found yet — press play on video"
+              }
+            AppToast.makeText(context, msg, AppToast.LENGTH_SHORT).show()
+          }
+        }
+      }
+    }
+
     BrowserSniffedMediaDialog(
       items = activeSniffed,
       surfaceStyle = surfaceStyle,
@@ -2073,10 +2124,26 @@ internal fun StreamBrowserContent(
         onDownloadUrl(chosen)
         if (settings.openDownloadsOnStart) onCloseDialog()
       },
+      onRemoveItem = { item ->
+        activeTab?.let { tab ->
+          val key = MediaUrlClassifier.streamDedupeKey(item.url)
+          dismissedSniffKeysByTab.getOrPut(tab.id) { mutableSetOf() }.add(key)
+          rawSniffedByTab[tab.id]?.removeAll { MediaUrlClassifier.streamDedupeKey(it.url) == key }
+          rebuildSniffedForTab(tab.id)
+        }
+      },
       onClear = {
-        activeTab?.let {
-          rawSniffedByTab.remove(it.id)
-          sniffedByTab[it.id] = emptyList()
+        activeTab?.let { tab ->
+          sniffGenByTab[tab.id] = (sniffGenByTab[tab.id] ?: 0) + 1
+          rawSniffedByTab.remove(tab.id)
+          sniffedByTab[tab.id] = emptyList()
+          // Automatically re-scan active page so currently playing video reappears after clearing stale/ad links.
+          rescanMediaForTab(tab.id, showFeedback = true)
+        }
+      },
+      onRescan = {
+        activeTab?.let { tab ->
+          rescanMediaForTab(tab.id, showFeedback = true)
         }
       },
       onDismiss = { showSniffed = false },

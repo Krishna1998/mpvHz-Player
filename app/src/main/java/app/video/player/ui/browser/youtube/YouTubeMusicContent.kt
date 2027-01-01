@@ -113,7 +113,6 @@ import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.LocalAppWallpaperActive
 import app.video.player.ui.theme.rememberLowEndDevice
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
-import app.video.player.ui.utils.blockParentTabSwipe
 import kotlin.math.absoluteValue
 
 private enum class MusicHubStage { COLLECTION, SEARCH, LOADING, ERROR, HOME }
@@ -1233,7 +1232,6 @@ private fun MusicQuickPicksShelfBlock(
       }
     } else {
       LazyRow(
-        modifier = Modifier.blockParentTabSwipe(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         itemsIndexed(
@@ -1312,7 +1310,6 @@ private fun MusicCarouselShelfBlock(
       overflow = TextOverflow.Ellipsis,
     )
     LazyRow(
-      modifier = Modifier.blockParentTabSwipe(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       itemsIndexed(
@@ -1815,7 +1812,6 @@ private fun MusicSearchResultsView(
 
     item(key = "ms_filters", contentType = "ms_filters") {
       LazyRow(
-        modifier = Modifier.blockParentTabSwipe(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(YouTubeMusicSearchFilter.entries, key = { it.name }, contentType = { "ms_filter_chip" }) { filter ->
@@ -2127,7 +2123,6 @@ private fun MusicCollectionDetailView(
       }
       item(key = "mcd_related_row", contentType = "mcd_related_row") {
         LazyRow(
-          modifier = Modifier.blockParentTabSwipe(),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           items(related, key = { it.browseId }, contentType = { "mcd_related_card" }) { rel ->

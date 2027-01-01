@@ -706,6 +706,8 @@ internal fun BrowserSniffedMediaDialog(
   onStream: (SniffedMediaUrl) -> Unit,
   onDownload: (SniffedMediaUrl) -> Unit,
   onClear: () -> Unit,
+  onRescan: (() -> Unit)? = null,
+  onRemoveItem: ((SniffedMediaUrl) -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val retro = surfaceStyle.retroPaletteOrNull()
@@ -836,6 +838,22 @@ internal fun BrowserSniffedMediaDialog(
                       overflow = TextOverflow.Ellipsis,
                     )
                   }
+                  if (onRemoveItem != null) {
+                    Box(
+                      modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { onRemoveItem(item) },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        Icons.RoundedFilled.Close,
+                        contentDescription = "Remove link",
+                        tint = retro?.muted ?: cardPalette.subtitleColor,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   Button(
@@ -881,8 +899,13 @@ internal fun BrowserSniffedMediaDialog(
       AppDialogTextButton(onClick = onDismiss) { Text("Close") }
     },
     dismissButton = {
-      if (uniqueItems.isNotEmpty()) {
-        AppDialogTextButton(onClick = onClear) { Text("Clear") }
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (onRescan != null) {
+          AppDialogTextButton(onClick = onRescan) { Text("Re-scan") }
+        }
+        if (uniqueItems.isNotEmpty()) {
+          AppDialogTextButton(onClick = onClear) { Text("Clear") }
+        }
       }
     },
   )

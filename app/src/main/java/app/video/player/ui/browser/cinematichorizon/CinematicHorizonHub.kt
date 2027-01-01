@@ -177,7 +177,6 @@ import app.video.player.ui.player.PlayerActivity
 import app.video.player.utils.media.MediaUtils
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.icons.Icon
-import app.video.player.ui.utils.blockParentTabSwipe
 import app.video.player.utils.history.RecentlyPlayedOps
 import app.video.player.utils.sort.SortUtils
 import kotlinx.coroutines.Dispatchers
@@ -1141,7 +1140,6 @@ private fun CinematicHorizonContent(
               onSeeAllClick = onFilterSelected?.let { cb -> { cb(MediaLibraryType.Video) } },
             ) {
               LazyRow(
-                modifier = Modifier.blockParentTabSwipe(),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
@@ -1183,7 +1181,6 @@ private fun CinematicHorizonContent(
               onSeeAllClick = onFilterSelected?.let { cb -> { cb(MediaLibraryType.Audio) } },
             ) {
               LazyRow(
-                modifier = Modifier.blockParentTabSwipe(),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
@@ -2130,7 +2127,6 @@ private fun HeroSpotlightBox(
   Box(
     modifier = modifier
       .height(cardHeight)
-      .blockParentTabSwipe()
       .then(if (hasHeroShadow) Modifier.padding(end = 2.5.dp, bottom = 2.5.dp) else Modifier)
       .then(
         when {
@@ -2705,7 +2701,6 @@ private fun HeroSpotlightCard(
       modifier = Modifier
         .fillMaxWidth()
         .then(if (cardHeight != null) Modifier.height(cardHeight) else if (isLandscapeCard) Modifier.height(236.dp) else Modifier)
-        .blockParentTabSwipe()
         .graphicsLayer { translationX = swipeOffset.value }
         .then(
           when {

@@ -2004,7 +2004,7 @@ fun AudioPlayerControls(
               }
 
               AppDropdownMenuItem(
-                text = { Text("Song Details") },
+                text = { Text(stringResource(R.string.ui_media_info)) },
                 leadingIcon = {
                   Icon(
                     imageVector = Icons.RoundedFilled.Info,
@@ -2016,7 +2016,37 @@ fun AudioPlayerControls(
                 itemCount = libraryGroupCount,
                 onClick = {
                   moreMenuExpanded = false
-                  onOpenSheet(Sheets.MediaInfo)
+                  val rawSource =
+                    currentItem?.originalUri?.takeIf(String::isNotBlank)
+                      ?: currentItem?.playableUri?.takeIf(String::isNotBlank)
+                      ?: currentMediaSource?.takeIf(String::isNotBlank)
+                      ?: mediaPath.orEmpty()
+                  val localUri =
+                    when {
+                      rawSource.startsWith("content://", ignoreCase = true) ||
+                        rawSource.startsWith("file://", ignoreCase = true) -> Uri.parse(rawSource)
+                      rawSource.startsWith("/") -> Uri.fromFile(java.io.File(rawSource))
+                      else -> null
+                    }
+                  val launched =
+                    if (localUri != null) {
+                      runCatching {
+                        context.startActivity(
+                          android.content.Intent(
+                            context,
+                            app.video.player.ui.mediainfo.MediaInfoActivity::class.java,
+                          ).apply {
+                            action = android.content.Intent.ACTION_VIEW
+                            data = localUri
+                          },
+                        )
+                      }.isSuccess
+                    } else {
+                      false
+                    }
+                  if (!launched) {
+                    onOpenSheet(Sheets.MediaInfo)
+                  }
                 },
               )
             }

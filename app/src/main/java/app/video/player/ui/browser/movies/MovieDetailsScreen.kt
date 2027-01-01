@@ -1009,29 +1009,6 @@ data class MovieDetailsScreen(
                       },
                     )
                     DropdownMenuItem(
-                      text = { Text("File Details") },
-                      leadingIcon = {
-                        Icon(
-                          imageVector = Icons.RoundedFilled.Info,
-                          contentDescription = null,
-                        )
-                      },
-                      onClick = {
-                        showMoreMenu = false
-                        val targetVideo = activeEpisode?.first ?: currentVideo
-                        runCatching {
-                          context.startActivity(
-                            Intent(context, MediaInfoActivity::class.java).apply {
-                              action = Intent.ACTION_VIEW
-                              data = targetVideo.uri
-                            },
-                          )
-                        }.onFailure {
-                          Toast.makeText(context, "Unable to open file details", Toast.LENGTH_SHORT).show()
-                        }
-                      },
-                    )
-                    DropdownMenuItem(
                       text = { Text(watchedTitle) },
                       leadingIcon = {
                         Icon(

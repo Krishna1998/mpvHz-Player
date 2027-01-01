@@ -71,7 +71,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.video.player.ui.utils.NavigationPager
-import app.video.player.ui.utils.blockParentTabSwipe
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -1282,6 +1281,20 @@ fun MusicLibraryContent(
                 }
               )
               ListItem(
+                content = { Text(stringResource(R.string.ui_media_info)) },
+                leadingContent = { Icon(Icons.RoundedFilled.Info, contentDescription = null) },
+                modifier = Modifier.clickable {
+                  val target = song
+                  selectedSongForOptions = null
+                  context.startActivity(
+                    android.content.Intent(context, app.video.player.ui.mediainfo.MediaInfoActivity::class.java).apply {
+                      action = android.content.Intent.ACTION_VIEW
+                      data = target.uri
+                    },
+                  )
+                }
+              )
+              ListItem(
                 content = { Text("Share") },
                 leadingContent = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
                 modifier = Modifier.clickable {
@@ -1946,7 +1959,7 @@ private fun MusicHeroCarousel(
       }
     }
     LazyRow(
-      modifier = Modifier.fillMaxWidth().blockParentTabSwipe().nestedScroll(carouselEdgeTrap),
+      modifier = Modifier.fillMaxWidth().nestedScroll(carouselEdgeTrap),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
@@ -3458,7 +3471,6 @@ private fun SmartPlaylistsRow(
       modifier = Modifier.padding(horizontal = 8.dp),
     )
     androidx.compose.foundation.lazy.LazyRow(
-      modifier = Modifier.blockParentTabSwipe(),
       contentPadding = PaddingValues(horizontal = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
