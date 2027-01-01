@@ -1287,10 +1287,10 @@ private fun MusicCarouselShelfBlock(
     remember(items) {
       items.mapNotNull { (it as? YouTubeMusicShelfItem.Track)?.video }
     }
-  val wallpaperActive = LocalAppWallpaperActive.current
+  val useLightHeading = app.video.player.ui.theme.LocalLightTextOnWallpaper.current
   val headingShadow =
-    remember(wallpaperActive) {
-      if (wallpaperActive) {
+    remember(useLightHeading) {
+      if (useLightHeading) {
         Shadow(
           color = Color.Black.copy(alpha = 0.90f),
           offset = Offset(0f, 1.5f),
@@ -1303,7 +1303,7 @@ private fun MusicCarouselShelfBlock(
       text = title,
       style = MaterialTheme.typography.titleMedium.copy(shadow = headingShadow),
       fontWeight = FontWeight.Bold,
-      color = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface,
+      color = if (useLightHeading) Color.White else MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )

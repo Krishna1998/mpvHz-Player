@@ -6,7 +6,7 @@ package app.video.player.ui.preferences
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
-import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.LocalLightTextOnWallpaper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.font.FontWeight
@@ -30,10 +30,10 @@ internal fun ProvideExpressivePreferenceLocals(
 ) {
   val colors = MaterialTheme.colorScheme
   val typography = MaterialTheme.typography
-  val isWallpaperActive = LocalAppWallpaperActive.current
+  val useLightText = LocalLightTextOnWallpaper.current
   val isAndroid17 = isAndroid17SettingsStyle()
-  val titleColor = if (isWallpaperActive) Color.White else colors.onSurface
-  val summaryColor = if (isWallpaperActive) Color.White.copy(alpha = 0.82f) else colors.onSurfaceVariant
+  val titleColor = if (useLightText) Color.White else colors.onSurface
+  val summaryColor = if (useLightText) Color.White.copy(alpha = 0.82f) else colors.onSurfaceVariant
   ProvidePreferenceLocals(
     theme =
       preferenceTheme(

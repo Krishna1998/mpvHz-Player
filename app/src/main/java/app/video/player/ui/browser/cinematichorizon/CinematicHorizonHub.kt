@@ -1234,18 +1234,20 @@ private fun HorizonRailSection(
   } else {
     accentColor.copy(alpha = 0.12f)
   }
-  val headingShadow = if (wallpaperActive) {
+  val useLightHeaderText =
+    wallpaperActive && (isDark || surfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.LiquidGlass)
+  val headingShadow = if (useLightHeaderText) {
     androidx.compose.ui.graphics.Shadow(
       color = Color.Black.copy(alpha = 0.88f),
       offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
       blurRadius = 6f,
     )
   } else null
-  val headerTextColor = if (wallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface
+  val headerTextColor = if (useLightHeaderText) Color.White else MaterialTheme.colorScheme.onSurface
   val safeAccentForText =
     if (!isDark && !wallpaperActive && accentColor.luminance() > 0.50f) Color(0xFF141414) else accentColor
-  val seeAllTextColor = if (wallpaperActive) Color.White else safeAccentForText
-  val badgeTextColor = if (wallpaperActive) Color.White else safeAccentForText
+  val seeAllTextColor = if (useLightHeaderText) Color.White else safeAccentForText
+  val badgeTextColor = if (useLightHeaderText) Color.White else safeAccentForText
 
   Column(
     modifier = Modifier.fillMaxWidth(),
@@ -1505,9 +1507,9 @@ private fun HorizonRailSection(
         }
         val hasSeeShadow = seeRetro != null || seeSig?.hardShadowColor != null
         val seeInk = when {
-          wallpaperActive -> Color.White
           seeRetro != null -> seeRetro.ink
           seeSig != null -> seeSig.ink
+          wallpaperActive -> Color.White
           else -> MaterialTheme.colorScheme.onSurface
         }
         val seeBg = when {

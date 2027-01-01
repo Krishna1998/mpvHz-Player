@@ -61,8 +61,8 @@ val LocalLightTextOnWallpaper = compositionLocalOf { false }
 @Composable
 @androidx.compose.runtime.ReadOnlyComposable
 fun Color.onWallpaper(): Color {
-  val isWallpaperActive = LocalAppWallpaperActive.current
-  return if (isWallpaperActive) Color.White else this
+  val useLightText = LocalLightTextOnWallpaper.current
+  return if (useLightText) Color.White else this
 }
 
 enum class WallpaperScaleMode {
@@ -95,11 +95,16 @@ fun AppWallpaperHost(content: @Composable () -> Unit) {
   val preferences = koinInject<AppearancePreferences>()
   val liquidGlassEnabled by preferences.liquidGlassEnabled.collectAsState()
   val surfaceInterfaceStyle by preferences.surfaceInterfaceStyle.collectAsState()
+  val retroColorPalette by preferences.retroColorPalette.collectAsState()
   val surfaceBorderStyle by preferences.surfaceBorderStyle.collectAsState()
   val darkMode by preferences.darkMode.collectAsState()
   val systemDark = isSystemInDarkTheme()
   val surfaceIsDark =
-    surfaceInterfaceStyle.retroPaletteOrNull()?.isDark
+    (if (surfaceInterfaceStyle == app.video.player.preferences.SurfaceInterfaceStyle.Retro) {
+      retroColorPalette.palette.isDark
+    } else {
+      surfaceInterfaceStyle.retroPaletteOrNull()?.isDark
+    })
       ?: surfaceInterfaceStyle.signaturePaletteOrNull()?.isDark
       ?: when (darkMode) {
         DarkMode.System -> systemDark

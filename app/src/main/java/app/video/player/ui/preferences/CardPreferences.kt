@@ -51,6 +51,7 @@ import app.video.player.ui.liquidglass.rememberSurfaceIsDark
 import app.video.player.ui.liquidglass.styledBorderStroke
 import app.video.player.ui.liquidglass.styledSolidBackground
 import app.video.player.ui.theme.LocalAppWallpaperActive
+import app.video.player.ui.theme.LocalLightTextOnWallpaper
 import app.video.player.ui.theme.wallpaperAwareBackgroundColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -549,6 +550,7 @@ fun PreferenceSectionHeader(
 ) {
   val isAndroid17 = isAndroid17SettingsStyle()
   val isWallpaperActive = LocalAppWallpaperActive.current
+  val useLightText = LocalLightTextOnWallpaper.current
   if (isAndroid17) {
     val resolvedTop = if (position == PreferenceSectionPosition.First || topPadding <= 12.dp) 12.dp else 22.dp
     Text(
@@ -557,7 +559,11 @@ fun PreferenceSectionHeader(
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
       ),
-      color = if (isWallpaperActive) Color.White else MaterialTheme.colorScheme.primary,
+      color = when {
+        useLightText -> Color.White
+        isWallpaperActive -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.primary
+      },
       modifier = modifier
         .fillMaxWidth()
         .padding(start = 24.dp, end = 24.dp, top = resolvedTop, bottom = 6.dp),
@@ -584,8 +590,8 @@ fun PreferenceSectionHeader(
       content = {},
     )
     Spacer(modifier = Modifier.width(10.dp))
-    val isWallpaperActive = LocalAppWallpaperActive.current
-    val headerTextColor = if (isWallpaperActive) Color.White else MaterialTheme.colorScheme.onSurface
+    val useLightText = LocalLightTextOnWallpaper.current
+    val headerTextColor = if (useLightText) Color.White else MaterialTheme.colorScheme.onSurface
     Text(
       text = title,
       style = MaterialTheme.typography.titleMedium,

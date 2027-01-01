@@ -70,7 +70,7 @@ import app.video.player.ui.components.AppSlider
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.ui.preferences.ExpressivePreferenceGroup
-import app.video.player.ui.preferences.ExpressivePreferenceItem
+import app.video.player.ui.preferences.ExpressivePreferenceTile
 import app.video.player.ui.preferences.PreferenceCard
 import app.video.player.ui.preferences.PreferenceDivider
 import app.video.player.ui.preferences.PreferenceSectionHeader
@@ -147,8 +147,7 @@ object WallpaperPreferencesScreen : Screen {
           modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding),
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
         ) {
         // 1. Presets Selector Section
         item {
@@ -305,15 +304,7 @@ object WallpaperPreferencesScreen : Screen {
         item {
           val lowEndWp = rememberLowEndDevice()
           val reduceMotionWp = AppMotion.shouldReduceMotion()
-          Surface(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp)
-              .then(if (lowEndWp || reduceMotionWp) Modifier else Modifier.animateContentSize(AppMotion.IntSizeSpring)),
-            shape = RoundedCornerShape(22.dp),
-            color = settingsFrostedCardColor(),
-            border = settingsFrostedCardBorder(),
-          ) {
+          PreferenceCard {
             Column(
               modifier = Modifier
                 .fillMaxWidth()
@@ -477,16 +468,17 @@ object WallpaperPreferencesScreen : Screen {
               val itemCount = 3
 
               // Blur Slider
-              ExpressivePreferenceItem {
+              ExpressivePreferenceTile(index = 0, itemCount = itemCount) {
                 Column(modifier = Modifier.padding(16.dp)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
                     Text(
                       text = stringResource(R.string.pref_appearance_custom_wallpaper_blur),
                       style = MaterialTheme.typography.titleMedium,
+                      modifier = Modifier.weight(1f),
                     )
                     Surface(
                       shape = RoundedCornerShape(8.dp),
@@ -496,6 +488,8 @@ object WallpaperPreferencesScreen : Screen {
                         text = "${wallpaperBlur.roundToInt()} dp",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                       )
                     }
@@ -510,16 +504,17 @@ object WallpaperPreferencesScreen : Screen {
               }
 
               // Dimming / Darkness (Transparency)
-              ExpressivePreferenceItem {
+              ExpressivePreferenceTile(index = 1, itemCount = itemCount) {
                 Column(modifier = Modifier.padding(16.dp)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
                     Text(
                       text = "Wallpaper brightness / opacity",
                       style = MaterialTheme.typography.titleMedium,
+                      modifier = Modifier.weight(1f),
                     )
                     Surface(
                       shape = RoundedCornerShape(8.dp),
@@ -529,6 +524,8 @@ object WallpaperPreferencesScreen : Screen {
                         text = "${(wallpaperAlpha * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                       )
                     }
@@ -543,17 +540,18 @@ object WallpaperPreferencesScreen : Screen {
               }
 
               // Scale Mode (Fit / Fill)
-              ExpressivePreferenceItem {
+              ExpressivePreferenceTile(index = 2, itemCount = itemCount) {
                 Row(
                   modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Text(
                     text = "Scale mode",
                     style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
                   )
 
                   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -566,6 +564,8 @@ object WallpaperPreferencesScreen : Screen {
                         text = stringResource(R.string.pref_appearance_custom_wallpaper_fill),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (wallpaperScaleMode == WallpaperScaleMode.Fill) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                       )
                     }
@@ -579,6 +579,8 @@ object WallpaperPreferencesScreen : Screen {
                         text = stringResource(R.string.pref_appearance_custom_wallpaper_fit),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (wallpaperScaleMode == WallpaperScaleMode.Fit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                       )
                     }
