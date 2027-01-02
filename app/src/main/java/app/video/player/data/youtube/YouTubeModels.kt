@@ -69,6 +69,7 @@ data class YouTubeMusicFeedbackEntry(
   val rating: YouTubeMusicFeedbackRating,
   val thumbnailUrl: String = "",
   val updatedEpochMs: Long = System.currentTimeMillis(),
+  val isYouTubeMusic: Boolean = true,
 )
 
 @Serializable
@@ -89,7 +90,10 @@ data class YouTubePlaylist(
   val videoCountText: String = "",
   val isFromAccount: Boolean = false,
   val updatedEpochMs: Long = System.currentTimeMillis(),
-)
+  val isMusic: Boolean = false,
+) {
+  fun isMusicPlaylist(): Boolean = isMusic || (videos.isNotEmpty() && videos.all { it.isYouTubeMusic })
+}
 
 @Serializable
 data class NewPipeSubscriptionEntry(
@@ -543,6 +547,7 @@ class YouTubeTabStore(
                 channelId = video.channelId,
                 rating = rating,
                 thumbnailUrl = video.thumbnailUrl,
+                isYouTubeMusic = video.isYouTubeMusic,
               ),
             ) + filtered
           ).take(300)
@@ -577,12 +582,18 @@ class YouTubeTabStore(
     }
   }
 
-  fun clearAllDislikedMusic(): List<String> {
+  fun clearAllDislikedMusic(onlyMusic: Boolean? = null): List<String> {
     var removedIds: List<String> = emptyList()
     _musicFeedback.update { current ->
-      removedIds = current.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE }.map { it.videoId }
+      val toRemove =
+        current.filter {
+          it.rating == YouTubeMusicFeedbackRating.DISLIKE &&
+            (onlyMusic == null || it.isYouTubeMusic == onlyMusic)
+        }
+      removedIds = toRemove.map { it.videoId }
       if (removedIds.isEmpty()) return@update current
-      val next = current.filterNot { it.rating == YouTubeMusicFeedbackRating.DISLIKE }
+      val removeIdsSet = removedIds.toHashSet()
+      val next = current.filterNot { it.rating == YouTubeMusicFeedbackRating.DISLIKE && it.videoId in removeIdsSet }
       saveList(KEY_MUSIC_FEEDBACK, next)
       next
     }
@@ -712,11 +723,25 @@ class YouTubeTabStore(
     }
   }
 
-  fun clearHistory() {
-    clearedKeys.add(KEY_HISTORY)
-    touchedKeys.add(KEY_HISTORY)
-    _history.value = emptyList()
-    storeScope.launch { prefs.edit().remove(KEY_HISTORY).apply() }
+  fun clearHistory(onlyMusic: Boolean? = null) {
+    if (onlyMusic == null) {
+      clearedKeys.add(KEY_HISTORY)
+      touchedKeys.add(KEY_HISTORY)
+      _history.value = emptyList()
+      storeScope.launch { prefs.edit().remove(KEY_HISTORY).apply() }
+      return
+    }
+    _history.update { current ->
+      val next = current.filterNot { it.isYouTubeMusic == onlyMusic }
+      if (next.isEmpty()) {
+        clearedKeys.add(KEY_HISTORY)
+        touchedKeys.add(KEY_HISTORY)
+        storeScope.launch { prefs.edit().remove(KEY_HISTORY).apply() }
+      } else {
+        saveList(KEY_HISTORY, next)
+      }
+      next
+    }
   }
 
   fun toggleSaved(video: YouTubeVideoItem): Boolean {
@@ -740,24 +765,34 @@ class YouTubeTabStore(
   fun createCustomPlaylist(
     title: String,
     initialVideo: YouTubeVideoItem? = null,
-  ): YouTubePlaylist? = createCustomPlaylistWithVideos(title, listOfNotNull(initialVideo))
+    isMusic: Boolean = false,
+  ): YouTubePlaylist? = createCustomPlaylistWithVideos(title, listOfNotNull(initialVideo), isMusic = isMusic)
 
   fun createCustomPlaylistWithVideos(
     title: String,
     videos: List<YouTubeVideoItem>,
+    isMusic: Boolean = false,
   ): YouTubePlaylist? {
     val cleanTitle = title.trim()
     if (cleanTitle.isBlank()) return null
     val initialVideos = videos.distinctBy { it.videoId }
+    val resolvedIsMusic = isMusic || (initialVideos.isNotEmpty() && initialVideos.all { it.isYouTubeMusic })
     val created =
       YouTubePlaylist(
         playlistId = "local_${System.currentTimeMillis()}",
         title = cleanTitle,
         videos = initialVideos,
         thumbnailUrl = initialVideos.firstOrNull()?.thumbnailUrl.orEmpty(),
-        channelName = "Custom Playlist",
-        videoCountText = if (initialVideos.size == 1) "1 video" else "${initialVideos.size} videos",
+        channelName = if (resolvedIsMusic) "Music Playlist" else "Custom Playlist",
+        videoCountText =
+          when {
+            resolvedIsMusic && initialVideos.size == 1 -> "1 track"
+            resolvedIsMusic -> "${initialVideos.size} tracks"
+            initialVideos.size == 1 -> "1 video"
+            else -> "${initialVideos.size} videos"
+          },
         isFromAccount = false,
+        isMusic = resolvedIsMusic,
       )
     _customPlaylists.update { current ->
       val next = listOf(created) + current
@@ -836,7 +871,13 @@ class YouTubeTabStore(
     playlist.copy(
       videos = updatedVideos,
       thumbnailUrl = updatedVideos.firstOrNull()?.thumbnailUrl ?: playlist.thumbnailUrl,
-      videoCountText = if (updatedVideos.size == 1) "1 video" else "${updatedVideos.size} videos",
+      videoCountText =
+        when {
+          playlist.isMusic && updatedVideos.size == 1 -> "1 track"
+          playlist.isMusic -> "${updatedVideos.size} tracks"
+          updatedVideos.size == 1 -> "1 video"
+          else -> "${updatedVideos.size} videos"
+        },
       updatedEpochMs = System.currentTimeMillis(),
     )
 

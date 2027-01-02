@@ -18,7 +18,6 @@ import android.net.Uri
 import android.text.format.DateUtils
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
@@ -506,7 +505,67 @@ fun MusicLibraryContent(
     if (isPlaylistsFabExpanded) isPlaylistsFabExpanded = false
   }
 
-  if (isYouTubeMusicSelected) {
+  val reduceSourceMotion = AppMotion.shouldReduceMotion()
+  val sourceThumbProgress by androidx.compose.animation.core.animateFloatAsState(
+    targetValue = if (isYouTubeMusicSelected) 1f else 0f,
+    animationSpec =
+      if (reduceSourceMotion) {
+        androidx.compose.animation.core.snap()
+      } else {
+        androidx.compose.animation.core.tween(
+          durationMillis = 340,
+          easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        )
+      },
+    label = "music_source_thumb",
+  )
+
+  androidx.compose.animation.AnimatedContent(
+    targetState = isYouTubeMusicSelected,
+    transitionSpec = {
+      if (reduceSourceMotion) {
+        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+      } else {
+        val toYtMusic = targetState
+        val enterSlide =
+          androidx.compose.animation.slideInHorizontally(
+            animationSpec =
+              androidx.compose.animation.core.tween(
+                durationMillis = 340,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+              ),
+          ) { fullWidth -> if (toYtMusic) fullWidth / 3 else -fullWidth / 3 }
+        val exitSlide =
+          androidx.compose.animation.slideOutHorizontally(
+            animationSpec =
+              androidx.compose.animation.core.tween(
+                durationMillis = 300,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+              ),
+          ) { fullWidth -> if (toYtMusic) -fullWidth / 4 else fullWidth / 4 }
+        (
+          enterSlide +
+            androidx.compose.animation.fadeIn(
+              androidx.compose.animation.core.tween(
+                durationMillis = 280,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+              ),
+            )
+        ) togetherWith
+          (
+            exitSlide +
+              androidx.compose.animation.fadeOut(
+                androidx.compose.animation.core.tween(
+                  durationMillis = 220,
+                  easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+              )
+          )
+      }
+    },
+    label = "musicSourceTransition",
+  ) { showingYtMusic ->
+  if (showingYtMusic) {
     val application = context.applicationContext as android.app.Application
     val ytMusicViewModel: app.video.player.ui.browser.youtube.YouTubeViewModel =
       viewModel(
@@ -530,6 +589,7 @@ fun MusicLibraryContent(
       sourceToggle = {
         MusicSourceTogglePill(
           isYouTubeMusicSelected = true,
+          thumbProgress = sourceThumbProgress,
           localSongCount = songs.size,
           onSelectLocal = { isYouTubeMusicSelected = false },
           onSelectYouTubeMusic = { isYouTubeMusicSelected = true },
@@ -734,6 +794,7 @@ fun MusicLibraryContent(
             if (!activeSelectionManager.isInSelectionMode && activeInlineSection == null) {
               MusicSourceTogglePill(
                 isYouTubeMusicSelected = false,
+                thumbProgress = sourceThumbProgress,
                 localSongCount = songs.size,
                 onSelectLocal = { isYouTubeMusicSelected = false },
                 onSelectYouTubeMusic = { isYouTubeMusicSelected = true },
@@ -1729,11 +1790,13 @@ fun MusicLibraryContent(
   }
   }
   }
+  }
 }
 
 @Composable
 private fun MusicSourceTogglePill(
   isYouTubeMusicSelected: Boolean,
+  thumbProgress: Float,
   localSongCount: Int,
   onSelectLocal: () -> Unit,
   onSelectYouTubeMusic: () -> Unit,
@@ -1743,7 +1806,6 @@ private fun MusicSourceTogglePill(
   val retro = style.retroPaletteOrNull()
   val sig = style.signaturePaletteOrNull()
   val borderScale = rememberSurfaceBorderScale()
-  val reduceMotion = AppMotion.shouldReduceMotion()
   val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
   val outerCorner = when {
@@ -1775,26 +1837,9 @@ private fun MusicSourceTogglePill(
   val activeInk = retro?.onPrimary ?: sig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
   val inactiveInk = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant
 
-  val localBg by animateColorAsState(
-    targetValue = if (!isYouTubeMusicSelected) activeBg else Color.Transparent,
-    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
-    label = "music_src_local_bg",
-  )
-  val localTint by animateColorAsState(
-    targetValue = if (!isYouTubeMusicSelected) activeInk else inactiveInk,
-    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
-    label = "music_src_local_tint",
-  )
-  val ytBg by animateColorAsState(
-    targetValue = if (isYouTubeMusicSelected) activeBg else Color.Transparent,
-    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
-    label = "music_src_yt_bg",
-  )
-  val ytTint by animateColorAsState(
-    targetValue = if (isYouTubeMusicSelected) activeInk else inactiveInk,
-    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
-    label = "music_src_yt_tint",
-  )
+  val clampedProgress = thumbProgress.coerceIn(0f, 1f)
+  val localTint = androidx.compose.ui.graphics.lerp(activeInk, inactiveInk, clampedProgress)
+  val ytTint = androidx.compose.ui.graphics.lerp(inactiveInk, activeInk, clampedProgress)
 
   val innerCorner = (outerCorner - 3.dp).coerceAtLeast(0.dp)
   val innerShape = RoundedCornerShape(innerCorner)
@@ -1824,70 +1869,88 @@ private fun MusicSourceTogglePill(
           },
         ),
   ) {
-    Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
       modifier = Modifier.fillMaxWidth().padding(3.dp),
-      horizontalArrangement = Arrangement.spacedBy(3.dp),
-      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        shape = innerShape,
-        color = localBg,
+      val segmentWidth = maxWidth / 2f
+      Box(
         modifier =
           Modifier
-            .weight(1f)
-            .clip(innerShape)
-            .clickable(onClick = onSelectLocal),
+            .matchParentSize()
+            .graphicsLayer {
+              translationX = (maxWidth.toPx() / 2f) * clampedProgress
+            },
       ) {
-        Row(
-          modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Audiotrack,
-            contentDescription = null,
-            tint = localTint,
-            modifier = Modifier.size(15.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = if (localSongCount > 0) "Local ($localSongCount)" else "Local",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (!isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
-            color = localTint,
-            maxLines = 1,
-          )
-        }
+        Box(
+          modifier =
+            Modifier
+              .width(segmentWidth)
+              .fillMaxHeight()
+              .background(activeBg, innerShape),
+        )
       }
-
-      Surface(
-        shape = innerShape,
-        color = ytBg,
-        modifier =
-          Modifier
-            .weight(1f)
-            .clip(innerShape)
-            .clickable(onClick = onSelectYouTubeMusic),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(
-          modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
+        Box(
+          modifier =
+            Modifier
+              .weight(1f)
+              .clip(innerShape)
+              .clickable(onClick = onSelectLocal)
+              .padding(vertical = 7.dp, horizontal = 8.dp),
+          contentAlignment = Alignment.Center,
         ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.SmartDisplay,
-            contentDescription = null,
-            tint = ytTint,
-            modifier = Modifier.size(15.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = "YouTube Music",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
-            color = ytTint,
-            maxLines = 1,
-          )
+          Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Audiotrack,
+              contentDescription = null,
+              tint = localTint,
+              modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (localSongCount > 0) "Local ($localSongCount)" else "Local",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = if (!isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
+              color = localTint,
+              maxLines = 1,
+            )
+          }
+        }
+
+        Box(
+          modifier =
+            Modifier
+              .weight(1f)
+              .clip(innerShape)
+              .clickable(onClick = onSelectYouTubeMusic)
+              .padding(vertical = 7.dp, horizontal = 8.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.SmartDisplay,
+              contentDescription = null,
+              tint = ytTint,
+              modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "YouTube Music",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = if (isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
+              color = ytTint,
+              maxLines = 1,
+            )
+          }
         }
       }
     }

@@ -236,7 +236,13 @@ fun YouTubeTabScreen(
   val categories =
     remember(isMusicHost) {
       if (isMusicHost) {
-        listOf(YouTubeFeedCategory.MUSIC, YouTubeFeedCategory.DISLIKED)
+        listOf(
+          YouTubeFeedCategory.MUSIC,
+          YouTubeFeedCategory.PLAYLIST,
+          YouTubeFeedCategory.DISLIKED,
+          YouTubeFeedCategory.HISTORY,
+          YouTubeFeedCategory.DOWNLOAD,
+        )
       } else {
         YouTubeFeedCategory.entries.filter { it != YouTubeFeedCategory.MUSIC }
       }
@@ -712,10 +718,8 @@ fun YouTubeTabScreen(
                 }
               },
               onSettingsClick = viewModel::openSettingsSheet,
-              subCategoryVisible = if (isMusicHost) false else (isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank()),
-              subCategoryDropdownOptions = if (isMusicHost) {
-                null
-              } else {
+              subCategoryVisible = isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank(),
+              subCategoryDropdownOptions =
                 categories.map { category ->
                   val icon =
                     when (category) {
@@ -736,8 +740,7 @@ fun YouTubeTabScreen(
                       viewModel.selectCategory(category)
                     },
                   )
-                }
-              },
+                },
             )
               if (
                 isMusicHost &&
@@ -1238,12 +1241,17 @@ fun YouTubeTabScreen(
                   tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                  text = "No watch history yet",
+                  text = if (isMusicHost) "No music history yet" else "No watch history yet",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                  text = "Videos you play in the YouTube tab will appear here.",
+                  text =
+                    if (isMusicHost) {
+                      "Songs you play in YouTube Music will appear here."
+                    } else {
+                      "Videos you play in the YouTube tab will appear here."
+                    },
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1259,6 +1267,7 @@ fun YouTubeTabScreen(
               listState = listState,
               topClearance = contentTopClearance,
               bottomClearance = bottomClearance,
+              isMusicScope = isMusicHost,
               onDismissBanner = viewModel::dismissStatusBanner,
               onOpenSettings = viewModel::openSettingsSheet,
               onPlayTrack = viewModel::playDislikedMusicTrack,
@@ -1337,6 +1346,7 @@ fun YouTubeTabScreen(
               listState = listState,
               topClearance = contentTopClearance,
               bottomClearance = bottomClearance,
+              isMusicScope = isMusicHost,
               onDismissBanner = viewModel::dismissStatusBanner,
               onPlay = viewModel::playDownloadedVideo,
               onPause = viewModel::pauseDownloadedVideo,
@@ -4059,6 +4069,7 @@ private fun YouTubeDownloadsContent(
   listState: androidx.compose.foundation.lazy.LazyListState,
   topClearance: androidx.compose.ui.unit.Dp,
   bottomClearance: androidx.compose.ui.unit.Dp,
+  isMusicScope: Boolean = false,
   onDismissBanner: () -> Unit,
   onPlay: (AppDownload) -> Unit,
   onPause: (AppDownload) -> Unit,
@@ -4122,12 +4133,17 @@ private fun YouTubeDownloadsContent(
             tint = MaterialTheme.colorScheme.secondary,
           )
           Text(
-            text = "No downloads yet",
+            text = if (isMusicScope) "No audio downloads yet" else "No downloads yet",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
           Text(
-            text = "Tap Download on any YouTube video or song to save it in Download/HorizonPlayer/YouTube.",
+            text =
+              if (isMusicScope) {
+                "Audio tracks downloaded from YouTube Music will appear here."
+              } else {
+                "Videos downloaded from YouTube will appear here."
+              },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -4157,6 +4173,7 @@ private fun YouTubeDislikedContent(
   listState: androidx.compose.foundation.lazy.LazyListState,
   topClearance: androidx.compose.ui.unit.Dp,
   bottomClearance: androidx.compose.ui.unit.Dp,
+  isMusicScope: Boolean = false,
   onDismissBanner: () -> Unit,
   onOpenSettings: () -> Unit,
   onPlayTrack: (YouTubeMusicFeedbackEntry) -> Unit,
@@ -4184,12 +4201,17 @@ private fun YouTubeDislikedContent(
           tint = MaterialTheme.colorScheme.primary,
         )
         Text(
-          text = "No disliked songs yet",
+          text = if (isMusicScope) "No disliked songs yet" else "No disliked videos yet",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
         )
         Text(
-          text = "Songs marked \"Not recommended next time\" in YouTube Music appear here so you can restore them anytime.",
+          text =
+            if (isMusicScope) {
+              "Songs marked \"Not recommended next time\" in YouTube Music appear here so you can restore them anytime."
+            } else {
+              "Videos marked disliked in the YouTube tab appear here separately from YouTube Music."
+            },
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

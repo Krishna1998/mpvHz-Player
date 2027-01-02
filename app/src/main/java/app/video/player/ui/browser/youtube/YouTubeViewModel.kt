@@ -172,31 +172,54 @@ class YouTubeViewModel(
   private val androidCookieJar: app.video.player.network.AndroidCookieJar by inject()
 
   val config: StateFlow<YouTubeTabConfig> = store.config
-  val history: StateFlow<List<YouTubeVideoItem>> = store.history
-  val saved: StateFlow<List<YouTubeVideoItem>> = store.saved
-  val subscriptions: StateFlow<List<YouTubeChannelSubscription>> = store.subscriptions
-  val customPlaylists: StateFlow<List<YouTubePlaylist>> = store.customPlaylists
-  val accountPlaylists: StateFlow<List<YouTubePlaylist>> = store.accountPlaylists
-  val dislikedMusic: StateFlow<List<YouTubeMusicFeedbackEntry>> =
-    store.musicFeedback
-      .map { entries -> entries.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE } }
+  val history: StateFlow<List<YouTubeVideoItem>> =
+    store.history
+      .map { list -> list.filter { it.isYouTubeMusic == startInMusicOnly } }
       .stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        store.musicFeedback.value.filter { it.rating == YouTubeMusicFeedbackRating.DISLIKE },
+        store.history.value.filter { it.isYouTubeMusic == startInMusicOnly },
+      )
+  val saved: StateFlow<List<YouTubeVideoItem>> = store.saved
+  val subscriptions: StateFlow<List<YouTubeChannelSubscription>> = store.subscriptions
+  val customPlaylists: StateFlow<List<YouTubePlaylist>> =
+    store.customPlaylists
+      .map { list -> list.filter { it.isMusicPlaylist() == startInMusicOnly } }
+      .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        store.customPlaylists.value.filter { it.isMusicPlaylist() == startInMusicOnly },
+      )
+  val accountPlaylists: StateFlow<List<YouTubePlaylist>> = store.accountPlaylists
+  val dislikedMusic: StateFlow<List<YouTubeMusicFeedbackEntry>> =
+    store.musicFeedback
+      .map { entries ->
+        entries.filter {
+          it.rating == YouTubeMusicFeedbackRating.DISLIKE &&
+            it.isYouTubeMusic == startInMusicOnly
+        }
+      }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        store.musicFeedback.value.filter {
+          it.rating == YouTubeMusicFeedbackRating.DISLIKE &&
+            it.isYouTubeMusic == startInMusicOnly
+        },
       )
   val playlists: StateFlow<List<YouTubePlaylist>> =
-    combine(store.customPlaylists, store.accountPlaylists) { custom, account ->
-      custom + account
+    combine(customPlaylists, store.accountPlaylists) { custom, account ->
+      custom + account.filter { it.isMusicPlaylist() == startInMusicOnly }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
   val youtubeDownloads: StateFlow<List<AppDownload>> =
     downloadManager.downloads
       .map { list ->
         list.filter { item ->
           val url = item.entity.sourceUrl.orEmpty().ifBlank { item.entity.url }
-          url.contains("youtube.com", ignoreCase = true) ||
-            url.contains("youtu.be", ignoreCase = true) ||
-            item.entity.dirPath.endsWith("/HorizonPlayer/YouTube")
+          val isYouTube =
+            url.contains("youtube.com", ignoreCase = true) ||
+              url.contains("youtu.be", ignoreCase = true) ||
+              item.entity.dirPath.endsWith("/HorizonPlayer/YouTube")
+          isYouTube && item.entity.isAudio == startInMusicOnly
         }
       }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -301,6 +324,15 @@ class YouTubeViewModel(
         syncAccountPlaylists(silent = true)
       }
       refreshWatchProgress()
+    }
+    viewModelScope.launch {
+      store.history.collect { fullHistory ->
+        if (_uiState.value.selectedCategory == YouTubeFeedCategory.HISTORY && _uiState.value.activeSearchLabel.isBlank()) {
+          val scoped = fullHistory.filter { it.isYouTubeMusic == startInMusicOnly }
+          rawFeedVideos = scoped
+          _uiState.update { it.copy(videos = filterShorts(scoped)) }
+        }
+      }
     }
     viewModelScope.launch {
       store.saved.collect { savedList ->
@@ -479,7 +511,7 @@ class YouTubeViewModel(
       }
       YouTubeFeedCategory.HISTORY -> {
         feedJob?.cancel()
-        rawFeedVideos = store.history.value
+        rawFeedVideos = store.history.value.filter { it.isYouTubeMusic == startInMusicOnly }
         val filtered = filterShorts(rawFeedVideos)
         _uiState.update {
           it.copy(
@@ -751,7 +783,7 @@ class YouTubeViewModel(
   fun search(queryOverride: String? = null) {
     val q = (queryOverride ?: _uiState.value.searchQuery).trim()
     searchSuggestJob?.cancel()
-    val inMusicCategory = _uiState.value.selectedCategory == YouTubeFeedCategory.MUSIC
+    val inMusicCategory = _uiState.value.selectedCategory == YouTubeFeedCategory.MUSIC || startInMusicOnly
     if (q.isBlank()) {
       selectCategory(if (inMusicCategory) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS)
       return
@@ -2067,12 +2099,13 @@ class YouTubeViewModel(
     title: String,
     initialVideo: YouTubeVideoItem? = null,
   ) {
-    val created = store.createCustomPlaylist(title, initialVideo) ?: return
+    val isMusicPl = startInMusicOnly || initialVideo?.isYouTubeMusic == true
+    val created = store.createCustomPlaylist(title, initialVideo, isMusic = isMusicPl) ?: return
     _uiState.update {
       it.copy(
         statusBanner =
           if (initialVideo != null) {
-            "Created \"${created.title}\" and added video"
+            "Created \"${created.title}\" and added ${if (isMusicPl) "track" else "video"}"
           } else {
             "Created playlist \"${created.title}\""
           },
@@ -2618,9 +2651,9 @@ class YouTubeViewModel(
     if (rememberSelection && store.config.value.rememberQuality && !quality.isAudioOnly && quality.height > 0) {
       store.updateConfig { it.copy(preferredQualityHeight = quality.height) }
     }
-    store.recordWatch(video)
+    store.recordWatch(if (startInMusicOnly) video.copy(isYouTubeMusic = true) else video)
     if (_uiState.value.selectedCategory == YouTubeFeedCategory.HISTORY) {
-      rawFeedVideos = store.history.value
+      rawFeedVideos = store.history.value.filter { it.isYouTubeMusic == startInMusicOnly }
       _uiState.update { it.copy(videos = filterShorts(rawFeedVideos)) }
     }
 
@@ -3009,11 +3042,11 @@ class YouTubeViewModel(
   private fun YouTubeMusicFeedbackEntry.toMusicVideoItem(): YouTubeVideoItem =
     YouTubeVideoItem(
       videoId = videoId,
-      title = title.ifBlank { "YouTube Music" },
-      channelName = channelName.ifBlank { "YouTube Music" },
+      title = title.ifBlank { if (isYouTubeMusic) "YouTube Music" else "YouTube" },
+      channelName = channelName.ifBlank { if (isYouTubeMusic) "YouTube Music" else "YouTube" },
       channelId = channelId,
       thumbnailUrl = thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
-      isYouTubeMusic = true,
+      isYouTubeMusic = isYouTubeMusic,
     )
 
   fun restoreDislikedMusicTrack(entry: YouTubeMusicFeedbackEntry) {
@@ -3033,18 +3066,24 @@ class YouTubeViewModel(
   }
 
   fun playDislikedMusicTrack(entry: YouTubeMusicFeedbackEntry) {
-    playMusicTracks(listOf(entry.toMusicVideoItem()), startIndex = 0, expandWithRadio = false)
+    val item = entry.toMusicVideoItem()
+    if (startInMusicOnly || entry.isYouTubeMusic) {
+      playMusicTracks(listOf(item), startIndex = 0, expandWithRadio = false)
+    } else {
+      openVideoSheet(item)
+    }
   }
 
   fun clearAllDislikedMusic() {
-    val clearedIds = store.clearAllDislikedMusic()
+    val clearedIds = store.clearAllDislikedMusic(onlyMusic = startInMusicOnly)
     if (clearedIds.isEmpty()) return
     viewModelScope.launch {
       clearedIds.forEach { videoId ->
         repository.sendYouTubeMusicRating(videoId, null)
       }
     }
-    _uiState.update { it.copy(statusBanner = "Restored ${clearedIds.size} disliked songs") }
+    val noun = if (startInMusicOnly) "songs" else "videos"
+    _uiState.update { it.copy(statusBanner = "Restored ${clearedIds.size} disliked $noun") }
   }
 
   fun openSettingsSheet() {
@@ -3069,7 +3108,7 @@ class YouTubeViewModel(
   }
 
   fun clearHistory() {
-    store.clearHistory()
+    store.clearHistory(onlyMusic = startInMusicOnly)
     if (_uiState.value.selectedCategory == YouTubeFeedCategory.HISTORY) {
       rawFeedVideos = emptyList()
       _uiState.update { it.copy(videos = emptyList(), errorMessage = null) }
