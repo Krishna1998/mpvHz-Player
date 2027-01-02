@@ -79,11 +79,13 @@ import app.video.player.presentation.components.AppDialogTextButton as TextButto
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,7 +97,11 @@ import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.components.PlayerSheet
 import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
+import app.video.player.ui.lua.MpvScriptAction
+import app.video.player.ui.lua.MpvScriptActions
 import app.video.player.ui.theme.spacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -129,7 +135,24 @@ fun MoreSheet(
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
+  val context = LocalContext.current
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
+  val enableLuaScripts by advancedPreferences.enableLuaScripts.collectAsState()
+  val selectedLuaScripts by advancedPreferences.selectedLuaScripts.collectAsState()
+  val scriptActions by produceState(
+    initialValue = emptyList<MpvScriptAction>(),
+    key1 = enableLuaScripts,
+    key2 = selectedLuaScripts,
+  ) {
+    value =
+      if (!enableLuaScripts || selectedLuaScripts.isEmpty()) {
+        emptyList()
+      } else {
+        withContext(Dispatchers.IO) {
+          MpvScriptActions.discover(context.filesDir, selectedLuaScripts)
+        }
+      }
+  }
   val moreStyle = rememberSurfaceInterfaceStyle()
   val moreRetro = moreStyle.retroPaletteOrNull()
   val moreSig = moreStyle.signaturePaletteOrNull()
@@ -141,12 +164,18 @@ fun MoreSheet(
     else -> 14.dp
   }
   val moreCtrlShape = RoundedCornerShape(moreCtrlCorner)
-  val moreIconBoxCorner = (moreCtrlCorner - 4.dp).coerceAtLeast(0.dp)
+  val morePillCorner = when {
+    moreRetro != null -> 0.dp
+    moreSig != null -> moreSig.controlCornerRadius
+    else -> 999.dp
+  }
+  val morePillShape = RoundedCornerShape(morePillCorner)
   val moreChipShape = when {
     moreRetro != null -> RoundedCornerShape(0.dp)
     moreSig != null -> RoundedCornerShape(moreSig.controlCornerRadius.coerceAtMost(10.dp))
     else -> RoundedCornerShape(10.dp)
   }
+  val moreSegItemShape = RoundedCornerShape((moreCtrlCorner - 3.dp).coerceAtLeast(0.dp))
   val moreBorderWidth = when {
     moreRetro != null -> 1.5.dp
     moreSig != null -> moreSig.borderWidth
@@ -165,13 +194,8 @@ fun MoreSheet(
     isMinimalMore -> if (moreIsDark) Color(0xFF0D0D11) else Color(0xFFF8F9FB)
     else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (moreIsDark) 0.075f else 0.055f)
   }
-  val moreActiveTileBg = moreAccent.copy(alpha = if (moreIsDark) 0.20f else 0.15f)
-  val moreInactiveIconBg = when {
-    moreRetro != null -> moreRetro.surfaceHighest
-    moreSig != null -> moreSig.surfaceHighest
-    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (moreIsDark) 0.08f else 0.065f)
-  }
-  val moreActiveIconBg = moreAccent.copy(alpha = if (moreIsDark) 0.26f else 0.18f)
+  val moreActiveTileBg = moreAccent.copy(alpha = if (moreIsDark) 0.22f else 0.16f)
+  val moreScriptTintBg = moreAccent.copy(alpha = if (moreIsDark) 0.12f else 0.08f)
   val moreInactiveBorderColor = when {
     moreRetro != null -> moreRetro.border
     moreSig != null -> moreSig.border.copy(
@@ -266,15 +290,15 @@ fun MoreSheet(
             Column(
               modifier =
                 Modifier
-                  .heightIn(min = 64.dp)
-                  .padding(horizontal = 4.dp, vertical = 11.dp),
+                  .heightIn(min = 56.dp)
+                  .padding(horizontal = 4.dp, vertical = 9.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+              verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
-              Icon(imageVector = icon, contentDescription = label, tint = moreAccent, modifier = Modifier.size(22.dp))
+              Icon(imageVector = icon, contentDescription = label, tint = moreAccent, modifier = Modifier.size(20.dp))
               Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                 color = moreInk,
                 maxLines = 1,
                 softWrap = false,
@@ -320,23 +344,35 @@ fun MoreSheet(
         }
       }
 
-      data class MoreGridAction(
+      data class MoreModePill(
+        val id: String,
         val icon: app.video.player.ui.icons.AppIcon,
         val title: String,
-        val subtitle: String,
         val active: Boolean,
         val enabled: Boolean = true,
         val showChevron: Boolean = false,
         val onClick: () -> Unit,
       )
 
-      val gridActions = buildList {
+      val modePills = buildList {
+        if (onOpenCastDialog != null) {
+          add(
+            MoreModePill(
+              id = "cast",
+              icon = Icons.RoundedFilled.Cast,
+              title = if (isCasting) "Casting" else "Cast to TV",
+              active = isCasting,
+              showChevron = true,
+              onClick = onOpenCastDialog,
+            ),
+          )
+        }
         if (onToggleClearVoice != null) {
           add(
-            MoreGridAction(
+            MoreModePill(
+              id = "voice",
               icon = Icons.RoundedFilled.GraphicEq,
               title = "Clear Voice",
-              subtitle = "Dialogue focus",
               active = clearVoiceEnabled,
               enabled = equalizerEnabled,
               onClick = { onToggleClearVoice(!clearVoiceEnabled) },
@@ -345,10 +381,10 @@ fun MoreSheet(
         }
         if (onToggleNightWarmTint != null) {
           add(
-            MoreGridAction(
+            MoreModePill(
+              id = "night",
               icon = Icons.RoundedFilled.BrightnessLow,
               title = "Night Warm",
-              subtitle = "Eye comfort",
               active = nightWarmTintEnabled,
               onClick = { onToggleNightWarmTint(!nightWarmTintEnabled) },
             ),
@@ -356,203 +392,271 @@ fun MoreSheet(
         }
         if (onToggleDimOnLongPause != null) {
           add(
-            MoreGridAction(
+            MoreModePill(
+              id = "dim",
               icon = Icons.RoundedFilled.VisibilityOff,
               title = "Dim on Pause",
-              subtitle = "Auto dim screen",
               active = dimOnLongPauseEnabled,
               onClick = { onToggleDimOnLongPause(!dimOnLongPauseEnabled) },
             ),
           )
         }
-        if (onOpenCastDialog != null) {
-          add(
-            MoreGridAction(
-              icon = Icons.RoundedFilled.Cast,
-              title = "Cast to TV",
-              subtitle = if (isCasting) "Casting • Manage" else "DLNA / Wireless",
-              active = isCasting,
-              showChevron = true,
-              onClick = onOpenCastDialog,
-            ),
-          )
-        }
       }
 
-      if (gridActions.isNotEmpty()) {
-        Column(
+      if (modePills.isNotEmpty()) {
+        LazyRow(
           modifier = Modifier.fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          gridActions.chunked(2).forEach { rowItems ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              rowItems.forEach { action ->
-                val tileBorderColor = if (action.active) moreAccent else moreInactiveBorderColor
-                Surface(
-                  onClick = action.onClick,
-                  enabled = action.enabled,
-                  shape = moreCtrlShape,
-                  color = if (action.active) moreActiveTileBg else moreInactiveTileBg,
-                  contentColor = moreInk,
-                  border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, tileBorderColor),
-                  modifier =
-                    Modifier
-                      .weight(1f)
-                      .alpha(if (action.enabled) 1f else 0.48f)
-                      .retroHardShadow(moreStyle, offset = 2.dp)
-                      .neoBrutalShadow(moreStyle, offset = 2.dp, cornerRadius = moreCtrlCorner)
-                      .softClayHighlight(moreStyle, cornerRadius = moreCtrlCorner)
-                      .then(
-                        if (moreDashedSig != null) {
-                          Modifier.voidDashedBorder(
-                            enabled = true,
-                            color = tileBorderColor,
-                            cornerRadius = moreDashedSig.controlCornerRadius,
-                            strokeWidth = moreDashedSig.borderWidth,
-                          )
-                        } else {
-                          Modifier
-                        },
-                      ),
-                ) {
-                  Row(
-                    modifier =
+          items(modePills, key = { it.id }) { pill ->
+            val pillBorderColor = if (pill.active) moreAccent else moreInactiveBorderColor
+            Surface(
+              onClick = pill.onClick,
+              enabled = pill.enabled,
+              shape = morePillShape,
+              color = if (pill.active) moreActiveTileBg else moreInactiveTileBg,
+              contentColor = if (pill.active) moreAccent else moreInk,
+              border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, pillBorderColor),
+              modifier =
+                Modifier
+                  .alpha(if (pill.enabled) 1f else 0.48f)
+                  .retroHardShadow(moreStyle, offset = 2.dp)
+                  .neoBrutalShadow(moreStyle, offset = 2.dp, cornerRadius = morePillCorner)
+                  .softClayHighlight(moreStyle, cornerRadius = morePillCorner)
+                  .then(
+                    if (moreDashedSig != null) {
+                      Modifier.voidDashedBorder(
+                        enabled = true,
+                        color = pillBorderColor,
+                        cornerRadius = morePillCorner,
+                        strokeWidth = moreDashedSig.borderWidth,
+                      )
+                    } else {
                       Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                  ) {
-                    Box(
-                      modifier =
-                        Modifier
-                          .size(34.dp)
-                          .clip(RoundedCornerShape(moreIconBoxCorner))
-                          .background(if (action.active) moreActiveIconBg else moreInactiveIconBg),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      Icon(
-                        imageVector = action.icon,
-                        contentDescription = null,
-                        tint = if (action.active) moreAccent else moreMuted,
-                        modifier = Modifier.size(19.dp),
-                      )
-                    }
-                    Column(
-                      modifier = Modifier.weight(1f),
-                      verticalArrangement = Arrangement.spacedBy(1.dp),
-                    ) {
-                      Text(
-                        text = action.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                        color = moreInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                      Text(
-                        text = action.subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
-                        color = if (action.active) moreAccent else moreMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-                    if (action.showChevron) {
-                      Icon(
-                        imageVector = Icons.RoundedFilled.ChevronRight,
-                        contentDescription = null,
-                        tint = if (action.active) moreAccent else moreMuted,
-                        modifier = Modifier.size(16.dp),
-                      )
-                    }
-                  }
+                    },
+                  ),
+            ) {
+              Row(
+                modifier = Modifier.heightIn(min = 38.dp).padding(horizontal = 13.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = pill.icon,
+                  contentDescription = null,
+                  tint = if (pill.active) moreAccent else moreMuted,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = pill.title,
+                  style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                  color = if (pill.active) moreAccent else moreInk,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+                if (pill.showChevron) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.ChevronRight,
+                    contentDescription = null,
+                    tint = if (pill.active) moreAccent else moreMuted,
+                    modifier = Modifier.size(15.dp),
+                  )
                 }
               }
             }
           }
         }
       }
-      Text(
-        text = stringResource(R.string.player_sheets_stats_page_title),
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = moreMuted,
-        modifier = Modifier.padding(top = 2.dp),
-      )
-      LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        items(8, key = { it }) { page ->
-          val isPageSelected = statisticsPage == page
-          FilterChip(
-            label = {
+
+      if (enableLuaScripts && scriptActions.isNotEmpty()) {
+        val distinctScripts = remember(scriptActions) { scriptActions.map { it.scriptName }.distinct() }
+        val scriptHeader =
+          if (distinctScripts.size == 1) {
+            "Scripts · ${distinctScripts.first()}"
+          } else {
+            "Scripts"
+          }
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = scriptHeader,
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = moreMuted,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            if (onEnterLuaScriptsPanel != null) {
               Text(
-                if (page == 7) {
-                  "Console"
-                } else {
-                  stringResource(
-                    if (page == 0) {
-                      R.string.player_sheets_tracks_off
-                    } else {
-                      R.string.player_sheets_stats_page_chip
-                    },
-                    page,
-                  )
-                },
+                text = "Manage",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = moreAccent,
+                modifier = Modifier
+                  .clip(moreChipShape)
+                  .clickable(onClick = onEnterLuaScriptsPanel)
+                  .padding(horizontal = 6.dp, vertical = 2.dp),
               )
-            },
-            shape = moreChipShape,
-            border = FilterChipDefaults.filterChipBorder(
-              enabled = true,
-              selected = isPageSelected,
-              borderColor = moreInactiveBorderColor,
-              selectedBorderColor = moreAccent,
-              borderWidth = moreBorderWidth,
-              selectedBorderWidth = moreBorderWidth,
-            ),
-            onClick = {
-              val isConsoleOpen = PlaybackSession.getPropertyBoolean("user-data/mpv/console/open") == true
-
-              // If we are choosing any page OTHER than Console, close the console if it's currently open
-              if (page != 7 && isConsoleOpen) {
-                PlaybackSession.command("script-message-to", "console", "disable")
+            }
+          }
+          LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(scriptActions, key = { it.id }) { action ->
+              val chipLabel =
+                if (distinctScripts.size > 1) "${action.scriptName}: ${action.label}" else action.label
+              val scriptBorderColor = moreAccent.copy(alpha = if (moreIsDark) 0.50f else 0.42f)
+              Surface(
+                onClick = { PlaybackSession.command(*action.command.toTypedArray()) },
+                shape = morePillShape,
+                color = moreScriptTintBg,
+                contentColor = moreInk,
+                border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, scriptBorderColor),
+                modifier =
+                  Modifier
+                    .retroHardShadow(moreStyle, offset = 2.dp)
+                    .neoBrutalShadow(moreStyle, offset = 2.dp, cornerRadius = morePillCorner)
+                    .softClayHighlight(moreStyle, cornerRadius = morePillCorner)
+                    .then(
+                      if (moreDashedSig != null) {
+                        Modifier.voidDashedBorder(
+                          enabled = true,
+                          color = scriptBorderColor,
+                          cornerRadius = morePillCorner,
+                          strokeWidth = moreDashedSig.borderWidth,
+                        )
+                      } else {
+                        Modifier
+                      },
+                    ),
+              ) {
+                Row(
+                  modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Code,
+                    contentDescription = null,
+                    tint = moreAccent,
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Text(
+                    text = chipLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                    color = moreInk,
+                    maxLines = 1,
+                    softWrap = false,
+                  )
+                }
               }
+            }
+          }
+        }
+      }
 
-              when (page) {
-                0 -> {
-                  if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-                }
-                6 -> {
-                  if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-                }
-                7 -> {
-                  if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-                  // Enable console only if it is not already open
-                  if (!isConsoleOpen) {
-                    PlaybackSession.command("script-binding", "console/enable")
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = "Stats & Console",
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = moreMuted,
+        )
+        Surface(
+          shape = moreCtrlShape,
+          color = moreInactiveTileBg,
+          border = if (moreDashedSig != null) null else BorderStroke(moreBorderWidth, moreInactiveBorderColor),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .then(
+                if (moreDashedSig != null) {
+                  Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = moreInactiveBorderColor,
+                    cornerRadius = moreCtrlCorner,
+                    strokeWidth = moreDashedSig.borderWidth,
+                  )
+                } else {
+                  Modifier
+                },
+              ),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val offLabel = stringResource(R.string.player_sheets_tracks_off)
+            for (page in 0..7) {
+              val isPageSelected = statisticsPage == page
+              val segWeight = when (page) {
+                0 -> 1.0f
+                7 -> 1.75f
+                else -> 0.72f
+              }
+              val segLabel = when (page) {
+                0 -> offLabel
+                7 -> "Console"
+                else -> page.toString()
+              }
+              Surface(
+                onClick = {
+                  val isConsoleOpen = PlaybackSession.getPropertyBoolean("user-data/mpv/console/open") == true
+                  if (page != 7 && isConsoleOpen) {
+                    PlaybackSession.command("script-message-to", "console", "disable")
                   }
-                }
-                else -> {
-                  if (statisticsPage == 0 || statisticsPage == 6 || statisticsPage == 7) {
-                    PlaybackSession.command("script-binding", "stats/display-stats-toggle")
+                  when (page) {
+                    0 -> if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
+                    6 -> if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
+                    7 -> {
+                      if (statisticsPage in 1..5) PlaybackSession.command("script-binding", "stats/display-stats-toggle")
+                      if (!isConsoleOpen) {
+                        PlaybackSession.command("script-binding", "console/enable")
+                      }
+                    }
+                    else -> {
+                      if (statisticsPage == 0 || statisticsPage == 6 || statisticsPage == 7) {
+                        PlaybackSession.command("script-binding", "stats/display-stats-toggle")
+                      }
+                      PlaybackSession.command("script-binding", "stats/display-page-$page")
+                    }
                   }
-                  PlaybackSession.command("script-binding", "stats/display-page-$page")
+                  advancedPreferences.enabledStatisticsPage.set(page)
+                },
+                shape = moreSegItemShape,
+                color = if (isPageSelected) moreActiveTileBg else Color.Transparent,
+                border = if (isPageSelected) BorderStroke(1.dp, moreAccent) else null,
+                modifier = Modifier.weight(segWeight).heightIn(min = 34.dp),
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+                ) {
+                  Text(
+                    text = segLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                      fontSize = 11.sp,
+                      fontWeight = if (isPageSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    ),
+                    color = if (isPageSelected) moreAccent else moreInk.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                  )
                 }
               }
-              advancedPreferences.enabledStatisticsPage.set(page)
-            },
-            selected = isPageSelected,
-            leadingIcon = null,
-            colors = FilterChipDefaults.filterChipColors(
-              containerColor = moreInactiveTileBg,
-              labelColor = moreInk,
-              selectedContainerColor = moreActiveTileBg,
-              selectedLabelColor = moreAccent,
-            ),
-          )
+            }
+          }
         }
       }
     }

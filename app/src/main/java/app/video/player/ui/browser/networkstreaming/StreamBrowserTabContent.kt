@@ -305,6 +305,7 @@ internal fun StreamBrowserContent(
   val tabLastActiveMs = remember { mutableMapOf<String, Long>() }
   val lastPageBeforeHomeByTab = remember { mutableStateMapOf<String, String>() }
   val rawSniffedByTab = remember { mutableMapOf<String, MutableList<SmartMediaSniffer.RawCandidate>>() }
+  val capturedNetworkMediaByTab = remember { mutableMapOf<String, MutableList<Triple<String, String, String>>>() }
   val dismissedSniffKeysByTab = remember { mutableMapOf<String, MutableSet<String>>() }
   val sniffedByTab = remember { mutableStateMapOf<String, List<SniffedMediaUrl>>() }
   val lastSniffPageKeyByTab = remember { mutableMapOf<String, String>() }
@@ -435,6 +436,7 @@ internal fun StreamBrowserContent(
       tabLastActiveMs.clear()
       lastPageBeforeHomeByTab.clear()
       rawSniffedByTab.clear()
+      capturedNetworkMediaByTab.clear()
       dismissedSniffKeysByTab.clear()
       sniffedByTab.clear()
       lastSniffPageKeyByTab.clear()
@@ -474,6 +476,7 @@ internal fun StreamBrowserContent(
     if (key.isNotBlank()) lastSniffPageKeyByTab[tabId] = key
     sniffGenByTab[tabId] = (sniffGenByTab[tabId] ?: 0) + 1
     rawSniffedByTab[tabId]?.clear()
+    capturedNetworkMediaByTab.remove(tabId)
     dismissedSniffKeysByTab.remove(tabId)
     sniffedByTab[tabId] = emptyList()
     return true
@@ -484,7 +487,13 @@ internal fun StreamBrowserContent(
     sniffedByTab[tabId] = SmartMediaSniffer.buildCleanSniffedList(raw)
   }
 
-  fun recordSniffedForTab(tabId: String, rawUrl: String, pageUrl: String, titleHint: String) {
+  fun recordSniffedForTab(
+    tabId: String,
+    rawUrl: String,
+    pageUrl: String,
+    titleHint: String,
+    fromNetwork: Boolean = false,
+  ) {
     if (!latestSettings.captureMediaEnabled) return
     val currentKey = lastSniffPageKeyByTab[tabId]
     val urlKey = SmartMediaSniffer.pageNavigationKey(pageUrl)
@@ -495,6 +504,13 @@ internal fun StreamBrowserContent(
     if (!cleanUrl.startsWith("http", ignoreCase = true)) return
     if (MediaUrlClassifier.isTinyJunkMediaUrl(cleanUrl)) return
     val dedupeKey = MediaUrlClassifier.streamDedupeKey(cleanUrl)
+    if (fromNetwork) {
+      val netBucket = capturedNetworkMediaByTab.getOrPut(tabId) { mutableListOf() }
+      if (netBucket.none { MediaUrlClassifier.streamDedupeKey(it.first) == dedupeKey }) {
+        netBucket.add(Triple(cleanUrl, pageUrl, titleHint))
+        if (netBucket.size > 80) netBucket.removeAt(0)
+      }
+    }
     if (dismissedSniffKeysByTab[tabId]?.contains(dedupeKey) == true) return
     val bucket = rawSniffedByTab.getOrPut(tabId) { mutableListOf() }
     if (bucket.any { MediaUrlClassifier.streamDedupeKey(it.url) == dedupeKey }) return
@@ -1039,7 +1055,7 @@ internal fun StreamBrowserContent(
             if (s.captureMediaEnabled && MediaUrlClassifier.isMediaAssetUrl(reqUrl)) {
               val bestPage = if (pageNow.startsWith("http", true)) pageNow else refHeader
               val titleNow = tabTitleRef.get().orEmpty()
-              post { recordSniffedForTab(tabId, reqUrl, bestPage, titleNow) }
+              post { recordSniffedForTab(tabId, reqUrl, bestPage, titleNow, fromNetwork = true) }
             }
             return null
           }
@@ -1111,6 +1127,7 @@ internal fun StreamBrowserContent(
     keyboardController?.hide()
     focusManager.clearFocus()
     rawSniffedByTab.remove(tab.id)
+    capturedNetworkMediaByTab.remove(tab.id)
     dismissedSniffKeysByTab.remove(tab.id)
     sniffedByTab[tab.id] = emptyList()
     lastPageBeforeHomeByTab.remove(tab.id)
@@ -1151,6 +1168,7 @@ internal fun StreamBrowserContent(
     tabLastActiveMs.remove(tabId)
     lastPageBeforeHomeByTab.remove(tabId)
     rawSniffedByTab.remove(tabId)
+    capturedNetworkMediaByTab.remove(tabId)
     dismissedSniffKeysByTab.remove(tabId)
     sniffedByTab.remove(tabId)
     lastSniffPageKeyByTab.remove(tabId)
@@ -1189,6 +1207,7 @@ internal fun StreamBrowserContent(
         runCatching { wv?.stopLoading() }
         progressByTab[tab.id] = 100
         rawSniffedByTab.remove(tab.id)
+        capturedNetworkMediaByTab.remove(tab.id)
         dismissedSniffKeysByTab.remove(tab.id)
         sniffedByTab[tab.id] = emptyList()
         canBackByTab[tab.id] = false
@@ -1434,34 +1453,48 @@ internal fun StreamBrowserContent(
             }
           }
 
-          // Toolbar detected media badge (hidden when user picks floating button mode)
-          if (!settings.showFloatingDownloadButton && activeSniffed.isNotEmpty()) {
+          // Toolbar detected media badge (always visible unless user picks floating button mode)
+          if (!settings.showFloatingDownloadButton) {
+            val hasMedia = activeSniffed.isNotEmpty()
             val sniffInteraction = remember { MutableInteractionSource() }
             Surface(
               onClick = { showSniffed = true },
               shape = pillShape,
-              color = accentColor,
-              border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
+              color = if (hasMedia) accentColor else (retro?.surfaceAlt ?: cardPalette.containerColor),
+              border = if (hasMedia) {
+                if (retro != null) BorderStroke(1.5.dp, retro.border) else null
+              } else {
+                borderStroke
+              },
               interactionSource = sniffInteraction,
-              modifier = if (retro != null) Modifier.retroKeycapPress(sniffInteraction, enabled = true, offset = 1.dp) else Modifier,
+              modifier =
+                Modifier
+                  .then(if (!hasMedia) Modifier.size(34.dp) else Modifier)
+                  .then(if (retro != null) Modifier.retroKeycapPress(sniffInteraction, enabled = true, offset = 1.dp) else Modifier),
             ) {
               Row(
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                modifier = if (hasMedia) Modifier.padding(horizontal = 7.dp, vertical = 6.dp) else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
               ) {
                 Icon(
                   Icons.RoundedFilled.Download,
                   contentDescription = "Detected media",
-                  tint = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary),
-                  modifier = Modifier.size(14.dp),
+                  tint = if (hasMedia) {
+                    if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary)
+                  } else {
+                    if (settings.captureMediaEnabled) inkColor else mutedColor
+                  },
+                  modifier = Modifier.size(if (hasMedia) 14.dp else 18.dp),
                 )
-                Text(
-                  text = "${activeSniffed.size}",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.ExtraBold,
-                  color = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary),
-                )
+                if (hasMedia) {
+                  Text(
+                    text = "${activeSniffed.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary),
+                  )
+                }
               }
             }
           }
@@ -1513,6 +1546,7 @@ internal fun StreamBrowserContent(
                       runCatching { webViews[tab.id]?.stopLoading() }
                       progressByTab[tab.id] = 100
                       rawSniffedByTab.remove(tab.id)
+                      capturedNetworkMediaByTab.remove(tab.id)
                       dismissedSniffKeysByTab.remove(tab.id)
                       sniffedByTab[tab.id] = emptyList()
                       canBackByTab[tab.id] = false
@@ -1591,8 +1625,8 @@ internal fun StreamBrowserContent(
                 leadingIcon = { Icon(Icons.RoundedFilled.Download, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                   showMenu = false
-                  if (activeSniffed.isNotEmpty()) showSniffed = true
-                  else StreamBrowserStore.updateSettings { it.copy(captureMediaEnabled = !it.captureMediaEnabled) }
+                  if (settings.captureMediaEnabled) showSniffed = true
+                  else StreamBrowserStore.updateSettings { it.copy(captureMediaEnabled = true) }
                 },
               )
               AppDropdownMenuItem(
@@ -1836,23 +1870,44 @@ internal fun StreamBrowserContent(
           )
         }
 
-        // Optional floating detected media download button
-        if (settings.showFloatingDownloadButton && activeSniffed.isNotEmpty()) {
+        // Floating detected media download button (always visible when floating mode is enabled)
+        if (settings.showFloatingDownloadButton) {
+          val hasMedia = activeSniffed.isNotEmpty()
           Surface(
             onClick = { showSniffed = true },
             shape = pillShape,
-            color = accentColor,
-            border = if (retro != null) BorderStroke(1.5.dp, retro.border) else null,
+            color = if (hasMedia) accentColor else (retro?.surfaceAlt ?: cardPalette.containerColor.copy(alpha = 0.92f)),
+            border = if (hasMedia) {
+              if (retro != null) BorderStroke(1.5.dp, retro.border) else null
+            } else {
+              borderStroke
+            },
             shadowElevation = if (retro != null) 0.dp else 6.dp,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              modifier = Modifier.padding(horizontal = if (hasMedia) 14.dp else 12.dp, vertical = if (hasMedia) 10.dp else 12.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.RoundedFilled.Download, contentDescription = "Detected media", tint = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary), modifier = Modifier.size(18.dp))
-              Text("${activeSniffed.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary))
+              Icon(
+                Icons.RoundedFilled.Download,
+                contentDescription = "Detected media",
+                tint = if (hasMedia) {
+                  if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary)
+                } else {
+                  if (settings.captureMediaEnabled) inkColor else mutedColor
+                },
+                modifier = Modifier.size(18.dp),
+              )
+              if (hasMedia) {
+                Text(
+                  "${activeSniffed.size}",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = if (activeIsIncognito) Color.White else (retro?.onPrimary ?: MaterialTheme.colorScheme.onPrimary),
+                )
+              }
             }
           }
         }
@@ -2068,11 +2123,50 @@ internal fun StreamBrowserContent(
         app.video.player.utils.media.HttpUtils.isYouTubeUrl(url) &&
           Regex("""(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)[A-Za-z0-9_-]{11}""").containsMatchIn(url)
       }
-    fun rescanMediaForTab(tabId: String, showFeedback: Boolean = false) {
-      if (!latestSettings.captureMediaEnabled) return
-      val wv = webViews[tabId] ?: return
-      val page = wv.url.orEmpty().ifBlank { tabs.firstOrNull { it.id == tabId }?.url.orEmpty() }
-      if (!page.startsWith("http", true)) return
+    fun rescanMediaForTab(
+      tabId: String,
+      showFeedback: Boolean = false,
+      clearDismissed: Boolean = false,
+      replayNetworkCache: Boolean = false,
+    ) {
+      if (!latestSettings.captureMediaEnabled) {
+        if (showFeedback) {
+          AppToast.makeText(context, "Capture Media is OFF — enable it first", AppToast.LENGTH_SHORT).show()
+        }
+        return
+      }
+      val wv = webViews[tabId]
+      val page = wv?.url.orEmpty().ifBlank { tabs.firstOrNull { it.id == tabId }?.url.orEmpty() }
+      if (!page.startsWith("http", true)) {
+        if (showFeedback) {
+          AppToast.makeText(context, "Open a webpage to scan for media", AppToast.LENGTH_SHORT).show()
+        }
+        return
+      }
+      if (wv == null) {
+        if (showFeedback) {
+          AppToast.makeText(context, "Page not ready yet — wait or reload", AppToast.LENGTH_SHORT).show()
+        }
+        return
+      }
+      val before = sniffedByTab[tabId]?.size ?: 0
+      if (clearDismissed) {
+        dismissedSniffKeysByTab.remove(tabId)
+      }
+      if (replayNetworkCache) {
+        // Retry URLs whose earlier probe failed transiently, then replay captured iframe/MSE network URLs.
+        rawSniffedByTab[tabId]?.removeAll { it.probe?.isValid == false }
+        val cached = capturedNetworkMediaByTab[tabId]?.toList().orEmpty()
+        cached.forEach { (cachedUrl, cachedPage, cachedTitle) ->
+          recordSniffedForTab(
+            tabId = tabId,
+            rawUrl = cachedUrl,
+            pageUrl = cachedPage.ifBlank { page },
+            titleHint = cachedTitle.ifBlank { wv.title.orEmpty() },
+            fromNetwork = false,
+          )
+        }
+      }
       val titleHint = wv.title.orEmpty()
       val scanGen = sniffGenByTab[tabId] ?: 0
       wv.evaluateJavascript(UNIVERSAL_MEDIA_SCAN_JS) { result ->
@@ -2093,16 +2187,15 @@ internal fun StreamBrowserContent(
         }
         wv.post {
           if ((sniffGenByTab[tabId] ?: 0) != scanGen) return@post
-          val before = sniffedByTab[tabId]?.size ?: 0
           candidates.forEach { (found, title) ->
-            recordSniffedForTab(tabId, found, page, title)
+            recordSniffedForTab(tabId, found, page, title, fromNetwork = false)
           }
           if (showFeedback) {
             val total = sniffedByTab[tabId]?.size ?: 0
             val added = (total - before).coerceAtLeast(0)
             val msg =
               when {
-                added > 0 -> "Re-scanned active video ($added found)"
+                added > 0 -> "Re-scanned: $added found ($total total)"
                 total > 0 -> "Active video already listed ($total)"
                 else -> "No active video found yet — press play on video"
               }
@@ -2137,13 +2230,13 @@ internal fun StreamBrowserContent(
           sniffGenByTab[tab.id] = (sniffGenByTab[tab.id] ?: 0) + 1
           rawSniffedByTab.remove(tab.id)
           sniffedByTab[tab.id] = emptyList()
-          // Automatically re-scan active page so currently playing video reappears after clearing stale/ad links.
-          rescanMediaForTab(tab.id, showFeedback = true)
+          // Automatically re-scan live DOM so currently playing video reappears without replaying cleared ads.
+          rescanMediaForTab(tab.id, showFeedback = true, clearDismissed = false, replayNetworkCache = false)
         }
       },
       onRescan = {
         activeTab?.let { tab ->
-          rescanMediaForTab(tab.id, showFeedback = true)
+          rescanMediaForTab(tab.id, showFeedback = true, clearDismissed = true, replayNetworkCache = true)
         }
       },
       onDismiss = { showSniffed = false },
