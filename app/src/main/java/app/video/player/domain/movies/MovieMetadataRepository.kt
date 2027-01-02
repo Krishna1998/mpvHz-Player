@@ -66,6 +66,7 @@ data class MovieMetadata(
   val episodeTitles: Map<String, String> = emptyMap(),
   val episodeStills: Map<String, String> = emptyMap(),
   val episodeOverviews: Map<String, String> = emptyMap(),
+  val isManuallyMatched: Boolean = false,
 )
 
 class MovieMetadataRepository(
@@ -210,6 +211,30 @@ class MovieMetadataRepository(
     withContext(Dispatchers.IO) {
       val pathKey = video.path.ifBlank { video.uri.toString() }
       val existing = getCachedMetadata(video)
+      // Respect explicit Fix Match locks: never overwrite the user's chosen TMDB/Cinemeta entry
+      // during auto-refresh or pull-to-refresh. Only enrich episodes, IMDb rating & credits for it.
+      if (existing != null && existing.isManuallyMatched && existing.tmdbId != null) {
+        var locked = existing
+        var changed = false
+        if (locked.mediaType.equals("tv", ignoreCase = true) && seasonsToEnrich.isNotEmpty()) {
+          val updatedEps = fetchEpisodeDetailsInto(locked, seasonsToEnrich.distinct())
+          if (updatedEps != locked) {
+            locked = updatedEps
+            changed = true
+          }
+        }
+        if (forceRefresh || (!locked.imdbRatingFetched && locked.imdbRating == null) || !locked.creditsFetched) {
+          val refreshed = enrichImdbRating(locked, forceRefresh = forceRefresh)
+          if (refreshed != locked) {
+            locked = refreshed
+            changed = true
+          }
+        }
+        if (changed) {
+          persistMetadata(pathKey, locked)
+        }
+        return@withContext locked
+      }
       val parsed = MediaInfoParser.parse(video.displayName.ifBlank { video.title })
       val seriesInfo = MovieClassifier.extractSeriesEpisodeInfo(video)
       val isSeries = seriesInfo != null || parsed.type == "tv" || parsed.season != null || parsed.episode != null
@@ -297,6 +322,7 @@ class MovieMetadataRepository(
           year = year,
           expectedMediaType = expectedType,
           languageHints = languageHints,
+          durationMinutes = (video.duration / 60_000L).toInt().takeIf { it > 0 },
         )
         val tmdb = matchResult.getOrNull()
         if (tmdb != null) {
@@ -480,6 +506,7 @@ class MovieMetadataRepository(
       episodeTitles = if (sameEntry) base.episodeTitles else emptyMap(),
       episodeStills = if (sameEntry) base.episodeStills else emptyMap(),
       episodeOverviews = if (sameEntry) base.episodeOverviews else emptyMap(),
+      isManuallyMatched = true,
     )
     if (tmdb.mediaType.equals("tv", ignoreCase = true) && seasonsToEnrich.isNotEmpty()) {
       updated = fetchEpisodeDetailsInto(updated, seasonsToEnrich.distinct())
@@ -489,6 +516,18 @@ class MovieMetadataRepository(
     }
     persistMetadata(pathKey, updated)
     updated
+  }
+
+  suspend fun resetManualMatch(
+    video: Video,
+    seasonsToEnrich: List<Int> = emptyList(),
+  ): MovieMetadata = withContext(Dispatchers.IO) {
+    val pathKey = video.path.ifBlank { video.uri.toString() }
+    val existing = getCachedMetadata(video)
+    if (existing != null && existing.isManuallyMatched) {
+      persistMetadata(pathKey, existing.copy(isManuallyMatched = false))
+    }
+    getOrFetchMetadata(video = video, forceRefresh = true, seasonsToEnrich = seasonsToEnrich)
   }
 
   suspend fun saveCustomMetadata(video: Video, updated: MovieMetadata) = withContext(Dispatchers.IO) {

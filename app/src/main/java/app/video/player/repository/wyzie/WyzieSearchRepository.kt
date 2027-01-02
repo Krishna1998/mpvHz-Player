@@ -80,6 +80,8 @@ data class WyzieTmdbResult(
   val popularity: Double? = null,
   val originalLanguage: String? = null,
   val originCountry: List<String> = emptyList(),
+  val runtime: String? = null,
+  val country: String? = null,
 )
 
 data class ImdbRatingLookup(
@@ -115,6 +117,8 @@ private data class CinemetaMetaPreview(
   val description: String? = null,
   val overview: String? = null,
   val imdbRating: String? = null,
+  val runtime: String? = null,
+  val country: String? = null,
 )
 
 @Serializable
@@ -442,8 +446,13 @@ class WyzieSearchRepository(
       val candidates = runCatching { cinemetaSearchMedia(cleanTitle) }.getOrNull()
         ?: return@withContext ImdbRatingLookup(imdbId = null, rating = null, resolved = false)
       val expected = if (isSeries) "tv" else "movie"
-      val best = WyzieMediaMatcher.pickBest(candidates, expected, cleanTitle, year)
-        ?: candidates.firstOrNull { it.mediaType.equals(expected, ignoreCase = true) }
+      val best = WyzieMediaMatcher.pickBest(
+        results = candidates,
+        expectedMediaType = expected,
+        title = cleanTitle,
+        year = year,
+        strictTitleMatch = true,
+      )
       if (best?.imdbId == null) {
         return@withContext ImdbRatingLookup(imdbId = null, rating = null, resolved = candidates.isNotEmpty())
       }
@@ -945,6 +954,7 @@ class WyzieSearchRepository(
     year: String? = null,
     expectedMediaType: String? = null,
     languageHints: Set<String> = emptySet(),
+    durationMinutes: Int? = null,
   ): Result<WyzieTmdbResult?> =
     withContext(Dispatchers.IO) {
       try {
@@ -979,11 +989,25 @@ class WyzieSearchRepository(
         }
         val matched = when {
           expectedMediaType != null -> {
-            WyzieMediaMatcher.pickBest(candidates, expectedMediaType, query, cleanYear, languageHints)
+            WyzieMediaMatcher.pickBest(
+              results = candidates,
+              expectedMediaType = expectedMediaType,
+              title = query,
+              year = cleanYear,
+              languageHints = languageHints,
+              durationMinutes = durationMinutes,
+            )
               ?: run {
                 val cinemetaCandidates = cinemetaFallbackCache
                   ?: runCatching { cinemetaSearchMedia(query) }.getOrDefault(emptyList())
-                WyzieMediaMatcher.pickBest(cinemetaCandidates, expectedMediaType, query, cleanYear, languageHints)
+                WyzieMediaMatcher.pickBest(
+                  results = cinemetaCandidates,
+                  expectedMediaType = expectedMediaType,
+                  title = query,
+                  year = cleanYear,
+                  languageHints = languageHints,
+                  durationMinutes = durationMinutes,
+                )
               }
               ?: compatibleFallback(candidates.filter { it.mediaType.equals(expectedMediaType, ignoreCase = true) })
               ?: compatibleFallback(candidates)
@@ -1070,8 +1094,13 @@ class WyzieSearchRepository(
 
         val fallbackTtId = knownTtId ?: seriesTitle?.takeIf { it.isNotBlank() }?.let { title ->
           val cinemetaResults = runCatching { cinemetaSearchMedia(title) }.getOrDefault(emptyList())
-          val best = WyzieMediaMatcher.pickBest(cinemetaResults, "tv", title, seriesYear)
-            ?: cinemetaResults.firstOrNull { it.mediaType.equals("tv", ignoreCase = true) }
+          val best = WyzieMediaMatcher.pickBest(
+            results = cinemetaResults,
+            expectedMediaType = "tv",
+            title = title,
+            year = seriesYear,
+            strictTitleMatch = true,
+          )
           best?.imdbId
         }
         if (fallbackTtId != null) {
@@ -1126,6 +1155,9 @@ class WyzieSearchRepository(
                   overview = meta.description ?: meta.overview,
                   imdbId = ttId,
                   imdbRating = parsedRating,
+                  runtime = meta.runtime?.takeIf { it.isNotBlank() },
+                  country = meta.country?.takeIf { it.isNotBlank() },
+                  originCountry = listOfNotNull(meta.country?.takeIf { it.isNotBlank() }),
                 ),
               )
             }

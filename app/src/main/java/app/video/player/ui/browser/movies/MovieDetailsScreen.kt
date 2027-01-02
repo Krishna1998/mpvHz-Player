@@ -1538,8 +1538,23 @@ data class MovieDetailsScreen(
         initialYear = parsedForSearch.year ?: currentMeta?.releaseYear.orEmpty(),
         currentTmdbId = currentMeta?.tmdbId,
         currentMediaType = currentMeta?.mediaType,
+        isMatchLocked = currentMeta?.isManuallyMatched == true,
         wyzieSearchRepository = wyzieSearchRepository,
         onDismiss = { showFixMatchDialog = false },
+        onResetAutoMatch = {
+          showFixMatchDialog = false
+          coroutineScope.launch {
+            isRefreshing = true
+            onlineMoviePosterRepo.evictPosterForVideo(currentVideo)
+            val seasonsPresent = seriesEpisodes.map { it.second.season }.distinct()
+            metadata = movieMetadataRepo.resetManualMatch(
+              video = currentVideo,
+              seasonsToEnrich = seasonsPresent,
+            )
+            isRefreshing = false
+            Toast.makeText(context, "Reset to auto-match", Toast.LENGTH_SHORT).show()
+          }
+        },
         onSelect = { candidate ->
           showFixMatchDialog = false
           coroutineScope.launch {
@@ -1879,8 +1894,10 @@ private fun FixMatchDialog(
   initialYear: String,
   currentTmdbId: Int?,
   currentMediaType: String?,
+  isMatchLocked: Boolean = false,
   wyzieSearchRepository: WyzieSearchRepository,
   onDismiss: () -> Unit,
+  onResetAutoMatch: () -> Unit = {},
   onSelect: (WyzieTmdbResult) -> Unit,
 ) {
   val scope = rememberCoroutineScope()
@@ -2110,8 +2127,14 @@ private fun FixMatchDialog(
                           val badges = buildList {
                             candidate.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
                             add(if (candidate.mediaType.equals("tv", ignoreCase = true)) "TV" else "MOVIE")
-                            candidate.originalLanguage?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
-                            candidate.voteAverage?.takeIf { it > 0f }?.let { add(String.format("★ %.1f", it)) }
+                            candidate.runtime?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            val regionTag =
+                              candidate.originalLanguage?.takeIf { it.isNotBlank() }?.uppercase()
+                                ?: candidate.country?.takeIf { it.isNotBlank() }
+                                ?: candidate.originCountry.firstOrNull()?.takeIf { it.isNotBlank() }
+                            if (!regionTag.isNullOrBlank()) add(regionTag)
+                            val ratingValue = candidate.imdbRating ?: candidate.voteAverage?.toDouble()
+                            ratingValue?.takeIf { it > 0.0 }?.let { add(String.format("★ %.1f", it)) }
                           }
                           Text(
                             text = badges.joinToString(" • "),
@@ -2143,8 +2166,14 @@ private fun FixMatchDialog(
 
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
+          horizontalArrangement = if (isMatchLocked) Arrangement.SpaceBetween else Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
+          if (isMatchLocked) {
+            TextButton(onClick = onResetAutoMatch) {
+              Text("Unlock Auto-Match", color = MaterialTheme.colorScheme.secondary)
+            }
+          }
           TextButton(onClick = onDismiss) {
             Text("Cancel")
           }

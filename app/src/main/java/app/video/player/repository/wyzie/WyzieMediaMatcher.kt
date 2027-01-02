@@ -80,6 +80,8 @@ object WyzieMediaMatcher {
     title: String,
     year: String?,
     languageHints: Set<String> = emptySet(),
+    durationMinutes: Int? = null,
+    strictTitleMatch: Boolean = false,
   ): WyzieTmdbResult? {
     if (results.isEmpty() || title.isBlank()) return null
 
@@ -123,7 +125,10 @@ object WyzieMediaMatcher {
 
       val candLang = result.originalLanguage?.lowercase(Locale.ROOT)?.trim()
       val candIsIndian = candLang in INDIAN_LANG_CODES ||
-        result.originCountry.any { it.equals("IN", ignoreCase = true) }
+        result.originCountry.any {
+          it.equals("IN", ignoreCase = true) || it.contains("india", ignoreCase = true)
+        } ||
+        result.country?.contains("india", ignoreCase = true) == true
       val hasEnglishHint = "en" in languageHints
       val isDualAudio = HINT_DUAL_AUDIO in languageHints
       val hasIndianHint = HINT_COUNTRY_IN in languageHints || languageHints.any { it in INDIAN_LANG_CODES }
@@ -134,13 +139,26 @@ object WyzieMediaMatcher {
         else -> 0.0
       }
 
+      val candRuntimeMin = parseRuntimeMinutes(result.runtime)
+      val runtimeScore =
+        if (durationMinutes != null && durationMinutes > 0) {
+          when {
+            isSeries && durationMinutes >= 150 && candRuntimeMin != null && candRuntimeMin in 20..75 -> 6.0
+            !isSeries && candRuntimeMin != null && abs(durationMinutes - candRuntimeMin) <= 15 -> 15.0
+            !isSeries && candRuntimeMin != null && abs(durationMinutes - candRuntimeMin) > 60 -> -15.0
+            else -> 0.0
+          }
+        } else {
+          0.0
+        }
+
       val orderScore = (typedResults.size - index).toDouble() / typedResults.size
       val candidate = ScoredCandidate(
         result = result,
         similarity = similarity,
         yearDelta = yearDelta,
         matchesTitleWithYear = matchesTitleWithYear,
-        score = similarity * 100.0 + yearScore + titleYearScore + languageScore + orderScore,
+        score = similarity * 100.0 + yearScore + titleYearScore + languageScore + runtimeScore + orderScore,
       )
       val current = best
       if (current == null || candidate.score > current.score) {
@@ -157,6 +175,7 @@ object WyzieMediaMatcher {
     return when {
       winner.matchesTitleWithYear -> winner.result
       yearConflict -> null
+      strictTitleMatch && winner.similarity < 0.88 -> null
       winner.similarity >= 0.95 -> winner.result
       winner.similarity >= 0.50 -> winner.result
       typedResults.size == 1 && (winner.yearDelta == null || winner.yearDelta <= 1) ->
@@ -221,6 +240,14 @@ object WyzieMediaMatcher {
 
   private fun parseYear(raw: String?): Int? =
     raw?.let { YEAR.find(it)?.value?.toIntOrNull() }
+
+  internal fun parseRuntimeMinutes(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    val hours = Regex("""(\d+)\s*h""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    val mins = Regex("""(\d+)\s*m""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    if (hours != null || mins != null) return (hours ?: 0) * 60 + (mins ?: 0)
+    return Regex("""\d+""").find(raw)?.value?.toIntOrNull()?.takeIf { it in 1..1000 }
+  }
 
   private fun hasRunningShowYear(queryYear: Int?, resultYearRaw: String?): Boolean {
     val resultYear = parseYear(resultYearRaw) ?: return false
