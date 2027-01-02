@@ -1047,7 +1047,16 @@ object NetworkStreamingScreen : Screen {
                     icon = Icons.RoundedFilled.Link,
                     selected = subPagerState.currentPage == 0,
                     onClick = {
-                      coroutineScope.launch { subPagerState.animateScrollToPage(0) }
+                      coroutineScope.launch {
+                        subPagerState.animateScrollToPage(
+                          page = 0,
+                          animationSpec =
+                            androidx.compose.animation.core.tween(
+                              durationMillis = 340,
+                              easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                            ),
+                        )
+                      }
                     },
                   ),
                   app.video.player.ui.browser.components.TopBarSubCategoryOption(
@@ -1055,7 +1064,16 @@ object NetworkStreamingScreen : Screen {
                     icon = Icons.RoundedFilled.Download,
                     selected = subPagerState.currentPage == 1,
                     onClick = {
-                      coroutineScope.launch { subPagerState.animateScrollToPage(1) }
+                      coroutineScope.launch {
+                        subPagerState.animateScrollToPage(
+                          page = 1,
+                          animationSpec =
+                            androidx.compose.animation.core.tween(
+                              durationMillis = 340,
+                              easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                            ),
+                        )
+                      }
                     },
                   ),
                 ),

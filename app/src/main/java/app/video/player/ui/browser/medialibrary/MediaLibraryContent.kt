@@ -1510,9 +1510,35 @@ fun MediaLibraryContent(
                     androidx.compose.animation.AnimatedContent(
                       targetState = currentAudioSubTab,
                       transitionSpec = {
-                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
-                          androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(200)) { it / 16 }) togetherWith
-                          androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
+                        val forward = targetState >= initialState
+                        (
+                          androidx.compose.animation.slideInHorizontally(
+                            androidx.compose.animation.core.tween(
+                              durationMillis = 340,
+                              easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                            ),
+                          ) { w -> if (forward) w / 3 else -w / 3 } +
+                            androidx.compose.animation.fadeIn(
+                              androidx.compose.animation.core.tween(
+                                durationMillis = 280,
+                                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                              ),
+                            )
+                        ) togetherWith
+                          (
+                            androidx.compose.animation.slideOutHorizontally(
+                              androidx.compose.animation.core.tween(
+                                durationMillis = 300,
+                                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                              ),
+                            ) { w -> if (forward) -w / 4 else w / 4 } +
+                              androidx.compose.animation.fadeOut(
+                                androidx.compose.animation.core.tween(
+                                  durationMillis = 220,
+                                  easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                ),
+                              )
+                          )
                       },
                       label = "audio_subtab_transition",
                       modifier = Modifier.fillMaxSize(),

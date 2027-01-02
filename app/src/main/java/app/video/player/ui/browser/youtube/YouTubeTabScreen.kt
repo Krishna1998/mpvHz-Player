@@ -244,12 +244,18 @@ fun YouTubeTabScreen(
           YouTubeFeedCategory.DOWNLOAD,
         )
       } else {
-        YouTubeFeedCategory.entries.filter { it != YouTubeFeedCategory.MUSIC }
+        YouTubeFeedCategory.entries.filter {
+          it != YouTubeFeedCategory.MUSIC && it != YouTubeFeedCategory.DISLIKED
+        }
       }
     }
   val rootCategory = if (isMusicHost) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS
   LaunchedEffect(isMusicHost, uiState.selectedCategory) {
-    if (!isMusicHost && uiState.selectedCategory == YouTubeFeedCategory.MUSIC) {
+    if (
+      !isMusicHost &&
+        (uiState.selectedCategory == YouTubeFeedCategory.MUSIC ||
+          uiState.selectedCategory == YouTubeFeedCategory.DISLIKED)
+    ) {
       viewModel.selectCategory(YouTubeFeedCategory.SUBSCRIPTIONS)
     }
   }
@@ -1593,8 +1599,9 @@ fun YouTubeTabScreen(
       }
       val categoryAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
       val categorySlideX = remember { androidx.compose.animation.core.Animatable(0f) }
+      val categorySlideDistancePx = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
       var previousCategoryIndex by remember { mutableIntStateOf(categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)) }
-      LaunchedEffect(uiState.selectedCategory, reduceMotion) {
+      LaunchedEffect(uiState.selectedCategory, reduceMotion, categorySlideDistancePx) {
         val nextIndex = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
         val dir = if (nextIndex >= previousCategoryIndex) 1f else -1f
         previousCategoryIndex = nextIndex
@@ -1602,12 +1609,12 @@ fun YouTubeTabScreen(
           categoryAlpha.snapTo(1f)
           categorySlideX.snapTo(0f)
         } else {
-          categoryAlpha.snapTo(0.35f)
-          categorySlideX.snapTo(28f * dir)
+          categoryAlpha.snapTo(0f)
+          categorySlideX.snapTo(categorySlideDistancePx * dir)
           coroutineScope.launch {
-            categoryAlpha.animateTo(1f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+            categoryAlpha.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
           }
-          categorySlideX.animateTo(0f, tween(durationMillis = 210, easing = FastOutSlowInEasing))
+          categorySlideX.animateTo(0f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
         }
       }
       val swipeDensity = androidx.compose.ui.platform.LocalDensity.current
@@ -1961,10 +1968,10 @@ fun YouTubeTabScreen(
     )
   }
 
-  // Isolated In-Tab YouTube, Subscriptions Import/Export & SponsorBlock Options Sheet
-  if (uiState.showSettingsSheet) {
-    YouTubeOptionsBottomSheet(
-      config = config,
+  // Isolated In-Tab YouTube, Subscriptions Import/Export & SponsorBlock Options Dialog (scale + fade)
+  YouTubeOptionsBottomSheet(
+    visible = uiState.showSettingsSheet,
+    config = config,
       subscriptionsCount = subscriptions.size,
       playlistsCount = playlists.size,
       hasMusicExportData = playlists.isNotEmpty() || uiState.musicHome?.likedSongs?.isNotEmpty() == true,
@@ -2017,7 +2024,6 @@ fun YouTubeTabScreen(
         viewModel.closeSettingsSheet()
       },
     )
-  }
 
   if (showSubscriptionsSheet) {
     YouTubeSubscriptionsPickerSheet(
@@ -2107,6 +2113,7 @@ private fun YouTubeSearchSuggestionsList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun YouTubeOptionsBottomSheet(
+  visible: Boolean,
   config: YouTubeTabConfig,
   subscriptionsCount: Int,
   playlistsCount: Int,
@@ -2128,11 +2135,6 @@ private fun YouTubeOptionsBottomSheet(
   onSyncAccountSubscriptions: () -> Unit,
 ) {
   var showClearSubscriptionsConfirm by remember { mutableStateOf(false) }
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
   val sheetBackdropColor = MaterialTheme.colorScheme.surfaceContainerLow
   val sharedSheetBackdrop = rememberCanvasBackdrop { drawRect(sheetBackdropColor) }
   val qualityPresets =
@@ -2151,25 +2153,39 @@ private fun YouTubeOptionsBottomSheet(
   val countries = remember { YouTubeCountries.OPTIONS }
   val backgroundBehaviors = remember { YouTubeBackgroundBehavior.entries }
 
-  ModalBottomSheet(
+  app.video.player.presentation.components.SmoothSettingsPanelDialog(
+    visible = visible,
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
+    floatingCard = true,
+    containerColor = sheetBackdropColor,
   ) {
-    app.video.player.presentation.components.SmoothSheetContent(placeholderMinHeight = 460.dp) {
     CompositionLocalProvider(LocalKyantPlayerBackdrop provides sharedSheetBackdrop) {
-      LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        item(key = "title", contentType = "header") {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
           Text(
             text = stringResource(R.string.youtube_options_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
           )
+          IconButton(onClick = onDismiss) {
+            Icon(imageVector = Icons.RoundedFilled.Close, contentDescription = "Close")
+          }
         }
-        item(key = "custom_instances_header", contentType = "header") {
+        HorizontalDivider(
+          thickness = 0.75.dp,
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+          contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 22.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          item(key = "custom_instances_header", contentType = "header") {
           Text(
             text = "Fallback Backend Instances",
             style = MaterialTheme.typography.titleMedium,
@@ -2731,8 +2747,8 @@ private fun YouTubeOptionsBottomSheet(
             }
           }
         }
+        }
       }
-    }
     }
   }
 
@@ -4364,18 +4380,18 @@ internal fun youtubeDetailSlideTransition(
   if (reduceMotion) {
     EnterTransition.None togetherWith ExitTransition.None
   } else if (isForward) {
-    (slideInHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 6 } +
-      fadeIn(animationSpec = tween(220)))
+    (slideInHorizontally(animationSpec = tween(340, easing = FastOutSlowInEasing)) { it / 3 } +
+      fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)))
       .togetherWith(
-        slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) { -it / 10 } +
-          fadeOut(animationSpec = tween(160)),
+        slideOutHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
+          fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)),
       )
   } else {
-    (slideInHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 6 } +
-      fadeIn(animationSpec = tween(200)))
+    (slideInHorizontally(animationSpec = tween(340, easing = FastOutSlowInEasing)) { -it / 3 } +
+      fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)))
       .togetherWith(
-        slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) { it / 6 } +
-          fadeOut(animationSpec = tween(160)),
+        slideOutHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { it / 4 } +
+          fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)),
       )
   }
 

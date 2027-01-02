@@ -513,7 +513,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   targetValue = 1f,
                   animationSpec =
                     tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 165),
+                      durationMillis = navigationDurationMillis(animSpeed, 320),
                       easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
                     ),
                 )
@@ -695,8 +695,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .graphicsLayer {
                     val p = tabTransitionProgress.value
                     // Avoid full-screen alpha/scale re-flattening over live blur backdrops during tab switch.
-                    alpha = if (captureLayerBackdrop) 1f else (0.82f + 0.18f * p)
-                    translationX = tabTransitionDirection * (1f - p) * 12.dp.toPx()
+                    alpha = if (captureLayerBackdrop) 1f else (0.35f + 0.65f * p)
+                    translationX = tabTransitionDirection * (1f - p) * 72.dp.toPx()
                   }
                   .nestedScroll(NavigationBarState.navScrollConnection)
                   .then(

@@ -1068,21 +1068,38 @@ fun MusicLibraryContent(
               if (reduceMusicMotion) {
                 androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
               } else {
-                val forward = targetState != null
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                val order = listOf(null, "favorites", "playlists", "folders")
+                val fromIdx = order.indexOf(initialState).coerceAtLeast(0)
+                val toIdx = order.indexOf(targetState).coerceAtLeast(0)
+                val forward = toIdx >= fromIdx
+                (
                   androidx.compose.animation.slideInHorizontally(
-                    spring(
-                      dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
-                      stiffness = AppMotion.Spatial.Standard.stiffness,
+                    androidx.compose.animation.core.tween(
+                      durationMillis = 340,
+                      easing = androidx.compose.animation.core.FastOutSlowInEasing,
                     ),
-                  ) { w -> if (forward) w / 10 else -w / 10 }) togetherWith
-                  (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                    androidx.compose.animation.slideOutHorizontally(
-                      spring(
-                        dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
-                        stiffness = AppMotion.Spatial.Standard.stiffness,
+                  ) { w -> if (forward) w / 3 else -w / 3 } +
+                    androidx.compose.animation.fadeIn(
+                      androidx.compose.animation.core.tween(
+                        durationMillis = 280,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
                       ),
-                    ) { w -> if (forward) -w / 12 else w / 12 })
+                    )
+                ) togetherWith
+                  (
+                    androidx.compose.animation.slideOutHorizontally(
+                      androidx.compose.animation.core.tween(
+                        durationMillis = 300,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                      ),
+                    ) { w -> if (forward) -w / 4 else w / 4 } +
+                      androidx.compose.animation.fadeOut(
+                        androidx.compose.animation.core.tween(
+                          durationMillis = 220,
+                          easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                        ),
+                      )
+                  )
               }
             },
             label = "musicInlineSectionTransition",

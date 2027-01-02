@@ -97,9 +97,12 @@ import app.video.player.ui.browser.cards.animatedSelectionColor
 import app.video.player.ui.browser.components.mediaItemMotion
 import app.video.player.ui.browser.selection.SelectionManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
@@ -250,7 +253,16 @@ fun MoviesTabContent(
           if (reduceMotion) {
             androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
           } else {
-            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            val forward = targetState.third >= initialState.third
+            (
+              slideInHorizontally(animationSpec = tween(340, easing = FastOutSlowInEasing)) { w ->
+                if (forward) w / 3 else -w / 3
+              } + fadeIn(tween(280, easing = FastOutSlowInEasing))
+            ) togetherWith (
+              slideOutHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { w ->
+                if (forward) -w / 4 else w / 4
+              } + fadeOut(tween(220, easing = FastOutSlowInEasing))
+            )
           }
         },
         label = "movies_tab_mode",

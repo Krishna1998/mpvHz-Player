@@ -2243,53 +2243,52 @@ internal fun StreamBrowserContent(
     )
   }
 
-  if (showSettings) {
-    BrowserSettingsDialog(
-      settings = settings,
-      currentHost = activeHost,
-      hostAllowlisted = hostAllowlisted,
-      blockedCount = blockedCount,
-      adStats = adStats,
-      surfaceStyle = surfaceStyle,
-      onUpdateSettings = { transform -> StreamBrowserStore.updateSettings(transform) },
-      onToggleHostAllowlist = ::toggleCurrentHostAllowlist,
-      onOpenHostsAndFilters = { showHostsAndFilters = true },
-      onSyncFilters = {
-        scope.launch {
-          val presets = enabledPresetIdsRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
-          val res = BrowserAdBlocker.syncFilterLists(context, presets, customListUrl, okHttpClient)
-          res.fold(
-            onSuccess = {
-              downloadPreferences.browserFiltersLastSyncMs.set(System.currentTimeMillis())
-              AppToast.makeText(context, "Filters synced: ${it.domainCount} domains", AppToast.LENGTH_SHORT).show()
-            },
-            onFailure = { AppToast.makeText(context, it.message ?: "Filter sync failed", AppToast.LENGTH_SHORT).show() },
-          )
-        }
-      },
-      onClearCache = {
-        applyClearData(cache = true, historyClear = false, cookies = false, storage = false, reloadActive = true)
-        AppToast.makeText(context, "Cache cleared", AppToast.LENGTH_SHORT).show()
-      },
-      onClearHistory = {
-        applyClearData(cache = false, historyClear = true, cookies = false, storage = false)
-        AppToast.makeText(context, "History cleared", AppToast.LENGTH_SHORT).show()
-      },
-      onClearCookies = {
-        applyClearData(cache = false, historyClear = false, cookies = true, storage = false, reloadActive = true)
-        AppToast.makeText(context, "Cookies cleared", AppToast.LENGTH_SHORT).show()
-      },
-      onClearStorage = {
-        applyClearData(cache = false, historyClear = false, cookies = false, storage = true, reloadActive = true)
-        AppToast.makeText(context, "Web storage cleared", AppToast.LENGTH_SHORT).show()
-      },
-      onClearAll = {
-        applyClearData(cache = true, historyClear = true, cookies = true, storage = true, reloadActive = true)
-        AppToast.makeText(context, "All browser data cleared", AppToast.LENGTH_SHORT).show()
-      },
-      onDismiss = { showSettings = false },
-    )
-  }
+  BrowserSettingsDialog(
+    visible = showSettings,
+    settings = settings,
+    currentHost = activeHost,
+    hostAllowlisted = hostAllowlisted,
+    blockedCount = blockedCount,
+    adStats = adStats,
+    surfaceStyle = surfaceStyle,
+    onUpdateSettings = { transform -> StreamBrowserStore.updateSettings(transform) },
+    onToggleHostAllowlist = ::toggleCurrentHostAllowlist,
+    onOpenHostsAndFilters = { showHostsAndFilters = true },
+    onSyncFilters = {
+      scope.launch {
+        val presets = enabledPresetIdsRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val res = BrowserAdBlocker.syncFilterLists(context, presets, customListUrl, okHttpClient)
+        res.fold(
+          onSuccess = {
+            downloadPreferences.browserFiltersLastSyncMs.set(System.currentTimeMillis())
+            AppToast.makeText(context, "Filters synced: ${it.domainCount} domains", AppToast.LENGTH_SHORT).show()
+          },
+          onFailure = { AppToast.makeText(context, it.message ?: "Filter sync failed", AppToast.LENGTH_SHORT).show() },
+        )
+      }
+    },
+    onClearCache = {
+      applyClearData(cache = true, historyClear = false, cookies = false, storage = false, reloadActive = true)
+      AppToast.makeText(context, "Cache cleared", AppToast.LENGTH_SHORT).show()
+    },
+    onClearHistory = {
+      applyClearData(cache = false, historyClear = true, cookies = false, storage = false)
+      AppToast.makeText(context, "History cleared", AppToast.LENGTH_SHORT).show()
+    },
+    onClearCookies = {
+      applyClearData(cache = false, historyClear = false, cookies = true, storage = false, reloadActive = true)
+      AppToast.makeText(context, "Cookies cleared", AppToast.LENGTH_SHORT).show()
+    },
+    onClearStorage = {
+      applyClearData(cache = false, historyClear = false, cookies = false, storage = true, reloadActive = true)
+      AppToast.makeText(context, "Web storage cleared", AppToast.LENGTH_SHORT).show()
+    },
+    onClearAll = {
+      applyClearData(cache = true, historyClear = true, cookies = true, storage = true, reloadActive = true)
+      AppToast.makeText(context, "All browser data cleared", AppToast.LENGTH_SHORT).show()
+    },
+    onDismiss = { showSettings = false },
+  )
 
   if (showHostsAndFilters) {
     BrowserHostsAndFiltersDialog(

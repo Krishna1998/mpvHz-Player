@@ -13,11 +13,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,8 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.presentation.components.AppAlertDialog
 import app.video.player.presentation.components.AppDialogTextButton
@@ -56,6 +51,7 @@ import app.video.player.ui.theme.retroPaletteOrNull
  */
 @Composable
 internal fun BrowserSettingsDialog(
+  visible: Boolean = true,
   settings: StreamBrowserSettings,
   currentHost: String,
   hostAllowlisted: Boolean,
@@ -83,15 +79,13 @@ internal fun BrowserSettingsDialog(
   val inkColor = retro?.ink ?: MaterialTheme.colorScheme.onBackground
   var customUaDraft by remember(settings.customUserAgent) { mutableStateOf(settings.customUserAgent) }
 
-  Dialog(
+  app.video.player.presentation.components.SmoothSettingsPanelDialog(
+    visible = visible,
     onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    floatingCard = false,
+    containerColor = bgColor,
   ) {
-    Surface(
-      color = bgColor,
-      modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
-    ) {
-      Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Surface(color = headerBg, modifier = Modifier.fillMaxWidth()) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
@@ -338,7 +332,6 @@ internal fun BrowserSettingsDialog(
       )
     }
   }
-}
 
 @Composable
 private fun SettingsCard(
