@@ -42,6 +42,7 @@ class AudioPreferences(
   private val videoBackgroundPlaybackLock = Any()
   /** Audio-player-only background playback; video retains [backgroundPlayback]. */
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", true)
+  val stopPlaybackOnTaskRemoved = preferenceStore.getBoolean("stop_playback_on_task_removed", false)
   val miniPlayerTrackSwitching = preferenceStore.getBoolean("audio_mini_player_track_switching", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val replayGainMode = preferenceStore.getEnum("audio_replaygain_mode", ReplayGainMode.Off)

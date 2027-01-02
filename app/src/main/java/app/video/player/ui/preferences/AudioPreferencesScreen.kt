@@ -841,6 +841,21 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val stopPlaybackOnTaskRemoved by preferences.stopPlaybackOnTaskRemoved.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_stop_playback_on_task_removed_title),
+                value = stopPlaybackOnTaskRemoved,
+                onValueChange = preferences.stopPlaybackOnTaskRemoved::set,
+                title = { Text(stringResource(R.string.pref_stop_playback_on_task_removed_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_stop_playback_on_task_removed_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val audioChannel by preferences.audioChannels.collectAsState()
               ExpressivePreferenceItem {
                 ListPreference(

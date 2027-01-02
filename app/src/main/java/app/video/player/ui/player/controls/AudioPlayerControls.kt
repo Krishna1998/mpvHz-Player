@@ -59,6 +59,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import app.video.player.preferences.SurfaceInterfaceStyle
 import app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle
 import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
@@ -4820,6 +4821,41 @@ private fun UpNextPlaylistContent(
     }
   }
 
+  val queueStyle = rememberSurfaceInterfaceStyle()
+  val queueRetro = queueStyle.retroPaletteOrNull()
+  val queueSig = queueStyle.signaturePaletteOrNull()
+  val queueIsDark = app.video.player.ui.liquidglass.rememberSurfaceIsDark()
+  val queueBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+  val queuePillCorner = when {
+    queueRetro != null -> 0.dp
+    queueSig != null -> queueSig.controlCornerRadius
+    else -> 999.dp
+  }
+  val queuePillShape = RoundedCornerShape(queuePillCorner)
+  val queueAccent = queueRetro?.primary ?: queueSig?.primary ?: MaterialTheme.colorScheme.primary
+  val queueInk = queueRetro?.ink ?: queueSig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val queueMuted = queueRetro?.muted ?: queueSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+  val queueBorderWidth = when {
+    queueRetro != null -> 1.5.dp
+    queueSig != null -> queueSig.borderWidth
+    else -> 0.85.dp
+  }
+  val queueBorderColor = when {
+    queueRetro != null -> queueRetro.border
+    queueSig != null -> queueSig.border.copy(
+      alpha = if (queueSig.borderRespectsScale) (queueSig.border.alpha * queueBorderScale).coerceIn(0f, 1f) else queueSig.border.alpha,
+    )
+    queueStyle == SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f * queueBorderScale.coerceAtLeast(0.5f))
+    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * queueBorderScale.coerceAtLeast(0.3f))
+  }
+  val queueDashedSig = queueSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || queueBorderScale > 0f) }
+  val queuePillBg = when {
+    queueRetro != null -> queueRetro.surfaceAlt
+    queueSig != null -> queueSig.surfaceAlt
+    queueStyle == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
+    else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (queueIsDark) 0.55f else 0.72f)
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
     val commuteStatus by viewModel.commuteCacheStatus.collectAsStateWithLifecycle()
     val isCachingCommute by viewModel.isCachingCommuteQueue.collectAsStateWithLifecycle()
@@ -4840,7 +4876,7 @@ private fun UpNextPlaylistContent(
         text = "Coming up next",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = queueInk,
       )
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -4850,39 +4886,70 @@ private fun UpNextPlaylistContent(
           val commutePillColor by animateColorAsState(
             targetValue =
               if (isCachingCommute) {
-                MaterialTheme.colorScheme.primaryContainer
+                queueAccent.copy(alpha = 0.28f)
               } else {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                queueAccent.copy(alpha = if (queueIsDark) 0.16f else 0.12f)
               },
             label = "commute_pill_color",
           )
           Surface(
-            shape = RoundedCornerShape(50),
+            shape = queuePillShape,
             color = commutePillColor,
+            border = if (queueDashedSig != null) null else BorderStroke(queueBorderWidth, queueAccent.copy(alpha = 0.65f)),
             modifier =
               Modifier
                 .animateContentSize(if (AppMotion.playerReducedMotion()) snap() else AppMotion.IntSizeSpring)
-                .clip(RoundedCornerShape(50))
+                .then(
+                  if (queueDashedSig != null) {
+                    Modifier.voidDashedBorder(
+                      enabled = true,
+                      color = queueAccent.copy(alpha = 0.75f),
+                      cornerRadius = queuePillCorner,
+                      strokeWidth = queueDashedSig.borderWidth,
+                    )
+                  } else {
+                    Modifier
+                  },
+                )
+                .clip(queuePillShape)
                 .clickable(enabled = !isCachingCommute) { viewModel.preloadCommuteQueue(10) },
           ) {
             Text(
               text = commuteStatus ?: "Cache Next 10",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.primary,
+              color = queueAccent,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
           }
         }
         Surface(
-          shape = RoundedCornerShape(50),
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          shape = queuePillShape,
+          color = queuePillBg,
+          border = if (queueDashedSig != null) null else BorderStroke(queueBorderWidth, queueBorderColor),
+          modifier =
+            Modifier
+              .retroHardShadow(queueStyle, offset = 1.5.dp)
+              .neoBrutalShadow(queueStyle, offset = 1.5.dp, cornerRadius = queuePillCorner)
+              .softClayHighlight(queueStyle, cornerRadius = queuePillCorner)
+              .then(
+                if (queueDashedSig != null) {
+                  Modifier.voidDashedBorder(
+                    enabled = true,
+                    color = queueBorderColor,
+                    cornerRadius = queuePillCorner,
+                    strokeWidth = queueDashedSig.borderWidth,
+                  )
+                } else {
+                  Modifier
+                },
+              ),
         ) {
           Text(
             text = "${displayPlaylist.size} tracks",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = queueInk,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
@@ -4897,7 +4964,7 @@ private fun UpNextPlaylistContent(
         Text(
           text = "No songs in queue",
           style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = queueMuted,
         )
       }
     } else {
@@ -4964,11 +5031,51 @@ private fun UpNextPlaylistItemRow(
   isDragging: Boolean = false,
   reorderFeedback: ReorderFeedback? = null,
 ) {
-  val bgColor = if (isPlaying) {
-    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-  } else {
-    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f)
+  val rowStyle = rememberSurfaceInterfaceStyle()
+  val rowRetro = rowStyle.retroPaletteOrNull()
+  val rowSig = rowStyle.signaturePaletteOrNull()
+  val rowIsDark = app.video.player.ui.liquidglass.rememberSurfaceIsDark()
+  val rowBorderScale = app.video.player.ui.liquidglass.rememberSurfaceBorderScale()
+  val rowCorner = when {
+    rowRetro != null -> 0.dp
+    rowSig != null -> rowSig.controlCornerRadius.coerceAtLeast(4.dp)
+    else -> 14.dp
   }
+  val rowShape = RoundedCornerShape(rowCorner)
+  val thumbCorner = when {
+    rowRetro != null -> 0.dp
+    rowSig != null -> (rowSig.controlCornerRadius * 0.8f).coerceAtLeast(2.dp)
+    else -> 10.dp
+  }
+  val thumbShape = RoundedCornerShape(thumbCorner)
+  val rowAccent = rowRetro?.primary ?: rowSig?.primary ?: MaterialTheme.colorScheme.primary
+  val rowInk = rowRetro?.ink ?: rowSig?.ink ?: MaterialTheme.colorScheme.onSurface
+  val rowMuted = rowRetro?.muted ?: rowSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+  val bgColor = when {
+    isPlaying && rowRetro != null -> rowRetro.surfaceHighest
+    isPlaying && rowSig != null -> rowAccent.copy(alpha = if (rowSig.isDark) 0.22f else 0.16f)
+    isPlaying -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    rowRetro != null -> rowRetro.surfaceAlt
+    rowSig != null -> rowSig.surfaceAlt
+    rowStyle == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
+    else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (rowIsDark) 0.44f else 0.72f)
+  }
+  val rowBorderWidth = when {
+    rowRetro != null -> 1.5.dp
+    rowSig != null -> rowSig.borderWidth
+    else -> 0.85.dp
+  }
+  val rowBorderColor = when {
+    isPlaying -> rowAccent
+    rowRetro != null -> rowRetro.border
+    rowSig != null -> rowSig.border.copy(
+      alpha = if (rowSig.borderRespectsScale) (rowSig.border.alpha * rowBorderScale).coerceIn(0f, 1f) else rowSig.border.alpha,
+    )
+    rowStyle == SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f * rowBorderScale.coerceAtLeast(0.5f))
+    rowBorderScale > 0f -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f * rowBorderScale)
+    else -> Color.Transparent
+  }
+  val rowDashedSig = rowSig?.takeIf { it.useDashedBorders && (!it.borderRespectsScale || rowBorderScale > 0f) }
 
   val itemCoverArt =
     rememberAudioAlbumArt(
@@ -4981,12 +5088,29 @@ private fun UpNextPlaylistItemRow(
     modifier =
       Modifier
         .fillMaxWidth()
+        .then(if (rowRetro != null || rowSig?.hardShadowColor != null) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+        .retroHardShadow(rowStyle, offset = 2.dp)
+        .neoBrutalShadow(rowStyle, offset = 2.dp, cornerRadius = rowCorner)
+        .softClayHighlight(rowStyle, cornerRadius = rowCorner)
+        .then(
+          if (rowDashedSig != null) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = rowBorderColor,
+              cornerRadius = rowCorner,
+              strokeWidth = rowDashedSig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        )
         .outsideShadow(
-          RoundedCornerShape(16.dp),
+          rowShape,
           radius = dragElevation(isDragging, app.video.player.ui.theme.AppMotion.playerReducedMotion()),
         ),
-    shape = RoundedCornerShape(16.dp),
+    shape = rowShape,
     color = bgColor,
+    border = if (rowDashedSig != null || rowBorderColor == Color.Transparent) null else BorderStroke(rowBorderWidth, rowBorderColor),
   ) {
     Row(
       modifier = Modifier
@@ -4998,7 +5122,7 @@ private fun UpNextPlaylistItemRow(
         Icon(
           imageVector = Icons.RoundedFilled.DragHandle,
           contentDescription = "Reorder",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          tint = if (isPlaying) rowAccent else rowMuted,
           modifier = with(scope) {
             Modifier
               .size(24.dp)
@@ -5013,8 +5137,13 @@ private fun UpNextPlaylistItemRow(
 
       Surface(
         modifier = Modifier.size(44.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        shape = thumbShape,
+        color = if (isPlaying) rowAccent else (rowRetro?.surfaceHighest ?: rowSig?.surfaceHighest ?: MaterialTheme.colorScheme.surfaceVariant),
+        border = when {
+          rowRetro != null -> BorderStroke(1.dp, rowRetro.border)
+          rowSig != null && !rowSig.useDashedBorders -> BorderStroke(0.75.dp, if (isPlaying) rowAccent else rowBorderColor)
+          else -> null
+        },
       ) {
         val itemImageBitmap = remember(itemCoverArt) { itemCoverArt?.asImageBitmap() }
         val hasRemoteImage = item.tvgLogo.isNotBlank() && (item.tvgLogo.startsWith("http://", ignoreCase = true) || item.tvgLogo.startsWith("https://", ignoreCase = true))
@@ -5046,7 +5175,7 @@ private fun UpNextPlaylistItemRow(
             ) {
               MiniAudioVisualizer(
                 isPlaying = isPlaybackActive,
-                color = MaterialTheme.colorScheme.primary,
+                color = rowAccent,
                 modifier = Modifier.size(width = 18.dp, height = 16.dp),
               )
             }
@@ -5061,7 +5190,7 @@ private fun UpNextPlaylistItemRow(
             ) {
               MiniAudioVisualizer(
                 isPlaying = isPlaybackActive,
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = rowRetro?.onPrimary ?: rowSig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(width = 18.dp, height = 16.dp),
               )
             }
@@ -5069,7 +5198,7 @@ private fun UpNextPlaylistItemRow(
             Icon(
               imageVector = Icons.RoundedFilled.Audiotrack,
               contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              tint = rowMuted,
               modifier = Modifier.size(20.dp),
             )
           }
@@ -5083,7 +5212,7 @@ private fun UpNextPlaylistItemRow(
           text = item.title.stripAudioExtension(),
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-          color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          color = if (isPlaying) rowAccent else rowInk,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -5091,7 +5220,7 @@ private fun UpNextPlaylistItemRow(
           Text(
             text = item.duration,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = rowMuted,
           )
         }
       }

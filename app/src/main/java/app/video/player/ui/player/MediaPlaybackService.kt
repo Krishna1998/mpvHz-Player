@@ -2759,8 +2759,13 @@ class MediaPlaybackService :
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    Log.d(TAG, "Task removed - keeping foreground background playback active")
     savePlaybackStateBeforeTaskRemoval()
+    if (audioPreferences.stopPlaybackOnTaskRemoved.get()) {
+      Log.d(TAG, "Task removed - stopping playback and service per preference")
+      stopPlaybackAndService(force = true, reason = "task_removed")
+    } else {
+      Log.d(TAG, "Task removed - keeping foreground background playback active")
+    }
     super.onTaskRemoved(rootIntent)
   }
 }

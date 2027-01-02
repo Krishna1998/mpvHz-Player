@@ -1153,6 +1153,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_stop_playback_on_task_removed_title,
+          summaryRes = R.string.pref_stop_playback_on_task_removed_summary,
+          keywords = listOf("stop", "close", "swipe", "recents", "background", "kill", "task", "exit", "audio"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_video_background_playback_title,
           summaryRes = R.string.pref_video_background_playback_summary,
           keywords = listOf("background", "playback", "video", "service", "media"),

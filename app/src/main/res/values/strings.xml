@@ -744,6 +744,8 @@
   <string name="pref_audio_mini_player_track_switching_summary">When mini player or background playback is active, selecting another song updates the mini player without opening the full player</string>
   <string name="pref_video_background_playback_title">Video Player Background Playback</string>
   <string name="pref_video_background_playback_summary">Keep video audio playing when leaving the video player or turning off screen</string>
+  <string name="pref_stop_playback_on_task_removed_title">Stop playback when app is closed</string>
+  <string name="pref_stop_playback_on_task_removed_summary">Stop background audio and remove the service when swiping the app away from Recents</string>
   <string name="deselect_all">Deselect All</string>
   <string name="select_all">Select All</string>
   <string name="invert_selection">Invert Selection</string>
