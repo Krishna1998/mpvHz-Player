@@ -336,8 +336,6 @@ fun LyricsView(
 
           activeLyrics != null && !activeLyrics.synced.isNullOrEmpty() -> {
             val centerPadding = with(density) { (lyricsViewportPx / 2f).toDp() }
-            // A duet puts the answering singer on the opposite edge; a solo song stays centred.
-            val hasDuet = remember(activeLyrics) { activeLyrics.synced.any { it.alignEnd } }
             val lyricsFadeBrush = remember {
               Brush.verticalGradient(
                 0.0f to Color.Black,
@@ -398,24 +396,11 @@ fun LyricsView(
                   }
                 }
                 val leadLit = isActiveLine && !(leadFinished && line.background != null && backingSinging)
-                val rowAlignment: Alignment.Horizontal =
-                  when {
-                    !hasDuet -> Alignment.CenterHorizontally
-                    line.alignEnd -> Alignment.End
-                    else -> Alignment.Start
-                  }
-                val rowArrangement: Arrangement.Horizontal =
-                  when {
-                    !hasDuet -> Arrangement.Center
-                    line.alignEnd -> Arrangement.End
-                    else -> Arrangement.Start
-                  }
-                val rowTextAlign =
-                  when {
-                    !hasDuet -> TextAlign.Center
-                    line.alignEnd -> TextAlign.End
-                    else -> TextAlign.Start
-                  }
+                val rowAlignment: Alignment.Horizontal = Alignment.Start
+                val rowArrangement: Arrangement.Horizontal = Arrangement.Start
+                val rowTextAlign = TextAlign.Start
+                val lineFontSize = if (isLyricsFullscreen) 30.sp else 26.sp
+                val lineHeight = lineFontSize * 1.32f
                 val (ogText, transText) = remember(line.line, line.translation, translationDisplayMode) {
                   val rawTrans = line.translation?.trim()
                   if (translationDisplayMode == LyricsTranslationDisplayMode.Replace && !rawTrans.isNullOrBlank()) {
@@ -483,15 +468,7 @@ fun LyricsView(
                       alpha = lineAlpha
                       scaleX = lineScale
                       scaleY = lineScale
-                      transformOrigin =
-                        TransformOrigin(
-                          when {
-                            !hasDuet -> 0.5f
-                            line.alignEnd -> 1f
-                            else -> 0f
-                          },
-                          0.5f,
-                        )
+                      transformOrigin = TransformOrigin(0f, 0.5f)
                     }
                     .clickable {
                       onTap?.invoke()
@@ -519,7 +496,7 @@ fun LyricsView(
                       activeColor = activeColor,
                       inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
                       textAlign = rowTextAlign,
-                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      fontSize = lineFontSize,
                       isRtl = displayText.hasRtlDirection(),
                     )
                   } else if (leadLit && !isBlankLine) {
@@ -531,14 +508,15 @@ fun LyricsView(
                       activeColor = activeColor,
                       inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
                       textAlign = rowTextAlign,
-                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      fontSize = lineFontSize,
                       isRtl = displayText.hasRtlDirection(),
                     )
                   } else {
                     Text(
                       text = displayText,
                       color = lineColor,
-                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      fontSize = lineFontSize,
+                      lineHeight = lineHeight,
                       fontWeight = FontWeight.Black,
                       fontFamily = fontFamilyForText(displayText),
                       textAlign = rowTextAlign,
@@ -556,7 +534,7 @@ fun LyricsView(
                           slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it / 2 } +
                           scaleIn(
                             initialScale = 0.9f,
-                            transformOrigin = TransformOrigin(if (!hasDuet) 0.5f else if (line.alignEnd) 1f else 0f, 0f),
+                            transformOrigin = TransformOrigin(0f, 0f),
                             animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
                           ) +
                           expandVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)),
@@ -586,10 +564,12 @@ fun LyricsView(
                       label = "TranslationColor",
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val translationFontSize = if (isActiveLine) 18.sp else 16.sp
                     Text(
                       text = transText.orEmpty(),
                       color = translationColor,
-                      fontSize = if (isActiveLine) 18.sp else 16.sp,
+                      fontSize = translationFontSize,
+                      lineHeight = translationFontSize * 1.32f,
                       fontWeight = FontWeight.Bold,
                       fontFamily = fontFamilyForText(transText.orEmpty()),
                       textAlign = rowTextAlign,
@@ -633,9 +613,10 @@ fun LyricsView(
                   text = textToDisplay,
                   color = MaterialTheme.colorScheme.onSurface,
                   fontSize = 24.sp,
+                  lineHeight = 24.sp * 1.32f,
                   fontWeight = FontWeight.Black,
                   fontFamily = fontFamilyForText(textToDisplay),
-                  textAlign = TextAlign.Center,
+                  textAlign = TextAlign.Start,
                   modifier = Modifier.fillMaxWidth(),
                 )
               }
@@ -871,6 +852,7 @@ private fun BackingVoice(
       text = translated,
       color = activeColor.copy(alpha = 0.7f),
       fontSize = size,
+      lineHeight = size * 1.32f,
       fontWeight = FontWeight.Bold,
       fontFamily = fontFamilyForText(translated),
       textAlign = textAlign,
@@ -883,6 +865,7 @@ private fun BackingVoice(
       text = backing.line,
       color = activeColor.copy(alpha = 0.6f),
       fontSize = size,
+      lineHeight = size * 1.32f,
       fontWeight = FontWeight.Bold,
       fontFamily = fontFamilyForText(backing.line),
       textAlign = textAlign,

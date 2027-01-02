@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -108,6 +109,7 @@ internal fun WaveKaraokeLineText(
   val isDarkInk = activeColor.luminance() < 0.45f
   val textStyle = MaterialTheme.typography.headlineSmall.copy(
     fontSize = fontSize,
+    lineHeight = fontSize * 1.32f,
     fontWeight = FontWeight.Black,
     fontFamily = fontFamilyForText(joinedText),
   )
@@ -139,6 +141,17 @@ internal fun WaveKaraokeLineText(
   val density = LocalDensity.current
   val liftPx = with(density) { WAVE_LYRIC_LIFT.toPx() }
   val fontSizePx = with(density) { fontSize.toPx() }
+  val glowRadius = fontSizePx * 1.45f
+  val glowBrush = remember(accent.primary, accent.secondary, glowRadius) {
+    Brush.radialGradient(
+      0.0f to accent.secondary.copy(alpha = 0.28f),
+      0.38f to accent.primary.copy(alpha = 0.14f),
+      0.72f to accent.primary.copy(alpha = 0.04f),
+      1.0f to Color.Transparent,
+      center = Offset.Zero,
+      radius = glowRadius,
+    )
+  }
   val sparkTrail = remember(joinedText, lineStartMs, density) {
     LyricsSparkTrail(density = density.density, maxRisePx = fontSizePx * 1.5f)
   }
@@ -169,24 +182,14 @@ internal fun WaveKaraokeLineText(
             if (currentWave != null) {
               currentWave.draw(this, pos, liftPx)
               if (currentWave.hasActiveGlow) {
-                val glowCenter = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY)
-                val glowRadius = fontSizePx * 1.35f
-                val strength = currentWave.activeGlowStrength
-                drawCircle(
-                  color = accent.secondary.copy(alpha = 0.08f * strength),
-                  radius = glowRadius,
-                  center = glowCenter,
-                )
-                drawCircle(
-                  color = accent.primary.copy(alpha = 0.13f * strength),
-                  radius = glowRadius * 0.65f,
-                  center = glowCenter,
-                )
-                drawCircle(
-                  color = accent.primary.copy(alpha = 0.18f * strength),
-                  radius = glowRadius * 0.34f,
-                  center = glowCenter,
-                )
+                translate(left = currentWave.activeEdgeX, top = currentWave.activeEdgeY) {
+                  drawCircle(
+                    brush = glowBrush,
+                    radius = glowRadius,
+                    center = Offset.Zero,
+                    alpha = currentWave.activeGlowStrength,
+                  )
+                }
               }
             } else {
               drawContent()
@@ -249,11 +252,23 @@ internal fun WipeSyncedLineText(
   val isDarkInk = activeColor.luminance() < 0.45f
   val density = LocalDensity.current
   val fontSizePx = with(density) { fontSize.toPx() }
+  val glowRadius = fontSizePx * 1.40f
+  val glowBrush = remember(accent.primary, accent.secondary, glowRadius) {
+    Brush.radialGradient(
+      0.0f to accent.secondary.copy(alpha = 0.25f),
+      0.38f to accent.primary.copy(alpha = 0.13f),
+      0.72f to accent.primary.copy(alpha = 0.04f),
+      1.0f to Color.Transparent,
+      center = Offset.Zero,
+      radius = glowRadius,
+    )
+  }
   val sparkTrail = remember(text, lineStartMs, density) {
     LyricsSparkTrail(density = density.density, maxRisePx = fontSizePx * 1.45f)
   }
   val textStyle = TextStyle(
     fontSize = fontSize,
+    lineHeight = fontSize * 1.32f,
     fontWeight = fontWeight,
     fontFamily = fontFamilyForText(text),
   )
@@ -303,23 +318,13 @@ internal fun WipeSyncedLineText(
 
           val isSpawning = pos in lineStartMs until lineEndMs
           if (isSpawning) {
-            val glowCenter = Offset(edgeX, edgeY)
-            val glowRadius = fontSizePx * 1.25f
-            drawCircle(
-              color = accent.secondary.copy(alpha = 0.07f),
-              radius = glowRadius,
-              center = glowCenter,
-            )
-            drawCircle(
-              color = accent.primary.copy(alpha = 0.12f),
-              radius = glowRadius * 0.62f,
-              center = glowCenter,
-            )
-            drawCircle(
-              color = accent.primary.copy(alpha = 0.16f),
-              radius = glowRadius * 0.32f,
-              center = glowCenter,
-            )
+            translate(left = edgeX, top = edgeY) {
+              drawCircle(
+                brush = glowBrush,
+                radius = glowRadius,
+                center = Offset.Zero,
+              )
+            }
           }
           sparkTrail.updateAndDraw(
             scope = this,
