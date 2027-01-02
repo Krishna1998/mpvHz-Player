@@ -673,7 +673,7 @@ data class MovieDetailsScreen(
                 .padding(top = 4.dp, bottom = 36.dp + bottomOverlayClearance),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              // Top Metadata Chips (FlowRow prevents right-edge clipping; single resolution lives in format badges)
+              // Top Metadata Chips (FlowRow prevents right-edge clipping)
               val isClassifiedAsMovie = remember(currentVideo, currentMeta) {
                 MovieClassifier.isActualMovie(currentVideo, currentMeta)
               }
@@ -716,6 +716,24 @@ data class MovieDetailsScreen(
                   }
                   if (compactDuration != null) {
                     MovieMetaBadge(text = compactDuration)
+                  }
+                  val resolutionLabel = remember(currentVideo.width, currentVideo.height, currentMeta?.resolution) {
+                    val w = currentVideo.width
+                    val h = currentVideo.height
+                    if (w > 0 && h > 0) {
+                      val isCinema1080 = maxOf(w, h) >= 1920 && minOf(w, h) in 760..1079
+                      val isCinema720 = maxOf(w, h) in 1280..1919 && minOf(w, h) in 500..719
+                      when {
+                        isCinema1080 -> "1080p"
+                        isCinema720 -> "720p"
+                        else -> resolutionBadge(w, h).label
+                      }
+                    } else {
+                      currentMeta?.resolution?.takeIf { it.isNotBlank() }
+                    }
+                  }
+                  if (resolutionLabel != null) {
+                    MovieMetaBadge(text = resolutionLabel)
                   }
                 }
 

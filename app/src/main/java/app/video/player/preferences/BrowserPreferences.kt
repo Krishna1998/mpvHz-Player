@@ -203,7 +203,7 @@ class BrowserPreferences(
   val libraryShowMoviesTab = preferenceStore.getBoolean("library_show_movies_tab", true)
   val mediaLibraryActiveTab = preferenceStore.getString("media_library_active_tab", "")
   val openMovieDetailsOnTap = preferenceStore.getBoolean("open_movie_details_on_tap", true)
-  val showMovieDetailsFormatBadges = preferenceStore.getBoolean("show_movie_details_format_badges", true)
+  val showMovieDetailsFormatBadges = preferenceStore.getBoolean("show_movie_details_format_badges", false)
   val hideMoviesInVideoFolders = preferenceStore.getBoolean("hide_movies_in_video_folders", true)
   val movieExcludedFolders = preferenceStore.getStringSet("movie_excluded_folders", emptySet())
   val moviePosterSize = preferenceStore.getInt("movie_poster_size", 140)
