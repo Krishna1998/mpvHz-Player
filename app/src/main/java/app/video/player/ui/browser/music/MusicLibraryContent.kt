@@ -614,8 +614,7 @@ fun MusicLibraryContent(
             tonalElevation = 6.dp,
           )
         } else {
-          Box {
-            BrowserTopBar(
+          BrowserTopBar(
               title = stringResource(R.string.ui_music),
               isInSelectionMode = activeSelectionManager.isInSelectionMode,
               selectedCount = activeSelectionManager.selectedCount,
@@ -740,7 +739,6 @@ fun MusicLibraryContent(
                 onSelectYouTubeMusic = { isYouTubeMusicSelected = true },
               )
             }
-          }
         }
 
         if (selectedTab == MusicTab.FOLDERS) {
