@@ -3104,11 +3104,12 @@ fun AudioPlayerControls(
               AnimatedContent(
                 targetState = Triple(currentLine, syncedLines.getOrNull(activeIndex + 1)?.time, displayText),
                 transitionSpec = {
-                  (fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
-                    slideInVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) { height -> (height * 0.2f).toInt() })
+                  val silkEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                  (fadeIn(animationSpec = tween(380, easing = silkEasing)) +
+                    slideInVertically(animationSpec = tween(380, easing = silkEasing)) { height -> (height * 0.18f).toInt() })
                     .togetherWith(
-                      fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(animationSpec = tween(200, easing = FastOutSlowInEasing)) { height -> -(height * 0.16f).toInt() },
+                      fadeOut(animationSpec = tween(300, easing = silkEasing)) +
+                        slideOutVertically(animationSpec = tween(300, easing = silkEasing)) { height -> -(height * 0.14f).toInt() },
                     ).using(
                       SizeTransform(clip = false),
                     )

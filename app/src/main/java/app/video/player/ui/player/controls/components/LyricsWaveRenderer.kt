@@ -169,19 +169,23 @@ internal fun WaveKaraokeLineText(
             if (currentWave != null) {
               currentWave.draw(this, pos, liftPx)
               if (currentWave.hasActiveGlow) {
+                val glowCenter = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY)
                 val glowRadius = fontSizePx * 1.35f
+                val strength = currentWave.activeGlowStrength
                 drawCircle(
-                  brush = Brush.radialGradient(
-                    colors = listOf(
-                      accent.primary.copy(alpha = 0.28f * currentWave.activeGlowStrength),
-                      accent.secondary.copy(alpha = 0.12f * currentWave.activeGlowStrength),
-                      Color.Transparent,
-                    ),
-                    center = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY),
-                    radius = glowRadius,
-                  ),
+                  color = accent.secondary.copy(alpha = 0.08f * strength),
                   radius = glowRadius,
-                  center = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY),
+                  center = glowCenter,
+                )
+                drawCircle(
+                  color = accent.primary.copy(alpha = 0.13f * strength),
+                  radius = glowRadius * 0.65f,
+                  center = glowCenter,
+                )
+                drawCircle(
+                  color = accent.primary.copy(alpha = 0.18f * strength),
+                  radius = glowRadius * 0.34f,
+                  center = glowCenter,
                 )
               }
             } else {
@@ -299,19 +303,22 @@ internal fun WipeSyncedLineText(
 
           val isSpawning = pos in lineStartMs until lineEndMs
           if (isSpawning) {
+            val glowCenter = Offset(edgeX, edgeY)
             val glowRadius = fontSizePx * 1.25f
             drawCircle(
-              brush = Brush.radialGradient(
-                colors = listOf(
-                  accent.primary.copy(alpha = 0.25f),
-                  accent.secondary.copy(alpha = 0.10f),
-                  Color.Transparent,
-                ),
-                center = Offset(edgeX, edgeY),
-                radius = glowRadius,
-              ),
+              color = accent.secondary.copy(alpha = 0.07f),
               radius = glowRadius,
-              center = Offset(edgeX, edgeY),
+              center = glowCenter,
+            )
+            drawCircle(
+              color = accent.primary.copy(alpha = 0.12f),
+              radius = glowRadius * 0.62f,
+              center = glowCenter,
+            )
+            drawCircle(
+              color = accent.primary.copy(alpha = 0.16f),
+              radius = glowRadius * 0.32f,
+              center = glowCenter,
             )
           }
           sparkTrail.updateAndDraw(
@@ -405,7 +412,8 @@ private class LyricsSparkTrail(
       val dy = (vy[i] * ageSec * easeOut).coerceAtLeast(-maxRisePx)
       val cx = startX[i] + dx
       val cy = startY[i] + dy
-      val alpha = (1f - t) * (1f - t)
+      val inv = 1f - t
+      val alpha = inv * inv * (0.75f + 0.25f * inv)
       val r = radiusPx[i] * (1f - 0.68f * t)
       val tint = if (useSecondary[i]) secondary else primary
       val center = Offset(cx, cy)
@@ -430,7 +438,7 @@ private class LyricsSparkTrail(
 
   private companion object {
     const val MAX_SPARKS = 24
-    const val SPAWN_INTERVAL_MS = 52L
+    const val SPAWN_INTERVAL_MS = 46L
   }
 }
 

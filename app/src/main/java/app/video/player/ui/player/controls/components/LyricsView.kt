@@ -195,7 +195,7 @@ fun LyricsView(
         if (kotlin.math.abs(centerDelta) > 0.5f) {
           listState.animateScrollBy(
             centerDelta,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow),
+            animationSpec = tween(durationMillis = 520, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
           )
         }
       }
@@ -447,22 +447,23 @@ fun LyricsView(
                   targetValue =
                     when {
                       isActiveLine -> 1.0f
-                      distanceFromActive == 1 -> 0.56f
-                      distanceFromActive == 2 -> 0.36f
-                      else -> 0.22f
+                      distanceFromActive == 1 -> 0.54f
+                      distanceFromActive == 2 -> 0.34f
+                      else -> 0.20f
                     },
-                  animationSpec = tween(durationMillis = if (isActiveLine) 320 else 460, easing = FastOutSlowInEasing),
+                  animationSpec = tween(durationMillis = if (isActiveLine) 380 else 500, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
                   label = "LineAlpha",
                 )
 
                 val lineScale by animateFloatAsState(
                   targetValue =
                     when {
-                      isActiveLine -> 1.03f
-                      distanceFromActive == 1 -> 0.97f
-                      else -> 0.94f
+                      isActiveLine -> 1.00f
+                      distanceFromActive == 1 -> 0.88f
+                      distanceFromActive == 2 -> 0.84f
+                      else -> 0.81f
                     },
-                  animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
+                  animationSpec = spring(dampingRatio = 0.90f, stiffness = 210f),
                   label = "LineScale",
                 )
 
@@ -537,13 +538,8 @@ fun LyricsView(
                     Text(
                       text = displayText,
                       color = lineColor,
-                      fontSize = when {
-                        leadLit && isLyricsFullscreen -> 30.sp
-                        leadLit -> 26.sp
-                        isLyricsFullscreen -> 24.sp
-                        else -> 22.sp
-                      },
-                      fontWeight = if (leadLit) FontWeight.Black else FontWeight.ExtraBold,
+                      fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      fontWeight = FontWeight.Black,
                       fontFamily = fontFamilyForText(displayText),
                       textAlign = rowTextAlign,
                       modifier = Modifier.fillMaxWidth(),
@@ -993,8 +989,8 @@ internal fun rememberSmoothedPositionMs(
         var snappedToPoll = false
         if (rawMs != observedRawMs) {
           val anchorElapsedMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
-          val expectedRawMs = anchorRawMs + (anchorElapsedMs * playbackRate).coerceAtMost(350.0)
-          if (rawMs < observedRawMs || abs(rawMs - expectedRawMs) > 250.0) {
+          val expectedRawMs = anchorRawMs + (anchorElapsedMs * playbackRate).coerceAtMost(650.0)
+          if (rawMs < observedRawMs || abs(rawMs - expectedRawMs) > 320.0) {
             renderedMs = rawMs.toDouble()
             snappedToPoll = true
           }
@@ -1004,10 +1000,10 @@ internal fun rememberSmoothedPositionMs(
         }
 
         val elapsedFromAnchorMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
-        val targetMs = anchorRawMs + (elapsedFromAnchorMs * playbackRate).coerceAtMost(350.0)
+        val targetMs = anchorRawMs + (elapsedFromAnchorMs * playbackRate).coerceAtMost(650.0)
         val frameDeltaMs = ((frameNanos - previousFrameNanos) / 1_000_000.0).coerceIn(0.0, 50.0)
         val predictedMs = renderedMs + frameDeltaMs * playbackRate
-        val correction = 1.0 - exp(-frameDeltaMs / 100.0)
+        val correction = 1.0 - exp(-frameDeltaMs / 68.0)
         val correctedMs = predictedMs + (targetMs - predictedMs) * correction
         renderedMs = if (snappedToPoll) targetMs else correctedMs
         smoothed.longValue = renderedMs.roundToLong()

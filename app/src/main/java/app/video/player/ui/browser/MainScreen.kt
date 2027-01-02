@@ -826,6 +826,38 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 .background(curtainBrush),
           )
         }
+        // Absorb accidental taps/drags in the empty spacing below and beside the floating
+        // bottom navigation bar so items scrolling behind it cannot start playing unexpectedly.
+        if (
+          showBottomNavigation &&
+            isTopMainScreen &&
+            !isTelevision &&
+            !isYouTubeFocusMode &&
+            !NavigationBarState.isInSelectionMode
+        ) {
+          val bottomSystemInset = with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() }
+          val navTouchShieldHeight =
+            NavigationBarState.navigationPillHeight +
+              NavigationBarState.navigationBarBottomSpacing +
+              bottomSystemInset
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(navTouchShieldHeight)
+                .align(Alignment.BottomCenter)
+                .pointerInput(Unit) {
+                  awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    down.consume()
+                    do {
+                      val event = awaitPointerEvent(PointerEventPass.Main)
+                      event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                  }
+                },
+          )
+        }
         ProvideLiquidGlassBackdrop(
           backdrop = liquidLayerBackdrop,
           enabled = captureLayerBackdrop,
