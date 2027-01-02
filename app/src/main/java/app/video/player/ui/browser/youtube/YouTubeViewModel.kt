@@ -219,6 +219,7 @@ class YouTubeViewModel(
   private var recognitionJob: Job? = null
   private var rawFeedVideos: List<YouTubeVideoItem> = emptyList()
   private var cachedSubscriptionVideos: List<YouTubeVideoItem> = emptyList()
+  private val musicChipCache = java.util.concurrent.ConcurrentHashMap<String, YouTubeMusicHomeData>()
   private var lastSubscriptionsFeedFetchAtMs: Long = 0L
   private var lastSubscriptionsFeedChannelCount: Int = 0
   private var subscriptionsFeedLoadingAll: Boolean = false
@@ -858,8 +859,6 @@ class YouTubeViewModel(
     _uiState.update { it.copy(selectedMusicChipParams = nextParams) }
     loadMusicFeed(chipParams = nextParams, forceRefresh = false)
   }
-
-  private val musicChipCache = java.util.concurrent.ConcurrentHashMap<String, YouTubeMusicHomeData>()
 
   private fun loadMusicFeed(
     chipParams: String? = _uiState.value.selectedMusicChipParams,
