@@ -370,20 +370,21 @@ internal object HlsDownloadEngine {
       val audioTrack = trackFiles.firstOrNull { it.first.isAudio }?.second
       if (videoTrack != null && audioTrack != null) {
         emitProgress(force = true, overrideStatus = "Merging video + audio…")
-        val muxOut = File(workDir, "muxed_output.mkv")
         val muxed = runCatching {
-          SimpleMkvMuxer.mux(videoTrack, audioTrack, muxOut)
+          SimpleMkvMuxer.muxPreferred(videoTrack, audioTrack, workDir, "muxed_output")
         }
-        if (muxed.isSuccess && muxOut.isFile && muxOut.length() > 0L) {
+        val muxPair = muxed.getOrNull()
+        if (muxPair != null && muxPair.first.isFile && muxPair.first.length() > 0L) {
+          val (muxOut, muxExt) = muxPair
           if (partFile.exists()) partFile.delete()
           if (!muxOut.renameTo(partFile)) {
             muxOut.copyTo(partFile, overwrite = true)
             muxOut.delete()
           }
-          val finalTarget = File(parentDir, "$baseName.mkv")
+          val finalTarget = File(parentDir, "$baseName.$muxExt")
           ResultFile(finalTarget, partFile.length())
         } else {
-          Log.w(TAG, "SimpleMkvMuxer failed on split HLS tracks; keeping video track: ${muxed.exceptionOrNull()?.message}")
+          Log.w(TAG, "Muxing failed on split HLS tracks; keeping video track: ${muxed.exceptionOrNull()?.message}")
           val fallbackExt = videoTrack.extension.ifBlank { "ts" }
           if (partFile.exists()) partFile.delete()
           if (!videoTrack.renameTo(partFile)) {
