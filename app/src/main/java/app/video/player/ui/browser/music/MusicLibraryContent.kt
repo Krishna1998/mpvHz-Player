@@ -168,6 +168,7 @@ import app.video.player.ui.browser.components.rememberBrowserBottomBarBackdrop
 import app.video.player.ui.browser.components.BrowserTopBar
 import app.video.player.ui.browser.components.LocalBrowserTopBarContentPadding
 import app.video.player.ui.browser.components.ProvideBrowserTopBarBackdrop
+import app.video.player.ui.browser.components.subCategoryGlassSurface
 import app.video.player.ui.browser.components.withoutTop
 import app.video.player.ui.browser.components.QueueInsertion
 import app.video.player.ui.browser.components.addVideosToPlaybackQueue
@@ -1822,8 +1823,6 @@ private fun MusicSourceTogglePill(
   val style = rememberSurfaceInterfaceStyle()
   val retro = style.retroPaletteOrNull()
   val sig = style.signaturePaletteOrNull()
-  val borderScale = rememberSurfaceBorderScale()
-  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
   val outerCorner = when {
     retro != null -> 0.dp
@@ -1831,25 +1830,6 @@ private fun MusicSourceTogglePill(
     else -> 999.dp
   }
   val outerShape = RoundedCornerShape(outerCorner)
-  val borderWidth = when {
-    retro != null -> 1.5.dp
-    sig != null -> sig.borderWidth
-    style == SurfaceInterfaceStyle.MinimalOutline -> 1.dp
-    else -> 0.85.dp
-  }
-  val borderColor = when {
-    retro != null -> retro.border
-    sig != null -> sig.border.copy(alpha = if (sig.borderRespectsScale) borderScale.coerceIn(0f, 1f) else 1f)
-    style == SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.outlineVariant
-    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.16f else 0.12f)
-  }
-  val useDashed = sig?.useDashedBorders == true && (!sig.borderRespectsScale || borderScale > 0f)
-  val trackBg = when {
-    retro != null -> retro.surfaceAlt
-    sig != null -> sig.surfaceAlt
-    style == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
-    else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.84f)
-  }
   val activeBg = retro?.primary ?: sig?.primary ?: MaterialTheme.colorScheme.primary
   val activeInk = retro?.onPrimary ?: sig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
   val inactiveInk = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -1860,31 +1840,15 @@ private fun MusicSourceTogglePill(
 
   val innerCorner = (outerCorner - 3.dp).coerceAtLeast(0.dp)
   val innerShape = RoundedCornerShape(innerCorner)
+  val hardShadowPad = if (retro != null || sig?.hardShadowColor != null) 2.dp else 0.dp
 
-  Surface(
-    shape = outerShape,
-    color = trackBg,
-    border = if (useDashed) null else BorderStroke(borderWidth, borderColor),
+  Box(
     modifier =
       modifier
         .fillMaxWidth()
         .padding(horizontal = 12.dp)
-        .padding(bottom = 8.dp)
-        .retroHardShadow(style, offset = 2.dp)
-        .neoBrutalShadow(style, offset = 2.dp, cornerRadius = outerCorner)
-        .softClayHighlight(style, cornerRadius = outerCorner)
-        .then(
-          if (useDashed) {
-            Modifier.voidDashedBorder(
-              enabled = true,
-              color = borderColor,
-              cornerRadius = outerCorner,
-              strokeWidth = sig.borderWidth,
-            )
-          } else {
-            Modifier
-          },
-        ),
+        .padding(end = hardShadowPad, bottom = 8.dp + hardShadowPad)
+        .subCategoryGlassSurface(outerShape),
   ) {
     androidx.compose.foundation.layout.BoxWithConstraints(
       modifier = Modifier.fillMaxWidth().padding(3.dp),

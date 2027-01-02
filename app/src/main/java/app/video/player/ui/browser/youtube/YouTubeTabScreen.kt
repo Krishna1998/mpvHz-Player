@@ -1971,6 +1971,7 @@ fun YouTubeTabScreen(
   // Isolated In-Tab YouTube, Subscriptions Import/Export & SponsorBlock Options Dialog (scale + fade)
   YouTubeOptionsBottomSheet(
     visible = uiState.showSettingsSheet,
+    isMusicHost = isMusicHost,
     config = config,
       subscriptionsCount = subscriptions.size,
       playlistsCount = playlists.size,
@@ -2114,6 +2115,7 @@ private fun YouTubeSearchSuggestionsList(
 @Composable
 private fun YouTubeOptionsBottomSheet(
   visible: Boolean,
+  isMusicHost: Boolean,
   config: YouTubeTabConfig,
   subscriptionsCount: Int,
   playlistsCount: Int,
@@ -2167,7 +2169,7 @@ private fun YouTubeOptionsBottomSheet(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = stringResource(R.string.youtube_options_title),
+            text = if (isMusicHost) "YouTube Music Settings" else stringResource(R.string.youtube_options_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
@@ -2250,69 +2252,75 @@ private fun YouTubeOptionsBottomSheet(
             )
           }
         }
-        item(key = "sb_sponsor", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Skip Sponsors",
-              checked = config.skipSponsor,
-              enabled = config.sponsorBlockEnabled,
-              onCheckedChange = { v -> onUpdateConfig { it.copy(skipSponsor = v) } },
-            )
+        if (!isMusicHost) {
+          item(key = "sb_sponsor", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Skip Sponsors",
+                checked = config.skipSponsor,
+                enabled = config.sponsorBlockEnabled,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(skipSponsor = v) } },
+              )
+            }
+          }
+          item(key = "sb_promo", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Skip Self-Promotion & Reminders",
+                checked = config.skipSelfPromo && config.skipInteraction,
+                enabled = config.sponsorBlockEnabled,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(skipSelfPromo = v, skipInteraction = v) } },
+              )
+            }
+          }
+          item(key = "sb_intro_outro", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Skip Intros & Outros",
+                checked = config.skipIntroOutro,
+                enabled = config.sponsorBlockEnabled,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(skipIntroOutro = v) } },
+              )
+            }
           }
         }
-        item(key = "sb_promo", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Skip Self-Promotion & Reminders",
-              checked = config.skipSelfPromo && config.skipInteraction,
-              enabled = config.sponsorBlockEnabled,
-              onCheckedChange = { v -> onUpdateConfig { it.copy(skipSelfPromo = v, skipInteraction = v) } },
-            )
+        if (isMusicHost) {
+          item(key = "sb_non_music", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Music Video: Skip Non-Music Intro/Outro",
+                subtitle = "Skip dialogue skits & non-music sections (SponsorBlock music_offtopic)",
+                checked = config.skipNonMusic,
+                enabled = config.sponsorBlockEnabled,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(skipNonMusic = v) } },
+              )
+            }
           }
-        }
-        item(key = "sb_intro_outro", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Skip Intros & Outros",
-              checked = config.skipIntroOutro,
-              enabled = config.sponsorBlockEnabled,
-              onCheckedChange = { v -> onUpdateConfig { it.copy(skipIntroOutro = v) } },
-            )
-          }
-        }
-        item(key = "sb_non_music", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Music Video: Skip Non-Music Intro/Outro",
-              subtitle = "Skip dialogue skits & non-music sections (SponsorBlock music_offtopic)",
-              checked = config.skipNonMusic,
-              enabled = config.sponsorBlockEnabled,
-              onCheckedChange = { v -> onUpdateConfig { it.copy(skipNonMusic = v) } },
-            )
-          }
-        }
-        item(key = "sb_auto_non_music_audio", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Auto-Skip Non-Music in Audio / Music Mode",
-              subtitle = "Jump straight to the song when listening in Audio Mode",
-              checked = config.autoSkipNonMusicInAudioMode,
-              enabled = config.sponsorBlockEnabled && config.skipNonMusic,
-              onCheckedChange = { v -> onUpdateConfig { it.copy(autoSkipNonMusicInAudioMode = v) } },
-            )
+          item(key = "sb_auto_non_music_audio", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Auto-Skip Non-Music in Audio / Music Mode",
+                subtitle = "Jump straight to the song when listening in Audio Mode",
+                checked = config.autoSkipNonMusicInAudioMode,
+                enabled = config.sponsorBlockEnabled && config.skipNonMusic,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(autoSkipNonMusicInAudioMode = v) } },
+              )
+            }
           }
         }
         item(key = "feed_section_divider", contentType = "divider") {
-          YouTubeSettingsSectionDivider(title = "Feed & Playback")
+          YouTubeSettingsSectionDivider(title = if (isMusicHost) "Region & Lyrics" else "Feed & Playback")
         }
-        item(key = "show_shorts", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Show YouTube Shorts",
-              subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
-              checked = config.showShorts,
-              onCheckedChange = { show -> onUpdateConfig { it.copy(showShorts = show) } },
-            )
+        if (!isMusicHost) {
+          item(key = "show_shorts", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Show YouTube Shorts",
+                subtitle = "Include vertical #shorts in Subscriptions, Search & Saved",
+                checked = config.showShorts,
+                onCheckedChange = { show -> onUpdateConfig { it.copy(showShorts = show) } },
+              )
+            }
           }
         }
         item(key = "country_section", contentType = "chips") {
@@ -2336,45 +2344,47 @@ private fun YouTubeOptionsBottomSheet(
             }
           }
         }
-        item(key = "quality_section", contentType = "chips") {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "Default Stream Quality",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            LazyRow(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(items = qualityPresets, key = { it.first }, contentType = { "chip" }) { (height, label) ->
-                FilterChip(
-                  selected = config.preferredQualityHeight == height,
-                  onClick = { onUpdateConfig { it.copy(preferredQualityHeight = height) } },
-                  label = { Text(label) },
-                )
+        if (!isMusicHost) {
+          item(key = "quality_section", contentType = "chips") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "Default Stream Quality",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(items = qualityPresets, key = { it.first }, contentType = { "chip" }) { (height, label) ->
+                  FilterChip(
+                    selected = config.preferredQualityHeight == height,
+                    onClick = { onUpdateConfig { it.copy(preferredQualityHeight = height) } },
+                    label = { Text(label) },
+                  )
+                }
               }
             }
           }
-        }
-        item(key = "remember_quality", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Remember selected quality",
-              subtitle = "Automatically save your quality choice when switching quality in the player",
-              checked = config.rememberQuality,
-              onCheckedChange = { remember -> onUpdateConfig { it.copy(rememberQuality = remember) } },
-            )
+          item(key = "remember_quality", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Remember selected quality",
+                subtitle = "Automatically save your quality choice when switching quality in the player",
+                checked = config.rememberQuality,
+                onCheckedChange = { remember -> onUpdateConfig { it.copy(rememberQuality = remember) } },
+              )
+            }
           }
-        }
-        item(key = "auto_subtitles", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Auto-show video subtitles",
-              subtitle = "Automatically display captions when a YouTube video has subtitles (off lets you enable them manually)",
-              checked = config.autoShowSubtitles,
-              onCheckedChange = { show -> onUpdateConfig { it.copy(autoShowSubtitles = show) } },
-            )
+          item(key = "auto_subtitles", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Auto-show video subtitles",
+                subtitle = "Automatically display captions when a YouTube video has subtitles (off lets you enable them manually)",
+                checked = config.autoShowSubtitles,
+                onCheckedChange = { show -> onUpdateConfig { it.copy(autoShowSubtitles = show) } },
+              )
+            }
           }
         }
         item(key = "auto_lyrics", contentType = "toggle") {
@@ -2387,170 +2397,176 @@ private fun YouTubeOptionsBottomSheet(
             )
           }
         }
-        item(key = "audio_section_divider", contentType = "divider") {
-          YouTubeSettingsSectionDivider(title = "Audio Quality")
-        }
-        item(key = "prefer_jiosaavn_320kbps", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "JioSaavn 320 kbps audio (YouTube Music)",
-              subtitle = "Match YouTube Music songs on JioSaavn for 320 kbps AAC audio, with automatic YouTube fallback",
-              checked = config.preferJioSaavn320kbps,
-              onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferJioSaavn320kbps = enabled) } },
-            )
+        if (isMusicHost) {
+          item(key = "audio_section_divider", contentType = "divider") {
+            YouTubeSettingsSectionDivider(title = "Audio Quality")
           }
-        }
-        item(key = "prefer_high_quality_yt_audio", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "High quality YouTube audio (Opus)",
-              subtitle = "Prefer highest-bitrate Opus / audio streams for YouTube Music without a Premium account",
-              checked = config.preferHighQualityYouTubeAudio,
-              onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferHighQualityYouTubeAudio = enabled) } },
-            )
-          }
-        }
-        item(key = "bg_section_divider", contentType = "divider") {
-          YouTubeSettingsSectionDivider(title = "Background & Navigation")
-        }
-        item(key = "background_behavior_section", contentType = "chips") {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "When YouTube Video Goes to Background",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            LazyRow(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(items = backgroundBehaviors, key = { it.name }, contentType = { "chip" }) { behavior ->
-                FilterChip(
-                  selected = config.videoBackgroundBehavior == behavior,
-                  onClick = { onUpdateConfig { it.copy(videoBackgroundBehavior = behavior) } },
-                  label = { Text(behavior.label) },
-                )
-              }
+          item(key = "prefer_jiosaavn_320kbps", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "JioSaavn 320 kbps audio (YouTube Music)",
+                subtitle = "Match YouTube Music songs on JioSaavn for 320 kbps AAC audio, with automatic YouTube fallback",
+                checked = config.preferJioSaavn320kbps,
+                onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferJioSaavn320kbps = enabled) } },
+              )
             }
-            Text(
-              text =
-                when (config.videoBackgroundBehavior) {
-                  YouTubeBackgroundBehavior.BACKGROUND_AUDIO ->
-                    "Audio continues playing when you switch apps or go to Recents."
-                  YouTubeBackgroundBehavior.PIP ->
-                    "Enters floating Picture-in-Picture window when leaving the player."
-                  YouTubeBackgroundBehavior.PAUSE ->
-                    "Pauses playback when leaving YouTube video mode."
-                },
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+          }
+          item(key = "prefer_high_quality_yt_audio", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "High quality YouTube audio (Opus)",
+                subtitle = "Prefer highest-bitrate Opus / audio streams for YouTube Music without a Premium account",
+                checked = config.preferHighQualityYouTubeAudio,
+                onCheckedChange = { enabled -> onUpdateConfig { it.copy(preferHighQualityYouTubeAudio = enabled) } },
+              )
+            }
           }
         }
-        item(key = "watch_details_on_tap", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Open Watch Details & Description on tap",
-              subtitle = "Shows description, quality options, and Up Next before playing",
-              checked = config.askQualityOnPlay,
-              onCheckedChange = { ask -> onUpdateConfig { it.copy(askQualityOnPlay = ask) } },
-            )
+        if (!isMusicHost) {
+          item(key = "bg_section_divider", contentType = "divider") {
+            YouTubeSettingsSectionDivider(title = "Background & Navigation")
           }
-        }
-        item(key = "show_description", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Show video description",
-              subtitle = "Show or hide the description box in YouTube watch details",
-              checked = config.showDescription,
-              onCheckedChange = { show -> onUpdateConfig { it.copy(showDescription = show) } },
-            )
+          item(key = "background_behavior_section", contentType = "chips") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "When YouTube Video Goes to Background",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(items = backgroundBehaviors, key = { it.name }, contentType = { "chip" }) { behavior ->
+                  FilterChip(
+                    selected = config.videoBackgroundBehavior == behavior,
+                    onClick = { onUpdateConfig { it.copy(videoBackgroundBehavior = behavior) } },
+                    label = { Text(behavior.label) },
+                  )
+                }
+              }
+              Text(
+                text =
+                  when (config.videoBackgroundBehavior) {
+                    YouTubeBackgroundBehavior.BACKGROUND_AUDIO ->
+                      "Audio continues playing when you switch apps or go to Recents."
+                    YouTubeBackgroundBehavior.PIP ->
+                      "Enters floating Picture-in-Picture window when leaving the player."
+                    YouTubeBackgroundBehavior.PAUSE ->
+                      "Pauses playback when leaving YouTube video mode."
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
-        }
-        item(key = "autoplay_up_next", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "Auto-play Up Next queue",
-              subtitle = "Queue related YouTube videos when starting playback",
-              checked = config.autoPlayNext,
-              onCheckedChange = { auto -> onUpdateConfig { it.copy(autoPlayNext = auto) } },
-            )
+          item(key = "watch_details_on_tap", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Open Watch Details & Description on tap",
+                subtitle = "Shows description, quality options, and Up Next before playing",
+                checked = config.askQualityOnPlay,
+                onCheckedChange = { ask -> onUpdateConfig { it.copy(askQualityOnPlay = ask) } },
+              )
+            }
           }
-        }
-        item(key = "back_button_exit", contentType = "toggle") {
-          YouTubeSettingsDividerBox {
-            YouTubeToggleRow(
-              title = "YouTube back button & Back to close app",
-              subtitle = "Hides bottom bar, shows top-left ← to return Home, and system Back exits app",
-              checked = config.backButtonExitMode,
-              onCheckedChange = { enabled -> onUpdateConfig { it.copy(backButtonExitMode = enabled) } },
-            )
+          item(key = "show_description", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Show video description",
+                subtitle = "Show or hide the description box in YouTube watch details",
+                checked = config.showDescription,
+                onCheckedChange = { show -> onUpdateConfig { it.copy(showDescription = show) } },
+              )
+            }
+          }
+          item(key = "autoplay_up_next", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "Auto-play Up Next queue",
+                subtitle = "Queue related YouTube videos when starting playback",
+                checked = config.autoPlayNext,
+                onCheckedChange = { auto -> onUpdateConfig { it.copy(autoPlayNext = auto) } },
+              )
+            }
+          }
+          item(key = "back_button_exit", contentType = "toggle") {
+            YouTubeSettingsDividerBox {
+              YouTubeToggleRow(
+                title = "YouTube back button & Back to close app",
+                subtitle = "Hides bottom bar, shows top-left ← to return Home, and system Back exits app",
+                checked = config.backButtonExitMode,
+                onCheckedChange = { enabled -> onUpdateConfig { it.copy(backButtonExitMode = enabled) } },
+              )
+            }
           }
         }
         item(key = "data_section_divider", contentType = "divider") {
           YouTubeSettingsSectionDivider(title = "Library & Account")
         }
-        item(key = "subscriptions_actions", contentType = "actions") {
-          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-          val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
-            ytRetroPalette?.let { p ->
-              BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
+        if (!isMusicHost) {
+          item(key = "subscriptions_actions", contentType = "actions") {
+            val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+            val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
+              ytRetroPalette?.let { p ->
+                BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
+              }
             }
-          }
-          val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
-            if (ytRetroPalette != null) {
-              ButtonDefaults.outlinedButtonColors(
-                containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
-                contentColor = ytRetroPalette.ink,
-                disabledContainerColor = ytRetroPalette.surface,
-                disabledContentColor = ytRetroPalette.muted,
+            val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
+              if (ytRetroPalette != null) {
+                ButtonDefaults.outlinedButtonColors(
+                  containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                  contentColor = ytRetroPalette.ink,
+                  disabledContainerColor = ytRetroPalette.surface,
+                  disabledContentColor = ytRetroPalette.muted,
+                )
+              } else {
+                ButtonDefaults.outlinedButtonColors()
+              }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "Subscriptions ($subscriptionsCount)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
               )
-            } else {
-              ButtonDefaults.outlinedButtonColors()
-            }
-          }
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "Subscriptions ($subscriptionsCount)",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              OutlinedButton(
-                onClick = onImportSubscriptions,
-                border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
-                colors = ytBtnColors(true),
-                modifier = Modifier.weight(1f),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.youtube_import_subs))
+                OutlinedButton(
+                  onClick = onImportSubscriptions,
+                  border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+                  colors = ytBtnColors(true),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(stringResource(R.string.youtube_import_subs))
+                }
+                OutlinedButton(
+                  onClick = onExportSubscriptions,
+                  enabled = subscriptionsCount > 0,
+                  border = ytBtnBorder(subscriptionsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = subscriptionsCount > 0),
+                  colors = ytBtnColors(subscriptionsCount > 0),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(stringResource(R.string.youtube_export_subs))
+                }
               }
               OutlinedButton(
-                onClick = onExportSubscriptions,
+                onClick = { showClearSubscriptionsConfirm = true },
                 enabled = subscriptionsCount > 0,
                 border = ytBtnBorder(subscriptionsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = subscriptionsCount > 0),
                 colors = ytBtnColors(subscriptionsCount > 0),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
               ) {
-                Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.youtube_export_subs))
+                Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Clear Subscriptions ($subscriptionsCount)")
               }
-            }
-            OutlinedButton(
-              onClick = { showClearSubscriptionsConfirm = true },
-              enabled = subscriptionsCount > 0,
-              border = ytBtnBorder(subscriptionsCount > 0) ?: ButtonDefaults.outlinedButtonBorder(enabled = subscriptionsCount > 0),
-              colors = ytBtnColors(subscriptionsCount > 0),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(8.dp))
-              Text("Clear Subscriptions ($subscriptionsCount)")
             }
           }
         }
@@ -2607,55 +2623,57 @@ private fun YouTubeOptionsBottomSheet(
             }
           }
         }
-        item(key = "youtube_music_actions", contentType = "actions") {
-          val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
-          val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
-            ytRetroPalette?.let { p ->
-              BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
-            }
-          }
-          val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
-            if (ytRetroPalette != null) {
-              ButtonDefaults.outlinedButtonColors(
-                containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
-                contentColor = ytRetroPalette.ink,
-                disabledContainerColor = ytRetroPalette.surface,
-                disabledContentColor = ytRetroPalette.muted,
-              )
-            } else {
-              ButtonDefaults.outlinedButtonColors()
-            }
-          }
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "YouTube Music",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              OutlinedButton(
-                onClick = onImportMusic,
-                border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
-                colors = ytBtnColors(true),
-                modifier = Modifier.weight(1f),
-              ) {
-                Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Import Music")
+        if (isMusicHost) {
+          item(key = "youtube_music_actions", contentType = "actions") {
+            val ytRetroPalette = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle().retroPaletteOrNull()
+            val ytBtnBorder: (Boolean) -> BorderStroke? = { enabledBtn ->
+              ytRetroPalette?.let { p ->
+                BorderStroke(if (enabledBtn) 2.5.dp else 1.5.dp, if (enabledBtn) p.border else p.border.copy(alpha = 0.55f))
               }
-              OutlinedButton(
-                onClick = onExportMusic,
-                enabled = hasMusicExportData,
-                border = ytBtnBorder(hasMusicExportData) ?: ButtonDefaults.outlinedButtonBorder(enabled = hasMusicExportData),
-                colors = ytBtnColors(hasMusicExportData),
-                modifier = Modifier.weight(1f),
+            }
+            val ytBtnColors: @Composable (Boolean) -> ButtonColors = { enabledBtn ->
+              if (ytRetroPalette != null) {
+                ButtonDefaults.outlinedButtonColors(
+                  containerColor = if (enabledBtn) ytRetroPalette.surfaceAlt else ytRetroPalette.surface,
+                  contentColor = ytRetroPalette.ink,
+                  disabledContainerColor = ytRetroPalette.surface,
+                  disabledContentColor = ytRetroPalette.muted,
+                )
+              } else {
+                ButtonDefaults.outlinedButtonColors()
+              }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "YouTube Music",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Export Music")
+                OutlinedButton(
+                  onClick = onImportMusic,
+                  border = ytBtnBorder(true) ?: ButtonDefaults.outlinedButtonBorder(enabled = true),
+                  colors = ytBtnColors(true),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(imageVector = Icons.RoundedFilled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Import Music")
+                }
+                OutlinedButton(
+                  onClick = onExportMusic,
+                  enabled = hasMusicExportData,
+                  border = ytBtnBorder(hasMusicExportData) ?: ButtonDefaults.outlinedButtonBorder(enabled = hasMusicExportData),
+                  colors = ytBtnColors(hasMusicExportData),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(imageVector = Icons.RoundedFilled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Export Music")
+                }
               }
             }
           }
@@ -2686,7 +2704,7 @@ private fun YouTubeOptionsBottomSheet(
           ) {
             Icon(imageVector = Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.youtube_clear_history))
+            Text(if (isMusicHost) "Clear YouTube Music History" else stringResource(R.string.youtube_clear_history))
           }
         }
         item(key = "verification_session", contentType = "actions") {
@@ -2733,7 +2751,7 @@ private fun YouTubeOptionsBottomSheet(
                 }
               }
             }
-            if (hasYouTubeSession) {
+            if (hasYouTubeSession && !isMusicHost) {
               OutlinedButton(
                 onClick = onSyncAccountSubscriptions,
                 border = ytBtnBorder,

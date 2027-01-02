@@ -70,10 +70,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.video.player.data.youtube.YouTubeBackgroundBehavior
+import app.video.player.data.youtube.YouTubeTabStore
 import app.video.player.preferences.AppearancePreferences
 import app.video.player.preferences.PlayerPreferences
 import app.video.player.preferences.preference.collectAsState
 import app.video.player.presentation.Screen
+import app.video.player.presentation.crash.CrashMonitor
 import app.video.player.presentation.components.ProvideLiquidGlassBackdrop
 import app.video.player.presentation.components.captureLiquidGlassBackdrop
 import app.video.player.presentation.components.rememberLiquidGlassBackdrop
@@ -114,6 +117,8 @@ import app.video.player.ui.player.playerSheetMiniPlacement
 import app.video.player.ui.player.PlayerLifecyclePolicy
 import app.video.player.ui.player.MediaPlaybackService
 import app.video.player.ui.player.TrackNode
+import app.video.player.ui.player.YouTubePlaybackResolver
+import app.video.player.ui.player.isDefinitelyAudioOnly
 import app.video.player.ui.player.toObject
 import app.video.player.ui.utils.LocalBackStack
 import app.video.player.ui.utils.ScreenNavDisplay
@@ -148,6 +153,7 @@ private const val NON_VULKAN_NOTICE_SHOWN = "non_vulkan_notice_shown"
 open class MainActivity : AppCompatActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
   private val playerPreferences by inject<PlayerPreferences>()
+  private val youTubeTabStore by inject<YouTubeTabStore>()
   private var appliedEdgeToEdgeDarkMode: Boolean? = null
   private lateinit var pipHelper: MPVPipHelper
   private var isPipMode by mutableStateOf(false)
@@ -205,6 +211,7 @@ open class MainActivity : AppCompatActivity() {
       val sessionState by PlaybackSession.state.collectAsState()
       val enableVideoMiniPlayer by playerPreferences.enableVideoMiniPlayer.collectAsState()
       val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
+      val youTubeConfig by youTubeTabStore.config.collectAsState()
       val trackListNode by PlaybackSession.propNode["track-list"].collectAsState()
       var showRendererBuildNotice by remember { mutableStateOf(false) }
       var deviceSupportsVulkan by remember { mutableStateOf(false) }
@@ -225,6 +232,7 @@ open class MainActivity : AppCompatActivity() {
         sessionState,
         enableVideoMiniPlayer,
         autoPiPOnNavigation,
+        youTubeConfig.videoBackgroundBehavior,
         trackListNode,
         NavigationBarState.isMiniPlayerVisible,
       ) {
@@ -433,8 +441,15 @@ open class MainActivity : AppCompatActivity() {
       sessionState.phase != PlaybackPhase.IDLE &&
       sessionState.phase != PlaybackPhase.UNINITIALIZED &&
       sessionState.phase != PlaybackPhase.ERROR
+    val isYouTubeVideo = isCurrentItemYouTubeVideo()
+    val shouldAutoPip =
+      if (isYouTubeVideo) {
+        youTubeTabStore.config.value.videoBackgroundBehavior == YouTubeBackgroundBehavior.PIP
+      } else {
+        playerPreferences.autoPiPOnNavigation.get()
+      }
     if (
-      playerPreferences.autoPiPOnNavigation.get() &&
+      shouldAutoPip &&
       isMediaActive &&
       !isCurrentMediaAudioOnly() &&
       !isPipMode
@@ -539,7 +554,37 @@ open class MainActivity : AppCompatActivity() {
       )
     ) {
       stopPipPlayback()
+      return
     }
+    if (!isChangingConfigurations && !isInPictureInPictureMode && !wasInPipMode) {
+      // Wait one frame after performStop so CrashMonitor.isAppVisible reflects any in-app
+      // transition (such as expanding the mini player to PlayerActivity) before pausing.
+      window.decorView.post {
+        if (
+          !CrashMonitor.isAppVisible &&
+          !isInPictureInPictureMode &&
+          !wasInPipMode &&
+          isCurrentItemYouTubeVideo() &&
+          youTubeTabStore.config.value.videoBackgroundBehavior == YouTubeBackgroundBehavior.PAUSE
+        ) {
+          val state = PlaybackSession.state.value
+          val isActive =
+            state.phase != PlaybackPhase.IDLE &&
+              state.phase != PlaybackPhase.UNINITIALIZED &&
+              state.phase != PlaybackPhase.ERROR
+          if (isActive && PlaybackSession.getPropertyBoolean("pause") == false) {
+            PlaybackSession.setPropertyBoolean("pause", true)
+          }
+        }
+      }
+    }
+  }
+
+  private fun isCurrentItemYouTubeVideo(): Boolean {
+    val currentItem = PlaybackSession.state.value.currentItem ?: return false
+    return YouTubePlaybackResolver.isYouTubeItem(currentItem) &&
+      !currentItem.isDefinitelyAudioOnly() &&
+      !isCurrentMediaAudioOnly()
   }
 
   private fun isCurrentMediaAudioOnly(): Boolean {

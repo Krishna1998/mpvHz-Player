@@ -123,7 +123,7 @@ class AppearancePreferences(
   val showDailyGreeting = preferenceStore.getBoolean("show_daily_greeting", true)
   val showIndianFestivalWishes = preferenceStore.getBoolean("show_indian_festival_wishes", true)
   val dismissedGreetingKey = preferenceStore.getString("dismissed_greeting_key", "")
-  val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", true)
+  val swipeBetweenMainTabs = preferenceStore.getBoolean("swipe_between_main_tabs", false)
   val dailyWallpaperSource = preferenceStore.getEnum("daily_wallpaper_source", DailyWallpaperSource.Off)
   val dailyWallpaperCategory = preferenceStore.getEnum("daily_wallpaper_category", DailyWallpaperCategory.Amoled)
   val dailyWallpaperLastDate = preferenceStore.getString("daily_wallpaper_last_date", "")
@@ -440,8 +440,6 @@ enum class PlaybackControlsPlacement(@StringRes val titleRes: Int) {
 enum class VideoPlayerButtonStyle(@StringRes val titleRes: Int, @StringRes val summaryRes: Int) {
   Default(R.string.pref_video_button_style_default, R.string.pref_video_button_style_default_summary),
   FullIslandDock(R.string.pref_video_button_style_island_dock, R.string.pref_video_button_style_island_dock_summary),
-  GhostPill(R.string.pref_video_button_style_ghost_pill, R.string.pref_video_button_style_ghost_pill_summary),
-  SoftSquircle(R.string.pref_video_button_style_soft_squircle, R.string.pref_video_button_style_soft_squircle_summary),
 }
 
 @Composable
