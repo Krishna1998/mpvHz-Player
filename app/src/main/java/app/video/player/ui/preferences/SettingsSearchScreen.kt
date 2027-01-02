@@ -81,6 +81,7 @@ import app.video.player.ui.tv.isTelevision
 import app.video.player.ui.tv.tvContentFocus
 import app.video.player.ui.tv.tvFocusMemory
 import app.video.player.ui.player.controls.components.tvFocusHighlight
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -92,6 +93,8 @@ object SettingsSearchScreen : Screen {
     val television = isTelevision()
     val backstack = LocalBackStack.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val searchScope = androidx.compose.runtime.rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val emphasizedTypography = LocalEmphasizedTypography.current
 
@@ -367,22 +370,24 @@ object SettingsSearchScreen : Screen {
               SearchResultItem(
                 result = result,
                 onClick = {
+                  focusManager.clearFocus()
                   keyboardController?.hide()
                   val currentQuery = searchQuery.trim()
                   if (currentQuery.isNotEmpty()) {
-                    val currentHistory =
-                      searchHistoryPref
-                        .get()
-                        .split(
-                          "|",
-                        ).filter { it.isNotEmpty() }
-                        .toMutableList()
-                    currentHistory.remove(currentQuery)
-                    currentHistory.add(0, currentQuery)
-                    if (currentHistory.size > 10) {
-                      currentHistory.removeAt(currentHistory.lastIndex)
+                    searchScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                      val currentHistory =
+                        searchHistoryPref
+                          .get()
+                          .split("|")
+                          .filter { it.isNotEmpty() }
+                          .toMutableList()
+                      currentHistory.remove(currentQuery)
+                      currentHistory.add(0, currentQuery)
+                      if (currentHistory.size > 10) {
+                        currentHistory.removeAt(currentHistory.lastIndex)
+                      }
+                      searchHistoryPref.set(currentHistory.joinToString("|"))
                     }
-                    searchHistoryPref.set(currentHistory.joinToString("|"))
                   }
                   SettingsSearchNavigation.open(result.preference)
                   backstack.navigateTo(result.preference.screen)

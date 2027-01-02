@@ -465,8 +465,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       NavigationBarState.clearSearchTrigger()
       if (tab == MainTab.HOME) {
         NavigationBarState.dismissSearch()
-        browserPreferences.includeAudioBrowser.set(true)
-        browserPreferences.mediaLibraryType.set(MediaLibraryType.All)
+        if (!browserPreferences.includeAudioBrowser.get()) {
+          browserPreferences.includeAudioBrowser.set(true)
+        }
+        if (browserPreferences.mediaLibraryType.get() != MediaLibraryType.All) {
+          browserPreferences.mediaLibraryType.set(MediaLibraryType.All)
+        }
         NavigationBarState.requestAllMediaTab()
       }
       val targetIndex = visibleTabs.indexOf(tab)
@@ -502,11 +506,13 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 tabTransitionDirection = dirSign
                 tabTransitionProgress.snapTo(0f)
                 pagerState.scrollToPage(targetIndex)
+                // Let the target tab complete its initial measure/layout before starting the glide.
+                withFrameNanos { }
                 tabTransitionProgress.animateTo(
                   targetValue = 1f,
                   animationSpec =
                     tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 210),
+                      durationMillis = navigationDurationMillis(animSpeed, 165),
                       easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
                     ),
                 )
@@ -687,11 +693,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .clipToBounds()
                   .graphicsLayer {
                     val p = tabTransitionProgress.value
-                    alpha = 0.40f + 0.60f * p
-                    translationX = tabTransitionDirection * (1f - p) * 18.dp.toPx()
-                    val s = 0.986f + 0.014f * p
-                    scaleX = s
-                    scaleY = s
+                    // Avoid full-screen alpha/scale re-flattening over live blur backdrops during tab switch.
+                    alpha = if (captureLayerBackdrop) 1f else (0.82f + 0.18f * p)
+                    translationX = tabTransitionDirection * (1f - p) * 12.dp.toPx()
                   }
                   .nestedScroll(NavigationBarState.navScrollConnection)
                   .then(
@@ -1252,38 +1256,42 @@ internal fun ExpressivePillNavigationBar(
     Modifier.pointerInput(motion, density, isRtl, navigationHaptics) {
       awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        motion.begin(down.position.x / density.density, down.position.y / density.density)
-        var claimed = false
+        var startedDrag = false
         var finished = false
         try {
           while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (!motion.dragging) { finished = true; break }
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (event.changes.count { it.pressed } > 1) break
             val delta = change.position - down.position
-            if (maxOf(kotlin.math.abs(delta.x), kotlin.math.abs(delta.y)) > viewConfiguration.touchSlop) claimed = true
-            if (claimed) change.consume()
-            awaitPointerEvent(PointerEventPass.Main)
-            if (!motion.dragging) { finished = true; break }
-            if (change.isConsumed && !claimed) break
+            // Only engage jelly drag tracking once movement exceeds touchSlop so simple taps
+            // dispatch immediately to .selectable without an extra Main-pass delay or frame loop.
+            if (!startedDrag && maxOf(kotlin.math.abs(delta.x), kotlin.math.abs(delta.y)) > viewConfiguration.touchSlop) {
+              startedDrag = true
+              motion.begin(down.position.x / density.density, down.position.y / density.density)
+            }
+            if (!startedDrag) {
+              if (!change.pressed) {
+                finished = true
+                break
+              }
+              continue
+            }
+            change.consume()
             motion.drag(delta.x / density.density, delta.y / density.density)
             if (!change.pressed) {
               val target = motion.finish()
               finished = true
-              if (claimed) {
-                val targetTab = visibleTabs[if (isRtl) visibleTabs.lastIndex - target else target]
-                if (targetTab != currentSelectedTab) {
-                  navigationHaptics.selection(true)
-                }
-                currentOnTabSelected(targetTab)
+              val targetTab = visibleTabs[if (isRtl) visibleTabs.lastIndex - target else target]
+              if (targetTab != currentSelectedTab) {
+                navigationHaptics.selection(true)
               }
-              change.consume()
+              currentOnTabSelected(targetTab)
               break
             }
           }
         } finally {
-          if (!finished) {
+          if (startedDrag && !finished) {
             val restoreIndex = visualIndex(visibleTabs.indexOf(currentSelectedTab).coerceAtLeast(0))
             if (reducedMotion) motion.snapTo(restoreIndex) else motion.select(restoreIndex)
           }
@@ -1432,9 +1440,9 @@ internal fun ExpressivePillNavigationBar(
         },
     ) {
       if (isPrismExpand) {
-        // Style 3: Prism Expand Pill — silky draw-phase expansion with zero modifier churn
-        val expandSpec = if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.92f, stiffness = 320f)
-        val colorSpec = if (reducedMotion) snap<Color>() else tween(260, easing = smoothEase)
+        // Style 3: Prism Expand Pill — snappy tween avoids lingering per-frame Row.weight() relayouts
+        val expandSpec = if (reducedMotion) snap<Float>() else tween(175, easing = smoothEase)
+        val colorSpec = if (reducedMotion) snap<Color>() else tween(180, easing = smoothEase)
         val dashEffect = remember(useDashed, density) {
           if (useDashed) {
             androidx.compose.ui.graphics.PathEffect.dashPathEffect(

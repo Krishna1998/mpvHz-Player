@@ -299,26 +299,29 @@ fun Modifier.settingsSearchTarget(
     val currentScreen = LocalCurrentScreen.current
     val isTarget = requestedTarget != null && requestedTarget?.screen == currentScreen &&
       (requestedTarget?.key == key || fallback)
+    val base = this.tvFocusMemory(key)
+    // Fast path: avoid allocating BringIntoViewRequester, LaunchedEffect, and animateColorAsState
+    // for every non-matching row on the settings screen.
+    if (!isTarget) return@composed base
+
+    val activeTarget = requestedTarget ?: return@composed base
     val requester = remember { BringIntoViewRequester() }
     val television = isTelevision()
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(isTarget, requestedTarget) {
-      if (isTarget) {
-        requestedTarget?.let(SettingsSearchNavigation::located)
-        delay(300)
-        requester.bringIntoView()
-        if (television) focusRequester.tryRequestFocus()
-        delay(3200)
-        requestedTarget?.let { SettingsSearchNavigation.clear(it) }
-      }
+    LaunchedEffect(activeTarget) {
+      SettingsSearchNavigation.located(activeTarget)
+      delay(340)
+      requester.bringIntoView()
+      if (television) focusRequester.tryRequestFocus()
+      delay(2200)
+      SettingsSearchNavigation.clear(activeTarget)
     }
 
-    this
-      .tvFocusMemory(key)
+    base
       .then(if (television) Modifier.focusRequester(focusRequester) else Modifier)
       .bringIntoViewRequester(requester)
-      .highlightBackground(isTarget)
+      .highlightBackground(true)
   }
 
 fun Modifier.settingsSearchTarget(
@@ -341,24 +344,24 @@ fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
   val highlight by animateColorAsState(
     targetValue =
       if (highlightFlag) {
-        MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.12f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
       } else {
         Color.Transparent
       },
     animationSpec =
       if (highlightFlag) {
         repeatable(
-          iterations = 5,
-          animation = tween(durationMillis = 200),
+          iterations = 3,
+          animation = tween(durationMillis = 280),
           repeatMode = RepeatMode.Reverse,
           initialStartOffset =
             StartOffset(
-              offsetMillis = 600,
+              offsetMillis = 360,
               offsetType = StartOffsetType.Delay,
             ),
         )
       } else {
-        tween(200)
+        tween(240)
       },
     label = "highlight",
   )
@@ -370,8 +373,9 @@ private suspend fun scrollToSettingsSearchTarget(
   listState: LazyListState,
   target: SettingsSearchTarget,
 ) {
-  delay(200)
-  if (SettingsSearchNavigation.isLocated(target)) return
+  // Let the navigation slide-in transition and IME dismissal settle before scrolling.
+  delay(320)
+  if (SettingsSearchNavigation.target.value != target || SettingsSearchNavigation.isLocated(target)) return
   val count = listState.layoutInfo.totalItemsCount
   if (count == 0) {
     Log.w("SettingsSearch", "No settings rows available for $screen")
@@ -382,17 +386,24 @@ private suspend fun scrollToSettingsSearchTarget(
       target.key == "res:${it.titleRes}" || (it.title != null && target.key == "text:${it.title}")
     }?.itemIndex ?: target.anchorItemIndex ?: 0
   val start = hint.coerceIn(0, count - 1)
-  // Indices are only hints: conditional cards and reordered sections must not break deep links.
-  val candidates = sequenceOf(start) + (0 until count).asSequence().filter { it != start }
-  for (index in candidates) {
-    if (SettingsSearchNavigation.target.value != target || SettingsSearchNavigation.isLocated(target)) return
-    listState.scrollToItem(index)
-    withFrameNanos { }
-    withFrameNanos { }
-    delay(80)
+  listState.animateScrollToItem(start)
+  withFrameNanos { }
+  delay(90)
+  if (SettingsSearchNavigation.target.value != target || SettingsSearchNavigation.isLocated(target)) return
+
+  // If conditional cards shifted the index, probe outward from the hint instead of jumping back to 0.
+  val maxRadius = (count - 1).coerceAtMost(10)
+  for (offset in 1..maxRadius) {
+    for (idx in listOf(start - offset, start + offset)) {
+      if (idx !in 0 until count) continue
+      if (SettingsSearchNavigation.target.value != target || SettingsSearchNavigation.isLocated(target)) return
+      listState.scrollToItem(idx)
+      withFrameNanos { }
+      delay(40)
+    }
   }
   if (!SettingsSearchNavigation.isLocated(target) && SettingsSearchNavigation.target.value == target) {
-    listState.scrollToItem(start)
+    listState.animateScrollToItem(start)
     Log.w("SettingsSearch", "Requested setting ${target.key} is not displayed on $screen; it may require another option to be enabled")
   }
 }
