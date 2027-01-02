@@ -13,9 +13,18 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: Tag to release (for example v1.0.0)
+      mode:
+        description: Release mode (test_only = Artifacts only, draft = hidden Draft release, publish = public release)
         required: true
+        default: test_only
+        type: choice
+        options:
+          - test_only
+          - draft
+          - publish
+      tag_name:
+        description: Tag to release (e.g. v1.6.1; optional when mode is test_only)
+        required: false
         type: string
 
 permissions:
@@ -36,6 +45,7 @@ jobs:
     outputs:
       version_tag: ${{ steps.tag.outputs.version_tag }}
       source_sha: ${{ steps.tag.outputs.source_sha }}
+      release_mode: ${{ steps.tag.outputs.release_mode }}
 
     steps:
       - name: Checkout release source
@@ -48,11 +58,13 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_MODE: ${{ inputs.mode }}
           PUSH_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             version_tag="${GITHUB_REF#refs/tags/}"
+            release_mode="publish"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             subject="${PUSH_MESSAGE%%$'\n'*}"
             if [[ ! "$subject" =~ ^chore\(release\):\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
@@ -60,23 +72,48 @@ jobs:
               exit 1
             fi
             version_tag="${BASH_REMATCH[1]}"
+            release_mode="publish"
           else
-            version_tag="$INPUT_TAG"
+            release_mode="${INPUT_MODE:-test_only}"
+            version_tag="${INPUT_TAG:-}"
           fi
 
-          if [[ ! "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid stable release tag: $version_tag"
+          if [[ "$release_mode" != "test_only" && "$release_mode" != "draft" && "$release_mode" != "publish" ]]; then
+            echo "Invalid release mode: $release_mode"
             exit 1
           fi
+
           source_sha="$GITHUB_SHA"
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && git rev-parse --verify --quiet "refs/tags/${version_tag}^{commit}" > /dev/null; then
-            source_sha="$(git rev-parse "refs/tags/${version_tag}^{commit}")"
+          if [[ "$release_mode" != "test_only" ]]; then
+            if [[ ! "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Invalid stable release tag: $version_tag"
+              exit 1
+            fi
+            if [[ "$GITHUB_REF" == refs/tags/* ]] && git rev-parse --verify --quiet "refs/tags/${version_tag}^{commit}" > /dev/null; then
+              source_sha="$(git rev-parse "refs/tags/${version_tag}^{commit}")"
+            fi
           fi
 
-          # Validate the exact source that all build and publish jobs will check out.
           git show "${source_sha}:app/build.gradle.kts" > release-build.gradle.kts
           git show "${source_sha}:CHANGELOG.md" > release-changelog.md
-          VERSION_TAG="$version_tag" python3 - <<'PY'
+
+          if [[ "$release_mode" == "test_only" ]]; then
+            if [[ -z "$version_tag" ]]; then
+              short_sha="$(git rev-parse --short "$source_sha")"
+              app_ver="$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          build = Path('release-build.gradle.kts').read_text(encoding='utf-8')
+          m = re.search(r'\bversionName\s*=\s*"([^"]+)"', build)
+          print(m.group(1) if m else '0.0.0')
+          PY
+              )"
+              version_tag="v${app_ver}-test-${short_sha}"
+            fi
+            echo "Test-only dry run for $version_tag at $source_sha (no GitHub Release will be created)"
+          else
+            # Validate the exact source that all build and publish jobs will check out.
+            VERSION_TAG="$version_tag" python3 - <<'PY'
           import os
           import re
           from pathlib import Path
@@ -90,8 +127,10 @@ jobs:
           if not re.search(rf'^##\s+{re.escape(version)}(?:\s|$)', changelog, re.MULTILINE):
               raise SystemExit('Release version is missing from CHANGELOG.md')
           PY
+          fi
           echo "version_tag=$version_tag" >> "$GITHUB_OUTPUT"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "release_mode=$release_mode" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.distribution.name }} release APKs
@@ -113,7 +152,7 @@ jobs:
             name: No Vulkan
             gradle: NoVulkan
             dir: noVulkan
-            abis: universal
+            abis: universal arm64-v8a armeabi-v7a
             asset: no-vulkan
             package: apk
     env:
@@ -262,7 +301,7 @@ jobs:
         run: |
           set -euo pipefail
           : > checksums.txt
-          variants=(universal arm64-v8a armeabi-v7a no-vulkan)
+          variants=(universal arm64-v8a armeabi-v7a no-vulkan no-vulkan-arm64-v8a no-vulkan-armeabi-v7a)
           for variant in "${variants[@]}"; do
             asset="release-assets/HorizonPlayer-${variant}-${VERSION_TAG}.apk"
             if [[ ! -f "$asset" ]]; then
@@ -272,8 +311,20 @@ jobs:
             fi
             sha256sum "$asset" | tee -a checksums.txt
           done
+          {
+            echo "### Verified release APKs (\`${{ needs.prepare.outputs.release_mode }}\`)"
+            echo ""
+            echo "\`\`\`text"
+            cat checksums.txt
+            echo "\`\`\`"
+            if [[ "${{ needs.prepare.outputs.release_mode }}" == "test_only" ]]; then
+              echo ""
+              echo "Dry-run only — download all 6 signed APKs from **Artifacts** (\`release-assets-standard\` & \`release-assets-no-vulkan\`)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare release notes
+        if: needs.prepare.outputs.release_mode != 'test_only'
         shell: bash
         run: |
           set -euo pipefail
@@ -306,7 +357,9 @@ jobs:
           - **armeabi-v7a** (`HorizonPlayer-armeabi-v7a-<version>.apk`): 32-bit ARM — older/budget devices.
 
           **No-Vulkan (OpenGL ES only, Android 8.0+):**
-          - **no-vulkan universal** (`HorizonPlayer-no-vulkan-<version>.apk`) — single universal APK for Android 8.x & legacy ARM devices.
+          - **no-vulkan universal** (`HorizonPlayer-no-vulkan-<version>.apk`): Works on all supported ARM devices (Android 8.x & legacy).
+          - **no-vulkan arm64-v8a** (`HorizonPlayer-no-vulkan-arm64-v8a-<version>.apk`): 64-bit ARM devices without Vulkan.
+          - **no-vulkan armeabi-v7a** (`HorizonPlayer-no-vulkan-armeabi-v7a-<version>.apk`): 32-bit ARM devices without Vulkan.
           """.strip()
           Path('release-notes.md').write_text(
               latest + '\n\n---\n' + variant_guide + '\n\n### SHA-256 checksums\n\n```text\n',
@@ -317,6 +370,7 @@ jobs:
           printf '%s\n' '```' >> release-notes.md
 
       - name: Create GitHub release
+        if: needs.prepare.outputs.release_mode != 'test_only'
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -325,7 +379,7 @@ jobs:
           name: Horizon Player ${{ needs.prepare.outputs.version_tag }}
           body_path: release-notes.md
           generate_release_notes: false
-          draft: false
+          draft: ${{ needs.prepare.outputs.release_mode == 'draft' }}
           prerelease: false
           fail_on_unmatched_files: true
           files: |
