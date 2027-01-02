@@ -177,9 +177,6 @@ import app.video.player.ui.player.toObject
 import app.video.player.ui.player.controls.components.AbLoopIcon
 import app.video.player.ui.player.controls.components.tvFocusHighlight
 import app.video.player.utils.device.DeviceFormFactor
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import app.video.player.ui.theme.AppMotion
 import app.video.player.ui.theme.neoBrutalShadow
 import app.video.player.ui.theme.retroHardShadow
@@ -1247,7 +1244,8 @@ private fun MiniPlayerContent(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(64.dp),
+        .height(64.dp)
+        .clip(activeDeckShape),
     ) {
       Row(
         modifier = Modifier
@@ -1256,86 +1254,89 @@ private fun MiniPlayerContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // Edge-to-edge 64dp square poster matching Now Deck
-        val artworkPlayingScale by animateFloatAsState(
-          targetValue = if (isPlaying) 1f else 0.92f,
-          animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.60f, stiffness = 360f),
-          label = "miniArtworkPlayingScale",
-        )
-        Box(
-          modifier = Modifier
-            .size(64.dp)
-            .graphicsLayer {
-              scaleX = artworkPlayingScale
-              scaleY = artworkPlayingScale
-            }
-            .clip(RoundedCornerShape(topStart = posterLeftCorner, bottomStart = posterLeftCorner))
-            .background(deckFg.copy(alpha = 0.08f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          val artworkImageBitmap = remember(coverArt) { coverArt?.asImageBitmap() }
-          var lastArtworkBitmap by remember { mutableStateOf(artworkImageBitmap) }
-          SideEffect {
-            if (artworkImageBitmap != null) lastArtworkBitmap = artworkImageBitmap
-          }
-          val displayBitmap = artworkImageBitmap ?: lastArtworkBitmap
-          val animatedDrawable = rememberMotionArtworkDrawable(artwork?.motionArtwork)
-          AnimatedContent(
-            targetState = Pair(animatedDrawable != null, displayBitmap),
-            transitionSpec = {
-              if (reduceMotion) {
-                EnterTransition.None togetherWith ExitTransition.None
-              } else {
-                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                  scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.88f))
-                  .togetherWith(
-                    fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                      scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 1.06f),
-                  )
-              }
-            },
-            label = "miniAudioArtworkCrossfade",
-          ) { (hasMotion, imgBitmap) ->
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              if (hasMotion && animatedDrawable != null) {
-                MotionArtworkImage(
-                  drawable = animatedDrawable,
-                  isPlaying = isPlaying,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              } else if (imgBitmap != null) {
-                Image(
-                  bitmap = imgBitmap,
-                  contentDescription = null,
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              } else {
-                Icon(
-                  imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
-                  contentDescription = null,
-                  tint = progressColor,
-                  modifier = Modifier.size(22.dp),
-                )
-              }
-            }
-          }
-        }
-        Box(
-          modifier = Modifier
-            .width(
-              when {
-                retroPalette != null || sigPalette?.hardShadowColor != null -> 1.5.dp
-                else -> 1.dp
+        // Group poster + flush vertical divider with 0dp gap between them.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          // Edge-to-edge 64dp square poster matching Now Deck
+          val artworkPlayingScale by animateFloatAsState(
+            targetValue = if (isPlaying) 1f else 0.92f,
+            animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.60f, stiffness = 360f),
+            label = "miniArtworkPlayingScale",
+          )
+          Box(
+            modifier = Modifier
+              .size(64.dp)
+              .clip(RoundedCornerShape(topStart = posterLeftCorner, bottomStart = posterLeftCorner))
+              .background(deckFg.copy(alpha = 0.08f))
+              .graphicsLayer {
+                scaleX = artworkPlayingScale
+                scaleY = artworkPlayingScale
               },
-            )
-            .height(64.dp)
-            .background(
-              retroPalette?.border
-                ?: sigPalette?.border?.copy(alpha = if (sigPalette.borderRespectsScale) (sigPalette.border.alpha * borderScale).coerceIn(0f, 1f) else sigPalette.border.alpha)
-                ?: deckFg.copy(alpha = if (borderScale > 0f) 0.12f * borderScale else 0f),
-            ),
-        )
+            contentAlignment = Alignment.Center,
+          ) {
+            val artworkImageBitmap = remember(coverArt) { coverArt?.asImageBitmap() }
+            var lastArtworkBitmap by remember { mutableStateOf(artworkImageBitmap) }
+            SideEffect {
+              if (artworkImageBitmap != null) lastArtworkBitmap = artworkImageBitmap
+            }
+            val displayBitmap = artworkImageBitmap ?: lastArtworkBitmap
+            val animatedDrawable = rememberMotionArtworkDrawable(artwork?.motionArtwork)
+            AnimatedContent(
+              targetState = Pair(animatedDrawable != null, displayBitmap),
+              transitionSpec = {
+                if (reduceMotion) {
+                  EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                  (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.88f))
+                    .togetherWith(
+                      fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                        scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 1.06f),
+                    )
+                }
+              },
+              label = "miniAudioArtworkCrossfade",
+            ) { (hasMotion, imgBitmap) ->
+              Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (hasMotion && animatedDrawable != null) {
+                  MotionArtworkImage(
+                    drawable = animatedDrawable,
+                    isPlaying = isPlaying,
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                } else if (imgBitmap != null) {
+                  Image(
+                    bitmap = imgBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                } else {
+                  Icon(
+                    imageVector = if (isAudioOnlyItem) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Videocam,
+                    contentDescription = null,
+                    tint = progressColor,
+                    modifier = Modifier.size(22.dp),
+                  )
+                }
+              }
+            }
+          }
+          Box(
+            modifier = Modifier
+              .width(
+                when {
+                  retroPalette != null || sigPalette?.hardShadowColor != null -> 1.5.dp
+                  else -> 1.dp
+                },
+              )
+              .height(64.dp)
+              .background(
+                retroPalette?.border
+                  ?: sigPalette?.border?.copy(alpha = if (sigPalette.borderRespectsScale) (sigPalette.border.alpha * borderScale).coerceIn(0f, 1f) else sigPalette.border.alpha)
+                  ?: deckFg.copy(alpha = if (borderScale > 0f) 0.12f * borderScale else 0f),
+              ),
+          )
+        }
 
       // Title & Artist / Live Status
       Column(
@@ -1817,24 +1818,7 @@ private fun MiniTrackTitleText(
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = if (reduceMotion) {
-        Modifier
-      } else {
-        Modifier
-          .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-          .drawWithContent {
-            drawContent()
-            drawRect(
-              brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                0f to Color.Black,
-                0.88f to Color.Black,
-                1f to Color.Transparent,
-              ),
-              blendMode = BlendMode.DstIn,
-            )
-          }
-          .basicMarquee()
-      },
+      modifier = if (reduceMotion) Modifier else Modifier.basicMarquee(),
     )
   }
 }

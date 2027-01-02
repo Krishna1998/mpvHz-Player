@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -558,7 +559,45 @@ data class MovieDetailsScreen(
                   ),
               )
 
-              // Bottom scrim blending into page background with title overlay
+              // Bottom scrim blending into page background with theme-aware title overlay
+              val heroStyle = app.video.player.ui.liquidglass.rememberSurfaceInterfaceStyle()
+              val heroRetro = heroStyle.retroPaletteOrNull()
+              val heroSig = heroStyle.signaturePaletteOrNull()
+              val isLightHeroBg = MaterialTheme.colorScheme.background.luminance() > 0.5f
+              val heroTitleColor = when {
+                isLightHeroBg -> heroRetro?.ink ?: heroSig?.ink ?: MaterialTheme.colorScheme.onBackground
+                else -> Color.White
+              }
+              val heroGenreColor = when {
+                isLightHeroBg -> heroTitleColor.copy(alpha = 0.78f)
+                else -> Color.White.copy(alpha = 0.80f)
+              }
+              val heroTitleShadow = if (isLightHeroBg) {
+                Shadow(
+                  color = MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                  offset = Offset(0f, 1f),
+                  blurRadius = 6f,
+                )
+              } else {
+                Shadow(
+                  color = Color.Black.copy(alpha = 0.65f),
+                  offset = Offset(0f, 2f),
+                  blurRadius = 12f,
+                )
+              }
+              val heroGenreShadow = if (isLightHeroBg) {
+                Shadow(
+                  color = MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                  offset = Offset(0f, 1f),
+                  blurRadius = 4f,
+                )
+              } else {
+                Shadow(
+                  color = Color.Black.copy(alpha = 0.6f),
+                  offset = Offset(0f, 1f),
+                  blurRadius = 8f,
+                )
+              }
               Box(
                 modifier = Modifier
                   .fillMaxSize()
@@ -566,7 +605,7 @@ data class MovieDetailsScreen(
                     Brush.verticalGradient(
                       0.0f to Color.Transparent,
                       0.44f to Color.Transparent,
-                      0.78f to MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
+                      0.78f to MaterialTheme.colorScheme.background.copy(alpha = if (isLightHeroBg) 0.88f else 0.78f),
                       1.0f to MaterialTheme.colorScheme.background,
                     ),
                   ),
@@ -586,13 +625,9 @@ data class MovieDetailsScreen(
                     lineHeight = 32.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-0.5).sp,
-                    shadow = Shadow(
-                      color = Color.Black.copy(alpha = 0.65f),
-                      offset = Offset(0f, 2f),
-                      blurRadius = 12f,
-                    ),
+                    shadow = heroTitleShadow,
                   ),
-                  color = Color.White,
+                  color = heroTitleColor,
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -602,13 +637,9 @@ data class MovieDetailsScreen(
                     style = MaterialTheme.typography.labelMedium.copy(
                       fontWeight = FontWeight.SemiBold,
                       letterSpacing = 0.2.sp,
-                      shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.6f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 8f,
-                      ),
+                      shadow = heroGenreShadow,
                     ),
-                    color = Color.White.copy(alpha = 0.80f),
+                    color = heroGenreColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )

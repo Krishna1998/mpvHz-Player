@@ -20,7 +20,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -479,20 +481,77 @@ private fun DailyDateStampBanner(
   val useDarkInk = wallpaperActive && !isDark
   val textShadow =
     when {
+      useStampChip -> null
       useLightInk -> Shadow(Color.Black.copy(alpha = 0.82f), Offset(0f, 1.5f), 7f)
       useDarkInk -> Shadow(Color.White.copy(alpha = 0.80f), Offset(0f, 1f), 5f)
       else -> null
     }
   val primaryTextColor = when {
+    useStampChip && bannerRetro != null -> bannerRetro.ink
+    useStampChip && bannerSig != null -> bannerSig.ink
+    useStampChip && isDark -> Color.White
+    useStampChip -> Color(0xFF111318)
     useLightInk -> Color.White
     useDarkInk -> Color(0xFF111318)
     else -> MaterialTheme.colorScheme.onSurface
   }
   val secondaryTextColor = when {
+    useStampChip && bannerRetro != null -> bannerRetro.ink.copy(alpha = 0.80f)
+    useStampChip && bannerSig != null -> if (bannerSig.isDark) bannerSig.ink.copy(alpha = 0.80f) else bannerSig.muted
+    useStampChip && isDark -> Color.White.copy(alpha = 0.82f)
+    useStampChip -> Color(0xFF1F232C).copy(alpha = 0.80f)
     useLightInk -> Color.White.copy(alpha = 0.88f)
     useDarkInk -> Color(0xFF111318).copy(alpha = 0.78f)
     else -> MaterialTheme.colorScheme.onSurfaceVariant
   }
+  val stampCardModifier =
+    if (useStampChip) {
+      Modifier
+        .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
+        .then(
+          when {
+            bannerRetro != null -> Modifier.retroHardShadow(bannerStyle, offset = 2.dp)
+            bannerSig?.hardShadowColor != null ->
+              Modifier.neoBrutalShadow(bannerStyle, offset = 2.dp, cornerRadius = stampCorner)
+            else -> Modifier
+          },
+        )
+        .clip(stampShape)
+        .background(stampBgColor, stampShape)
+        .then(Modifier.softClayHighlight(bannerStyle, cornerRadius = stampCorner))
+        .then(
+          when {
+            bannerRetro != null -> Modifier.border(1.5.dp, bannerRetro.border, stampShape)
+            bannerDashed != null -> Modifier.voidDashedBorder(
+              enabled = true,
+              color = bannerDashed.border.copy(
+                alpha = if (bannerDashed.borderRespectsScale) {
+                  (bannerDashed.border.alpha * bannerBorderScale).coerceIn(0f, 1f)
+                } else {
+                  bannerDashed.border.alpha
+                },
+              ),
+              cornerRadius = stampCorner,
+              strokeWidth = bannerDashed.borderWidth,
+            )
+            bannerSig != null ->
+              bannerSig.toBorderStroke(bannerBorderScale)?.let { Modifier.border(it, stampShape) } ?: Modifier
+            bannerBorderScale > 0f ->
+              Modifier.border(
+                0.75.dp,
+                if (isDark) {
+                  Color.White.copy(alpha = 0.18f * bannerBorderScale)
+                } else {
+                  Color.Black.copy(alpha = 0.14f * bannerBorderScale)
+                },
+                stampShape,
+              )
+            else -> Modifier
+          },
+        )
+    } else {
+      Modifier
+    }
   val stampDayColor = when {
     useStampChip && bannerRetro != null -> bannerRetro.ink.copy(alpha = 0.78f)
     useStampChip && bannerSig != null -> bannerSig.ink.copy(alpha = 0.76f)
@@ -522,19 +581,31 @@ private fun DailyDateStampBanner(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = 4.dp, vertical = 10.dp),
+      .padding(horizontal = 4.dp, vertical = 10.dp)
+      .then(if (useStampChip) Modifier.height(IntrinsicSize.Max) else Modifier),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(if (useStampChip) 10.dp else 12.dp),
   ) {
     Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(3.dp),
+      modifier = Modifier
+        .weight(1f)
+        .then(
+          if (useStampChip) {
+            Modifier
+              .fillMaxHeight()
+              .then(stampCardModifier)
+              .padding(horizontal = 14.dp, vertical = 10.dp)
+          } else {
+            Modifier
+          },
+        ),
+      verticalArrangement = Arrangement.spacedBy(if (useStampChip) 2.dp else 3.dp, Alignment.CenterVertically),
     ) {
       Text(
         text = timeGreeting.title,
         style = MaterialTheme.typography.headlineSmall.copy(
-          fontSize = 25.sp,
-          lineHeight = 29.sp,
+          fontSize = if (useStampChip) 22.sp else 25.sp,
+          lineHeight = if (useStampChip) 26.sp else 29.sp,
           letterSpacing = (-0.55).sp,
           shadow = textShadow,
         ),
@@ -548,8 +619,8 @@ private fun DailyDateStampBanner(
       Text(
         text = timeGreeting.subtitle,
         style = MaterialTheme.typography.bodyMedium.copy(
-          fontSize = 13.sp,
-          lineHeight = 17.sp,
+          fontSize = if (useStampChip) 12.sp else 13.sp,
+          lineHeight = if (useStampChip) 16.sp else 17.sp,
           shadow = textShadow,
         ),
         fontWeight = FontWeight.Medium,
@@ -576,59 +647,19 @@ private fun DailyDateStampBanner(
 
     Column(
       modifier = Modifier
-        .then(if (hasHardShadow) Modifier.padding(end = 2.dp, bottom = 2.dp) else Modifier)
-        .widthIn(min = if (useStampChip) 54.dp else 44.dp)
+        .widthIn(min = if (useStampChip) 56.dp else 44.dp)
         .then(
           if (useStampChip) {
             Modifier
-              .then(
-                when {
-                  bannerRetro != null -> Modifier.retroHardShadow(bannerStyle, offset = 2.dp)
-                  bannerSig?.hardShadowColor != null ->
-                    Modifier.neoBrutalShadow(bannerStyle, offset = 2.dp, cornerRadius = stampCorner)
-                  else -> Modifier
-                },
-              )
-              .clip(stampShape)
-              .background(stampBgColor, stampShape)
-              .then(Modifier.softClayHighlight(bannerStyle, cornerRadius = stampCorner))
-              .then(
-                when {
-                  bannerRetro != null -> Modifier.border(1.5.dp, bannerRetro.border, stampShape)
-                  bannerDashed != null -> Modifier.voidDashedBorder(
-                    enabled = true,
-                    color = bannerDashed.border.copy(
-                      alpha = if (bannerDashed.borderRespectsScale) {
-                        (bannerDashed.border.alpha * bannerBorderScale).coerceIn(0f, 1f)
-                      } else {
-                        bannerDashed.border.alpha
-                      },
-                    ),
-                    cornerRadius = stampCorner,
-                    strokeWidth = bannerDashed.borderWidth,
-                  )
-                  bannerSig != null ->
-                    bannerSig.toBorderStroke(bannerBorderScale)?.let { Modifier.border(it, stampShape) } ?: Modifier
-                  bannerBorderScale > 0f ->
-                    Modifier.border(
-                      0.75.dp,
-                      if (isDark) {
-                        Color.White.copy(alpha = 0.18f * bannerBorderScale)
-                      } else {
-                        Color.Black.copy(alpha = 0.14f * bannerBorderScale)
-                      },
-                      stampShape,
-                    )
-                  else -> Modifier
-                },
-              )
-              .padding(horizontal = 10.dp, vertical = 7.dp)
+              .fillMaxHeight()
+              .then(stampCardModifier)
+              .padding(horizontal = 12.dp, vertical = 7.dp)
           } else {
             Modifier
           },
         ),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(1.dp),
+      verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
       Text(
         text = dayOfWeekLabel,
