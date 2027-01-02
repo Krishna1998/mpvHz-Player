@@ -59,6 +59,7 @@ class AudioPreferences(
   val videoClearVoiceEnabled = preferenceStore.getBoolean("video_clear_voice_enabled", false)
   val bitPerfectAudio = preferenceStore.getBoolean("audio_bit_perfect_enabled", false)
   val bitPerfectAutoEnabled = preferenceStore.getBoolean("audio_bit_perfect_auto_enabled", false)
+  val bitPerfectPauseOnCalls = preferenceStore.getBoolean("audio_bit_perfect_pause_on_calls", true)
   val autoEqEnabled = preferenceStore.getBoolean("audio_autoeq_enabled", false)
   val autoEqTarget = preferenceStore.getString("audio_autoeq_target", "AutoEQ Default (Lab Target)")
   val autoEqModel = preferenceStore.getString("audio_autoeq_model", "None")

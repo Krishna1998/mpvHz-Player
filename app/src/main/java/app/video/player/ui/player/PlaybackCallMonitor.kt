@@ -29,9 +29,14 @@ import androidx.core.content.ContextCompat
 internal object PlaybackCallMonitor {
   private const val TAG = "PlaybackCallMonitor"
 
+  private class OwnerCallbacks(
+    val shouldPauseForCall: () -> Boolean,
+    val canResumeAfterCall: () -> Boolean,
+  )
+
   private val mainHandler = Handler(Looper.getMainLooper())
   private val lock = Any()
-  private val owners = LinkedHashMap<String, () -> Boolean>()
+  private val owners = LinkedHashMap<String, OwnerCallbacks>()
   private var appContext: Context? = null
   private var registeredModeListener: Any? = null
   private var registeredCommDeviceListener: Any? = null
@@ -74,13 +79,14 @@ internal object PlaybackCallMonitor {
   fun attach(
     context: Context,
     ownerKey: String,
+    shouldPauseForCall: () -> Boolean = { true },
     canResumeAfterCall: () -> Boolean,
   ) {
     val application = context.applicationContext
     val audioManager = application.getSystemService(AudioManager::class.java)
     synchronized(lock) {
       appContext = application
-      owners[ownerKey] = canResumeAfterCall
+      owners[ownerKey] = OwnerCallbacks(shouldPauseForCall, canResumeAfterCall)
       if (registeredPlaybackCallback == null && audioManager != null) {
         registerPlaybackCallbackLocked(audioManager)
       }
@@ -228,6 +234,11 @@ internal object PlaybackCallMonitor {
     }
 
     if (callActive) {
+      val shouldPause =
+        synchronized(lock) {
+          owners.values.isEmpty() || owners.values.any { it.shouldPauseForCall() }
+        }
+      if (!shouldPause) return
       val isPlaying =
         PlaybackSession.getPropertyBoolean("pause") == false || !sessionState.paused
       if (isPlaying) {
@@ -246,7 +257,7 @@ internal object PlaybackCallMonitor {
       val stillPaused = PlaybackSession.getPropertyBoolean("pause") ?: sessionState.paused
       if (!stillPaused) return
       val callbacks = synchronized(lock) { owners.values.toList().asReversed() }
-      if (callbacks.any { it() }) {
+      if (callbacks.any { it.canResumeAfterCall() }) {
         PlaybackSession.setPropertyBoolean("pause", false)
       }
     }

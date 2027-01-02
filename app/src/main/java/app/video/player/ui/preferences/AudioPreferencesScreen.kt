@@ -574,6 +574,26 @@ object AudioPreferencesScreen : Screen {
                 },
               )
 
+              val bitPerfectPauseOnCalls by preferences.bitPerfectPauseOnCalls.collectAsState()
+              PreferenceDivider()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_bit_perfect_pause_on_calls_title),
+                value = bitPerfectPauseOnCalls,
+                enabled = bitPerfectAudio,
+                onValueChange = { preferences.bitPerfectPauseOnCalls.set(it) },
+                title = { Text(stringResource(R.string.pref_audio_bit_perfect_pause_on_calls_title)) },
+                summary = {
+                  Text(
+                    when {
+                      !bitPerfectAudio -> "Enable Bit-Perfect USB DAC Output to configure call behavior"
+                      bitPerfectPauseOnCalls -> "Pause playback and release the USB DAC on calls and alerts so ringtones play clearly, then auto-resume afterward"
+                      else -> "Keep Bit-Perfect USB playback running during calls (does not mute Android's dialer ringtone)"
+                    },
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
               PreferenceDivider()
               val autoEqEnabled by preferences.autoEqEnabled.collectAsState()
               SwitchPreference(

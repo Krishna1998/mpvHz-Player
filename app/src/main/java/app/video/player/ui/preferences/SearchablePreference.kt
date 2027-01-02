@@ -1583,6 +1583,10 @@ object SearchablePreferences {
         SearchEntrySpec(R.string.pref_autoplay_next_audio_title, listOf("autoplay", "next", "audio", "music")),
         SearchEntrySpec(R.string.pref_audio_drc_title, listOf("audio", "dynamic range", "compression", "drc", "loudness")),
         SearchEntrySpec(R.string.pref_audio_bit_perfect_title, listOf("audio", "bit perfect", "bit-perfect", "usb", "dac", "lossless", "exclusive")),
+        SearchEntrySpec(
+          R.string.pref_audio_bit_perfect_pause_on_calls_title,
+          listOf("audio", "bit perfect", "bit-perfect", "usb", "dac", "exclusive", "call", "calls", "phone", "incoming", "ring", "ringtone", "pause", "release", "resume"),
+        ),
         SearchEntrySpec(R.string.pref_audio_autoeq_title, listOf("audio", "autoeq", "auto eq", "eq", "equalizer", "parametric", "peq", "headphones", "iem")),
         SearchEntrySpec(R.string.pref_advanced_dump_logs_title, listOf("dump", "logs", "debug", "logcat", "crash", "advanced")),
         SearchEntrySpec(R.string.pref_section_updates, listOf("update", "updates", "version", "check", "download", "install")),

@@ -12,6 +12,7 @@
 package app.video.player.ui.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -435,6 +436,13 @@ class MediaPlaybackService :
           abandonAudioOwnership()
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          val ignoreBitPerfectCall =
+            PlaybackSession.isBitPerfectActive &&
+              !audioPreferences.bitPerfectPauseOnCalls.get() &&
+              PlaybackCallMonitor.isCallActive(audioManager)
+          if (ignoreBitPerfectCall) {
+            return@OnAudioFocusChangeListener
+          }
           app.video.player.audio.BitPerfectFlightRecorder.record(
             "svc:focus_loss_transient bp=${PlaybackSession.isBitPerfectActive}",
             syncToDisk = false,
@@ -445,7 +453,13 @@ class MediaPlaybackService :
           PlaybackSession.setPropertyBoolean("pause", true)
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-          if (PlaybackCallMonitor.isCallActive(audioManager)) {
+          val bitPerfectActive = PlaybackSession.isBitPerfectActive
+          val pauseForBitPerfectCalls = audioPreferences.bitPerfectPauseOnCalls.get()
+          val callActive = PlaybackCallMonitor.isCallActive(audioManager)
+          if (bitPerfectActive && !pauseForBitPerfectCalls && callActive) {
+            return@OnAudioFocusChangeListener
+          }
+          if (callActive || (bitPerfectActive && pauseForBitPerfectCalls)) {
             hasAudioFocus = false
             resumeAfterFocusGain =
               resumeAfterFocusGain || PlaybackSession.getPropertyBoolean("pause") == false
@@ -461,8 +475,11 @@ class MediaPlaybackService :
           if (!ownsAudioFocus) return@OnAudioFocusChangeListener
           hasAudioFocus = true
           restoreDuckedVolume()
-          if (resumeAfterFocusGain) PlaybackSession.setPropertyBoolean("pause", false)
+          val shouldResume = resumeAfterFocusGain
           resumeAfterFocusGain = false
+          if (shouldResume && canAutoRestoreFromFocusGain()) {
+            PlaybackSession.setPropertyBoolean("pause", false)
+          }
         }
       }
     }
@@ -559,7 +576,13 @@ class MediaPlaybackService :
 
     // Ensure notification channel exists before starting foreground service
     createNotificationChannel(this)
-    PlaybackCallMonitor.attach(applicationContext, "service") {
+    PlaybackCallMonitor.attach(
+      context = applicationContext,
+      ownerKey = "service",
+      shouldPauseForCall = {
+        !PlaybackSession.isBitPerfectActive || audioPreferences.bitPerfectPauseOnCalls.get()
+      },
+    ) {
       !mpvAccessReleased && !activityForeground && !handingBackToActivity && takeAudioOwnership()
     }
 
@@ -1074,6 +1097,13 @@ class MediaPlaybackService :
     ownsAudioFocus = false
     hasAudioFocus = false
     resumeAfterFocusGain = false
+  }
+
+  private fun canAutoRestoreFromFocusGain(): Boolean {
+    if (foregroundReady || activityForeground) return true
+    val info = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(info)
+    return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
   }
 
   private fun restoreDuckedVolume() {

@@ -1382,6 +1382,7 @@
   <string name="media_info_stat_sample_rate">Sample rate</string>
   <string name="audio_information_title">Audio information</string>
   <string name="pref_audio_bit_perfect_title">Bit-Perfect USB DAC Output</string>
+  <string name="pref_audio_bit_perfect_pause_on_calls_title">Pause &amp; release USB DAC on calls</string>
   <string name="pref_audio_autoeq_title">AutoEQ (15-Band Parametric EQ)</string>
   <string name="pref_wallpaper_title">Wallpaper</string>
   <string name="pref_continue_watching_badges_title">Continue Watching Format Badges</string>

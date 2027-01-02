@@ -657,8 +657,15 @@ class PlayerActivity :
       pendingBackgroundTransition ||
       (isBackgroundPlaybackSessionActive && !MediaPlaybackService.activityForeground && !isInPictureInPictureMode)
 
+  private fun shouldPauseForCallInCurrentMode(): Boolean =
+    !PlaybackSession.isBitPerfectActive || audioPreferences.bitPerfectPauseOnCalls.get()
+
   private fun attachActivityCallMonitor() {
-    PlaybackCallMonitor.attach(applicationContext, "activity") {
+    PlaybackCallMonitor.attach(
+      context = applicationContext,
+      ownerKey = "activity",
+      shouldPauseForCall = ::shouldPauseForCallInCurrentMode,
+    ) {
       !isFinishing &&
         !isDestroyed &&
         (!isBackgroundPlaybackSessionActive || MediaPlaybackService.activityForeground || isInPictureInPictureMode) &&
@@ -690,19 +697,30 @@ class PlayerActivity :
           }
 
           AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-            holdsAudioFocus = false
-            if (!isAudioFocusHandedOffToService()) {
-              val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
-              // Android can dispatch the same transient loss more than once during a call. Once a
-              // playing session has requested resume, a later callback must not overwrite it merely
-              // because the first callback already paused mpv.
-              resumeOnAudioFocusGain = resumeOnAudioFocusGain || wasPlaying
-              PlaybackSession.setPropertyBoolean("pause", true)
+            val ignoreBitPerfectCall =
+              PlaybackSession.isBitPerfectActive &&
+                !audioPreferences.bitPerfectPauseOnCalls.get() &&
+                PlaybackCallMonitor.isCallActive(audioManager)
+            if (!ignoreBitPerfectCall) {
+              holdsAudioFocus = false
+              if (!isAudioFocusHandedOffToService()) {
+                val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
+                // Android can dispatch the same transient loss more than once during a call. Once a
+                // playing session has requested resume, a later callback must not overwrite it merely
+                // because the first callback already paused mpv.
+                resumeOnAudioFocusGain = resumeOnAudioFocusGain || wasPlaying
+                PlaybackSession.setPropertyBoolean("pause", true)
+              }
             }
           }
 
           AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-            if (!isAudioFocusHandedOffToService() && PlaybackCallMonitor.isCallActive(audioManager)) {
+            val bitPerfectActive = PlaybackSession.isBitPerfectActive
+            val pauseForBitPerfectCalls = audioPreferences.bitPerfectPauseOnCalls.get()
+            val callActive = PlaybackCallMonitor.isCallActive(audioManager)
+            if (bitPerfectActive && !pauseForBitPerfectCalls && callActive) {
+              // User opted to keep Bit-Perfect USB playback running during incoming calls.
+            } else if (!isAudioFocusHandedOffToService() && (callActive || (bitPerfectActive && pauseForBitPerfectCalls))) {
               holdsAudioFocus = false
               val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
               resumeOnAudioFocusGain = resumeOnAudioFocusGain || wasPlaying
@@ -1793,7 +1811,7 @@ class PlayerActivity :
     // foreground Activity re-acquires focus from onStart() after the service is torn down.
     val reattachingSession = reusingPlaybackSessionOnLaunch
     if (!serviceBound && !reattachingSession) {
-      if (!requestAudioFocus() || PlaybackCallMonitor.isCallActive(audioManager)) {
+      if (!requestAudioFocus() || (shouldPauseForCallInCurrentMode() && PlaybackCallMonitor.isCallActive(audioManager))) {
         PlaybackSession.setPropertyBoolean("pause", true)
       }
     }
@@ -2649,6 +2667,7 @@ class PlayerActivity :
       }
       if (activityOwnsFocusContext &&
         viewModel.paused != true &&
+        shouldPauseForCallInCurrentMode() &&
         PlaybackCallMonitor.isCallActive(audioManager)
       ) {
         PlaybackSession.setPropertyBoolean("pause", true)
