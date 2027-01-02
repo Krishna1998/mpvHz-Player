@@ -388,7 +388,6 @@ internal fun Modifier.inAppMusicSheetDrag(
 
       awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        currentOnDown?.invoke()
         var overSlop = 0f
         val slopChange =
           awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
@@ -399,6 +398,8 @@ internal fun Modifier.inAppMusicSheetDrag(
             }
           } ?: return@awaitEachGesture
 
+        // Only prewarm once a drag toward the sheet starts so downward dismiss swipes stay 60fps.
+        currentOnDown?.invoke()
         state.startDrag()
         state.dragBy(overSlop)
         val tracker = VelocityTracker()

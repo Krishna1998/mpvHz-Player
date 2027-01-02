@@ -660,6 +660,62 @@ private fun MiniPlayerContent(
       restBounds[1] = bounds.right
       restBounds[2] = coordinates.findRootCoordinates().size.width.toFloat()
     }
+    .then(
+      if (isAudioOnlyItem && !isTelevision) {
+        // Placed BEFORE graphicsLayer so pointer positions stay in untransformed resting space,
+        // eliminating translationY/scaleY oscillation and alpha flickering during downward drags.
+        Modifier.pointerInput(dismissDownThresholdPx, dismissDownFlingVelocityPx, dismissDownGuardPx, reduceMotion) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var overSlop = 0f
+            val slopChange =
+              awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                val dx = abs(change.position.x - down.position.x)
+                val dy = change.position.y - down.position.y
+                // Only claim downward drags when vertical motion dominates and horizontal swipe hasn't taken over.
+                if (over > 0f && !tossed && abs(dismissOffset) <= dismissDownGuardPx && dy >= dx) {
+                  change.consume()
+                  overSlop = over
+                }
+              } ?: return@awaitEachGesture
+
+            dismissYMotion[0]?.cancel()
+            val tracker = VelocityTracker()
+            var lastY = slopChange.position.y
+            var armed = false
+            dismissOffsetY = overSlop.coerceAtLeast(0f)
+            tracker.addPosition(slopChange.uptimeMillis, Offset(0f, dismissOffsetY))
+            var released = false
+            try {
+              while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == slopChange.id } ?: break
+                if (!change.pressed) {
+                  change.consume()
+                  released = true
+                  settleDismissDown(tracker.calculateVelocity().y)
+                  break
+                }
+                val y = change.position.y
+                val delta = y - lastY
+                lastY = y
+                dismissOffsetY = (dismissOffsetY + delta).coerceIn(0f, dismissDownExitPx * 1.25f)
+                tracker.addPosition(change.uptimeMillis, Offset(0f, dismissOffsetY))
+                val crossed = dismissOffsetY > dismissDownThresholdPx
+                if (crossed != armed) {
+                  armed = crossed
+                  if (crossed) actionHaptics.tick()
+                }
+                change.consume()
+              }
+            } finally {
+              if (!released && !tossed) settleDismissDown(0f)
+            }
+          }
+        }
+      } else {
+        Modifier
+      },
+    )
     .graphicsLayer {
       translationX = dismissOffset
       translationY = dismissOffsetY
@@ -672,7 +728,8 @@ private fun MiniPlayerContent(
         val scale = 1f - frac * 0.05f
         scaleX = scale
         scaleY = scale
-        alpha = (1f - frac * 1.05f).coerceIn(0f, 1f)
+        val fadeStrength = if (tossed) 1.05f else 0.72f
+        alpha = (1f - frac * fadeStrength).coerceIn(0f, 1f)
       }
       transformOrigin = TransformOrigin(0.5f, 1f)
     }
@@ -756,63 +813,6 @@ private fun MiniPlayerContent(
         },
       )
     }
-    .then(
-      if (isAudioOnlyItem && !isTelevision) {
-        Modifier.pointerInput(dismissDownThresholdPx, dismissDownFlingVelocityPx, dismissDownGuardPx, reduceMotion) {
-          fun rootY(change: androidx.compose.ui.input.pointer.PointerInputChange): Float =
-            cardCoords[0]?.takeIf { it.isAttached }?.localToRoot(change.position)?.y ?: change.position.y
-
-          awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var overSlop = 0f
-            val slopChange =
-              awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                val dx = abs(change.position.x - down.position.x)
-                val dy = change.position.y - down.position.y
-                // Only claim downward drags when vertical motion dominates and horizontal swipe hasn't taken over.
-                if (over > 0f && !tossed && abs(dismissOffset) <= dismissDownGuardPx && dy >= dx) {
-                  change.consume()
-                  overSlop = over
-                }
-              } ?: return@awaitEachGesture
-
-            dismissYMotion[0]?.cancel()
-            val tracker = VelocityTracker()
-            var lastY = rootY(slopChange)
-            var armed = false
-            dismissOffsetY = overSlop.coerceAtLeast(0f)
-            tracker.addPosition(slopChange.uptimeMillis, Offset(0f, dismissOffsetY))
-            var released = false
-            try {
-              while (true) {
-                val change = awaitPointerEvent().changes.firstOrNull { it.id == slopChange.id } ?: break
-                if (!change.pressed) {
-                  change.consume()
-                  released = true
-                  settleDismissDown(tracker.calculateVelocity().y)
-                  break
-                }
-                val y = rootY(change)
-                val delta = y - lastY
-                lastY = y
-                dismissOffsetY = (dismissOffsetY + delta).coerceIn(0f, dismissDownExitPx * 1.25f)
-                tracker.addPosition(change.uptimeMillis, Offset(0f, dismissOffsetY))
-                val crossed = dismissOffsetY > dismissDownThresholdPx
-                if (crossed != armed) {
-                  armed = crossed
-                  if (crossed) actionHaptics.tick()
-                }
-                change.consume()
-              }
-            } finally {
-              if (!released && !tossed) settleDismissDown(0f)
-            }
-          }
-        }
-      } else {
-        Modifier
-      },
-    )
     .then(
       when {
         isTelevision ->
