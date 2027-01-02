@@ -511,7 +511,7 @@ private fun MoviePosterCard(
         }
       }
 
-      // Episode / Series badge (top-start, compact)
+      // Episode / Series badge (top-end, compact)
       if (episodeBadge != null) {
         Surface(
           shape = badgeShape,
@@ -520,7 +520,7 @@ private fun MoviePosterCard(
             ?: MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
           border = badgeBorder,
           modifier = Modifier
-            .align(Alignment.TopStart)
+            .align(Alignment.TopEnd)
             .padding(5.dp)
             .then(
               if (useDashedCard) {
@@ -555,13 +555,28 @@ private fun MoviePosterCard(
         }
       }
 
-      // Selection indicator & compact Watched badge (top-end)
+      // Thin 2.5.dp resume progress strip along the bottom edge for partially watched titles
+      val rawProgress = item.progressPercentage
+      val hasResumeProgress = !item.isWatched && rawProgress != null && rawProgress > 0f
+
+      // Rating pill (top-start)
+      MovieRatingBadge(
+        imdbRating = metadata?.imdbRating,
+        tmdbRating = metadata?.voteAverage,
+        compact = true,
+        onPoster = true,
+        modifier = Modifier
+          .align(Alignment.TopStart)
+          .padding(start = 5.dp, top = 5.dp),
+      )
+
+      // Selection indicator & compact Watched badge (bottom-end, shifted above resume bar)
       if (isSelected) {
         SelectionIndicator(
           selected = true,
           modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(5.dp),
+            .align(Alignment.BottomEnd)
+            .padding(end = 5.dp, bottom = if (hasResumeProgress) 7.5.dp else 5.dp),
         )
       } else if (item.isWatched) {
         val watchedCorner = when {
@@ -577,8 +592,8 @@ private fun MoviePosterCard(
           color = if (useDarkGreenChip) Color.Black.copy(alpha = 0.82f) else Color(0xFF2E7D32),
           border = if (useDashedCard) null else if (useDarkGreenChip) BorderStroke(1.dp, greenAccent.copy(alpha = 0.85f)) else badgeBorder,
           modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(5.dp)
+            .align(Alignment.BottomEnd)
+            .padding(end = 5.dp, bottom = if (hasResumeProgress) 7.5.dp else 5.dp)
             .then(
               if (useDashedCard) {
                 Modifier.voidDashedBorder(
@@ -612,19 +627,6 @@ private fun MoviePosterCard(
         }
       }
 
-      // Thin 2.5.dp resume progress strip along the bottom edge for partially watched titles
-      val rawProgress = item.progressPercentage
-      val hasResumeProgress = !item.isWatched && rawProgress != null && rawProgress > 0f
-      // Rating pill (bottom-start, shifted above resume bar; keeps Watched & Selection ticks untouched at top-end)
-      MovieRatingBadge(
-        imdbRating = metadata?.imdbRating,
-        tmdbRating = metadata?.voteAverage,
-        compact = true,
-        onPoster = true,
-        modifier = Modifier
-          .align(Alignment.BottomStart)
-          .padding(start = 5.dp, bottom = if (hasResumeProgress) 7.5.dp else 5.dp),
-      )
       if (hasResumeProgress) {
         val clampedProgress = rawProgress.coerceIn(0f, 1f)
         Box(
