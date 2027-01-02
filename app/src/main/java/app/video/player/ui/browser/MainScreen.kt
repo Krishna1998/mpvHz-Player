@@ -826,8 +826,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 .background(curtainBrush),
           )
         }
-        // Absorb accidental taps/drags in the empty spacing below and beside the floating
-        // bottom navigation bar so items scrolling behind it cannot start playing unexpectedly.
+        // Absorb accidental taps/drags in the empty spacing below, beside, and (when stacked)
+        // in the gap between the floating bottom navigation bar and the audio mini player so
+        // items scrolling behind them cannot start playing unexpectedly.
         if (
           showBottomNavigation &&
             isTopMainScreen &&
@@ -836,10 +837,20 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             !NavigationBarState.isInSelectionMode
         ) {
           val bottomSystemInset = with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() }
+          val audioMiniPlayerStackedAboveNav =
+            NavigationBarState.isMiniPlayerVisible &&
+              NavigationBarState.miniPlayerConnectionEnabled &&
+              !NavigationBarState.isMiniPlayerBesideNavigation &&
+              !NavigationBarState.isDualPaneLayout
           val navTouchShieldHeight =
-            NavigationBarState.navigationPillHeight +
-              NavigationBarState.navigationBarBottomSpacing +
-              bottomSystemInset
+            if (audioMiniPlayerStackedAboveNav) {
+              // Matches MainActivity's stacked mini player bottom offset (+2.dp).
+              NavigationBarState.miniPlayerBottomSpacing + 2.dp + bottomSystemInset
+            } else {
+              NavigationBarState.navigationPillHeight +
+                NavigationBarState.navigationBarBottomSpacing +
+                bottomSystemInset
+            }
           Box(
             modifier =
               Modifier

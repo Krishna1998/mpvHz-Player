@@ -21,8 +21,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import app.video.player.ui.browser.components.mediaItemMotion
 import androidx.compose.animation.expandVertically
@@ -146,7 +144,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -265,87 +262,6 @@ fun YouTubeTabScreen(
   LaunchedEffect(uiState.selectedCategory, uiState.activeSearchLabel) {
     val targetPage = categories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
     runCatching { chipRowState.animateScrollToItem(targetPage) }
-  }
-
-  val lastScrollUptimeMs = remember { longArrayOf(0L) }
-  var isTopBarVisible by rememberSaveable { mutableStateOf(true) }
-  var topBarHeightPx by remember { mutableIntStateOf(0) }
-  val scrollDeltaThresholdPx = with(LocalDensity.current) { 20.dp.toPx() }
-  val topBarScrollConnection =
-    remember(scrollDeltaThresholdPx) {
-      var accumulatedDelta = 0f
-      object : NestedScrollConnection {
-        override fun onPreScroll(
-          available: Offset,
-          source: NestedScrollSource,
-        ): Offset {
-          if (kotlin.math.abs(available.y) > 0.5f) {
-            lastScrollUptimeMs[0] = android.os.SystemClock.uptimeMillis()
-          }
-          return Offset.Zero
-        }
-
-        override fun onPostScroll(
-          consumed: Offset,
-          available: Offset,
-          source: NestedScrollSource,
-        ): Offset {
-          val dy = consumed.y
-          if (kotlin.math.abs(dy) > 0.5f || kotlin.math.abs(available.y) > 0.5f) {
-            lastScrollUptimeMs[0] = android.os.SystemClock.uptimeMillis()
-          }
-          when {
-            dy < -1f -> {
-              accumulatedDelta = if (accumulatedDelta < 0f) accumulatedDelta + dy else dy
-              if (accumulatedDelta <= -scrollDeltaThresholdPx) {
-                isTopBarVisible = false
-                accumulatedDelta = 0f
-              }
-            }
-            dy > 1f -> {
-              accumulatedDelta = if (accumulatedDelta > 0f) accumulatedDelta + dy else dy
-              if (accumulatedDelta >= scrollDeltaThresholdPx) {
-                isTopBarVisible = true
-                accumulatedDelta = 0f
-              }
-            }
-          }
-          return Offset.Zero
-        }
-      }
-    }
-
-  LaunchedEffect(isTopBarVisible, isSearching) {
-    if (isTopBarVisible || isSearching) return@LaunchedEffect
-    while (true) {
-      val nowMs = android.os.SystemClock.uptimeMillis()
-      val isScrollingNow =
-        gridState.isScrollInProgress ||
-          listState.isScrollInProgress
-      if (isScrollingNow) {
-        lastScrollUptimeMs[0] = nowMs
-        delay(100L)
-        continue
-      }
-      val elapsedMs = nowMs - lastScrollUptimeMs[0]
-      val remainingMs = 500L - elapsedMs
-      if (remainingMs <= 0L) {
-        isTopBarVisible = true
-        break
-      }
-      delay(remainingMs.coerceAtLeast(50L))
-    }
-  }
-
-  LaunchedEffect(
-    uiState.selectedCategory,
-    uiState.selectedSubscriptionChannelId,
-    uiState.activeSearchLabel,
-    uiState.selectedPlaylistId,
-    uiState.activeChannelPlaylist,
-    isSearching,
-  ) {
-    isTopBarVisible = true
   }
 
   LaunchedEffect(uiState.selectedCategory, uiState.selectedSubscriptionChannelId, uiState.activeSearchLabel) {
@@ -516,27 +432,12 @@ fun YouTubeTabScreen(
 
   val bottomClearance = maxOf(LocalNavigationBarHeight.current, NavigationBarState.miniPlayerClearance) + 16.dp
 
-  val topBarReveal by animateFloatAsState(
-    targetValue = if (isTopBarVisible || isSearching) 1f else 0f,
-    animationSpec = if (reduceMotion) snap() else tween(durationMillis = 220, easing = FastOutSlowInEasing),
-    label = "yt_top_bar_reveal",
-  )
-
   ProvideBrowserTopBarBackdrop { topBarSourceModifier ->
     Scaffold(
       modifier = modifier.fillMaxSize(),
       containerColor = app.video.player.ui.theme.wallpaperAwareBackgroundColor(),
       topBar = {
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .onSizeChanged { if (it.height > 0) topBarHeightPx = it.height }
-              .graphicsLayer {
-                translationY = if (topBarHeightPx > 0) -topBarHeightPx * (1f - topBarReveal) else 0f
-                alpha = topBarReveal
-              },
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
           if (isSearching) {
             val isMusicSearch = uiState.selectedCategory == YouTubeFeedCategory.MUSIC
             val searchPlaceholder =
@@ -724,7 +625,7 @@ fun YouTubeTabScreen(
                 }
               },
               onSettingsClick = viewModel::openSettingsSheet,
-              subCategoryVisible = isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank(),
+              subCategoryVisible = true,
               subCategoryDropdownOptions =
                 categories.map { category ->
                   val icon =
@@ -1793,7 +1694,7 @@ fun YouTubeTabScreen(
         TvRefreshContainer(
           isRefreshing = isPullRefreshing,
           onRefresh = viewModel::refreshCurrent,
-          modifier = Modifier.fillMaxSize().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
+          modifier = Modifier.fillMaxSize().padding(bodyPadding).then(topBarSourceModifier),
         ) {
           pagerOrSearchBody()
         }
@@ -1802,7 +1703,7 @@ fun YouTubeTabScreen(
           isRefreshing = isPullRefreshing,
           onRefresh = viewModel::refreshCurrent,
           state = pullRefreshState,
-          modifier = Modifier.fillMaxSize().padding(bodyPadding).nestedScroll(topBarScrollConnection).then(topBarSourceModifier),
+          modifier = Modifier.fillMaxSize().padding(bodyPadding).then(topBarSourceModifier),
           indicator = {
             PullToRefreshDefaults.Indicator(
               state = pullRefreshState,
