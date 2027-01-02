@@ -449,6 +449,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val isYouTubeFocusMode = selectedTab == MainTab.YOUTUBE && youTubeConfig.backButtonExitMode
     SideEffect {
       NavigationBarState.isHomeTabActive = (selectedTab == MainTab.HOME)
+      NavigationBarState.isMoviesTabActive = (selectedTab == MainTab.MOVIES)
       NavigationBarState.isNavBarVisible =
         backStack.lastOrNull() == MainScreen && showBottomNavigation && !isYouTubeFocusMode
     }

@@ -115,6 +115,7 @@ import app.video.player.ui.icons.Icon
 import app.video.player.ui.icons.Icons
 import app.video.player.utils.media.MediaInfoParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
@@ -179,6 +180,19 @@ fun MoviesTabContent(
     grouped to episodesByRep.toMap()
   }
 
+  val metadataScope = androidx.compose.runtime.rememberCoroutineScope()
+  val isMoviesTabActive = NavigationBarState.isMoviesTabActive
+  val groupedVideos = remember(groupedMovies) { groupedMovies.map { it.video } }
+  val latestGroupedVideos by androidx.compose.runtime.rememberUpdatedState(groupedVideos)
+  val moviePathsKey = remember(groupedMovies) { groupedMovies.map { it.video.path } }
+
+  // Auto-refresh missing/incomplete movie metadata in parallel whenever the user enters the Movies tab.
+  LaunchedEffect(isMoviesTabActive, moviePathsKey) {
+    if (isMoviesTabActive && latestGroupedVideos.isNotEmpty()) {
+      movieMetadataRepo.prefetchAndRefreshMissing(latestGroupedVideos, forceAll = false)
+    }
+  }
+
   var activeSeriesRepPath by rememberSaveable { mutableStateOf<String?>(null) }
   val activeSeriesEpisodes = activeSeriesRepPath?.let { seriesEpisodesByRepPath[it] }
 
@@ -219,7 +233,15 @@ fun MoviesTabContent(
     val bottomContentPadding = navBarClearance + systemBottomInset + 16.dp
     PullRefreshBox(
       isRefreshing = refreshState,
-      onRefresh = { onRefresh?.invoke() },
+      onRefresh = {
+        onRefresh?.invoke()
+        val videos = latestGroupedVideos
+        if (videos.isNotEmpty()) {
+          metadataScope.launch {
+            movieMetadataRepo.prefetchAndRefreshMissing(videos, forceAll = true)
+          }
+        }
+      },
       modifier = Modifier.fillMaxSize(),
     ) {
       AnimatedContent(

@@ -53,6 +53,7 @@ object NavigationBarState {
   var isMiniPlayerVisible: Boolean by mutableStateOf(false)
   var isAllMediaTabActive: Boolean by mutableStateOf(false)
   var isHomeTabActive: Boolean by mutableStateOf(true)
+  var isMoviesTabActive: Boolean by mutableStateOf(false)
 
   var allMediaTabRequestId: Long by mutableStateOf(0L)
     private set

@@ -1000,10 +1000,10 @@ private fun MusicQuickPicksShelfBlock(
   val isWide = screenWidthDp >= 600
   val columnWidth =
     remember(screenWidthDp) {
-      if (screenWidthDp < 600) {
-        (screenWidthDp - 44).dp.coerceIn(248.dp, 340.dp)
-      } else {
-        (screenWidthDp * 0.44f).dp.coerceIn(300.dp, 380.dp)
+      when {
+        screenWidthDp < 600 -> (screenWidthDp - 44).dp.coerceIn(248.dp, 340.dp)
+        screenWidthDp < 900 -> (screenWidthDp * 0.46f).dp.coerceIn(280.dp, 380.dp)
+        else -> (screenWidthDp * 0.31f).dp.coerceIn(300.dp, 390.dp)
       }
     }
   val chunkedColumns = remember(tracks) { tracks.chunked(4) }
@@ -1243,7 +1243,7 @@ private fun MusicQuickPicksShelfBlock(
             shape = sheetShape,
             color = sheetBg,
             border = sheetBorder,
-            modifier = Modifier.fillParentMaxWidth(),
+            modifier = Modifier.width(columnWidth),
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               colTracks.forEachIndexed { rowIdx, track ->

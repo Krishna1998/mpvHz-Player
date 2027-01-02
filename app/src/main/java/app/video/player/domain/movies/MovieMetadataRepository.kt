@@ -79,6 +79,7 @@ class MovieMetadataRepository(
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val fetchSemaphore = Semaphore(6)
+  private val lastAutoRefreshAttemptMs = ConcurrentHashMap<String, Long>()
 
   suspend fun prefetchMetadata(videos: List<Video>) = withContext(Dispatchers.IO) {
     coroutineScope {
@@ -86,6 +87,49 @@ class MovieMetadataRepository(
         async {
           fetchSemaphore.withPermit {
             runCatching { getOrFetchMetadata(video) }
+          }
+        }
+      }.awaitAll()
+    }
+  }
+
+  /**
+   * Refreshes metadata in parallel for Movies tab entries so posters and ratings populate fast.
+   * When [forceAll] is false (tab entry), refreshes missing entries, missing posters/backdrops,
+   * series upgrades, and un-fetched IMDb ratings with a short per-path cooldown.
+   */
+  suspend fun prefetchAndRefreshMissing(
+    videos: List<Video>,
+    forceAll: Boolean = false,
+  ) = withContext(Dispatchers.IO) {
+    if (videos.isEmpty()) return@withContext
+    val now = System.currentTimeMillis()
+    val targets = videos.mapNotNull { video ->
+      val pathKey = video.path.ifBlank { video.uri.toString() }
+      val existing = getCachedMetadata(video)
+      val missingArtwork = existing?.posterUrl.isNullOrBlank() && existing?.backdropUrl.isNullOrBlank()
+      val missingRating = existing != null &&
+        !existing.imdbRatingFetched &&
+        existing.imdbRating == null &&
+        (existing.tmdbId != null || !existing.imdbId.isNullOrBlank())
+      val needsFetch = forceAll || existing == null || missingArtwork || missingRating
+      if (!needsFetch) return@mapNotNull null
+      if (!forceAll) {
+        val lastAttempt = lastAutoRefreshAttemptMs[pathKey] ?: 0L
+        if (now - lastAttempt < 15_000L) return@mapNotNull null
+        lastAutoRefreshAttemptMs[pathKey] = now
+      } else {
+        lastAutoRefreshAttemptMs[pathKey] = now
+      }
+      val shouldForce = forceAll || (existing != null && missingArtwork)
+      video to shouldForce
+    }
+    if (targets.isEmpty()) return@withContext
+    coroutineScope {
+      targets.map { (video, shouldForce) ->
+        async {
+          fetchSemaphore.withPermit {
+            runCatching { getOrFetchMetadata(video, forceRefresh = shouldForce) }
           }
         }
       }.awaitAll()
