@@ -158,7 +158,9 @@ sealed interface MusicRecognitionUiState {
 
 class YouTubeViewModel(
   application: Application,
+  private val startInMusicOnly: Boolean,
 ) : AndroidViewModel(application), KoinComponent {
+  constructor(application: Application) : this(application, startInMusicOnly = false)
   private val repository: YouTubeRepository by inject()
   private val musicRecognizer: YouTubeMusicRecognizer by inject()
   private val sponsorBlockRepository: SponsorBlockRepository by inject()
@@ -286,29 +288,19 @@ class YouTubeViewModel(
         }
       }
     }
-    val activeSession = app.video.player.ui.player.PlaybackSession.state.value
-    val activeItem = activeSession.currentItem
-    val hasActiveYouTubeAudio =
-      activeItem != null &&
-        YouTubePlaybackResolver.isYouTubeItem(activeItem) &&
-        (activeItem.effectiveMediaKind() == app.video.player.ui.player.DeclaredPlaybackMediaKind.AUDIO || activeItem.preferAudioMode) &&
-        (app.video.player.ui.player.MediaPlaybackService.isNotificationOwnerReady() ||
-          app.video.player.ui.player.MediaPlaybackService.isRunning() ||
-          activeSession.phase == app.video.player.ui.player.PlaybackPhase.LOADING ||
-          activeSession.phase == app.video.player.ui.player.PlaybackPhase.READY ||
-          activeSession.phase == app.video.player.ui.player.PlaybackPhase.BACKGROUND)
-    if (hasActiveYouTubeAudio) {
+    if (startInMusicOnly) {
       selectCategory(YouTubeFeedCategory.MUSIC)
+      viewModelScope.launch { runCatching { repository.warmVisitorData() } }
     } else {
       loadSubscriptionsFeed()
+      resolveMissingAvatars(store.subscriptions.value.map { it.channelId })
+      viewModelScope.launch { runCatching { repository.warmVisitorData() } }
+      if (YouTubeAuthHelper.hasAuthenticatedSession()) {
+        syncAccountSubscriptions(silent = true)
+        syncAccountPlaylists(silent = true)
+      }
+      refreshWatchProgress()
     }
-    resolveMissingAvatars(store.subscriptions.value.map { it.channelId })
-    viewModelScope.launch { runCatching { repository.warmVisitorData() } }
-    if (YouTubeAuthHelper.hasAuthenticatedSession()) {
-      syncAccountSubscriptions(silent = true)
-      syncAccountPlaylists(silent = true)
-    }
-    refreshWatchProgress()
     viewModelScope.launch {
       store.saved.collect { savedList ->
         if (_uiState.value.selectedCategory == YouTubeFeedCategory.SAVED && _uiState.value.activeSearchLabel.isBlank()) {

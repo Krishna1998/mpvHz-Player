@@ -199,6 +199,9 @@ fun YouTubeTabScreen(
   viewModel: YouTubeViewModel = viewModel(),
   modifier: Modifier = Modifier,
   onExitYouTube: (() -> Unit)? = null,
+  isMusicHost: Boolean = false,
+  sourceToggle: (@Composable () -> Unit)? = null,
+  onExitMusicHost: (() -> Unit)? = null,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val config by viewModel.config.collectAsStateWithLifecycle()
@@ -230,7 +233,20 @@ fun YouTubeTabScreen(
   val chipRowState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   val reduceMotion = app.video.player.ui.theme.AppMotion.shouldReduceMotion()
-  val categories = remember { YouTubeFeedCategory.entries }
+  val categories =
+    remember(isMusicHost) {
+      if (isMusicHost) {
+        listOf(YouTubeFeedCategory.MUSIC, YouTubeFeedCategory.DISLIKED)
+      } else {
+        YouTubeFeedCategory.entries.filter { it != YouTubeFeedCategory.MUSIC }
+      }
+    }
+  val rootCategory = if (isMusicHost) YouTubeFeedCategory.MUSIC else YouTubeFeedCategory.SUBSCRIPTIONS
+  LaunchedEffect(isMusicHost, uiState.selectedCategory) {
+    if (!isMusicHost && uiState.selectedCategory == YouTubeFeedCategory.MUSIC) {
+      viewModel.selectCategory(YouTubeFeedCategory.SUBSCRIPTIONS)
+    }
+  }
   val searchFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -430,7 +446,7 @@ fun YouTubeTabScreen(
       uiState.activeChannelPlaylist != null ||
       uiState.selectedPlaylistId != null ||
       uiState.selectedSubscriptionChannelId != null ||
-      uiState.selectedCategory != YouTubeFeedCategory.SUBSCRIPTIONS
+      uiState.selectedCategory != rootCategory
 
   BackHandler(enabled = handleYouTubeBack) {
     when {
@@ -441,7 +457,7 @@ fun YouTubeTabScreen(
         isSearching = false
         viewModel.updateSearchQuery("")
         val returnCat =
-          if (uiState.selectedCategory == YouTubeFeedCategory.MUSIC) {
+          if (uiState.selectedCategory == YouTubeFeedCategory.MUSIC || isMusicHost) {
             YouTubeFeedCategory.MUSIC
           } else {
             YouTubeFeedCategory.SUBSCRIPTIONS
@@ -461,8 +477,11 @@ fun YouTubeTabScreen(
       uiState.selectedSubscriptionChannelId != null -> {
         viewModel.selectSubscriptionChannelFilter(null)
       }
-      uiState.selectedCategory != YouTubeFeedCategory.SUBSCRIPTIONS -> {
-        viewModel.selectCategory(YouTubeFeedCategory.SUBSCRIPTIONS)
+      uiState.selectedCategory != rootCategory -> {
+        viewModel.selectCategory(rootCategory)
+      }
+      isMusicHost -> {
+        onExitMusicHost?.invoke()
       }
     }
   }
@@ -583,15 +602,16 @@ fun YouTubeTabScreen(
               }
             }
           } else {
-            BrowserTopBar(
-              title = stringResource(R.string.ui_youtube),
-              isInSelectionMode = false,
-              selectedCount = 0,
-              totalCount = uiState.videos.size,
-              onBackClick = onExitYouTube.takeIf { config.backButtonExitMode },
-              onCancelSelection = {},
-              onSearchClick = { isSearching = true },
-              preSearchActions = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              BrowserTopBar(
+                title = if (isMusicHost) stringResource(R.string.ui_music) else stringResource(R.string.ui_youtube),
+                isInSelectionMode = false,
+                selectedCount = 0,
+                totalCount = uiState.videos.size,
+                onBackClick = if (isMusicHost) null else onExitYouTube.takeIf { config.backButtonExitMode },
+                onCancelSelection = {},
+                onSearchClick = { isSearching = true },
+                preSearchActions = {
                 val showSubsButton = activeCategory == YouTubeFeedCategory.SUBSCRIPTIONS && subscriptions.isNotEmpty()
                 val showMoodButton =
                   activeCategory == YouTubeFeedCategory.MUSIC &&
@@ -692,29 +712,43 @@ fun YouTubeTabScreen(
                 }
               },
               onSettingsClick = viewModel::openSettingsSheet,
-              subCategoryVisible = isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank(),
-              subCategoryDropdownOptions = categories.map { category ->
-                val icon =
-                  when (category) {
-                    YouTubeFeedCategory.SUBSCRIPTIONS -> Icons.RoundedFilled.Subscriptions
-                    YouTubeFeedCategory.MUSIC -> Icons.RoundedFilled.Audiotrack
-                    YouTubeFeedCategory.PLAYLIST -> Icons.RoundedFilled.PlaylistPlay
-                    YouTubeFeedCategory.SAVED -> Icons.RoundedFilled.Bookmark
-                    YouTubeFeedCategory.DISLIKED -> Icons.RoundedFilled.ThumbDown
-                    YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
-                    YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
-                  }
-                app.video.player.ui.browser.components.TopBarSubCategoryOption(
-                  label = category.title,
-                  icon = icon,
-                  selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category,
-                  onClick = {
-                    isSearching = false
-                    viewModel.selectCategory(category)
-                  },
-                )
+              subCategoryVisible = if (isMusicHost) false else (isTopBarVisible || isSearching || uiState.activeSearchLabel.isNotBlank()),
+              subCategoryDropdownOptions = if (isMusicHost) {
+                null
+              } else {
+                categories.map { category ->
+                  val icon =
+                    when (category) {
+                      YouTubeFeedCategory.SUBSCRIPTIONS -> Icons.RoundedFilled.Subscriptions
+                      YouTubeFeedCategory.MUSIC -> Icons.RoundedFilled.Audiotrack
+                      YouTubeFeedCategory.PLAYLIST -> Icons.RoundedFilled.PlaylistPlay
+                      YouTubeFeedCategory.SAVED -> Icons.RoundedFilled.Bookmark
+                      YouTubeFeedCategory.DISLIKED -> Icons.RoundedFilled.ThumbDown
+                      YouTubeFeedCategory.HISTORY -> Icons.RoundedFilled.History
+                      YouTubeFeedCategory.DOWNLOAD -> Icons.RoundedFilled.Download
+                    }
+                  app.video.player.ui.browser.components.TopBarSubCategoryOption(
+                    label = category.title,
+                    icon = icon,
+                    selected = uiState.activeSearchLabel.isBlank() && uiState.selectedCategory == category,
+                    onClick = {
+                      isSearching = false
+                      viewModel.selectCategory(category)
+                    },
+                  )
+                }
               },
             )
+              if (
+                isMusicHost &&
+                  sourceToggle != null &&
+                  uiState.activeMusicCollection == null &&
+                  uiState.selectedCategory == YouTubeFeedCategory.MUSIC &&
+                  uiState.activeSearchLabel.isBlank()
+              ) {
+                sourceToggle()
+              }
+            }
           }
         }
       },

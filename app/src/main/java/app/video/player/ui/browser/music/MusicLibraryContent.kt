@@ -12,11 +12,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 
 import android.net.Uri
 import android.text.format.DateUtils
 import app.video.player.ui.utils.NavigationBackHandler as BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
@@ -258,6 +260,7 @@ fun MusicLibraryContent(
   val gridCoverArtSizeDp by browserPreferences.musicGridCoverArtSize.collectAsState()
 
   val isRefreshing = remember { mutableStateOf(false) }
+  var isYouTubeMusicSelected by rememberSaveable { mutableStateOf(false) }
   var isSearchActive by remember { mutableStateOf(false) }
   val searchFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
@@ -274,6 +277,7 @@ fun MusicLibraryContent(
     if (currentId > 0L && currentId != lastHandledSearchTrigger) {
       lastHandledSearchTrigger = currentId
       NavigationBarState.clearMusicSearchTrigger()
+      isYouTubeMusicSelected = false
       isSearchActive = true
     }
   }
@@ -502,6 +506,38 @@ fun MusicLibraryContent(
     if (isPlaylistsFabExpanded) isPlaylistsFabExpanded = false
   }
 
+  if (isYouTubeMusicSelected) {
+    val application = context.applicationContext as android.app.Application
+    val ytMusicViewModel: app.video.player.ui.browser.youtube.YouTubeViewModel =
+      viewModel(
+        key = "yt_music_host",
+        factory =
+          remember(application) {
+            object : androidx.lifecycle.ViewModelProvider.Factory {
+              @Suppress("UNCHECKED_CAST")
+              override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                app.video.player.ui.browser.youtube.YouTubeViewModel(
+                  application = application,
+                  startInMusicOnly = true,
+                ) as T
+            }
+          },
+      )
+    app.video.player.ui.browser.youtube.YouTubeTabScreen(
+      viewModel = ytMusicViewModel,
+      modifier = modifier,
+      isMusicHost = true,
+      sourceToggle = {
+        MusicSourceTogglePill(
+          isYouTubeMusicSelected = true,
+          localSongCount = songs.size,
+          onSelectLocal = { isYouTubeMusicSelected = false },
+          onSelectYouTubeMusic = { isYouTubeMusicSelected = true },
+        )
+      },
+      onExitMusicHost = { isYouTubeMusicSelected = false },
+    )
+  } else {
   app.video.player.ui.browser.NavigationBarSelectionEffect(
     inSelectionMode = activeSelectionManager.isInSelectionMode,
     onlyVideos = false,
@@ -696,6 +732,14 @@ fun MusicLibraryContent(
                 )
               } else null,
             )
+            if (!activeSelectionManager.isInSelectionMode && activeInlineSection == null) {
+              MusicSourceTogglePill(
+                isYouTubeMusicSelected = false,
+                localSongCount = songs.size,
+                onSelectLocal = { isYouTubeMusicSelected = false },
+                onSelectYouTubeMusic = { isYouTubeMusicSelected = true },
+              )
+            }
           }
         }
 
@@ -1685,6 +1729,170 @@ fun MusicLibraryContent(
       )
     }
   }
+  }
+  }
+}
+
+@Composable
+private fun MusicSourceTogglePill(
+  isYouTubeMusicSelected: Boolean,
+  localSongCount: Int,
+  onSelectLocal: () -> Unit,
+  onSelectYouTubeMusic: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = rememberSurfaceInterfaceStyle()
+  val retro = style.retroPaletteOrNull()
+  val sig = style.signaturePaletteOrNull()
+  val borderScale = rememberSurfaceBorderScale()
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+  val outerCorner = when {
+    retro != null -> 0.dp
+    sig != null -> sig.controlCornerRadius.coerceAtLeast(4.dp)
+    else -> 999.dp
+  }
+  val outerShape = RoundedCornerShape(outerCorner)
+  val borderWidth = when {
+    retro != null -> 1.5.dp
+    sig != null -> sig.borderWidth
+    style == SurfaceInterfaceStyle.MinimalOutline -> 1.dp
+    else -> 0.85.dp
+  }
+  val borderColor = when {
+    retro != null -> retro.border
+    sig != null -> sig.border.copy(alpha = if (sig.borderRespectsScale) borderScale.coerceIn(0f, 1f) else 1f)
+    style == SurfaceInterfaceStyle.MinimalOutline -> MaterialTheme.colorScheme.outlineVariant
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.16f else 0.12f)
+  }
+  val useDashed = sig?.useDashedBorders == true && (!sig.borderRespectsScale || borderScale > 0f)
+  val trackBg = when {
+    retro != null -> retro.surfaceAlt
+    sig != null -> sig.surfaceAlt
+    style == SurfaceInterfaceStyle.MinimalOutline -> Color.Transparent
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.84f)
+  }
+  val activeBg = retro?.primary ?: sig?.primary ?: MaterialTheme.colorScheme.primary
+  val activeInk = retro?.onPrimary ?: sig?.onPrimary ?: MaterialTheme.colorScheme.onPrimary
+  val inactiveInk = retro?.ink ?: sig?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+  val localBg by animateColorAsState(
+    targetValue = if (!isYouTubeMusicSelected) activeBg else Color.Transparent,
+    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
+    label = "music_src_local_bg",
+  )
+  val localTint by animateColorAsState(
+    targetValue = if (!isYouTubeMusicSelected) activeInk else inactiveInk,
+    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
+    label = "music_src_local_tint",
+  )
+  val ytBg by animateColorAsState(
+    targetValue = if (isYouTubeMusicSelected) activeBg else Color.Transparent,
+    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
+    label = "music_src_yt_bg",
+  )
+  val ytTint by animateColorAsState(
+    targetValue = if (isYouTubeMusicSelected) activeInk else inactiveInk,
+    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
+    label = "music_src_yt_tint",
+  )
+
+  val innerCorner = (outerCorner - 3.dp).coerceAtLeast(0.dp)
+  val innerShape = RoundedCornerShape(innerCorner)
+
+  Surface(
+    shape = outerShape,
+    color = trackBg,
+    border = if (useDashed) null else BorderStroke(borderWidth, borderColor),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp)
+        .padding(bottom = 8.dp)
+        .retroHardShadow(style, offset = 2.dp)
+        .neoBrutalShadow(style, offset = 2.dp, cornerRadius = outerCorner)
+        .softClayHighlight(style, cornerRadius = outerCorner)
+        .then(
+          if (useDashed) {
+            Modifier.voidDashedBorder(
+              enabled = true,
+              color = borderColor,
+              cornerRadius = outerCorner,
+              strokeWidth = sig.borderWidth,
+            )
+          } else {
+            Modifier
+          },
+        ),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(3.dp),
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Surface(
+        shape = innerShape,
+        color = localBg,
+        modifier =
+          Modifier
+            .weight(1f)
+            .clip(innerShape)
+            .clickable(onClick = onSelectLocal),
+      ) {
+        Row(
+          modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Audiotrack,
+            contentDescription = null,
+            tint = localTint,
+            modifier = Modifier.size(15.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = if (localSongCount > 0) "Local ($localSongCount)" else "Local",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (!isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
+            color = localTint,
+            maxLines = 1,
+          )
+        }
+      }
+
+      Surface(
+        shape = innerShape,
+        color = ytBg,
+        modifier =
+          Modifier
+            .weight(1f)
+            .clip(innerShape)
+            .clickable(onClick = onSelectYouTubeMusic),
+      ) {
+        Row(
+          modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.SmartDisplay,
+            contentDescription = null,
+            tint = ytTint,
+            modifier = Modifier.size(15.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "YouTube Music",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isYouTubeMusicSelected) FontWeight.Bold else FontWeight.Medium,
+            color = ytTint,
+            maxLines = 1,
+          )
+        }
+      }
+    }
   }
 }
 

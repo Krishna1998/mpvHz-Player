@@ -34,7 +34,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -4832,7 +4831,6 @@ private fun UpNextPlaylistContent(
     else -> 999.dp
   }
   val queuePillShape = RoundedCornerShape(queuePillCorner)
-  val queueAccent = queueRetro?.primary ?: queueSig?.primary ?: MaterialTheme.colorScheme.primary
   val queueInk = queueRetro?.ink ?: queueSig?.ink ?: MaterialTheme.colorScheme.onSurface
   val queueMuted = queueRetro?.muted ?: queueSig?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
   val queueBorderWidth = when {
@@ -4857,14 +4855,6 @@ private fun UpNextPlaylistContent(
   }
 
   Column(modifier = Modifier.fillMaxSize()) {
-    val commuteStatus by viewModel.commuteCacheStatus.collectAsStateWithLifecycle()
-    val isCachingCommute by viewModel.isCachingCommuteQueue.collectAsStateWithLifecycle()
-    val sessionQueue by PlaybackSession.queue.collectAsStateWithLifecycle()
-    val hasYouTubeInQueue =
-      remember(sessionQueue.items) {
-        sessionQueue.items.any { YouTubePlaybackResolver.isYouTubeItem(it) }
-      }
-
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -4878,81 +4868,35 @@ private fun UpNextPlaylistContent(
         fontWeight = FontWeight.Bold,
         color = queueInk,
       )
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        if (hasYouTubeInQueue) {
-          val commutePillColor by animateColorAsState(
-            targetValue =
-              if (isCachingCommute) {
-                queueAccent.copy(alpha = 0.28f)
-              } else {
-                queueAccent.copy(alpha = if (queueIsDark) 0.16f else 0.12f)
-              },
-            label = "commute_pill_color",
-          )
-          Surface(
-            shape = queuePillShape,
-            color = commutePillColor,
-            border = if (queueDashedSig != null) null else BorderStroke(queueBorderWidth, queueAccent.copy(alpha = 0.65f)),
-            modifier =
-              Modifier
-                .animateContentSize(if (AppMotion.playerReducedMotion()) snap() else AppMotion.IntSizeSpring)
-                .then(
-                  if (queueDashedSig != null) {
-                    Modifier.voidDashedBorder(
-                      enabled = true,
-                      color = queueAccent.copy(alpha = 0.75f),
-                      cornerRadius = queuePillCorner,
-                      strokeWidth = queueDashedSig.borderWidth,
-                    )
-                  } else {
-                    Modifier
-                  },
+      Surface(
+        shape = queuePillShape,
+        color = queuePillBg,
+        border = if (queueDashedSig != null) null else BorderStroke(queueBorderWidth, queueBorderColor),
+        modifier =
+          Modifier
+            .retroHardShadow(queueStyle, offset = 1.5.dp)
+            .neoBrutalShadow(queueStyle, offset = 1.5.dp, cornerRadius = queuePillCorner)
+            .softClayHighlight(queueStyle, cornerRadius = queuePillCorner)
+            .then(
+              if (queueDashedSig != null) {
+                Modifier.voidDashedBorder(
+                  enabled = true,
+                  color = queueBorderColor,
+                  cornerRadius = queuePillCorner,
+                  strokeWidth = queueDashedSig.borderWidth,
                 )
-                .clip(queuePillShape)
-                .clickable(enabled = !isCachingCommute) { viewModel.preloadCommuteQueue(10) },
-          ) {
-            Text(
-              text = commuteStatus ?: "Cache Next 10",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = queueAccent,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-          }
-        }
-        Surface(
-          shape = queuePillShape,
-          color = queuePillBg,
-          border = if (queueDashedSig != null) null else BorderStroke(queueBorderWidth, queueBorderColor),
-          modifier =
-            Modifier
-              .retroHardShadow(queueStyle, offset = 1.5.dp)
-              .neoBrutalShadow(queueStyle, offset = 1.5.dp, cornerRadius = queuePillCorner)
-              .softClayHighlight(queueStyle, cornerRadius = queuePillCorner)
-              .then(
-                if (queueDashedSig != null) {
-                  Modifier.voidDashedBorder(
-                    enabled = true,
-                    color = queueBorderColor,
-                    cornerRadius = queuePillCorner,
-                    strokeWidth = queueDashedSig.borderWidth,
-                  )
-                } else {
-                  Modifier
-                },
-              ),
-        ) {
-          Text(
-            text = "${displayPlaylist.size} tracks",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = queueInk,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
-        }
+              } else {
+                Modifier
+              },
+            ),
+      ) {
+        Text(
+          text = "${displayPlaylist.size} tracks",
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.SemiBold,
+          color = queueInk,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
       }
     }
 

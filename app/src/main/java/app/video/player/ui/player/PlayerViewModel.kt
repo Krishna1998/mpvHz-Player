@@ -2194,33 +2194,6 @@ fun restartFromBeginning() {
     )
   val isClearVoiceEnabled: StateFlow<Boolean> = _isClearVoiceEnabled.asStateFlow()
 
-  private val _commuteCacheStatus = MutableStateFlow<String?>(null)
-  val commuteCacheStatus: StateFlow<String?> = _commuteCacheStatus.asStateFlow()
-
-  private val _isCachingCommuteQueue = MutableStateFlow(false)
-  val isCachingCommuteQueue: StateFlow<Boolean> = _isCachingCommuteQueue.asStateFlow()
-
-  fun preloadCommuteQueue(maxTracks: Int = 10) {
-    if (_isCachingCommuteQueue.value) return
-    _isCachingCommuteQueue.value = true
-    _commuteCacheStatus.value = "Preparing offline cache..."
-    viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val count =
-          app.video.player.data.youtube.CommuteQueueCache.preloadUpcomingQueue(
-            context = appContext,
-            maxTracks = maxTracks,
-            onStatus = { status -> _commuteCacheStatus.value = status },
-          )
-        playerUpdate.value =
-          PlayerUpdates.ShowText(
-            if (count > 0) "Cached $count track(s) for offline" else (_commuteCacheStatus.value ?: "No tracks cached"),
-          )
-      } finally {
-        _isCachingCommuteQueue.value = false
-      }
-    }
-  }
   private var autoBatterySaverEngaged = false
   private var manualBatterySaverOverride = false
   private var savedScaleMode: String? = null
