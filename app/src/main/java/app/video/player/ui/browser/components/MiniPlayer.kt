@@ -215,7 +215,9 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
   val trackListNode by PlaybackSession.propNode["track-list"].collectAsStateWithLifecycle()
   val json: Json = koinInject()
 
-  val tracks = remember(trackListNode) { trackListNode?.toObject<List<TrackNode>>(json).orEmpty() }
+  val tracks = remember(trackListNode) {
+    runCatching { trackListNode?.toObject<List<TrackNode>>(json) }.getOrNull().orEmpty()
+  }
   val hasRealVideo = tracks.any { it.isVideo && !it.isAlbumArtwork }
   val hasAlbumArt = tracks.any { it.isAlbumArtwork }
 

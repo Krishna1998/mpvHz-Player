@@ -276,33 +276,50 @@ fun sanitizeJsonString(jsonString: String): String {
     val char = jsonString[i]
 
     when {
-      // Track if we're inside a string literal
-      char == '"' && (i == 0 || jsonString[i - 1] != '\\') -> {
-        inString = !inString
+      !inString -> {
+        if (char == '"') inString = true
         result.append(char)
         i++
       }
-      // Handle backslashes inside string literals
-      char == '\\' && inString && i + 1 < jsonString.length -> {
-        val nextChar = jsonString[i + 1]
-
-        // Check if this is a valid escape sequence
-        val isValidEscape =
-          when (nextChar) {
-            '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> true
-            'u' -> i + 5 < jsonString.length // \uXXXX format
-            else -> false
-          }
-
-        if (isValidEscape) {
-          // Valid escape sequence, keep as-is
-          result.append(char)
-          i++
-        } else {
-          // Invalid escape sequence, escape the backslash
+      char == '"' -> {
+        inString = false
+        result.append(char)
+        i++
+      }
+      char == '\\' -> {
+        if (i + 1 >= jsonString.length) {
           result.append("\\\\")
           i++
+        } else {
+          val nextChar = jsonString[i + 1]
+          when (nextChar) {
+            '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> {
+              // Consume both characters of the valid escape pair so `\\x00` is not turned into `\\\x00`.
+              result.append('\\').append(nextChar)
+              i += 2
+            }
+            'u' -> {
+              val hasValidHex =
+                i + 5 < jsonString.length &&
+                  (2..5).all { offset -> jsonString[i + offset].isJsonHexDigit() }
+              if (hasValidHex) {
+                result.append(jsonString, i, i + 6)
+                i += 6
+              } else {
+                result.append("\\\\")
+                i++
+              }
+            }
+            else -> {
+              result.append("\\\\")
+              i++
+            }
+          }
         }
+      }
+      char.code in 0x00..0x1F -> {
+        result.append(String.format(java.util.Locale.ROOT, "\\u%04x", char.code))
+        i++
       }
       else -> {
         result.append(char)
@@ -313,6 +330,9 @@ fun sanitizeJsonString(jsonString: String): String {
 
   return result.toString()
 }
+
+private fun Char.isJsonHexDigit(): Boolean =
+  this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
 /**
  * Deserializes MPV's native node structure to Kotlin data classes.
