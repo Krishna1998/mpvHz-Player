@@ -36,6 +36,7 @@ internal class LyricsProviderRegistry(
 ) {
   private val clients: Map<LyricsProvider, LyricsProviderClient> =
     mapOf(
+      LyricsProvider.CLASH_LYRICS to ClashLyricsProvider,
       LyricsProvider.LRC_RED to LrcRedProvider,
       LyricsProvider.BINI_LYRICS to BiniLyricsProvider,
       LyricsProvider.BETTER_LYRICS to

@@ -21,6 +21,11 @@ enum class LyricsProvider(
   val detail: String,
   val wordSynced: Boolean,
 ) {
+  CLASH_LYRICS(
+    label = "Clashgram Lyrics",
+    detail = "Keyless word-synced and line-synced catalog by title, ISRC, or YouTube ID",
+    wordSynced = true,
+  ),
   LRC_RED(
     label = "lrc.red",
     detail = "Apple Music TTML matched by recording ID or title and artist",

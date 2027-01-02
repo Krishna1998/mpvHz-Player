@@ -1295,7 +1295,28 @@ fun AudioPlayerControls(
   val audioPosterBackdrop = rememberLayerBackdrop()
   val combinedAudioBackdrop = rememberCombinedBackdrop(audioAmbientBackdrop, audioPosterBackdrop)
 
-  CompositionLocalProvider(LocalAppTooltipsEnabled provides false) {
+  val lyricsPrimaryTint by animateColorAsState(
+    targetValue = Color(visualizerPalette.primary),
+    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+    label = "lyrics_primary_tint",
+  )
+  val lyricsSecondaryTint by animateColorAsState(
+    targetValue = Color(visualizerPalette.secondary),
+    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+    label = "lyrics_secondary_tint",
+  )
+  val lyricsAccentColors =
+    remember(lyricsPrimaryTint, lyricsSecondaryTint) {
+      app.video.player.ui.player.controls.components.LyricsAccentColors(
+        primary = lyricsPrimaryTint,
+        secondary = lyricsSecondaryTint,
+      )
+    }
+
+  CompositionLocalProvider(
+    LocalAppTooltipsEnabled provides false,
+    app.video.player.ui.player.controls.components.LocalLyricsAccentColors provides lyricsAccentColors,
+  ) {
   Box(
     modifier =
       modifier
@@ -3083,11 +3104,11 @@ fun AudioPlayerControls(
               AnimatedContent(
                 targetState = Triple(currentLine, syncedLines.getOrNull(activeIndex + 1)?.time, displayText),
                 transitionSpec = {
-                  (fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)) +
-                    slideInVertically(animationSpec = tween(300, easing = FastOutSlowInEasing)) { height -> (height * 0.4f).toInt() })
+                  (fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                    slideInVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) { height -> (height * 0.2f).toInt() })
                     .togetherWith(
-                      fadeOut(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(animationSpec = tween(280, easing = FastOutSlowInEasing)) { height -> -(height * 0.4f).toInt() },
+                      fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(animationSpec = tween(200, easing = FastOutSlowInEasing)) { height -> -(height * 0.16f).toInt() },
                     ).using(
                       SizeTransform(clip = false),
                     )
@@ -3152,7 +3173,7 @@ fun AudioPlayerControls(
                   )
                 }
                 val activeColor = MaterialTheme.colorScheme.onSurface
-                val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.34f)
                 val isRtl = text.hasRtlDirection()
 
                 Box(
@@ -3184,46 +3205,23 @@ fun AudioPlayerControls(
                         .horizontalScroll(scrollState, enabled = false),
                     )
                   } else {
-                    val lineStyle = MaterialTheme.typography.titleMedium.copy(
+                    app.video.player.ui.player.controls.components.WipeSyncedLineText(
+                      text = text,
+                      lineStartMs = lineStartMs,
+                      lineEndMs = lineEndMs,
+                      positionMs = smoothPositionMs,
+                      activeColor = activeColor,
+                      inactiveColor = inactiveColor,
+                      textAlign = TextAlign.Start,
                       fontSize = 18.sp,
                       fontWeight = FontWeight.ExtraBold,
-                      fontFamily = fontFamilyForText(text),
-                    )
-                    val durationMs = (lineEndMs - lineStartMs).coerceAtLeast(1L)
-                    Box(
+                      isRtl = isRtl,
+                      maxLines = 1,
+                      softWrap = false,
                       modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(scrollState, enabled = false),
-                    ) {
-                      Text(
-                        text = text,
-                        style = lineStyle,
-                        color = inactiveColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Start,
-                      )
-                      Text(
-                        text = text,
-                        style = lineStyle,
-                        color = activeColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.drawWithContent {
-                          val fillProgress =
-                            ((smoothPositionMs.value - lineStartMs).toFloat() / durationMs)
-                              .coerceIn(0f, 1f)
-                          val left = if (isRtl) size.width * (1f - fillProgress) else 0f
-                          val right = if (isRtl) size.width else size.width * fillProgress
-                          clipRect(left = left, right = right) {
-                            this@drawWithContent.drawContent()
-                          }
-                        },
-                      )
-                    }
+                    )
                   }
                 }
               }

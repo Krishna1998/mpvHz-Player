@@ -492,7 +492,6 @@ fun LyricsView(
                           0.5f,
                         )
                     }
-                    .clip(RoundedCornerShape(8.dp))
                     .clickable {
                       onTap?.invoke()
                       if (!isLyricsFullscreen) {
@@ -517,7 +516,7 @@ fun LyricsView(
                       lineEndMs = lineEndMs,
                       positionMs = smoothPositionMs,
                       activeColor = activeColor,
-                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
                       textAlign = rowTextAlign,
                       fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
                       isRtl = displayText.hasRtlDirection(),
@@ -529,9 +528,10 @@ fun LyricsView(
                       lineEndMs = lineEndMs,
                       positionMs = smoothPositionMs,
                       activeColor = activeColor,
-                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                      inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f),
                       textAlign = rowTextAlign,
                       fontSize = if (isLyricsFullscreen) 30.sp else 26.sp,
+                      isRtl = displayText.hasRtlDirection(),
                     )
                   } else {
                     Text(

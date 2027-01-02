@@ -15,17 +15,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -46,12 +53,29 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
-private val WAVE_LYRIC_LIFT = 2.5.dp
+private val WAVE_LYRIC_LIFT = 3.dp
+
+/** Album-art derived accent pair driving the Auto Album Tint word-sync fill and sparks. */
+@Immutable
+internal data class LyricsAccentColors(
+  val primary: Color,
+  val secondary: Color,
+)
+
+@Suppress("CompositionLocalAllowlist")
+internal val LocalLyricsAccentColors = staticCompositionLocalOf<LyricsAccentColors?> { null }
+
+@Composable
+private fun rememberLyricsAccentColors(): LyricsAccentColors {
+  val provided = LocalLyricsAccentColors.current
+  val scheme = MaterialTheme.colorScheme
+  return provided ?: LyricsAccentColors(primary = scheme.primary, secondary = scheme.tertiary)
+}
 
 /**
- * Word-synced line renderer inspired by LastWave-Native's Letter Wave:
- * shapes the full line once, then smoothly lifts, scales, and fills each glyph
- * in time with playback (without blur).
+ * Auto Album Tint word-synced line renderer:
+ * shapes the full line once, sweeps a luminous album-art gradient fill left-to-right across
+ * each glyph with gentle float lift, soft radial glow, and living rising sparks off the active edge.
  */
 @Composable
 internal fun WaveKaraokeLineText(
@@ -80,6 +104,8 @@ internal fun WaveKaraokeLineText(
     sb.toString() to ranges
   }
 
+  val accent = rememberLyricsAccentColors()
+  val isDarkInk = activeColor.luminance() < 0.45f
   val textStyle = MaterialTheme.typography.headlineSmall.copy(
     fontSize = fontSize,
     fontWeight = FontWeight.Black,
@@ -110,7 +136,19 @@ internal fun WaveKaraokeLineText(
       )
     }
   }
-  val liftPx = with(LocalDensity.current) { WAVE_LYRIC_LIFT.toPx() }
+  val density = LocalDensity.current
+  val liftPx = with(density) { WAVE_LYRIC_LIFT.toPx() }
+  val fontSizePx = with(density) { fontSize.toPx() }
+  val sparkTrail = remember(joinedText, lineStartMs, density) {
+    LyricsSparkTrail(density = density.density, maxRisePx = fontSizePx * 1.5f)
+  }
+  val gradientBrush = remember(activeColor, accent.primary, accent.secondary, isRtl, isDarkInk) {
+    val startCol = if (isDarkInk) activeColor else lerp(activeColor, Color.White, 0.35f)
+    val midCol = lerp(startCol, accent.primary, if (isDarkInk) 0.55f else 0.48f)
+    val endCol = lerp(accent.primary, accent.secondary, 0.48f)
+    val colors = if (isRtl) listOf(endCol, midCol, startCol) else listOf(startCol, midCol, endCol)
+    Brush.horizontalGradient(colors = colors)
+  }
   val direction = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
   CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -126,13 +164,35 @@ internal fun WaveKaraokeLineText(
         modifier = Modifier
           .fillMaxWidth()
           .drawWithContent {
-            wave?.draw(this, positionMs.value, liftPx) ?: drawContent()
+            val pos = positionMs.value
+            val currentWave = wave
+            if (currentWave != null) {
+              currentWave.draw(this, pos, liftPx)
+              if (currentWave.hasActiveGlow) {
+                val glowRadius = fontSizePx * 1.35f
+                drawCircle(
+                  brush = Brush.radialGradient(
+                    colors = listOf(
+                      accent.primary.copy(alpha = 0.28f * currentWave.activeGlowStrength),
+                      accent.secondary.copy(alpha = 0.12f * currentWave.activeGlowStrength),
+                      Color.Transparent,
+                    ),
+                    center = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY),
+                    radius = glowRadius,
+                  ),
+                  radius = glowRadius,
+                  center = Offset(currentWave.activeEdgeX, currentWave.activeEdgeY),
+                )
+              }
+            } else {
+              drawContent()
+            }
           },
       )
       Text(
         text = joinedText,
-        style = textStyle,
-        color = activeColor,
+        style = textStyle.copy(brush = gradientBrush),
+        color = Color.Unspecified,
         textAlign = textAlign,
         maxLines = maxLines,
         softWrap = softWrap,
@@ -140,7 +200,21 @@ internal fun WaveKaraokeLineText(
           .fillMaxWidth()
           .clearAndSetSemantics { }
           .drawWithContent {
-            wave?.draw(this, positionMs.value, liftPx, highlightOnly = true)
+            val pos = positionMs.value
+            val currentWave = wave
+            if (currentWave != null) {
+              currentWave.draw(this, pos, liftPx, highlightOnly = true)
+              sparkTrail.updateAndDraw(
+                scope = this,
+                positionMs = pos,
+                isActive = currentWave.isSpawning(pos),
+                edgeX = currentWave.activeEdgeX,
+                edgeY = currentWave.activeEdgeY,
+                primary = accent.primary,
+                secondary = accent.secondary,
+                isDarkInk = isDarkInk,
+              )
+            }
           },
       )
     }
@@ -148,8 +222,8 @@ internal fun WaveKaraokeLineText(
 }
 
 /**
- * Line-synced renderer for standard LRC lines without word-level timings:
- * paints a smooth top-to-bottom gradient wipe across the shaped text layout.
+ * Fallback line-synced renderer for standard LRC lines without word-level timings:
+ * paints a smooth left-to-right Auto Album Tint gradient fill with rising glowing sparks.
  */
 @Composable
 internal fun WipeSyncedLineText(
@@ -162,10 +236,18 @@ internal fun WipeSyncedLineText(
   textAlign: TextAlign,
   fontSize: TextUnit = 26.sp,
   fontWeight: FontWeight = FontWeight.Black,
+  isRtl: Boolean = false,
   maxLines: Int = Int.MAX_VALUE,
   softWrap: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
+  val accent = rememberLyricsAccentColors()
+  val isDarkInk = activeColor.luminance() < 0.45f
+  val density = LocalDensity.current
+  val fontSizePx = with(density) { fontSize.toPx() }
+  val sparkTrail = remember(text, lineStartMs, density) {
+    LyricsSparkTrail(density = density.density, maxRisePx = fontSizePx * 1.45f)
+  }
   val textStyle = TextStyle(
     fontSize = fontSize,
     fontWeight = fontWeight,
@@ -191,21 +273,165 @@ internal fun WipeSyncedLineText(
         } else {
           val duration = (lineEndMs - lineStartMs).coerceAtLeast(1L)
           val progress = ((pos - lineStartMs).toDouble() / duration).toFloat().coerceIn(0f, 1f)
-          val height = measured.size.height.toFloat()
-          val edge = (progress * 1.2f - 0.2f) * height
-          drawText(
-            textLayoutResult = measured,
-            alpha = 1f,
-            brush = Brush.verticalGradient(
-              colors = listOf(activeColor, inactiveColor),
-              startY = edge,
-              endY = edge + (height * 0.22f).coerceAtLeast(1f),
-            ),
-            shadow = Shadow.None,
+          val width = measured.size.width.toFloat().coerceAtLeast(1f)
+          val height = measured.size.height.toFloat().coerceAtLeast(1f)
+          val edgeX = if (isRtl) width * (1f - progress) else width * progress
+          val activeLineIdx = (progress * measured.lineCount).toInt().coerceIn(0, (measured.lineCount - 1).coerceAtLeast(0))
+          val lineTop = measured.getLineTop(activeLineIdx)
+          val lineBottom = measured.getLineBottom(activeLineIdx)
+          val edgeY = (lineTop + lineBottom) * 0.5f
+
+          drawContent()
+          val left = if (isRtl) edgeX else 0f
+          val right = if (isRtl) width else edgeX
+          val startCol = if (isDarkInk) activeColor else lerp(activeColor, Color.White, 0.35f)
+          val midCol = lerp(startCol, accent.primary, if (isDarkInk) 0.55f else 0.48f)
+          val endCol = lerp(accent.primary, accent.secondary, 0.48f)
+          val brushColors = if (isRtl) listOf(endCol, midCol, startCol) else listOf(startCol, midCol, endCol)
+          clipRect(left = left, right = right, top = 0f, bottom = height) {
+            drawText(
+              textLayoutResult = measured,
+              alpha = 1f,
+              brush = Brush.horizontalGradient(colors = brushColors, startX = 0f, endX = width),
+              shadow = Shadow.None,
+            )
+          }
+
+          val isSpawning = pos in lineStartMs until lineEndMs
+          if (isSpawning) {
+            val glowRadius = fontSizePx * 1.25f
+            drawCircle(
+              brush = Brush.radialGradient(
+                colors = listOf(
+                  accent.primary.copy(alpha = 0.25f),
+                  accent.secondary.copy(alpha = 0.10f),
+                  Color.Transparent,
+                ),
+                center = Offset(edgeX, edgeY),
+                radius = glowRadius,
+              ),
+              radius = glowRadius,
+              center = Offset(edgeX, edgeY),
+            )
+          }
+          sparkTrail.updateAndDraw(
+            scope = this,
+            positionMs = pos,
+            isActive = isSpawning,
+            edgeX = edgeX,
+            edgeY = edgeY,
+            primary = accent.primary,
+            secondary = accent.secondary,
+            isDarkInk = isDarkInk,
           )
         }
       },
   )
+}
+
+/** Zero-allocation pooled particle trail emitting soft album-tinted rising sparks. */
+private class LyricsSparkTrail(
+  private val density: Float,
+  private val maxRisePx: Float,
+) {
+  private val birthMs = LongArray(MAX_SPARKS) { Long.MIN_VALUE }
+  private val lifeMs = FloatArray(MAX_SPARKS)
+  private val startX = FloatArray(MAX_SPARKS)
+  private val startY = FloatArray(MAX_SPARKS)
+  private val vx = FloatArray(MAX_SPARKS)
+  private val vy = FloatArray(MAX_SPARKS)
+  private val radiusPx = FloatArray(MAX_SPARKS)
+  private val useSecondary = BooleanArray(MAX_SPARKS)
+  private var nextSlot = 0
+  private var lastSpawnMs = Long.MIN_VALUE
+  private var lastPosMs = Long.MIN_VALUE
+  private var seed = 0x51A7C3
+
+  private fun nextFloat(): Float {
+    seed = seed * 1664525 + 1013904223
+    return ((seed ushr 8) and 0xFFFF) / 65535f
+  }
+
+  private fun clear() {
+    for (i in 0 until MAX_SPARKS) birthMs[i] = Long.MIN_VALUE
+    lastSpawnMs = Long.MIN_VALUE
+  }
+
+  fun updateAndDraw(
+    scope: DrawScope,
+    positionMs: Long,
+    isActive: Boolean,
+    edgeX: Float,
+    edgeY: Float,
+    primary: Color,
+    secondary: Color,
+    isDarkInk: Boolean,
+  ) {
+    if (lastPosMs != Long.MIN_VALUE && (positionMs < lastPosMs || positionMs - lastPosMs > 600L)) {
+      clear()
+    }
+    lastPosMs = positionMs
+
+    if (isActive && edgeX.isFinite() && edgeY.isFinite() &&
+      (lastSpawnMs == Long.MIN_VALUE || positionMs - lastSpawnMs >= SPAWN_INTERVAL_MS)
+    ) {
+      lastSpawnMs = positionMs
+      val i = nextSlot
+      nextSlot = (nextSlot + 1) % MAX_SPARKS
+      birthMs[i] = positionMs
+      lifeMs[i] = 520f + nextFloat() * 380f
+      startX[i] = edgeX + (nextFloat() - 0.5f) * 8f * density
+      startY[i] = edgeY + (nextFloat() - 0.5f) * 6f * density
+      vx[i] = (nextFloat() - 0.5f) * 26f * density
+      vy[i] = -(32f + nextFloat() * 34f) * density
+      radiusPx[i] = (1.6f + nextFloat() * 1.9f) * density
+      useSecondary[i] = nextFloat() > 0.48f
+    }
+
+    val coreColor = if (isDarkInk) primary else Color.White
+    for (i in 0 until MAX_SPARKS) {
+      val birth = birthMs[i]
+      if (birth == Long.MIN_VALUE) continue
+      val age = (positionMs - birth).toFloat()
+      val life = lifeMs[i]
+      if (age < 0f || age >= life) {
+        birthMs[i] = Long.MIN_VALUE
+        continue
+      }
+      val t = age / life
+      val easeOut = 1f - (1f - t) * (1f - t)
+      val ageSec = age * 0.001f
+      val dx = vx[i] * ageSec
+      val dy = (vy[i] * ageSec * easeOut).coerceAtLeast(-maxRisePx)
+      val cx = startX[i] + dx
+      val cy = startY[i] + dy
+      val alpha = (1f - t) * (1f - t)
+      val r = radiusPx[i] * (1f - 0.68f * t)
+      val tint = if (useSecondary[i]) secondary else primary
+      val center = Offset(cx, cy)
+
+      scope.drawCircle(
+        color = tint.copy(alpha = alpha * 0.34f),
+        radius = r * 2.9f,
+        center = center,
+      )
+      scope.drawCircle(
+        color = tint.copy(alpha = alpha * 0.85f),
+        radius = r * 1.35f,
+        center = center,
+      )
+      scope.drawCircle(
+        color = coreColor.copy(alpha = alpha * 0.96f),
+        radius = r * 0.65f,
+        center = center,
+      )
+    }
+  }
+
+  private companion object {
+    const val MAX_SPARKS = 24
+    const val SPAWN_INTERVAL_MS = 52L
+  }
 }
 
 /** Shaped clusters and clips are cached once; frames change only canvas transforms. */
@@ -218,6 +444,7 @@ private class LyricsLetterWave(
   layout: TextLayoutResult,
 ) {
   private val glyphs = cacheGlyphs(text, charRanges, layout, words.size)
+  private val startMs = lineStartMs
   private val waveTiming = WaveLyricsTiming(
     words = words,
     lineStartMs = lineStartMs,
@@ -231,6 +458,18 @@ private class LyricsLetterWave(
   private val highlightPath = Path()
   private var lastPosition = Long.MIN_VALUE
   private var activeCount = 0
+
+  var activeEdgeX: Float = 0f
+    private set
+  var activeEdgeY: Float = 0f
+    private set
+  var activeGlowStrength: Float = 0f
+    private set
+  var hasActiveGlow: Boolean = false
+    private set
+
+  fun isSpawning(positionMs: Long): Boolean =
+    hasActiveGlow && positionMs in startMs until waveTiming.completionMs
 
   fun draw(
     scope: ContentDrawScope,
@@ -287,7 +526,7 @@ private class LyricsLetterWave(
       if (opacity <= 0f) continue
       val saved = canvas.save()
       val envelope = if (glyph.canMove) glyph.envelope else 0f
-      val scale = 1f + 0.035f * envelope
+      val scale = 1f + 0.055f * envelope
       canvas.translate(0f, -liftPx * envelope)
       canvas.scale(scale, scale, glyph.pivotX, glyph.baseline)
       canvas.clipRect(glyph.clipLeft, glyph.clipTop, glyph.clipRight, glyph.clipBottom)
@@ -304,13 +543,35 @@ private class LyricsLetterWave(
     if (positionMs == lastPosition) return
     lastPosition = positionMs
     activeCount = 0
+    hasActiveGlow = false
+    activeGlowStrength = 0f
     val center = waveTiming.center(positionMs)
     val amplitude = waveTiming.amplitude(positionMs)
+    var bestActiveIdx = -1
+    var bestEnv = 0f
     for (i in glyphs.indices) {
       val glyph = glyphs[i]
       glyph.fill = waveTiming.fill(glyph.unit, glyph.progressStart, glyph.progressEnd, positionMs)
       glyph.envelope = waveLetterEnvelope(i - center, amplitude)
       if (glyph.envelope > 0f && activeCount < active.size) active[activeCount++] = i
+      if (glyph.envelope > bestEnv) {
+        bestEnv = glyph.envelope
+        bestActiveIdx = i
+      }
+    }
+    if (bestActiveIdx >= 0 && positionMs in startMs until waveTiming.completionMs) {
+      val lead = glyphs[bestActiveIdx]
+      activeEdgeX = lead.left + (lead.right - lead.left) * lead.fill.coerceIn(0f, 1f)
+      activeEdgeY = (lead.top + lead.bottom) * 0.5f
+      activeGlowStrength = bestEnv.coerceIn(0.25f, 1f)
+      hasActiveGlow = true
+    } else if (glyphs.isNotEmpty() && positionMs in startMs until waveTiming.completionMs) {
+      val lastFilled = glyphs.indexOfLast { it.fill > 0f }.coerceAtLeast(0)
+      val lead = glyphs[lastFilled]
+      activeEdgeX = lead.left + (lead.right - lead.left) * lead.fill.coerceIn(0f, 1f)
+      activeEdgeY = (lead.top + lead.bottom) * 0.5f
+      activeGlowStrength = 0.55f
+      hasActiveGlow = true
     }
   }
 
@@ -592,7 +853,7 @@ private fun lyricSmoothStep(value: Float): Float {
   return t * t * (3f - 2f * t)
 }
 
-/** Cursive connections and Indic headlines stay at rest to prevent torn joins. */
+/** Cursive connections, Indic matras, and complex shaping scripts stay at rest to prevent torn joins. */
 private fun lyricClusterMovesIndependently(text: String, start: Int, end: Int): Boolean {
   var offset = start
   while (offset < end) {
@@ -600,8 +861,17 @@ private fun lyricClusterMovesIndependently(text: String, start: Int, end: Int): 
     when (Character.UnicodeScript.of(codePoint)) {
       Character.UnicodeScript.ARABIC, Character.UnicodeScript.SYRIAC,
       Character.UnicodeScript.MANDAIC, Character.UnicodeScript.NKO,
-      Character.UnicodeScript.MONGOLIAN, Character.UnicodeScript.DEVANAGARI,
-      Character.UnicodeScript.BENGALI, Character.UnicodeScript.GURMUKHI -> return false
+      Character.UnicodeScript.MONGOLIAN, Character.UnicodeScript.HEBREW,
+      Character.UnicodeScript.THAANA,
+      Character.UnicodeScript.DEVANAGARI, Character.UnicodeScript.BENGALI,
+      Character.UnicodeScript.GURMUKHI, Character.UnicodeScript.GUJARATI,
+      Character.UnicodeScript.ORIYA, Character.UnicodeScript.TAMIL,
+      Character.UnicodeScript.TELUGU, Character.UnicodeScript.KANNADA,
+      Character.UnicodeScript.MALAYALAM, Character.UnicodeScript.SINHALA,
+      Character.UnicodeScript.THAI, Character.UnicodeScript.LAO,
+      Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR,
+      Character.UnicodeScript.TIBETAN,
+      -> return false
       else -> Unit
     }
     offset += Character.charCount(codePoint)
